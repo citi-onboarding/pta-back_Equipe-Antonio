@@ -19,6 +19,7 @@
 - [ ] 3.3 Wire the auth schemas, routes, and server-side role guard. Generate OpenAPI from the executable contract.
 - [ ] 3.4 Run the corresponding narrow tests and record the passing results for each slice.
 - [x] 3.5 Add the shared password helper after its Red tests. The focused Vitest run on Node.js 22 passed all three password tests.
+- [x] 3.6 Apply the additive authentication migration to a disposable PostgreSQL 17 database and generate the Prisma client. The focused integration run passed all three migration assertions.
 
 ## 4. Refactor
 
