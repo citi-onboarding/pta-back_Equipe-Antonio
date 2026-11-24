@@ -30,7 +30,7 @@
 - [x] 3.9 Implement current-user lookup, conditional session renewal, and revocation of the current session. The focused PostgreSQL integration run passed all 11 tests.
 - [x] 3.10 Add the shared role guard. A focused PostgreSQL integration test verified that sellers receive HTTP 403 and the current database role authorizes managers.
 - [x] 3.11 Register the authentication operations and generate OpenAPI from the runtime Zod schemas. All 13 focused tests passed and the generated document matched the runtime contract.
-- [ ] 3.12 Serialize only the request path in logs after reproducing the regression.
+- [x] 3.12 Serialize only the request path in logs. The focused HTTP regression and both session boundary tests passed.
 
 ## 4. Refactor
 

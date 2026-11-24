@@ -46,7 +46,7 @@ export function createApp({
         req: (request: IncomingMessage & { id?: unknown }) => ({
           id: request.id,
           method: request.method,
-          url: request.url,
+          url: request.url?.split("?", 1)[0],
         }),
         res: (response: ServerResponse) => ({
           statusCode: response.statusCode,

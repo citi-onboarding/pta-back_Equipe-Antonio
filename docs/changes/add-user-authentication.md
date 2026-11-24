@@ -25,6 +25,7 @@ contract from its Zod schemas.
 
 ## Resulting behavior
 
+- Structured request logs include the URL path and omit the query string.
 - Valid credentials return `200` with the bearer token and public user fields.
 - Invalid request bodies return `400`. An unknown email and an incorrect
   password return the same `401` Problem Details response.
@@ -51,12 +52,12 @@ integration baseline.
 | Command                          | Result                                                                                                 |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `pnpm format:check`              | All matched files use Prettier code style.                                                             |
-| `pnpm verify`                    | Typecheck and lint exited 0. Vitest ran 59 tests across 12 files, and all 3 architecture tests passed. |
+| `pnpm verify`                    | Typecheck and lint exited 0. Vitest ran 60 tests across 12 files, and all 3 architecture tests passed. |
 | `pnpm spec:validate` (in verify) | `Totals: 2 passed, 0 failed (2 items)`.                                                                |
 | `pnpm openapi:check` (in verify) | Exited 0. The generated file matches the application contract.                                         |
 | `pnpm build`                     | Typecheck and `tsc -p tsconfig.build.json` exited 0.                                                   |
-| `pnpm test:coverage`             | 59 tests passed. Statements 98.46%, branches 96.66%, functions 100%, lines 100%.                       |
-| `pnpm test:integration`          | `Test Files 1 passed (1)`, `Tests 13 passed (13)`, including the concurrent logout and renewal test.   |
+| `pnpm test:coverage`             | 60 tests passed. Statements 98.46%, branches 96.66%, functions 100%, lines 100%.                       |
+| `pnpm test:integration`          | `Tests 15 passed (15)`, including both expiry boundaries and concurrent logout and renewal.            |
 | `pnpm test:container`            | The authentication migration was applied. `Production container smoke test passed.`                    |
 
 ## Related artifacts
