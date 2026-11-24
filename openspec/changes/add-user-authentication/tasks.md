@@ -22,6 +22,7 @@
 - [x] 3.5 Add the shared password helper after its Red tests. The focused Vitest run on Node.js 22 passed all three password tests.
 - [x] 3.6 Apply the additive authentication migration to a disposable PostgreSQL 17 database and generate the Prisma client. The focused integration run passed all three migration assertions.
 - [x] 3.7 Validate malformed login requests through the Express router. The focused Vitest run on Node.js 22 passed all seven app tests.
+- [x] 3.8 Verify login credentials, persist token digests, and validate successful responses. The focused PostgreSQL integration run passed all five tests.
 
 ## 4. Refactor
 

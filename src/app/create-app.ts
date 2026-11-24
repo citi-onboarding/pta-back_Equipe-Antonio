@@ -9,7 +9,9 @@ import helmet from "helmet";
 import { pinoHttp } from "pino-http";
 import swaggerUi from "swagger-ui-express";
 
+import { createAuthRepository } from "../modules/auth/auth.repository.js";
 import { createAuthRouter } from "../modules/auth/auth.router.js";
+import { createAuthService } from "../modules/auth/auth.service.js";
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
 import { createOpenApiDocument } from "../shared/http/openapi.js";
@@ -88,7 +90,12 @@ export function createApp({
   );
   app.use("/docs", swaggerUi.serve, swaggerUi.setup(openApiDocument));
 
-  app.use("/api/v1/auth", createAuthRouter());
+  const authService = createAuthService(
+    createAuthRepository(database),
+    environment.SESSION_TTL_HOURS,
+    Date.now,
+  );
+  app.use("/api/v1/auth", createAuthRouter(authService));
   app.use(notFoundHandler);
   app.use(problemHandler);
 
