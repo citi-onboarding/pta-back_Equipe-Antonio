@@ -24,6 +24,7 @@
 - [x] 3.6 Apply the additive authentication migration to a disposable PostgreSQL 17 database and generate the Prisma client. The focused integration run passed all three migration assertions.
 - [x] 3.7 Validate malformed login requests through the Express router. The focused Vitest run on Node.js 22 passed all seven app tests.
 - [x] 3.8 Verify login credentials, persist token digests, and validate successful responses. The focused PostgreSQL integration run passed all five tests.
+- [x] 3.9 Implement current-user lookup, conditional session renewal, and revocation of the current session. The focused PostgreSQL integration run passed all 11 tests.
 
 ## 4. Refactor
 
@@ -33,6 +34,7 @@
 - [x] 4.4 Compare the migration with SQL derived from the Prisma schema and review the database check for lowercase email addresses. The focused PostgreSQL 17 integration run passed all three assertions.
 - [x] 4.5 Review the login request schema, router, and Express composition. The focused Vitest run on Node.js 22 passed all seven app tests.
 - [x] 4.6 Review the login router, service, and repository boundaries and verify that the response exposes only the token and public user fields. The focused PostgreSQL integration run passed all five tests.
+- [x] 4.7 Review bearer header parsing and the conditional writes for renewal and revocation. The focused PostgreSQL integration run passed all 11 tests.
 
 ## 5. Consolidation
 
