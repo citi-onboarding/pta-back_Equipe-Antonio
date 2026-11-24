@@ -12,3 +12,8 @@ test-results/
 
 # generated mirror of .agents/skills/citi-* (see scripts/check-agent-skills.mjs)
 /.claude/skills/citi-*
+
+# Data analysis: client files and generated data never go to Git
+analysis/data/
+analysis/.venv/
+__pycache__/

@@ -114,3 +114,96 @@ pnpm build
 ```
 
 Run `pnpm test:container` when changing runtime delivery, migrations, health checks, or Docker behavior.
+
+## Team conventions (PTA Tech 26.2 · DistriLux · Equipe Antonio)
+
+This repository is one of three that together form the DistriLux order portal:
+
+| Repository                  | What it is                                                                    |
+| --------------------------- | ----------------------------------------------------------------------------- |
+| `pta-back_Equipe-Antonio`   | The API. The only part that talks to the ERP, the database, and the AI model. |
+| `pta-web_Equipe_Antonio`    | The portal used by sellers, the sales manager, finance, and the admin.        |
+| `pta-mobile-Equipe-Antonio` | The sales manager's app.                                                      |
+
+Tasks live in DocuData (project "Portal de Pedidos - Grupo Antonio"). Each task
+has an ID such as `S1-04` (sprint 1, task 4), an owner, a reviewer, and a
+checklist.
+
+### Branches
+
+- `main` is what is deployed for DistriLux. It receives `develop` only at the
+  weekly release (Thursday) and at the sprint close (Friday), through a pull
+  request opened by the project manager.
+- `develop` is the daily integration branch. Every branch starts from an
+  up-to-date `develop` and returns to it through a pull request.
+- Name branches `<type>/s<sprint>-<task>-<short-summary>`, in lowercase and
+  without accents. Types: `feat` (feature), `fix` (bug fix), `chore`
+  (configuration, data analysis), `docs`, and `test`. Example:
+  `feat/s1-04-tela-entrar`.
+- When a task touches more than one repository, use the same branch name in
+  every repository it touches.
+
+```bash
+git switch develop && git pull
+git switch -c feat/s1-04-tela-entrar
+```
+
+### Commits
+
+Use Conventional Commits in English, with a subject that explains the outcome:
+`feat(auth): add login route`, `test(auth): cover wrong password`,
+`chore: add eas build profile`.
+
+### Pull requests
+
+- Base branch: `develop`.
+- Title: the task ID, the DocuData title, and the repository, for example
+  `S1-04 · Tela Entrar do portal (web)`.
+- Body: the repository's pull request template (`/citi-prepare-pr` fills it in),
+  plus the link to the sibling pull request when the task touches another
+  repository.
+- A pull request merges only with one approval from the reviewer named in the
+  task and a green CI run. Prefer "Squash and merge".
+
+### Workflow for code tasks
+
+`/citi-task-spec` → `/openspec-propose` → `/citi-tdd-cycle` →
+`/citi-verify-scope` → `/citi-close-change` → `/citi-review-change` →
+`/citi-prepare-pr` → `/openspec-archive-change`.
+
+If your AI tool does not run skills, open `.agents/skills/<name>/SKILL.md` and
+follow it as a checklist. Data-analysis tasks do not change product behavior:
+they skip OpenSpec and go straight to a reviewed pull request.
+
+### Contract between the repositories
+
+- The API changes first; the screens consume what is already merged. The
+  contract is the API's generated `openapi.json` (Swagger at `/docs`).
+- Routes live under `/api/v1/...`. The web and the app send the session token
+  in the `Authorization` header.
+- The web and the app never call the ERP or the AI model. Keys live only in the
+  API's environment variables, never in `VITE_*` or `EXPO_PUBLIC_*` values,
+  never in the repository, and never in chat groups.
+
+### Domain names in code
+
+| Business term (pt-BR)     | In code                                         |
+| ------------------------- | ----------------------------------------------- |
+| Cliente                   | `Customer` / `customers`                        |
+| Produto                   | `Product` / `products`                          |
+| Título (parcela)          | `Receivable` / `receivables`                    |
+| Pedido                    | `Order` / `orders`                              |
+| Usuário                   | `User` / `users`                                |
+| Papel                     | `Role`: `SELLER`, `MANAGER`, `FINANCE`, `ADMIN` |
+| Execução da sincronização | `SyncRun`                                       |
+
+User-facing URLs and copy stay in Brazilian Portuguese (`/entrar`,
+`/clientes`). Code, file names, tests, commits, OpenSpec artifacts, and pull
+request bodies stay in English. Conversations and DocuData stay in Portuguese.
+
+### Data analysis (`analysis/`)
+
+Python scripts that profile the client's legacy spreadsheets live in
+`analysis/`. The original files go in `analysis/data/`, which is ignored by Git
+because they contain personal data of the client's contacts (PRD §7.5). Reports
+go in `analysis/reports/`. See `analysis/README.md`.

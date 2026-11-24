@@ -7,6 +7,26 @@ context: |
   Use RFC 9457 Problem Details for errors. Write repository content in English.
   Every API change must update runtime validation, response validation, tests,
   and the generated OpenAPI contract together.
+  Product: the DistriLux order portal (PTA Tech 26.2, CITi). DistriLux is an
+  electrical-materials distributor in Recife that sells on credit to about 120
+  companies. The portal lets sellers register an order once, checks credit before
+  sending it to the ERP, tracks order status, loads the legacy spreadsheets,
+  shows a sales dashboard, offers a mobile app for the sales manager, triages PDF
+  orders and contracts with a human-confirmed AI agent, tracks supply contracts,
+  and flags customers at churn risk.
+  Roles: SELLER (own customer portfolio only), MANAGER, FINANCE, ADMIN.
+  Rules the code must enforce: available credit is the credit limit minus unpaid
+  receivables (RN-01); only Active customers can order (RN-02); an order above
+  available credit is never sent (RN-03); one portal order creates at most one
+  ERP order (RN-07); the ERP key stays on the server and browsers or apps never
+  call the ERP (RN-14); the ERP uses cents and the UI shows reais (RN-13);
+  nothing read by the AI is saved or sent without human confirmation (RN-10,
+  RN-19). The PRD (US-001..US-028, RN-01..RN-20) is the source of requirements.
+  Task IDs from DocuData follow the pattern S<sprint>-<nn>.
+  This API is the only component that talks to the ERP
+  (https://pta-erp-api.onrender.com/docs), the database, and the AI model. It is
+  deployed on Vercel as serverless functions with Supabase Postgres, so scheduled
+  work is triggered by an external scheduler calling an API route.
 
 rules:
   proposal:
