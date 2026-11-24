@@ -18,12 +18,13 @@
 - [ ] 3.2 Add the role enum and the `users` and `sessions` tables. Generate the Prisma client and implement persistence and session policy through injected dependencies.
 - [ ] 3.3 Wire the auth schemas, routes, and server-side role guard. Generate OpenAPI from the executable contract.
 - [ ] 3.4 Run the corresponding narrow tests and record the passing results for each slice.
-- [ ] 3.5 Add the shared password helper after its Red tests.
+- [x] 3.5 Add the shared password helper after its Red tests. The focused Vitest run on Node.js 22 passed all three password tests.
 
 ## 4. Refactor
 
 - [ ] 4.1 Review the auth boundaries, error mapping, and session state transitions. Apply any behavior-preserving changes and rerun the affected tests.
 - [x] 4.2 Review the session idle timeout configuration against the existing environment schema conventions. On Node.js 22, the focused Vitest runs passed all 10 environment tests and all 4 Express app tests.
+- [x] 4.3 Replace the password tests' temporary module loader with a direct import. The focused Vitest run on Node.js 22 passed all three password tests.
 
 ## 5. Consolidation
 
