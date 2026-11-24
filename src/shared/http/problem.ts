@@ -1,6 +1,21 @@
 import type { ErrorRequestHandler, RequestHandler } from "express";
 import { ZodError } from "zod";
 
+import { z } from "./openapi-zod.js";
+
+export const problemSchema = z.looseObject({
+  type: z.string(),
+  title: z.string(),
+  status: z.number().int(),
+  detail: z.string(),
+  instance: z.string(),
+  requestId: z.string().optional(),
+});
+
+export const validationProblemSchema = problemSchema.extend({
+  errors: z.array(z.object({ path: z.string(), message: z.string() })),
+});
+
 export class HttpProblem extends Error {
   constructor(
     public readonly status: number,
@@ -34,18 +49,20 @@ export const problemHandler: ErrorRequestHandler = (
     response
       .status(400)
       .type("application/problem+json")
-      .json({
-        type: "https://node-boilerplate.dev/problems/validation-error",
-        title: "Validation Error",
-        status: 400,
-        detail: "The request did not satisfy the expected contract.",
-        instance: request.originalUrl,
-        requestId: request.id,
-        errors: error.issues.map((issue) => ({
-          path: issue.path.join("."),
-          message: issue.message,
-        })),
-      });
+      .json(
+        validationProblemSchema.parse({
+          type: "https://node-boilerplate.dev/problems/validation-error",
+          title: "Validation Error",
+          status: 400,
+          detail: "The request did not satisfy the expected contract.",
+          instance: request.originalUrl,
+          requestId: request.id,
+          errors: error.issues.map((issue) => ({
+            path: issue.path.join("."),
+            message: issue.message,
+          })),
+        }),
+      );
     return;
   }
 
@@ -65,13 +82,15 @@ export const problemHandler: ErrorRequestHandler = (
   response
     .status(problem.status)
     .type("application/problem+json")
-    .json({
-      type: problem.type,
-      title: problem.title,
-      status: problem.status,
-      detail: problem.message,
-      instance: request.originalUrl,
-      requestId: request.id,
-      ...problem.extensions,
-    });
+    .json(
+      problemSchema.parse({
+        type: problem.type,
+        title: problem.title,
+        status: problem.status,
+        detail: problem.message,
+        instance: request.originalUrl,
+        requestId: request.id,
+        ...problem.extensions,
+      }),
+    );
 };

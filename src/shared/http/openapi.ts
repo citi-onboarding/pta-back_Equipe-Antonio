@@ -8,8 +8,10 @@ import { PROJECT_DISPLAY_NAME } from "../project.js";
 
 export const openApiRegistry = new OpenAPIRegistry();
 
-export function createOpenApiDocument(): OpenAPIObject {
-  return new OpenApiGeneratorV31(openApiRegistry.definitions).generateDocument({
+export function createOpenApiDocument(
+  registry = openApiRegistry,
+): OpenAPIObject {
+  return new OpenApiGeneratorV31(registry.definitions).generateDocument({
     openapi: "3.1.0",
     info: {
       title: `${PROJECT_DISPLAY_NAME} API`,

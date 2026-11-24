@@ -14,9 +14,9 @@ import { createAuthRouter } from "../modules/auth/auth.router.js";
 import { createAuthService } from "../modules/auth/auth.service.js";
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
-import { createOpenApiDocument } from "../shared/http/openapi.js";
 import { notFoundHandler, problemHandler } from "../shared/http/problem.js";
 import { createLogger } from "../shared/logging/logger.js";
+import { createApiContract } from "./create-api-contract.js";
 
 interface CreateAppOptions {
   database: Database;
@@ -29,7 +29,7 @@ export function createApp({
 }: CreateAppOptions): Express {
   const app = express();
   const logger = createLogger(environment);
-  const openApiDocument = createOpenApiDocument();
+  const openApiDocument = createApiContract();
 
   app.disable("x-powered-by");
   app.use(helmet());

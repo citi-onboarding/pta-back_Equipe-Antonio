@@ -14,6 +14,7 @@
 - [x] 2.6 Run the login credential and session creation tests against disposable PostgreSQL. The two new tests received HTTP 404 in place of HTTP 200 and 401. All three migration assertions passed.
 - [x] 2.7 Exercise current-user lookup, idle renewal, bearer rejection, and logout against disposable PostgreSQL. The six new tests received HTTP 404 because the routes were absent. The five existing tests passed.
 - [x] 2.8 Exercise a manager-only route using a persisted session and the current database role. The focused test received HTTP 204 instead of HTTP 403 for a seller because the role guard was absent.
+- [x] 2.9 Check the served OpenAPI document for the authentication routes, response media types, and bearer security. The focused test failed because the document had no authentication paths or security scheme.
 
 ## 3. Green
 
@@ -27,6 +28,7 @@
 - [x] 3.8 Verify login credentials, persist token digests, and validate successful responses. The focused PostgreSQL integration run passed all five tests.
 - [x] 3.9 Implement current-user lookup, conditional session renewal, and revocation of the current session. The focused PostgreSQL integration run passed all 11 tests.
 - [x] 3.10 Add the shared role guard. A focused PostgreSQL integration test verified that sellers receive HTTP 403 and the current database role authorizes managers.
+- [x] 3.11 Register the authentication operations and generate OpenAPI from the runtime Zod schemas. All 13 focused tests passed and the generated document matched the runtime contract.
 
 ## 4. Refactor
 
@@ -38,6 +40,7 @@
 - [x] 4.6 Review the login router, service, and repository boundaries and verify that the response exposes only the token and public user fields. The focused PostgreSQL integration run passed all five tests.
 - [x] 4.7 Review bearer header parsing and the conditional writes for renewal and revocation. The focused PostgreSQL integration run passed all 11 tests.
 - [x] 4.8 Replace the role guard test's conditional loader with a direct import. The PostgreSQL integration run passed all 12 tests.
+- [x] 4.9 Review OpenAPI composition and runtime schema reuse. All 13 focused tests passed and the generated contract matched the application contract.
 
 ## 5. Consolidation
 

@@ -63,6 +63,53 @@ describe("createApp", () => {
     expect(contract.body.openapi).toBe("3.1.0");
   });
 
+  it("documents the authentication routes and bearer security", async () => {
+    const app = createApp({ database: createDatabaseDouble(), environment });
+    const contract = await request(app).get("/openapi.json").expect(200);
+    const json = "application/json";
+    const problem = "application/problem+json";
+    const jsonSchema = { content: { [json]: { schema: expect.any(Object) } } };
+    const problemSchema = {
+      content: { [problem]: { schema: expect.any(Object) } },
+    };
+
+    expect(contract.body).toMatchObject({
+      components: {
+        securitySchemes: { bearerAuth: { type: "http", scheme: "bearer" } },
+      },
+      paths: {
+        "/api/v1/auth/login": {
+          post: {
+            requestBody: { required: true, ...jsonSchema },
+            responses: {
+              200: jsonSchema,
+              400: problemSchema,
+              401: problemSchema,
+            },
+          },
+        },
+        "/api/v1/auth/me": {
+          get: {
+            security: [{ bearerAuth: [] }],
+            responses: { 200: jsonSchema, 401: problemSchema },
+          },
+        },
+        "/api/v1/auth/logout": {
+          post: {
+            security: [{ bearerAuth: [] }],
+            responses: {
+              204: { description: expect.any(String) },
+              401: problemSchema,
+            },
+          },
+        },
+      },
+    });
+    expect(
+      contract.body.paths["/api/v1/auth/logout"].post.responses["204"],
+    ).not.toHaveProperty("content");
+  });
+
   it("returns 503 when the database is unavailable", async () => {
     const database = createDatabaseDouble();
     vi.mocked(database.$queryRaw).mockRejectedValueOnce(
