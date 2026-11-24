@@ -9,7 +9,7 @@ import {
   Wait,
   type StartedTestContainer,
 } from "testcontainers";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createApp } from "../../app/create-app.js";
 import { parseEnvironment } from "../../shared/config/env.js";
@@ -237,6 +237,64 @@ describe("authentication migration", () => {
         where: { id: session.id },
       });
       expect(stored.expiresAt).toEqual(expiresAt);
+    });
+
+    it("accepts a renewed session after its original deadline", async () => {
+      const originalDeadline = Date.now() + 60_000;
+      const session = await createSession(new Date(originalDeadline));
+      let time = originalDeadline - 1;
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => time);
+      try {
+        const controlledApp = createApp({
+          database: client,
+          environment: parseEnvironment({
+            NODE_ENV: "test",
+            DATABASE_URL: databaseUrl,
+            LOG_LEVEL: "silent",
+          }),
+        });
+        const getCurrentUser = () =>
+          request(controlledApp)
+            .get("/api/v1/auth/me")
+            .set("Authorization", `Bearer ${session.token}`);
+
+        await getCurrentUser().expect(200);
+        time = originalDeadline + 1;
+        await getCurrentUser().expect(200, {
+          id: userId,
+          email,
+          role: "SELLER",
+        });
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    it("rejects a session exactly at its idle deadline", async () => {
+      const deadline = Date.now() + 60_000;
+      const session = await createSession(new Date(deadline));
+      const clock = vi.spyOn(Date, "now").mockReturnValue(deadline);
+      try {
+        const controlledApp = createApp({
+          database: client,
+          environment: parseEnvironment({
+            NODE_ENV: "test",
+            DATABASE_URL: databaseUrl,
+            LOG_LEVEL: "silent",
+          }),
+        });
+        await request(controlledApp)
+          .get("/api/v1/auth/me")
+          .set("Authorization", `Bearer ${session.token}`)
+          .expect(401);
+
+        const stored = await client.session.findUniqueOrThrow({
+          where: { id: session.id },
+        });
+        expect(stored.expiresAt.getTime()).toBe(deadline);
+      } finally {
+        clock.mockRestore();
+      }
     });
 
     it.each([

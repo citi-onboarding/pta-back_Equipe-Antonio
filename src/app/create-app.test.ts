@@ -1,8 +1,11 @@
+import { Writable } from "node:stream";
+
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
+import * as logging from "../shared/logging/logger.js";
 import { createApp } from "./create-app.js";
 
 const environment: Environment = {
@@ -23,6 +26,40 @@ function createDatabaseDouble() {
 }
 
 describe("createApp", () => {
+  it("logs only the request path when the URL contains a query string", async () => {
+    let output = "";
+    const destination = new Writable({
+      write(chunk, _encoding, callback) {
+        output += chunk.toString();
+        callback();
+      },
+    });
+    const logger = logging.createLogger({ LOG_LEVEL: "info" }, destination);
+    const loggerFactory = vi
+      .spyOn(logging, "createLogger")
+      .mockReturnValue(logger);
+    try {
+      const app = createApp({ database: createDatabaseDouble(), environment });
+      await request(app)
+        .get("/health/live?email=log-test%40example.com&token=query-secret")
+        .expect(200);
+
+      const entries: unknown[] = output
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      expect(entries).toContainEqual(
+        expect.objectContaining({
+          req: expect.objectContaining({ url: "/health/live" }),
+        }),
+      );
+      expect(output).not.toContain("query-secret");
+      expect(output).not.toContain("log-test");
+    } finally {
+      loggerFactory.mockRestore();
+    }
+  });
+
   it.each([
     {
       name: "invalid email",

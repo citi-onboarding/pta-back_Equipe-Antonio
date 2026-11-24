@@ -18,7 +18,7 @@ S1-01 establishes server-side sign-in and authorization for the DistriLux portal
 
 ### Modified Capabilities
 
-None.
+- `backend-foundation`: Keep URL query strings out of structured request logs.
 
 ## Impact
 

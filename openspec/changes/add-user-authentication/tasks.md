@@ -15,6 +15,7 @@
 - [x] 2.7 Exercise current-user lookup, idle renewal, bearer rejection, and logout against disposable PostgreSQL. The six new tests received HTTP 404 because the routes were absent. The five existing tests passed.
 - [x] 2.8 Exercise a manager-only route using a persisted session and the current database role. The focused test received HTTP 204 instead of HTTP 403 for a seller because the role guard was absent.
 - [x] 2.9 Check the served OpenAPI document for the authentication routes, response media types, and bearer security. The focused test failed because the document had no authentication paths or security scheme.
+- [x] 2.10 Verify that request logs omit query strings and directly test both session expiry boundaries. The log test reproduced the raw query string. Both focused PostgreSQL boundary tests passed against the existing session behavior.
 
 ## 3. Green
 
@@ -29,6 +30,7 @@
 - [x] 3.9 Implement current-user lookup, conditional session renewal, and revocation of the current session. The focused PostgreSQL integration run passed all 11 tests.
 - [x] 3.10 Add the shared role guard. A focused PostgreSQL integration test verified that sellers receive HTTP 403 and the current database role authorizes managers.
 - [x] 3.11 Register the authentication operations and generate OpenAPI from the runtime Zod schemas. All 13 focused tests passed and the generated document matched the runtime contract.
+- [ ] 3.12 Serialize only the request path in logs after reproducing the regression.
 
 ## 4. Refactor
 
