@@ -26,6 +26,7 @@
 - [x] 3.7 Validate malformed login requests through the Express router. The focused Vitest run on Node.js 22 passed all seven app tests.
 - [x] 3.8 Verify login credentials, persist token digests, and validate successful responses. The focused PostgreSQL integration run passed all five tests.
 - [x] 3.9 Implement current-user lookup, conditional session renewal, and revocation of the current session. The focused PostgreSQL integration run passed all 11 tests.
+- [x] 3.10 Add the shared role guard. A focused PostgreSQL integration test verified that sellers receive HTTP 403 and the current database role authorizes managers.
 
 ## 4. Refactor
 
