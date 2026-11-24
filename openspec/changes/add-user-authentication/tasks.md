@@ -1,0 +1,30 @@
+## 1. SDD
+
+- [x] 1.1 Define the user authentication capability, HTTP contract, and session design for S1-01.
+- [x] 1.2 Record the response format approved for alignment with Kaio and Alam.
+- [ ] 1.3 Record the outcome of the alignment with Kaio and Alam before publishing the client contract.
+
+## 2. Red
+
+- [ ] 2.1 Write environment tests for the eight-hour default, a valid override, and invalid values of `SESSION_TTL_HOURS`.
+- [ ] 2.2 Write unit tests for salted password hashing and verification, session creation and renewal, expiry at the deadline, and sign-out.
+- [ ] 2.3 Write HTTP tests for login validation, equivalent invalid-credential responses, current-user and logout responses, bearer authentication, and allowed and denied roles.
+- [ ] 2.4 Write PostgreSQL integration tests for the additive migration, unique identities, digest-only session storage, current role lookup, and concurrent renewal and revocation.
+- [ ] 2.5 Run the narrowest test for each slice and record the expected failure before implementing it.
+
+## 3. Green
+
+- [ ] 3.1 Validate `SESSION_TTL_HOURS` and add the shared password helper.
+- [ ] 3.2 Add the role enum and the `users` and `sessions` tables. Generate the Prisma client and implement persistence and session policy through injected dependencies.
+- [ ] 3.3 Wire the auth schemas, routes, and server-side role guard. Generate OpenAPI from the executable contract.
+- [ ] 3.4 Run the corresponding narrow tests and record the passing results for each slice.
+
+## 4. Refactor
+
+- [ ] 4.1 Review the auth boundaries, error mapping, and session state transitions. Apply any behavior-preserving changes and rerun the affected tests.
+
+## 5. Consolidation
+
+- [ ] 5.1 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, `pnpm build`, `pnpm test:integration`, `pnpm test:container`, and strict OpenSpec validation.
+- [ ] 5.2 Write `docs/adr/0001-session-strategy.md` and update the ADR index. Record verification in the change summary.
+- [ ] 5.3 Prepare the PR for `develop` and obtain Kaio's review.
