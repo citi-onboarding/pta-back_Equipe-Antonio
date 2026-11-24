@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 import { Pool } from "pg";
 import request from "supertest";
@@ -110,7 +110,7 @@ describe("authentication migration", () => {
     });
   });
 
-  describe("login against the migrated database", () => {
+  describe("authentication against the migrated database", () => {
     const email = "seller@example.com";
     const password = "integration test password";
     let client: ReturnType<typeof createDatabase>;
@@ -141,6 +141,18 @@ describe("authentication migration", () => {
       await client?.$disconnect();
     });
 
+    async function createSession(expiresAt: Date) {
+      const token = randomBytes(32).toString("base64url");
+      const session = await client.session.create({
+        data: {
+          userId,
+          expiresAt,
+          tokenDigest: createHash("sha256").update(token).digest("hex"),
+        },
+      });
+      return { token, id: session.id };
+    }
+
     it("returns a bearer token and stores only its digest for valid credentials", async () => {
       const response = await request(app)
         .post("/api/v1/auth/login")
@@ -151,10 +163,13 @@ describe("authentication migration", () => {
         token: expect.stringMatching(/\S/),
         user: { id: userId, email, role: "SELLER" },
       });
-      const [session] = await client.session.findMany({ where: { userId } });
-      expect(session?.tokenDigest).toBe(
-        createHash("sha256").update(String(response.body.token)).digest("hex"),
-      );
+      const tokenDigest = createHash("sha256")
+        .update(String(response.body.token))
+        .digest("hex");
+      const session = await client.session.findUnique({
+        where: { tokenDigest },
+      });
+      expect(session?.userId).toBe(userId);
     });
 
     it("returns the same authentication failure without creating sessions", async () => {
@@ -183,6 +198,76 @@ describe("authentication migration", () => {
         requestId: null,
       });
       expect(await client.session.count()).toBe(count);
+    });
+
+    it("returns the current user and refreshes the idle deadline", async () => {
+      const session = await createSession(new Date(Date.now() + 60_000));
+      const eightHours = 8 * 60 * 60 * 1000;
+      const earliestExpiry = Date.now() + eightHours;
+
+      await request(app)
+        .get("/api/v1/auth/me")
+        .set("Authorization", `Bearer ${session.token}`)
+        .expect(200, { id: userId, email, role: "SELLER" });
+
+      const latestExpiry = Date.now() + eightHours;
+      const refreshed = await client.session.findUniqueOrThrow({
+        where: { id: session.id },
+      });
+      expect(refreshed.expiresAt.getTime()).toBeGreaterThanOrEqual(
+        earliestExpiry,
+      );
+      expect(refreshed.expiresAt.getTime()).toBeLessThanOrEqual(latestExpiry);
+    });
+
+    it("rejects an expired session without refreshing it", async () => {
+      const expiresAt = new Date(Date.now() - 60_000);
+      const session = await createSession(expiresAt);
+
+      await request(app)
+        .get("/api/v1/auth/me")
+        .set("Authorization", `Bearer ${session.token}`)
+        .expect(401)
+        .expect("Content-Type", /application\/problem\+json/);
+
+      const stored = await client.session.findUniqueOrThrow({
+        where: { id: session.id },
+      });
+      expect(stored.expiresAt).toEqual(expiresAt);
+    });
+
+    it.each([
+      ["missing", {}],
+      ["malformed", { Authorization: "Bearer invalid token" }],
+      [
+        "unknown",
+        { Authorization: `Bearer ${randomBytes(32).toString("base64url")}` },
+      ],
+    ] as const)("rejects a %s bearer token", async (_label, headers) => {
+      await request(app)
+        .get("/api/v1/auth/me")
+        .set({ ...headers })
+        .expect(401)
+        .expect("Content-Type", /application\/problem\+json/);
+    });
+
+    it("revokes only the session used to sign out", async () => {
+      const expiresAt = new Date(Date.now() + 60_000);
+      const current = await createSession(expiresAt);
+      const other = await createSession(expiresAt);
+
+      await request(app)
+        .post("/api/v1/auth/logout")
+        .set("Authorization", `Bearer ${current.token}`)
+        .expect(204, "");
+      await request(app)
+        .get("/api/v1/auth/me")
+        .set("Authorization", `Bearer ${current.token}`)
+        .expect(401);
+      await request(app)
+        .get("/api/v1/auth/me")
+        .set("Authorization", `Bearer ${other.token}`)
+        .expect(200, { id: userId, email, role: "SELLER" });
     });
   });
 });
