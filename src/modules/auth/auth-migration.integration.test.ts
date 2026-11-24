@@ -1,9 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
 
 import express from "express";
-import type { RequestHandler } from "express";
 import { Pool } from "pg";
 import request from "supertest";
 import {
@@ -17,6 +15,7 @@ import { createApp } from "../../app/create-app.js";
 import { parseEnvironment } from "../../shared/config/env.js";
 import { createDatabase } from "../../shared/database/create-database.js";
 import { problemHandler } from "../../shared/http/problem.js";
+import { requireRole } from "../../shared/http/require-role.js";
 import { hashPassword } from "../../shared/security/password.js";
 
 describe("authentication migration", () => {
@@ -276,14 +275,6 @@ describe("authentication migration", () => {
 
     it("enforces the current role on a manager-only operation", async () => {
       const protectedApp = express();
-      const guardPath = "../../shared/http/require-role.ts";
-      const guards: RequestHandler[] = [];
-      if (existsSync(new URL(guardPath, import.meta.url))) {
-        const { requireRole } = (await import(guardPath)) as {
-          requireRole(role: "MANAGER"): RequestHandler;
-        };
-        guards.push(requireRole("MANAGER"));
-      }
 
       let executions = 0;
       protectedApp.get(
@@ -301,7 +292,7 @@ describe("authentication migration", () => {
           response.locals.authenticatedUser = session?.user;
           next();
         },
-        ...guards,
+        requireRole("MANAGER"),
         (_incoming, response) => {
           executions++;
           response.status(204).end();

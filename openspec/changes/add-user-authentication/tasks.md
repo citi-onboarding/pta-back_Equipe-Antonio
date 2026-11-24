@@ -37,6 +37,7 @@
 - [x] 4.5 Review the login request schema, router, and Express composition. The focused Vitest run on Node.js 22 passed all seven app tests.
 - [x] 4.6 Review the login router, service, and repository boundaries and verify that the response exposes only the token and public user fields. The focused PostgreSQL integration run passed all five tests.
 - [x] 4.7 Review bearer header parsing and the conditional writes for renewal and revocation. The focused PostgreSQL integration run passed all 11 tests.
+- [x] 4.8 Replace the role guard test's conditional loader with a direct import. The PostgreSQL integration run passed all 12 tests.
 
 ## 5. Consolidation
 
