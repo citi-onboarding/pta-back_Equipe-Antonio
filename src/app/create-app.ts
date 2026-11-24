@@ -9,6 +9,7 @@ import helmet from "helmet";
 import { pinoHttp } from "pino-http";
 import swaggerUi from "swagger-ui-express";
 
+import { createAuthRouter } from "../modules/auth/auth.router.js";
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
 import { createOpenApiDocument } from "../shared/http/openapi.js";
@@ -87,6 +88,7 @@ export function createApp({
   );
   app.use("/docs", swaggerUi.serve, swaggerUi.setup(openApiDocument));
 
+  app.use("/api/v1/auth", createAuthRouter());
   app.use(notFoundHandler);
   app.use(problemHandler);
 
