@@ -13,6 +13,7 @@
 - [ ] 2.5 Run the narrowest test for each slice and record the expected failure before implementing it.
 - [x] 2.6 Run the login credential and session creation tests against disposable PostgreSQL. The two new tests received HTTP 404 in place of HTTP 200 and 401. All three migration assertions passed.
 - [x] 2.7 Exercise current-user lookup, idle renewal, bearer rejection, and logout against disposable PostgreSQL. The six new tests received HTTP 404 because the routes were absent. The five existing tests passed.
+- [x] 2.8 Exercise a manager-only route using a persisted session and the current database role. The focused test received HTTP 204 instead of HTTP 403 for a seller because the role guard was absent.
 
 ## 3. Green
 

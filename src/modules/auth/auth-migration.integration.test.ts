@@ -1,6 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 
+import express from "express";
+import type { RequestHandler } from "express";
 import { Pool } from "pg";
 import request from "supertest";
 import {
@@ -13,6 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../../app/create-app.js";
 import { parseEnvironment } from "../../shared/config/env.js";
 import { createDatabase } from "../../shared/database/create-database.js";
+import { problemHandler } from "../../shared/http/problem.js";
 import { hashPassword } from "../../shared/security/password.js";
 
 describe("authentication migration", () => {
@@ -268,6 +272,67 @@ describe("authentication migration", () => {
         .get("/api/v1/auth/me")
         .set("Authorization", `Bearer ${other.token}`)
         .expect(200, { id: userId, email, role: "SELLER" });
+    });
+
+    it("enforces the current role on a manager-only operation", async () => {
+      const protectedApp = express();
+      const guardPath = "../../shared/http/require-role.ts";
+      const guards: RequestHandler[] = [];
+      if (existsSync(new URL(guardPath, import.meta.url))) {
+        const { requireRole } = (await import(guardPath)) as {
+          requireRole(role: "MANAGER"): RequestHandler;
+        };
+        guards.push(requireRole("MANAGER"));
+      }
+
+      let executions = 0;
+      protectedApp.get(
+        "/manager-only",
+        async (incoming, response, next) => {
+          const token =
+            incoming.get("Authorization")?.slice("Bearer ".length) ?? "";
+          const session = await client.session.findUnique({
+            where: {
+              tokenDigest: createHash("sha256").update(token).digest("hex"),
+              expiresAt: { gt: new Date() },
+            },
+            select: { user: { select: { id: true, email: true, role: true } } },
+          });
+          response.locals.authenticatedUser = session?.user;
+          next();
+        },
+        ...guards,
+        (_incoming, response) => {
+          executions++;
+          response.status(204).end();
+        },
+      );
+      protectedApp.use(problemHandler);
+
+      const session = await createSession(new Date(Date.now() + 60_000));
+      const managerRequest = () =>
+        request(protectedApp)
+          .get("/manager-only")
+          .set("Authorization", `Bearer ${session.token}`);
+
+      await managerRequest()
+        .expect(403)
+        .expect("Content-Type", /application\/problem\+json/);
+      expect(executions).toBe(0);
+
+      await client.user.update({
+        where: { id: userId },
+        data: { role: "MANAGER" },
+      });
+      try {
+        await managerRequest().expect(204);
+        expect(executions).toBe(1);
+      } finally {
+        await client.user.update({
+          where: { id: userId },
+          data: { role: "SELLER" },
+        });
+      }
     });
   });
 });
