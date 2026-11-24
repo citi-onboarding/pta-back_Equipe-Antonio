@@ -19,6 +19,28 @@ describe("parseEnvironment", () => {
     ]);
   });
 
+  it("defaults the session idle timeout to eight hours", () => {
+    expect(parseEnvironment(validEnvironment)).toHaveProperty(
+      "SESSION_TTL_HOURS",
+      8,
+    );
+  });
+
+  it("parses a positive integer session idle timeout", () => {
+    expect(
+      parseEnvironment({ ...validEnvironment, SESSION_TTL_HOURS: "12" }),
+    ).toHaveProperty("SESSION_TTL_HOURS", 12);
+  });
+
+  it.each(["0", "-1", "1.5", "", "invalid"])(
+    "rejects an invalid session idle timeout of %j",
+    (value) => {
+      expect(() =>
+        parseEnvironment({ ...validEnvironment, SESSION_TTL_HOURS: value }),
+      ).toThrow(/SESSION_TTL_HOURS/);
+    },
+  );
+
   it("rejects invalid database URLs", () => {
     expect(() =>
       parseEnvironment({

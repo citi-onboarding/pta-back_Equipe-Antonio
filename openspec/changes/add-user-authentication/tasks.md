@@ -6,7 +6,7 @@
 
 ## 2. Red
 
-- [ ] 2.1 Write environment tests for the eight-hour default, a valid override, and invalid values of `SESSION_TTL_HOURS`.
+- [x] 2.1 Write environment tests for the eight-hour default, a valid override, and invalid values of `SESSION_TTL_HOURS`. The focused Vitest run on Node.js 22 reported 7 expected failures and 3 passes because the environment parser ignored the setting.
 - [ ] 2.2 Write unit tests for salted password hashing and verification, session creation and renewal, expiry at the deadline, and sign-out.
 - [ ] 2.3 Write HTTP tests for login validation, equivalent invalid-credential responses, current-user and logout responses, bearer authentication, and allowed and denied roles.
 - [ ] 2.4 Write PostgreSQL integration tests for the additive migration, unique identities, digest-only session storage, current role lookup, and concurrent renewal and revocation.
