@@ -11,6 +11,7 @@
 - [ ] 2.3 Write HTTP tests for login validation, equivalent invalid-credential responses, current-user and logout responses, bearer authentication, and allowed and denied roles. The login validation run reported three expected failures (expected HTTP 400, received HTTP 404) and four passing existing tests.
 - [ ] 2.4 Write PostgreSQL integration tests for the additive migration, unique identities, digest-only session storage, current role lookup, and concurrent renewal and revocation. The focused migration run on Node.js 22 and PostgreSQL 17 reached all three assertions and failed because the role enum, email index, and session foreign key were absent.
 - [ ] 2.5 Run the narrowest test for each slice and record the expected failure before implementing it.
+- [x] 2.6 Run the login credential and session creation tests against disposable PostgreSQL. The two new tests received HTTP 404 in place of HTTP 200 and 401. All three migration assertions passed.
 
 ## 3. Green
 
@@ -28,6 +29,7 @@
 - [x] 4.2 Review the session idle timeout configuration against the existing environment schema conventions. On Node.js 22, the focused Vitest runs passed all 10 environment tests and all 4 Express app tests.
 - [x] 4.3 Replace the password tests' temporary module loader with a direct import. The focused Vitest run on Node.js 22 passed all three password tests.
 - [x] 4.4 Compare the migration with SQL derived from the Prisma schema and review the database check for lowercase email addresses. The focused PostgreSQL 17 integration run passed all three assertions.
+- [x] 4.5 Review the login request schema, router, and Express composition. The focused Vitest run on Node.js 22 passed all seven app tests.
 
 ## 5. Consolidation
 

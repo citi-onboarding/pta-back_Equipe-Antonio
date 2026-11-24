@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 
 import { Pool } from "pg";
+import request from "supertest";
 import {
   GenericContainer,
   Wait,
@@ -8,9 +10,15 @@ import {
 } from "testcontainers";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { createApp } from "../../app/create-app.js";
+import { parseEnvironment } from "../../shared/config/env.js";
+import { createDatabase } from "../../shared/database/create-database.js";
+import { hashPassword } from "../../shared/security/password.js";
+
 describe("authentication migration", () => {
   let container: StartedTestContainer | undefined;
   let database: Pool;
+  let databaseUrl: string;
 
   beforeAll(async () => {
     container = await new GenericContainer("postgres:17-alpine")
@@ -36,7 +44,8 @@ describe("authentication migration", () => {
       ["node_modules/prisma/build/index.js", "migrate", "deploy"],
       { env: { ...process.env, DATABASE_URL: connectionString.href } },
     );
-    database = new Pool({ connectionString: connectionString.href });
+    databaseUrl = connectionString.href;
+    database = new Pool({ connectionString: databaseUrl });
   });
 
   afterAll(async () => {
@@ -98,6 +107,82 @@ describe("authentication migration", () => {
       definition: expect.stringMatching(
         /^FOREIGN KEY \(user_id\) REFERENCES (?:public\.)?users\(id\)/,
       ),
+    });
+  });
+
+  describe("login against the migrated database", () => {
+    const email = "seller@example.com";
+    const password = "integration test password";
+    let client: ReturnType<typeof createDatabase>;
+    let app: ReturnType<typeof createApp>;
+    let userId: string;
+
+    beforeAll(async () => {
+      client = createDatabase(databaseUrl);
+      const user = await client.user.create({
+        data: {
+          email,
+          passwordHash: await hashPassword(password),
+          role: "SELLER",
+        },
+      });
+      userId = user.id;
+      app = createApp({
+        database: client,
+        environment: parseEnvironment({
+          NODE_ENV: "test",
+          DATABASE_URL: databaseUrl,
+          LOG_LEVEL: "silent",
+        }),
+      });
+    });
+
+    afterAll(async () => {
+      await client?.$disconnect();
+    });
+
+    it("returns a bearer token and stores only its digest for valid credentials", async () => {
+      const response = await request(app)
+        .post("/api/v1/auth/login")
+        .send({ email: email.toUpperCase(), password })
+        .expect(200);
+
+      expect(response.body).toEqual({
+        token: expect.stringMatching(/\S/),
+        user: { id: userId, email, role: "SELLER" },
+      });
+      const [session] = await client.session.findMany({ where: { userId } });
+      expect(session?.tokenDigest).toBe(
+        createHash("sha256").update(String(response.body.token)).digest("hex"),
+      );
+    });
+
+    it("returns the same authentication failure without creating sessions", async () => {
+      const count = await client.session.count();
+      const wrongPassword = await request(app)
+        .post("/api/v1/auth/login")
+        .send({ email, password: "incorrect password" });
+      const unknownEmail = await request(app)
+        .post("/api/v1/auth/login")
+        .send({ email: "unknown@example.com", password });
+
+      for (const response of [wrongPassword, unknownEmail]) {
+        expect(response.status).toBe(401);
+        expect(response.headers["content-type"]).toMatch(
+          /application\/problem\+json/,
+        );
+        expect(response.body).toMatchObject({
+          status: 401,
+          detail: "E-mail ou senha incorretos",
+          type: expect.any(String),
+          title: expect.any(String),
+        });
+      }
+      expect({ ...wrongPassword.body, requestId: null }).toEqual({
+        ...unknownEmail.body,
+        requestId: null,
+      });
+      expect(await client.session.count()).toBe(count);
     });
   });
 });
