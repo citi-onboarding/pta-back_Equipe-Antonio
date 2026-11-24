@@ -11,6 +11,7 @@ const environment: Environment = {
   SERVER_PORT: 3001,
   LOG_LEVEL: "silent",
   CORS_ORIGINS: "http://localhost:5173",
+  SESSION_TTL_HOURS: 8,
   DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/test",
   corsOrigins: ["http://localhost:5173"],
 };

@@ -14,10 +14,11 @@
 
 ## 3. Green
 
-- [ ] 3.1 Validate `SESSION_TTL_HOURS` and add the shared password helper.
+- [x] 3.1 Validate `SESSION_TTL_HOURS`. The focused Vitest run on Node.js 22 passed all 10 environment tests.
 - [ ] 3.2 Add the role enum and the `users` and `sessions` tables. Generate the Prisma client and implement persistence and session policy through injected dependencies.
 - [ ] 3.3 Wire the auth schemas, routes, and server-side role guard. Generate OpenAPI from the executable contract.
 - [ ] 3.4 Run the corresponding narrow tests and record the passing results for each slice.
+- [ ] 3.5 Add the shared password helper after its Red tests.
 
 ## 4. Refactor
 
