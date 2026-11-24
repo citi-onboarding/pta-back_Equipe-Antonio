@@ -23,6 +23,38 @@ function createDatabaseDouble() {
 }
 
 describe("createApp", () => {
+  it.each([
+    {
+      name: "invalid email",
+      body: { email: "invalid", password: "sample" },
+      field: "email",
+    },
+    {
+      name: "missing password",
+      body: { email: "seller@example.com" },
+      field: "password",
+    },
+    {
+      name: "empty password",
+      body: { email: "seller@example.com", password: "" },
+      field: "password",
+    },
+  ])("rejects a login with $name", async ({ body, field }) => {
+    const app = createApp({ database: createDatabaseDouble(), environment });
+    const response = await request(app)
+      .post("/api/v1/auth/login")
+      .send(body)
+      .expect(400)
+      .expect("Content-Type", /application\/problem\+json/);
+
+    expect(response.body).toMatchObject({
+      status: 400,
+      errors: expect.arrayContaining([
+        expect.objectContaining({ path: field }),
+      ]),
+    });
+  });
+
   it("serves liveness, readiness, and OpenAPI", async () => {
     const app = createApp({ database: createDatabaseDouble(), environment });
     await request(app).get("/health/live").expect(200, { status: "ok" });
