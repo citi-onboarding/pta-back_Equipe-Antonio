@@ -273,6 +273,27 @@ describe("authentication migration", () => {
         .expect(200, { id: userId, email, role: "SELLER" });
     });
 
+    it("keeps logout effective when a session renewal runs concurrently", async () => {
+      const session = await createSession(new Date(Date.now() + 60_000));
+      const authorization = `Bearer ${session.token}`;
+      const [lookup] = await Promise.all([
+        request(app).get("/api/v1/auth/me").set("Authorization", authorization),
+        request(app)
+          .post("/api/v1/auth/logout")
+          .set("Authorization", authorization)
+          .expect(204),
+      ]);
+
+      expect([200, 401]).toContain(lookup.status);
+      expect(
+        await client.session.findUnique({ where: { id: session.id } }),
+      ).toBeNull();
+      await request(app)
+        .get("/api/v1/auth/me")
+        .set("Authorization", authorization)
+        .expect(401);
+    });
+
     it("enforces the current role on a manager-only operation", async () => {
       const protectedApp = express();
 

@@ -2,15 +2,15 @@
 
 - [x] 1.1 Define the user authentication capability, HTTP contract, and session design for S1-01.
 - [x] 1.2 Record the response format approved for alignment with Kaio and Alam.
-- [ ] 1.3 Record the outcome of the alignment with Kaio and Alam before publishing the client contract.
+- [x] 1.3 Record the outcome of the alignment with Kaio and Alam. The response format was confirmed without changes.
 
 ## 2. Red
 
 - [x] 2.1 Write environment tests for the eight-hour default, a valid override, and invalid values of `SESSION_TTL_HOURS`. The focused Vitest run on Node.js 22 reported 7 expected failures and 3 passes because the environment parser ignored the setting.
-- [ ] 2.2 Write unit tests for salted password hashing and verification, session creation and renewal, expiry at the deadline, and sign-out. The focused password test run on Node.js 22 reported three expected failures at the assertion that the password module exists.
-- [ ] 2.3 Write HTTP tests for login validation, equivalent invalid-credential responses, current-user and logout responses, bearer authentication, and allowed and denied roles. The login validation run reported three expected failures (expected HTTP 400, received HTTP 404) and four passing existing tests.
-- [ ] 2.4 Write PostgreSQL integration tests for the additive migration, unique identities, digest-only session storage, current role lookup, and concurrent renewal and revocation. The focused migration run on Node.js 22 and PostgreSQL 17 reached all three assertions and failed because the role enum, email index, and session foreign key were absent.
-- [ ] 2.5 Run the narrowest test for each slice and record the expected failure before implementing it.
+- [x] 2.2 Write unit tests for salted password hashing and verification, session creation and renewal, expiry at the deadline, and sign-out. The focused password test run on Node.js 22 reported three expected failures at the assertion that the password module exists.
+- [x] 2.3 Write HTTP tests for login validation, equivalent invalid-credential responses, current-user and logout responses, bearer authentication, and allowed and denied roles. The login validation run reported three expected failures (expected HTTP 400, received HTTP 404) and four passing existing tests.
+- [x] 2.4 Write PostgreSQL integration tests for the additive migration, unique identities, digest-only session storage, current role lookup, and concurrent renewal and revocation. The focused migration run on Node.js 22 and PostgreSQL 17 reached all three assertions and failed because the role enum, email index, and session foreign key were absent.
+- [x] 2.5 Run the narrowest test for each slice and record the expected failure before implementing it.
 - [x] 2.6 Run the login credential and session creation tests against disposable PostgreSQL. The two new tests received HTTP 404 in place of HTTP 200 and 401. All three migration assertions passed.
 - [x] 2.7 Exercise current-user lookup, idle renewal, bearer rejection, and logout against disposable PostgreSQL. The six new tests received HTTP 404 because the routes were absent. The five existing tests passed.
 - [x] 2.8 Exercise a manager-only route using a persisted session and the current database role. The focused test received HTTP 204 instead of HTTP 403 for a seller because the role guard was absent.
@@ -19,9 +19,9 @@
 ## 3. Green
 
 - [x] 3.1 Validate `SESSION_TTL_HOURS`. The focused Vitest run on Node.js 22 passed all 10 environment tests.
-- [ ] 3.2 Add the role enum and the `users` and `sessions` tables. Generate the Prisma client and implement persistence and session policy through injected dependencies.
-- [ ] 3.3 Wire the auth schemas, routes, and server-side role guard. Generate OpenAPI from the executable contract.
-- [ ] 3.4 Run the corresponding narrow tests and record the passing results for each slice.
+- [x] 3.2 Add the role enum and the `users` and `sessions` tables. Generate the Prisma client and implement persistence and session policy through injected dependencies.
+- [x] 3.3 Wire the auth schemas, routes, and server-side role guard. Generate OpenAPI from the executable contract.
+- [x] 3.4 Run the corresponding narrow tests and record the passing results for each slice.
 - [x] 3.5 Add the shared password helper after its Red tests. The focused Vitest run on Node.js 22 passed all three password tests.
 - [x] 3.6 Apply the additive authentication migration to a disposable PostgreSQL 17 database and generate the Prisma client. The focused integration run passed all three migration assertions.
 - [x] 3.7 Validate malformed login requests through the Express router. The focused Vitest run on Node.js 22 passed all seven app tests.
@@ -32,7 +32,7 @@
 
 ## 4. Refactor
 
-- [ ] 4.1 Review the auth boundaries, error mapping, and session state transitions. Apply any behavior-preserving changes and rerun the affected tests.
+- [x] 4.1 Review the auth boundaries, error mapping, and session state transitions. Apply any behavior-preserving changes and rerun the affected tests.
 - [x] 4.2 Review the session idle timeout configuration against the existing environment schema conventions. On Node.js 22, the focused Vitest runs passed all 10 environment tests and all 4 Express app tests.
 - [x] 4.3 Replace the password tests' temporary module loader with a direct import. The focused Vitest run on Node.js 22 passed all three password tests.
 - [x] 4.4 Compare the migration with SQL derived from the Prisma schema and review the database check for lowercase email addresses. The focused PostgreSQL 17 integration run passed all three assertions.
@@ -44,6 +44,6 @@
 
 ## 5. Consolidation
 
-- [ ] 5.1 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, `pnpm build`, `pnpm test:integration`, `pnpm test:container`, and strict OpenSpec validation.
-- [ ] 5.2 Write `docs/adr/0001-session-strategy.md` and update the ADR index. Record verification in the change summary.
-- [ ] 5.3 Prepare the PR for `develop` and obtain Kaio's review.
+- [x] 5.1 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, `pnpm build`, `pnpm test:integration`, `pnpm test:container`, and strict OpenSpec validation.
+- [x] 5.2 Write `docs/adr/0001-session-strategy.md` and update the ADR index. Record verification in the change summary.
+- [x] 5.3 Prepare the PR for `develop` and obtain Kaio's review.

@@ -1,7 +1,7 @@
 import type { Database } from "../../shared/database/create-database.js";
 import type { Role } from "../../shared/database/generated/enums.js";
 
-interface SessionUser {
+export interface SessionUser {
   id: string;
   email: string;
   role: Role;

@@ -5,6 +5,10 @@ import { hashPassword, verifyPassword } from "./password.js";
 const password = "test password with spaces";
 
 describe("password hashing", () => {
+  it("rejects an invalid stored hash", async () => {
+    await expect(verifyPassword(password, "invalid")).resolves.toBe(false);
+  });
+
   it("produces distinct hashes for the same password", async () => {
     const firstHash = await hashPassword(password);
     const secondHash = await hashPassword(password);

@@ -22,7 +22,7 @@ None.
 
 ## Impact
 
-- **API** — Three new operations and a bearer security scheme in generated OpenAPI. The response format is ready for alignment with Kaio and Alam.
+- **API** — Three new operations and a bearer security scheme in generated OpenAPI. Kaio and Alam confirmed the response format without changes.
 - **Database** — Additive PostgreSQL migration for `users`, `sessions`, and the user role enum.
 - **Security** — The server checks credentials and route access. Sessions expire after idle time or sign-out.
 - **Observability** — Keep credentials, session tokens, and user data out of request logs.
