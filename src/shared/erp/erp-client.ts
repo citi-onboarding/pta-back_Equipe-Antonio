@@ -22,6 +22,16 @@ const customerPageSchema = z.object({
   totalPaginas: z.int(),
 });
 
+function retryDelayMs(response: Response): number | undefined {
+  if (response.status !== 503) return undefined;
+
+  const retryAfter = response.headers.get("Retry-After");
+  if (retryAfter === null || !/^\d+$/.test(retryAfter)) return undefined;
+
+  const seconds = Number(retryAfter);
+  return seconds < 5 * 60 ? seconds * 1000 : undefined;
+}
+
 export function createErpClient(options: {
   baseUrl: string;
   apiKey: string;
@@ -46,18 +56,11 @@ export function createErpClient(options: {
           redirect: "error",
         });
       let response = await requestPage();
-      if (response.status === 503) {
-        const retryAfter = response.headers.get("Retry-After");
-        if (retryAfter !== null && /^\d+$/.test(retryAfter)) {
-          const seconds = Number(retryAfter);
-          if (seconds < 5 * 60) {
-            await response.body?.cancel();
-            await new Promise<void>((resolve) =>
-              setTimeout(resolve, seconds * 1000),
-            );
-            response = await requestPage();
-          }
-        }
+      const delayMs = retryDelayMs(response);
+      if (delayMs !== undefined) {
+        await response.body?.cancel();
+        await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
+        response = await requestPage();
       }
       if (!response.ok) {
         throw new Error(
