@@ -44,3 +44,6 @@ Use `analysis/data/customer-mapping.csv` to trace each source row to its ERP
 code. Review name-only candidates before using them in sprint two. The report
 in `analysis/reports/customers-match.md` counts all three groups and identifies
 duplicate rows by their original Excel row numbers.
+
+The S1-12 task description estimated 135 customer rows. The workbook supplied
+for that diagnosis contained 130 populated customer rows, including duplicates.

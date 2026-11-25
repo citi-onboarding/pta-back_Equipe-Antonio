@@ -1,6 +1,6 @@
 # Customer matching diagnosis
 
-The workbook contains 130 populated customer rows against 135 expected in the task description. The ERP returned 120 customers. Each populated row appears once in the mapping, including duplicates.
+Spreadsheet rows: 130. ERP customers: 120.
 
 | Status      | Rows |
 | ----------- | ---: |
