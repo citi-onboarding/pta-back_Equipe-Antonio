@@ -140,3 +140,22 @@ Red: `TypeError: client.listProducts is not a function` (`1 failed | 14 skipped 
 Green: added `productSchema`, `productPageSchema` and `listProducts`. The method deliberately duplicates the customer flow with the `/v1/produtos` path, the product schema and "ERP product listing" messages. This duplication is the minimal step and is reserved for the next Refactor. The test checks one GET to `/v1/produtos` with `pagina`, `tamanho` and `atualizadoDesde`, the team key, and a validated page holding an inactive synthetic product priced in integer cents. The focused command reported `1 passed | 14 skipped (15)`. The full file reported `15 passed (15)`. `pnpm typecheck`, the scoped ESLint check and Prettier passed.
 
 Refactor after `59c5442`: extracted a private generic `listPage(path, resourceLabel, pageSchema, query)` inside `createErpClient`. It builds the URL, performs the single retry, maps failures to `ErpRequestError`, reads the body and validates it. It returns `z.output` of the given page schema, so each operation keeps its inferred type. `listCustomers` and `listProducts` are now one-line calls with their path, label and schema, and the messages still name the resource. The query shape became a `ListQuery` interface after ESLint flagged the first draft written as a `type` (`consistent-type-definitions`). `src/shared/erp/erp-client.ts` changed by +65/−109 lines, and the tests were untouched. `pnpm test src/shared/erp/erp-client.test.ts` reported `15 passed (15)`. `pnpm typecheck`, the scoped ESLint check, Prettier and `pnpm test:architecture` (`3 passed (3)`) passed.
+
+## Shared listing behavior: characterization per resource
+
+Two existing tests became parameterized by resource through a `listingResources` table (customer, `/v1/clientes`; product, `/v1/produtos`):
+
+- The 503 retry without `Retry-After` now also asserts the requested path.
+- The invalid-payload test runs for both resources. Each case lists the body fragments that must stay out of the message. The product case uses a synthetic product whose `ativo` is `"sim"` instead of a boolean.
+
+Command: `pnpm test src/shared/erp/erp-client.test.ts`
+
+Not a Red: the first run reported `18 passed (18)`. The shared `listPage` from `d9c6f9d` already gives products this behavior, so the tests characterize it.
+
+Mutation check: `listProducts` was temporarily rewritten to call the ERP directly, without `listPage`, its retry or its typed errors. Three product cases failed (`3 failed | 15 passed (18)`):
+
+- the retry case, with `expected [ 'request' ] to deeply equal [ 'request', 'wait', 'request' ]`;
+- the contract case, which raised a raw `ZodError`;
+- the non-JSON case, which raised a raw `SyntaxError`.
+
+The successful product page test still passed, which shows it alone could not detect the bypass. `git checkout -- src/shared/erp/erp-client.ts` restored the committed file, after which the full file reported `18 passed (18)`. `pnpm typecheck`, the scoped ESLint check and Prettier passed.

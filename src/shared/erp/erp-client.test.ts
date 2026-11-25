@@ -37,6 +37,25 @@ function captureRejection(promise: Promise<unknown>): Promise<unknown> {
   );
 }
 
+type TestClient = ReturnType<typeof createTestClient>;
+
+const firstPageQuery = { page: 1, pageSize: 20 };
+
+const listingResources = [
+  {
+    resource: "customer",
+    path: "/v1/clientes",
+    list: (client: TestClient): Promise<unknown> =>
+      client.listCustomers(firstPageQuery),
+  },
+  {
+    resource: "product",
+    path: "/v1/produtos",
+    list: (client: TestClient): Promise<unknown> =>
+      client.listProducts(firstPageQuery),
+  },
+];
+
 it("reads an incremental customer page using the team key", async () => {
   const updatedSince = "2026-11-05T09:00:00-03:00";
   const page = {
@@ -132,40 +151,42 @@ it.each([503, 429])(
   },
 );
 
-it("backs off and retries a customer page when 503 has no Retry-After", async () => {
-  const events: string[] = [];
-  const requests: Request[] = [];
-  const waits: number[] = [];
-  const transport: typeof fetch = (input, init) => {
-    events.push("request");
-    requests.push(new Request(input, init));
-    return Promise.resolve(
-      requests.length === 1
-        ? new Response(null, { status: 503 })
-        : Response.json(emptyPage),
-    );
-  };
-  const wait = recordingWait(events, waits);
-  const client = createTestClient(transport, wait);
+it.each(listingResources)(
+  "backs off and retries a $resource page when 503 has no Retry-After",
+  async ({ path, list }) => {
+    const events: string[] = [];
+    const requests: Request[] = [];
+    const waits: number[] = [];
+    const transport: typeof fetch = (input, init) => {
+      events.push("request");
+      requests.push(new Request(input, init));
+      return Promise.resolve(
+        requests.length === 1
+          ? new Response(null, { status: 503 })
+          : Response.json(emptyPage),
+      );
+    };
+    const wait = recordingWait(events, waits);
+    const client = createTestClient(transport, wait);
 
-  const outcome = await Promise.allSettled([
-    client.listCustomers({ page: 1, pageSize: 20 }),
-  ]);
+    const outcome = await Promise.allSettled([list(client)]);
 
-  expect(events).toEqual(["request", "wait", "request"]);
-  expect(waits).toHaveLength(1);
-  const [delayMs] = waits;
-  assert.isDefined(delayMs);
-  expect(Number.isFinite(delayMs)).toBe(true);
-  expect(delayMs).toBeGreaterThan(0);
-  const [first, retry] = requests;
-  assert.isDefined(first);
-  assert.isDefined(retry);
-  expect(retry.method).toBe(first.method);
-  expect(retry.url).toBe(first.url);
-  expect(retry.headers.get("X-Api-Key")).toBe("test-team-key");
-  expect(outcome).toEqual([{ status: "fulfilled", value: emptyPage }]);
-});
+    expect(events).toEqual(["request", "wait", "request"]);
+    expect(waits).toHaveLength(1);
+    const [delayMs] = waits;
+    assert.isDefined(delayMs);
+    expect(Number.isFinite(delayMs)).toBe(true);
+    expect(delayMs).toBeGreaterThan(0);
+    const [first, retry] = requests;
+    assert.isDefined(first);
+    assert.isDefined(retry);
+    expect(new URL(first.url).pathname).toBe(path);
+    expect(retry.method).toBe(first.method);
+    expect(retry.url).toBe(first.url);
+    expect(retry.headers.get("X-Api-Key")).toBe("test-team-key");
+    expect(outcome).toEqual([{ status: "fulfilled", value: emptyPage }]);
+  },
+);
 
 it("stops after one backoff retry when the ERP stays unavailable", async () => {
   const events: string[] = [];
@@ -360,49 +381,91 @@ const invalidCustomerPage = {
   totalPaginas: 1,
 };
 
+const invalidProductPage = {
+  dados: [
+    {
+      codigo: "P00099",
+      descricao: "Synthetic Private Product",
+      categoria: "Cabos",
+      unidade: "RL",
+      precoTabelaCentavos: 18990,
+      ativo: "sim",
+      atualizadoEm: "2026-11-05T10:00:00-03:00",
+    },
+  ],
+  pagina: 1,
+  tamanho: 20,
+  total: 1,
+  totalPaginas: 1,
+};
+
+const [customerListing, productListing] = listingResources;
+assert.isDefined(customerListing);
+assert.isDefined(productListing);
+const htmlBody = "<html>gateway page</html>";
+
 it.each([
   {
+    ...customerListing,
     scenario: "a page outside the contract",
     body: JSON.stringify(invalidCustomerPage),
     contentType: "application/json",
+    bodyFragments: ["Synthetic Private Customer", "11222333000181"],
   },
   {
+    ...customerListing,
     scenario: "a body that is not JSON",
-    body: "<html>gateway page</html>",
+    body: htmlBody,
     contentType: "text/html",
+    bodyFragments: ["<html"],
   },
-])("reports $scenario as an invalid payload", async ({ body, contentType }) => {
-  const events: string[] = [];
-  const transport: typeof fetch = () => {
-    events.push("request");
-    return Promise.resolve(
-      new Response(body, {
-        status: 200,
-        headers: { "Content-Type": contentType },
-      }),
-    );
-  };
-  const wait = recordingWait(events);
-  const client = createTestClient(transport, wait);
+  {
+    ...productListing,
+    scenario: "a page outside the contract",
+    body: JSON.stringify(invalidProductPage),
+    contentType: "application/json",
+    bodyFragments: ["Synthetic Private Product", "sim"],
+  },
+  {
+    ...productListing,
+    scenario: "a body that is not JSON",
+    body: htmlBody,
+    contentType: "text/html",
+    bodyFragments: ["<html"],
+  },
+])(
+  "reports $scenario from the $resource listing as an invalid payload",
+  async ({ body, contentType, list, bodyFragments }) => {
+    const events: string[] = [];
+    const transport: typeof fetch = () => {
+      events.push("request");
+      return Promise.resolve(
+        new Response(body, {
+          status: 200,
+          headers: { "Content-Type": contentType },
+        }),
+      );
+    };
+    const wait = recordingWait(events);
+    const client = createTestClient(transport, wait);
 
-  const error = await captureRejection(
-    client.listCustomers({ page: 1, pageSize: 20 }),
-  );
+    const error = await captureRejection(list(client));
 
-  expect(events).toEqual(["request"]);
-  expect(error).toBeInstanceOf(Error);
-  expect(error).toMatchObject({
-    name: "ErpRequestError",
-    kind: "invalid_payload",
-    status: 200,
-    retryAfterMs: undefined,
-  });
-  const { message } = error as Error;
-  expect(message).not.toContain("test-team-key");
-  expect(message).not.toContain("Synthetic Private Customer");
-  expect(message).not.toContain("11222333000181");
-  expect(message).not.toContain("<html");
-});
+    expect(events).toEqual(["request"]);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).toMatchObject({
+      name: "ErpRequestError",
+      kind: "invalid_payload",
+      status: 200,
+      retryAfterMs: undefined,
+    });
+    const { message } = error as Error;
+    expect(message).not.toContain("test-team-key");
+    for (const fragment of bodyFragments) {
+      expect(message).not.toContain(fragment);
+    }
+  },
+);
 
 it("reads an incremental product page using the team key", async () => {
   const updatedSince = "2026-11-05T09:00:00-03:00";
