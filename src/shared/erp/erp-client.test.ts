@@ -54,6 +54,12 @@ const listingResources = [
     list: (client: TestClient): Promise<unknown> =>
       client.listProducts(firstPageQuery),
   },
+  {
+    resource: "receivable",
+    path: "/v1/titulos",
+    list: (client: TestClient): Promise<unknown> =>
+      client.listReceivables(firstPageQuery),
+  },
 ];
 
 it("reads an incremental customer page using the team key", async () => {
@@ -399,9 +405,31 @@ const invalidProductPage = {
   totalPaginas: 1,
 };
 
-const [customerListing, productListing] = listingResources;
+const invalidReceivablePage = {
+  dados: [
+    {
+      numero: 900998,
+      cliente: "C0099",
+      pedidoErp: 41002,
+      parcela: "2/3",
+      valorCentavos: 654321,
+      emissao: "2026-10-05",
+      vencimento: "2026-12-04",
+      pagamento: null,
+      status: "QUITADO",
+      atualizadoEm: "2026-11-05T06:00:00-03:00",
+    },
+  ],
+  pagina: 1,
+  tamanho: 20,
+  total: 1,
+  totalPaginas: 1,
+};
+
+const [customerListing, productListing, receivableListing] = listingResources;
 assert.isDefined(customerListing);
 assert.isDefined(productListing);
+assert.isDefined(receivableListing);
 const htmlBody = "<html>gateway page</html>";
 
 it.each([
@@ -428,6 +456,20 @@ it.each([
   },
   {
     ...productListing,
+    scenario: "a body that is not JSON",
+    body: htmlBody,
+    contentType: "text/html",
+    bodyFragments: ["<html"],
+  },
+  {
+    ...receivableListing,
+    scenario: "a page outside the contract",
+    body: JSON.stringify(invalidReceivablePage),
+    contentType: "application/json",
+    bodyFragments: ["QUITADO", "654321", "C0099"],
+  },
+  {
+    ...receivableListing,
     scenario: "a body that is not JSON",
     body: htmlBody,
     contentType: "text/html",
@@ -564,4 +606,30 @@ it("reads an incremental receivable page using the team key", async () => {
   });
   expect(request.headers.get("X-Api-Key")).toBe("test-team-key");
   expect(result).toEqual(page);
+});
+
+it("reads a paid receivable with its payment date", async () => {
+  const page = {
+    dados: [
+      {
+        numero: 900997,
+        cliente: "C0099",
+        pedidoErp: 41003,
+        parcela: "3/3",
+        valorCentavos: 50000,
+        emissao: "2026-10-05",
+        vencimento: "2026-11-04",
+        pagamento: "2026-11-03",
+        status: "PAGO",
+        atualizadoEm: "2026-11-03T15:00:00-03:00",
+      },
+    ],
+    pagina: 1,
+    tamanho: 20,
+    total: 1,
+    totalPaginas: 1,
+  };
+  const client = createTestClient(() => Promise.resolve(Response.json(page)));
+
+  await expect(client.listReceivables(firstPageQuery)).resolves.toEqual(page);
 });

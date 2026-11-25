@@ -182,3 +182,22 @@ Refactor after `553e487`: the page envelope repeated by the three resources (`da
 `pnpm test src/shared/erp/erp-client.test.ts` reported `19 passed (19)`. `pnpm typecheck`, the scoped ESLint check, Prettier and `pnpm test:architecture` (`3 passed (3)`) passed.
 
 The runtime tests cannot see static types. A temporary probe file therefore assigned results of all three listings to their expected types: credit cents as a number, receivable status as the enum, `pagamento` as a string or null, and product `ativo` as a boolean. It also included a `@ts-expect-error` assigning cents to a string. `tsc --noEmit` exited 0, so the inferred types were preserved and the wrong assignment was still rejected. The probe was deleted afterwards.
+
+## Receivable listing: characterization of shared behavior and paid titles
+
+Changes to the tests:
+
+- Receivables (`/v1/titulos`) joined `listingResources`, so the 503 retry and invalid-payload scenarios now also run for them.
+- The invalid receivable case is a synthetic title with `status: "QUITADO"`, outside the enum. The message must not contain the status, the amount or the customer code.
+- A new valid case reads a paid title with `pagamento: "2026-11-03"` and `status: "PAGO"`.
+
+Command: `pnpm test src/shared/erp/erp-client.test.ts`
+
+Not a Red: the first run reported `23 passed (23)`, because `listReceivables` already uses `listPage` and a nullable `pagamento`. `pnpm typecheck`, the scoped ESLint check and Prettier passed.
+
+Mutation checks were run on the file committed at `208efd1`, which `git checkout` restored after each one:
+
+- Rewriting `listReceivables` to call the ERP directly, without `listPage`, made the three receivable cases fail (`3 failed | 20 passed (23)`). The retry case reported `expected [ 'request' ] to deeply equal [ 'request', 'wait', 'request' ]`. The contract case raised a raw `ZodError`, and the non-JSON case raised a raw `SyntaxError`.
+- Narrowing `pagamento` to `z.null()` made only the paid-title test fail (`1 failed | 22 passed (23)`), with `promise rejected "ErpRequestError: ERP receivable listing r…" instead of resolving`.
+
+After restoration, the full file reported `23 passed (23)`.
