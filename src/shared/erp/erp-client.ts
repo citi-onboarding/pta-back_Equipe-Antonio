@@ -69,21 +69,118 @@ export type ErpReceivable = z.output<typeof receivableSchema>;
 const unadvertisedOutageDelayMs = 1000;
 const maxClientRetryDelayMs = 5 * 60 * 1000;
 
-function advertisedDelayMs(response: Response): number | undefined {
-  const retryAfter = response.headers.get("Retry-After");
-  if (retryAfter === null || !/^\d+$/.test(retryAfter)) return undefined;
+const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const fullWeekdays = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+];
+const months = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+const imfDate =
+  /^(?<weekday>Mon|Tue|Wed|Thu|Fri|Sat|Sun), (?<day>\d{2}) (?<month>Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?<year>\d{4}) (?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2}) GMT$/;
+const rfc850Date =
+  /^(?<weekday>Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (?<day>\d{2})-(?<month>Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-(?<year>\d{2}) (?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2}) GMT$/;
+const asctimeDate =
+  /^(?<weekday>Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?<month>Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?<day> [1-9]|\d{2}) (?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2}) (?<year>\d{4})$/;
 
-  return Number(retryAfter) * 1000;
+function utcDate(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  second: number,
+): Date {
+  const date = new Date(0);
+  date.setUTCFullYear(year, month, day);
+  date.setUTCHours(hour, minute, second, 0);
+  return date;
 }
 
-function retryDelayMs(response: Response): number | undefined {
+function httpDateMs(value: string, nowMs: number): number | undefined {
+  const imf = imfDate.exec(value);
+  const rfc850 = imf ? null : rfc850Date.exec(value);
+  const asctime = imf || rfc850 ? null : asctimeDate.exec(value);
+  const match = imf ?? rfc850 ?? asctime;
+  const groups = match?.groups;
+  if (!groups) return undefined;
+
+  const month = months.indexOf(groups.month ?? "");
+  const day = Number(groups.day);
+  const hour = Number(groups.hour);
+  const minute = Number(groups.minute);
+  const second = Number(groups.second);
+  const leapSecond = second === 60;
+  if (leapSecond && (hour !== 23 || minute !== 59)) return undefined;
+  const calendarSecond = leapSecond ? 59 : second;
+  const leapSecondMs = leapSecond ? 1_000 : 0;
+  let year = Number(groups.year);
+  if (rfc850) {
+    const fiftyYearsFromNow = new Date(nowMs);
+    fiftyYearsFromNow.setUTCFullYear(fiftyYearsFromNow.getUTCFullYear() + 50);
+    year += Math.floor(fiftyYearsFromNow.getUTCFullYear() / 100) * 100;
+    const candidate = utcDate(year, month, day, hour, minute, calendarSecond);
+    if (candidate.getTime() + leapSecondMs > fiftyYearsFromNow.getTime()) {
+      year -= 100;
+    }
+  }
+
+  const date = utcDate(year, month, day, hour, minute, calendarSecond);
+  const expectedWeekday = rfc850
+    ? fullWeekdays[date.getUTCDay()]
+    : weekdays[date.getUTCDay()];
+  if (
+    year < 1 ||
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month ||
+    date.getUTCDate() !== day ||
+    date.getUTCHours() !== hour ||
+    date.getUTCMinutes() !== minute ||
+    date.getUTCSeconds() !== calendarSecond ||
+    expectedWeekday !== groups.weekday
+  ) {
+    return undefined;
+  }
+  return date.getTime() + leapSecondMs;
+}
+
+function advertisedDelayMs(
+  response: Response,
+  nowMs: number,
+): number | undefined {
+  const retryAfter = response.headers.get("Retry-After");
+  if (retryAfter === null) return undefined;
+  if (/^\d+$/.test(retryAfter)) return Number(retryAfter) * 1000;
+
+  const dateMs = httpDateMs(retryAfter, nowMs);
+  return dateMs === undefined ? undefined : Math.max(0, dateMs - nowMs);
+}
+
+function retryDelayMs(response: Response, nowMs: number): number | undefined {
   if (response.status !== 429 && response.status !== 503) return undefined;
 
   if (response.headers.get("Retry-After") === null && response.status === 503) {
     return unadvertisedOutageDelayMs;
   }
 
-  const delayMs = advertisedDelayMs(response);
+  const delayMs = advertisedDelayMs(response, nowMs);
   return delayMs !== undefined && delayMs < maxClientRetryDelayMs
     ? delayMs
     : undefined;
@@ -149,7 +246,7 @@ export function createErpClient(options: {
         });
       };
       let response = await requestPage();
-      const delayMs = retryDelayMs(response);
+      const delayMs = retryDelayMs(response, now());
       if (
         delayMs !== undefined &&
         (query.deadlineMs === undefined || delayMs < query.deadlineMs - now())
@@ -165,7 +262,7 @@ export function createErpClient(options: {
           throw new ErpRequestError(message, {
             kind,
             status: response.status,
-            retryAfterMs: advertisedDelayMs(response),
+            retryAfterMs: advertisedDelayMs(response, now()),
           });
         }
         throw new Error(message);

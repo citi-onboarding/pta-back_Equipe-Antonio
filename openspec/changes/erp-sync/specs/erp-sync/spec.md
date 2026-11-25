@@ -61,6 +61,21 @@ A round SHALL finish in less than five minutes, retain its committed progress, r
 - **WHEN** the ERP supplies a valid future HTTP date in Retry-After on a rate-limited response
 - **THEN** the service respects that date across invocations and makes no new ERP request before it
 
+#### Scenario: Retry-After date is in the past
+
+- **WHEN** the ERP supplies a valid HTTP date that has already passed
+- **THEN** the date creates no future cooldown, and a retry can proceed immediately if the round still has time
+
+#### Scenario: Retry-After date contains a leap second
+
+- **WHEN** the ERP supplies a valid HTTP date ending in a UTC leap second (`23:59:60`)
+- **THEN** the date is accepted as the next UTC second for retry timing instead of being discarded as malformed
+
+#### Scenario: Retry-After is malformed
+
+- **WHEN** the ERP supplies a Retry-After value that is neither nonnegative delay seconds nor a valid HTTP date
+- **THEN** the value creates no invented retry delay or cooldown, and the failed request retains its failure kind
+
 #### Scenario: Quota wait exceeds remaining time
 
 - **WHEN** the ERP returns 429 with a Retry-After extending beyond the round's deadline after a page has been saved

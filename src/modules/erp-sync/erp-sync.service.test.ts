@@ -352,3 +352,51 @@ it("waits for an advertised transient retry delay within the round budget", asyn
   expect(calls).toBe(2);
   expect(waits).toEqual([2_000]);
 });
+
+it("retains an HTTP-date cooldown across service invocations", async () => {
+  const start = Date.parse("2026-11-25T12:00:00Z");
+  const until = new Date(start + 600_000);
+  let clock = start;
+  let requests = 0;
+  let cooldown: Date | null = null;
+  const client = createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "test-team-key",
+    now: () => clock,
+    fetch: () => {
+      requests += 1;
+      return Promise.resolve(
+        requests === 1
+          ? new Response(null, {
+              status: 429,
+              headers: { "Retry-After": until.toUTCString() },
+            })
+          : Response.json(emptyPage()),
+      );
+    },
+  });
+  const repository = store({
+    findStatus: () =>
+      Promise.resolve(cooldown ? { cooldownUntil: cooldown } : null),
+    recordOutcome: (outcome: { cooldownUntil?: Date }) => {
+      cooldown = outcome.cooldownUntil ?? null;
+      return Promise.resolve();
+    },
+  });
+  const service = round(client, repository, () => clock);
+
+  expect(await service.run()).toEqual({
+    status: "failed",
+    kind: "rate_limited",
+  });
+  expect(cooldown).toEqual(until);
+  expect(requests).toBe(1);
+
+  clock = start + 60_000;
+  expect(await service.run()).toEqual({ status: "cooling_down", until });
+  expect(requests).toBe(1);
+
+  clock = until.getTime();
+  expect(await service.run()).toEqual({ status: "completed" });
+  expect(requests).toBe(4);
+});

@@ -38,13 +38,13 @@
 
 - [x] 7.1 Write failing tests for page drift, legacy checkpoints and resume order against changed ERP listings.
 - [ ] 7.2 Write failing tests for deadline-bound PostgreSQL work, transient retries and cooldown after lease acquisition.
-- [ ] 7.3 Write failing tests for HTTP-date Retry-After and malformed or past values.
+- [x] 7.3 Write failing tests for HTTP-date Retry-After and malformed or past values.
 
 ## 8. Review findings: Green
 
 - [x] 8.1 Implement detectable page-drift recovery, safe legacy-checkpoint replay and pending-resource priority while preserving the completed filter.
 - [ ] 8.2 Bound database work, add service-owned transient retries and recheck cooldown under the lease.
-- [ ] 8.3 Parse both supported Retry-After forms using the injected clock.
+- [x] 8.3 Parse both supported Retry-After forms using the injected clock.
 
 ## 9. Review findings: Refactor and consolidation
 

@@ -157,6 +157,207 @@ it.each([503, 429])(
   },
 );
 
+it.each([
+  {
+    format: "IMF-fixdate",
+    header: "Wed, 25 Nov 2026 12:00:02 GMT",
+  },
+  {
+    format: "RFC 850 date",
+    header: "Wednesday, 25-Nov-26 12:00:02 GMT",
+  },
+  {
+    format: "asctime date",
+    header: "Wed Nov 25 12:00:02 2026",
+  },
+])("retries after an HTTP-date in $format", async ({ header }) => {
+  const start = Date.parse("2026-11-25T12:00:00Z");
+  const events: string[] = [];
+  const waits: number[] = [];
+  const transport: typeof fetch = () => {
+    events.push("request");
+    return Promise.resolve(
+      events.length === 1
+        ? new Response(null, {
+            status: 429,
+            headers: { "Retry-After": header },
+          })
+        : Response.json(emptyPage),
+    );
+  };
+  const client = createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "test-team-key",
+    fetch: transport,
+    now: () => start,
+    wait: recordingWait(events, waits),
+  });
+
+  expect(await client.listCustomers(firstPageQuery)).toEqual(emptyPage);
+  expect(events).toEqual(["request", "wait", "request"]);
+  expect(waits).toEqual([2_000]);
+});
+
+it.each([
+  {
+    format: "IMF-fixdate",
+    header: "Sat, 31 Dec 2016 23:59:60 GMT",
+  },
+  {
+    format: "RFC 850 date",
+    header: "Saturday, 31-Dec-16 23:59:60 GMT",
+  },
+  {
+    format: "asctime date",
+    header: "Sat Dec 31 23:59:60 2016",
+  },
+])("retries after a leap second in $format", async ({ header }) => {
+  const start = Date.parse("2016-12-31T23:59:59Z");
+  const events: string[] = [];
+  const waits: number[] = [];
+  const transport: typeof fetch = () => {
+    events.push("request");
+    return Promise.resolve(
+      events.length === 1
+        ? new Response(null, {
+            status: 429,
+            headers: { "Retry-After": header },
+          })
+        : Response.json(emptyPage),
+    );
+  };
+  const client = createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "test-team-key",
+    fetch: transport,
+    now: () => start,
+    wait: recordingWait(events, waits),
+  });
+
+  expect(await client.listCustomers(firstPageQuery)).toEqual(emptyPage);
+  expect(events).toEqual(["request", "wait", "request"]);
+  expect(waits).toEqual([1_000]);
+});
+
+it("retains a future HTTP-date as a retry delay beyond the round deadline", async () => {
+  const start = Date.parse("2026-11-25T12:00:00Z");
+  const events: string[] = [];
+  const transport: typeof fetch = () => {
+    events.push("request");
+    return Promise.resolve(
+      new Response(null, {
+        status: 429,
+        headers: { "Retry-After": "Wed, 25 Nov 2026 12:10:00 GMT" },
+      }),
+    );
+  };
+  const client = createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "test-team-key",
+    fetch: transport,
+    now: () => start,
+    wait: recordingWait(events),
+  });
+
+  await expect(
+    client.listCustomers({ ...firstPageQuery, deadlineMs: start + 290_000 }),
+  ).rejects.toMatchObject({
+    kind: "rate_limited",
+    retryAfterMs: 600_000,
+  });
+  expect(events).toEqual(["request"]);
+});
+
+it("interprets an RFC 850 two-digit year within fifty years as future", async () => {
+  const start = Date.parse("2026-11-26T12:00:00Z");
+  const target = Date.parse("2076-11-25T12:00:00Z");
+  const transport: typeof fetch = () =>
+    Promise.resolve(
+      new Response(null, {
+        status: 429,
+        headers: {
+          "Retry-After": "Wednesday, 25-Nov-76 12:00:00 GMT",
+        },
+      }),
+    );
+  const client = createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "test-team-key",
+    fetch: transport,
+    now: () => start,
+  });
+
+  await expect(client.listCustomers(firstPageQuery)).rejects.toMatchObject({
+    kind: "rate_limited",
+    retryAfterMs: target - start,
+  });
+});
+
+it.each([429, 503])(
+  "retries immediately when HTTP %i advertises an elapsed HTTP-date",
+  async (status) => {
+    const start = Date.parse("2026-11-25T12:00:00Z");
+    const events: string[] = [];
+    const waits: number[] = [];
+    const transport: typeof fetch = () => {
+      events.push("request");
+      return Promise.resolve(
+        events.length === 1
+          ? new Response(null, {
+              status,
+              headers: { "Retry-After": "Wed, 25 Nov 2026 11:59:59 GMT" },
+            })
+          : Response.json(emptyPage),
+      );
+    };
+    const client = createErpClient({
+      baseUrl: "https://erp.example.test",
+      apiKey: "test-team-key",
+      fetch: transport,
+      now: () => start,
+      wait: recordingWait(events, waits),
+    });
+
+    expect(await client.listCustomers(firstPageQuery)).toEqual(emptyPage);
+    expect(events).toEqual(["request", "wait", "request"]);
+    expect(waits).toEqual([0]);
+  },
+);
+
+it.each([
+  { status: 429, header: "not-a-date" },
+  { status: 429, header: "2026-11-25T12:00:02Z" },
+  { status: 429, header: "-1" },
+  { status: 429, header: "Thu, 25 Nov 2026 12:00:02 GMT" },
+  { status: 429, header: "Mon, 30 Feb 2026 12:00:02 GMT" },
+  { status: 429, header: "Wed, 25 Nov 2026 12:00:60 GMT" },
+  { status: 503, header: "Wed, 25 Nov 2026 12:00:02 PST" },
+])(
+  "does not invent a delay for malformed Retry-After $header on HTTP $status",
+  async ({ status, header }) => {
+    const events: string[] = [];
+    const transport: typeof fetch = () => {
+      events.push("request");
+      return Promise.resolve(
+        new Response(null, { status, headers: { "Retry-After": header } }),
+      );
+    };
+    const client = createErpClient({
+      baseUrl: "https://erp.example.test",
+      apiKey: "test-team-key",
+      fetch: transport,
+      now: () => Date.parse("2026-11-25T12:00:00Z"),
+      wait: recordingWait(events),
+    });
+
+    await expect(client.listCustomers(firstPageQuery)).rejects.toMatchObject({
+      kind: status === 429 ? "rate_limited" : "unavailable",
+      retryAfterMs: undefined,
+    });
+    expect(events).toEqual(["request"]);
+  },
+);
+
 it.each(listingResources)(
   "backs off and retries a $resource page when 503 has no Retry-After",
   async ({ path, list }) => {
