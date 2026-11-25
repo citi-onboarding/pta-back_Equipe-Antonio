@@ -7,3 +7,24 @@ datasource db {
   provider = "postgresql"
 }
 
+enum CustomerStatus {
+  ATIVO
+  BLOQUEADO
+  INATIVO
+}
+
+model Customer {
+  erpCode          String         @id @map("erp_code")
+  companyName      String         @map("company_name")
+  cnpj             String
+  city             String
+  state            String
+  segment          String
+  creditLimitCents Int            @map("credit_limit_cents")
+  sellerCode       String         @map("seller_code")
+  registeredOn     DateTime       @map("registered_on") @db.Date
+  status           CustomerStatus
+  erpUpdatedAt     DateTime       @map("erp_updated_at") @db.Timestamptz(3)
+
+  @@map("customers")
+}

@@ -28,6 +28,8 @@ const customerSchema = z.object({
 
 const customerPageSchema = pageOf(customerSchema);
 
+export type ErpCustomer = z.output<typeof customerSchema>;
+
 const productSchema = z.object({
   codigo: z.string(),
   descricao: z.string(),

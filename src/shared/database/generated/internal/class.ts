@@ -20,7 +20,7 @@ const config: runtime.GetPrismaClientConfig = {
   "clientVersion": "7.10.1",
   "engineVersion": "d1b3f377ca835d73fd50954a5e22128b9ebdd6b8",
   "activeProvider": "postgresql",
-  "inlineSchema": "generator client {\n  provider = \"prisma-client\"\n  output   = \"../src/shared/database/generated\"\n}\n\ndatasource db {\n  provider = \"postgresql\"\n}\n\n// <example-item-model>\nmodel ExampleItem {\n  id          String   @id @default(uuid())\n  name        String\n  description String?\n  createdAt   DateTime @default(now()) @map(\"created_at\")\n  updatedAt   DateTime @updatedAt @map(\"updated_at\")\n\n  @@map(\"example_items\")\n}\n\n// </example-item-model>\n",
+  "inlineSchema": "generator client {\n  provider = \"prisma-client\"\n  output   = \"../src/shared/database/generated\"\n}\n\ndatasource db {\n  provider = \"postgresql\"\n}\n\nenum CustomerStatus {\n  ATIVO\n  BLOQUEADO\n  INATIVO\n}\n\nmodel Customer {\n  erpCode          String         @id @map(\"erp_code\")\n  companyName      String         @map(\"company_name\")\n  cnpj             String\n  city             String\n  state            String\n  segment          String\n  creditLimitCents Int            @map(\"credit_limit_cents\")\n  sellerCode       String         @map(\"seller_code\")\n  registeredOn     DateTime       @map(\"registered_on\") @db.Date\n  status           CustomerStatus\n  erpUpdatedAt     DateTime       @map(\"erp_updated_at\") @db.Timestamptz(3)\n\n  @@map(\"customers\")\n}\n",
   "runtimeDataModel": {
     "models": {},
     "enums": {},
@@ -32,10 +32,10 @@ const config: runtime.GetPrismaClientConfig = {
   }
 }
 
-config.runtimeDataModel = JSON.parse("{\"models\":{\"ExampleItem\":{\"fields\":[{\"name\":\"id\",\"kind\":\"scalar\",\"type\":\"String\"},{\"name\":\"name\",\"kind\":\"scalar\",\"type\":\"String\"},{\"name\":\"description\",\"kind\":\"scalar\",\"type\":\"String\"},{\"name\":\"createdAt\",\"kind\":\"scalar\",\"type\":\"DateTime\",\"dbName\":\"created_at\"},{\"name\":\"updatedAt\",\"kind\":\"scalar\",\"type\":\"DateTime\",\"dbName\":\"updated_at\"}],\"dbName\":\"example_items\",\"schema\":null}},\"enums\":{},\"types\":{}}")
+config.runtimeDataModel = JSON.parse("{\"models\":{\"Customer\":{\"fields\":[{\"name\":\"erpCode\",\"kind\":\"scalar\",\"type\":\"String\",\"dbName\":\"erp_code\"},{\"name\":\"companyName\",\"kind\":\"scalar\",\"type\":\"String\",\"dbName\":\"company_name\"},{\"name\":\"cnpj\",\"kind\":\"scalar\",\"type\":\"String\"},{\"name\":\"city\",\"kind\":\"scalar\",\"type\":\"String\"},{\"name\":\"state\",\"kind\":\"scalar\",\"type\":\"String\"},{\"name\":\"segment\",\"kind\":\"scalar\",\"type\":\"String\"},{\"name\":\"creditLimitCents\",\"kind\":\"scalar\",\"type\":\"Int\",\"dbName\":\"credit_limit_cents\"},{\"name\":\"sellerCode\",\"kind\":\"scalar\",\"type\":\"String\",\"dbName\":\"seller_code\"},{\"name\":\"registeredOn\",\"kind\":\"scalar\",\"type\":\"DateTime\",\"dbName\":\"registered_on\"},{\"name\":\"status\",\"kind\":\"enum\",\"type\":\"CustomerStatus\"},{\"name\":\"erpUpdatedAt\",\"kind\":\"scalar\",\"type\":\"DateTime\",\"dbName\":\"erp_updated_at\"}],\"dbName\":\"customers\",\"schema\":null}},\"enums\":{},\"types\":{}}")
 config.parameterizationSchema = {
-  strings: JSON.parse("[\"where\",\"ExampleItem.findUnique\",\"ExampleItem.findUniqueOrThrow\",\"orderBy\",\"cursor\",\"ExampleItem.findFirst\",\"ExampleItem.findFirstOrThrow\",\"ExampleItem.findMany\",\"data\",\"ExampleItem.createOne\",\"ExampleItem.createMany\",\"ExampleItem.createManyAndReturn\",\"ExampleItem.updateOne\",\"ExampleItem.updateMany\",\"ExampleItem.updateManyAndReturn\",\"create\",\"update\",\"ExampleItem.upsertOne\",\"ExampleItem.deleteOne\",\"ExampleItem.deleteMany\",\"having\",\"_count\",\"_min\",\"_max\",\"ExampleItem.groupBy\",\"ExampleItem.aggregate\",\"AND\",\"OR\",\"NOT\",\"id\",\"name\",\"description\",\"createdAt\",\"updatedAt\",\"equals\",\"in\",\"notIn\",\"lt\",\"lte\",\"gt\",\"gte\",\"not\",\"contains\",\"startsWith\",\"endsWith\",\"set\"]"),
-  graph: "MAkQCBoAACYAMBsAAAQAEBwAACYAMB0BAAAAAR4BACcAIR8BACgAISBAACkAISFAACkAIQEAAAABACABAAAAAQAgCBoAACYAMBsAAAQAEBwAACYAMB0BACcAIR4BACcAIR8BACgAISBAACkAISFAACkAIQEfAAAqACADAAAABAAgAwAABQAwBAAAAQAgAwAAAAQAIAMAAAUAMAQAAAEAIAMAAAAEACADAAAFADAEAAABACAFHQEAAAABHgEAAAABHwEAAAABIEAAAAABIUAAAAABAQgAAAkAIAUdAQAAAAEeAQAAAAEfAQAAAAEgQAAAAAEhQAAAAAEBCAAACwAwAQgAAAsAMAUdAQAuACEeAQAuACEfAQAvACEgQAAwACEhQAAwACECAAAAAQAgCAAADgAgBR0BAC4AIR4BAC4AIR8BAC8AISBAADAAISFAADAAIQIAAAAEACAIAAAQACACAAAABAAgCAAAEAAgAwAAAAEAIA8AAAkAIBAAAA4AIAEAAAABACABAAAABAAgBBUAACsAIBYAAC0AIBcAACwAIB8AACoAIAgaAAAaADAbAAAXABAcAAAaADAdAQAbACEeAQAbACEfAQAcACEgQAAdACEhQAAdACEDAAAABAAgAwAAFgAwFAAAFwAgAwAAAAQAIAMAAAUAMAQAAAEAIAgaAAAaADAbAAAXABAcAAAaADAdAQAbACEeAQAbACEfAQAcACEgQAAdACEhQAAdACEOFQAAHwAgFgAAJQAgFwAAJQAgIgEAAAABIwEAAAAEJAEAAAAEJQEAAAABJgEAAAABJwEAAAABKAEAAAABKQEAJAAhKgEAAAABKwEAAAABLAEAAAABDhUAACIAIBYAACMAIBcAACMAICIBAAAAASMBAAAABSQBAAAABSUBAAAAASYBAAAAAScBAAAAASgBAAAAASkBACEAISoBAAAAASsBAAAAASwBAAAAAQsVAAAfACAWAAAgACAXAAAgACAiQAAAAAEjQAAAAAQkQAAAAAQlQAAAAAEmQAAAAAEnQAAAAAEoQAAAAAEpQAAeACELFQAAHwAgFgAAIAAgFwAAIAAgIkAAAAABI0AAAAAEJEAAAAAEJUAAAAABJkAAAAABJ0AAAAABKEAAAAABKUAAHgAhCCICAAAAASMCAAAABCQCAAAABCUCAAAAASYCAAAAAScCAAAAASgCAAAAASkCAB8AIQgiQAAAAAEjQAAAAAQkQAAAAAQlQAAAAAEmQAAAAAEnQAAAAAEoQAAAAAEpQAAgACEOFQAAIgAgFgAAIwAgFwAAIwAgIgEAAAABIwEAAAAFJAEAAAAFJQEAAAABJgEAAAABJwEAAAABKAEAAAABKQEAIQAhKgEAAAABKwEAAAABLAEAAAABCCICAAAAASMCAAAABSQCAAAABSUCAAAAASYCAAAAAScCAAAAASgCAAAAASkCACIAIQsiAQAAAAEjAQAAAAUkAQAAAAUlAQAAAAEmAQAAAAEnAQAAAAEoAQAAAAEpAQAjACEqAQAAAAErAQAAAAEsAQAAAAEOFQAAHwAgFgAAJQAgFwAAJQAgIgEAAAABIwEAAAAEJAEAAAAEJQEAAAABJgEAAAABJwEAAAABKAEAAAABKQEAJAAhKgEAAAABKwEAAAABLAEAAAABCyIBAAAAASMBAAAABCQBAAAABCUBAAAAASYBAAAAAScBAAAAASgBAAAAASkBACUAISoBAAAAASsBAAAAASwBAAAAAQgaAAAmADAbAAAEABAcAAAmADAdAQAnACEeAQAnACEfAQAoACEgQAApACEhQAApACELIgEAAAABIwEAAAAEJAEAAAAEJQEAAAABJgEAAAABJwEAAAABKAEAAAABKQEAJQAhKgEAAAABKwEAAAABLAEAAAABCyIBAAAAASMBAAAABSQBAAAABSUBAAAAASYBAAAAAScBAAAAASgBAAAAASkBACMAISoBAAAAASsBAAAAASwBAAAAAQgiQAAAAAEjQAAAAAQkQAAAAAQlQAAAAAEmQAAAAAEnQAAAAAEoQAAAAAEpQAAgACEAAAAAAS0BAAAAAQEtAQAAAAEBLUAAAAABAAAAAAMVAAYWAAcXAAgAAAADFQAGFgAHFwAIAQIBAgMBBQYBBgcBBwgBCQoBCgwCCw0DDA8BDRECDhIEERMBEhQBExUCGBgFGRkJ"
+  strings: JSON.parse("[\"where\",\"Customer.findUnique\",\"Customer.findUniqueOrThrow\",\"orderBy\",\"cursor\",\"Customer.findFirst\",\"Customer.findFirstOrThrow\",\"Customer.findMany\",\"data\",\"Customer.createOne\",\"Customer.createMany\",\"Customer.createManyAndReturn\",\"Customer.updateOne\",\"Customer.updateMany\",\"Customer.updateManyAndReturn\",\"create\",\"update\",\"Customer.upsertOne\",\"Customer.deleteOne\",\"Customer.deleteMany\",\"having\",\"_count\",\"_avg\",\"_sum\",\"_min\",\"_max\",\"Customer.groupBy\",\"Customer.aggregate\",\"AND\",\"OR\",\"NOT\",\"erpCode\",\"companyName\",\"cnpj\",\"city\",\"state\",\"segment\",\"creditLimitCents\",\"sellerCode\",\"registeredOn\",\"CustomerStatus\",\"status\",\"erpUpdatedAt\",\"equals\",\"in\",\"notIn\",\"not\",\"lt\",\"lte\",\"gt\",\"gte\",\"contains\",\"startsWith\",\"endsWith\",\"set\",\"increment\",\"decrement\",\"multiply\",\"divide\"]"),
+  graph: "NQsQDhwAACgAMB0AAAQAEB4AACgAMB8BAAAAASABACkAISEBACkAISIBACkAISMBACkAISQBACkAISUCACoAISYBACkAISdAACsAISkAACwpIipAACsAIQEAAAABACABAAAAAQAgDhwAACgAMB0AAAQAEB4AACgAMB8BACkAISABACkAISEBACkAISIBACkAISMBACkAISQBACkAISUCACoAISYBACkAISdAACsAISkAACwpIipAACsAIQADAAAABAAgAwAABQAwBAAAAQAgAwAAAAQAIAMAAAUAMAQAAAEAIAMAAAAEACADAAAFADAEAAABACALHwEAAAABIAEAAAABIQEAAAABIgEAAAABIwEAAAABJAEAAAABJQIAAAABJgEAAAABJ0AAAAABKQAAACkCKkAAAAABAQgAAAkAIAsfAQAAAAEgAQAAAAEhAQAAAAEiAQAAAAEjAQAAAAEkAQAAAAElAgAAAAEmAQAAAAEnQAAAAAEpAAAAKQIqQAAAAAEBCAAACwAwAQgAAAsAMAsfAQAyACEgAQAyACEhAQAyACEiAQAyACEjAQAyACEkAQAyACElAgAzACEmAQAyACEnQAA0ACEpAAA1KSIqQAA0ACECAAAAAQAgCAAADgAgCx8BADIAISABADIAISEBADIAISIBADIAISMBADIAISQBADIAISUCADMAISYBADIAISdAADQAISkAADUpIipAADQAIQIAAAAEACAIAAAQACACAAAABAAgCAAAEAAgAwAAAAEAIA8AAAkAIBAAAA4AIAEAAAABACABAAAABAAgBRUAAC0AIBYAAC4AIBcAADEAIBgAADAAIBkAAC8AIA4cAAAaADAdAAAXABAeAAAaADAfAQAbACEgAQAbACEhAQAbACEiAQAbACEjAQAbACEkAQAbACElAgAcACEmAQAbACEnQAAdACEpAAAeKSIqQAAdACEDAAAABAAgAwAAFgAwFAAAFwAgAwAAAAQAIAMAAAUAMAQAAAEAIA4cAAAaADAdAAAXABAeAAAaADAfAQAbACEgAQAbACEhAQAbACEiAQAbACEjAQAbACEkAQAbACElAgAcACEmAQAbACEnQAAdACEpAAAeKSIqQAAdACEOFQAAIAAgGAAAJwAgGQAAJwAgKwEAAAABLAEAAAAELQEAAAAELgEAJgAhLwEAAAABMAEAAAABMQEAAAABMgEAAAABMwEAAAABNAEAAAABNQEAAAABDRUAACAAIBYAACUAIBcAACAAIBgAACAAIBkAACAAICsCAAAAASwCAAAABC0CAAAABC4CACQAIS8CAAAAATACAAAAATECAAAAATICAAAAAQsVAAAgACAYAAAjACAZAAAjACArQAAAAAEsQAAAAAQtQAAAAAQuQAAiACEvQAAAAAEwQAAAAAExQAAAAAEyQAAAAAEHFQAAIAAgGAAAIQAgGQAAIQAgKwAAACkCLAAAACkILQAAACkILgAAHykiBxUAACAAIBgAACEAIBkAACEAICsAAAApAiwAAAApCC0AAAApCC4AAB8pIggrAgAAAAEsAgAAAAQtAgAAAAQuAgAgACEvAgAAAAEwAgAAAAExAgAAAAEyAgAAAAEEKwAAACkCLAAAACkILQAAACkILgAAISkiCxUAACAAIBgAACMAIBkAACMAICtAAAAAASxAAAAABC1AAAAABC5AACIAIS9AAAAAATBAAAAAATFAAAAAATJAAAAAAQgrQAAAAAEsQAAAAAQtQAAAAAQuQAAjACEvQAAAAAEwQAAAAAExQAAAAAEyQAAAAAENFQAAIAAgFgAAJQAgFwAAIAAgGAAAIAAgGQAAIAAgKwIAAAABLAIAAAAELQIAAAAELgIAJAAhLwIAAAABMAIAAAABMQIAAAABMgIAAAABCCsIAAAAASwIAAAABC0IAAAABC4IACUAIS8IAAAAATAIAAAAATEIAAAAATIIAAAAAQ4VAAAgACAYAAAnACAZAAAnACArAQAAAAEsAQAAAAQtAQAAAAQuAQAmACEvAQAAAAEwAQAAAAExAQAAAAEyAQAAAAEzAQAAAAE0AQAAAAE1AQAAAAELKwEAAAABLAEAAAAELQEAAAAELgEAJwAhLwEAAAABMAEAAAABMQEAAAABMgEAAAABMwEAAAABNAEAAAABNQEAAAABDhwAACgAMB0AAAQAEB4AACgAMB8BACkAISABACkAISEBACkAISIBACkAISMBACkAISQBACkAISUCACoAISYBACkAISdAACsAISkAACwpIipAACsAIQsrAQAAAAEsAQAAAAQtAQAAAAQuAQAnACEvAQAAAAEwAQAAAAExAQAAAAEyAQAAAAEzAQAAAAE0AQAAAAE1AQAAAAEIKwIAAAABLAIAAAAELQIAAAAELgIAIAAhLwIAAAABMAIAAAABMQIAAAABMgIAAAABCCtAAAAAASxAAAAABC1AAAAABC5AACMAIS9AAAAAATBAAAAAATFAAAAAATJAAAAAAQQrAAAAKQIsAAAAKQgtAAAAKQguAAAhKSIAAAAAAAE2AQAAAAEFNgIAAAABNwIAAAABOAIAAAABOQIAAAABOgIAAAABATZAAAAAAQE2AAAAKQIAAAAABRUABhYABxcACBgACRkACgAAAAAABRUABhYABxcACBgACRkACgECAQIDAQUGAQYHAQcIAQkKAQoMAgsNAwwPAQ0RAg4SBBETARIUARMVAhoYBRsZCw"
 }
 
 async function decodeBase64AsWasm(wasmBase64: string): Promise<WebAssembly.Module> {
@@ -70,8 +70,8 @@ export interface PrismaClientConstructor {
    * const prisma = new PrismaClient({
    *   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL })
    * })
-   * // Fetch zero or more ExampleItems
-   * const exampleItems = await prisma.exampleItem.findMany()
+   * // Fetch zero or more Customers
+   * const customers = await prisma.customer.findMany()
    * ```
    * 
    * Read more in our [docs](https://pris.ly/d/client).
@@ -94,8 +94,8 @@ export interface PrismaClientConstructor {
  * const prisma = new PrismaClient({
  *   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL })
  * })
- * // Fetch zero or more ExampleItems
- * const exampleItems = await prisma.exampleItem.findMany()
+ * // Fetch zero or more Customers
+ * const customers = await prisma.customer.findMany()
  * ```
  * 
  * Read more in our [docs](https://pris.ly/d/client).
@@ -189,14 +189,14 @@ export interface PrismaClient<
   }>>
 
       /**
-   * `prisma.exampleItem`: Exposes CRUD operations for the **ExampleItem** model.
+   * `prisma.customer`: Exposes CRUD operations for the **Customer** model.
     * Example usage:
     * ```ts
-    * // Fetch zero or more ExampleItems
-    * const exampleItems = await prisma.exampleItem.findMany()
+    * // Fetch zero or more Customers
+    * const customers = await prisma.customer.findMany()
     * ```
     */
-  get exampleItem(): Prisma.ExampleItemDelegate<ExtArgs, { omit: OmitOpts }>;
+  get customer(): Prisma.CustomerDelegate<ExtArgs, { omit: OmitOpts }>;
 }
 
 export function getPrismaClientClass(): PrismaClientConstructor {

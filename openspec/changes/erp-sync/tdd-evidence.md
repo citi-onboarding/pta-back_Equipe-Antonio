@@ -201,3 +201,23 @@ Mutation checks were run on the file committed at `208efd1`, which `git checkout
 - Narrowing `pagamento` to `z.null()` made only the paid-title test fail (`1 failed | 22 passed (23)`), with `promise rejected "ErpRequestError: ERP receivable listing r…" instead of resolving`.
 
 After restoration, the full file reported `23 passed (23)`.
+
+## Persistence: idempotent customer upsert in PostgreSQL
+
+Before the code, the data model, the Testcontainers strategy and the risks were added to `design.md`. The risks cover migration order relative to S1-01 and the committed generated client. `openspec validate erp-sync --strict` reported `Change 'erp-sync' is valid`.
+
+Scenario: "Later round receives an update twice". Saving the same customer twice, then saving an updated credit limit twice, leaves one row for the ERP code. That row holds the new limit as integer cents.
+
+Command: `pnpm test:integration`. `tests/integration/start-postgres.ts` starts `postgres:17-alpine` with Testcontainers and runs `prisma migrate deploy` against it.
+
+Red: the task owner explicitly authorized a one-time placeholder so the first persistence test fails on behavior instead of a missing module. `createErpSyncRepository` had a `saveCustomers` that did nothing and a `findCustomers` that returned `[]`, with no table and no database access. The container started and `migrate deploy` ran (no migrations yet). Vitest then reported `expected [] to have a length of 1 but got +0` (`1 failed (1)`). `pnpm typecheck`, ESLint, `pnpm test` (`63 passed (63)`) and `pnpm test:architecture` passed.
+
+Green:
+
+- `prisma/schema.prisma` gained the `CustomerStatus` enum and a `Customer` model mapped to `customers`, with `erp_code` as the primary key.
+- The additive migration `20261125000000_add_erp_customers` was generated with `prisma migrate diff --from-empty --to-schema` and reviewed. It sorts after S1-01's `20261124000000` migration. The `CREATE SCHEMA IF NOT EXISTS "public"` line that `--from-empty` emits was removed before the migration was applied anywhere, to match the existing migration style.
+- `pnpm db:generate` regenerated the committed client. This removed the stale `ExampleItem` model and added `Customer`.
+- `ErpCustomer` is exported from the client.
+- `saveCustomers` upserts every customer by `erp_code` in one transaction. `findCustomers` returns the ERP code and credit limit ordered by code.
+
+`pnpm test:integration` reported `1 passed (1)`. `pnpm typecheck`, `pnpm lint`, Prettier, `pnpm test` (`63 passed (63)`) and `pnpm test:architecture` (`3 passed (3)`) passed. `pnpm test:container` is deferred to the closing gates.
