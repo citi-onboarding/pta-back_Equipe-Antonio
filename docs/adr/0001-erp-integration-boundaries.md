@@ -60,6 +60,11 @@ outlive this change:
      ownership.
    - The incremental filter advances from the scan start minus an overlap, never
      from record timestamps.
+   - The database driver bounds connection acquisition to one second. A sync
+     operation uses no more than the remaining round time or five seconds, with
+     Prisma transaction limits and transaction-local PostgreSQL statement and
+     lock timeouts. Outcome recording and lease release receive a short cleanup
+     window after the copying deadline.
 3. **Scheduler credential.** The scheduler sends a dedicated secret in the
    `X-Sync-Secret` header, compared in constant time. The run route mounts before
    the session middleware. Without the secret, it delegates to the administrator
@@ -92,6 +97,9 @@ other route the scheduler calls must also take a dedicated header, not
 - Three coordination tables and an interactive transaction per page add database
   round trips. The page size and the overlap must be tuned with real ERP
   behavior.
+- The one-second connection wait can surface transient database pressure as a
+  failure sooner than the driver default. The next round resumes from its last
+  committed checkpoint.
 - A long rate-limit delay blocks every resource, because the key is shared.
 - The scheduler must support a custom header. A scheduler that can only send
   `Authorization: Bearer`, such as Vercel Cron, requires a new decision.

@@ -72,8 +72,19 @@ meant for development or administration machines, not for the production image.
 
 - **Interrupted or failed round:** run it again, or wait for the next trigger. Each
   page was saved together with its checkpoint, so the next round resumes from the
-  first unsaved page.
+  first unsaved page. A pending resource is resumed before new scans of the other
+  resources. If the ERP changed the listing total or repeated an identifier,
+  that resource is replayed from page 1 with its original incremental filter.
+- **Database wait or lock timeout:** the current page transaction rolls back and
+  its prior checkpoint remains. Check PostgreSQL availability or contention and
+  trigger the next round after it clears. The driver limits connection waits to
+  one second; each sync transaction has separate pool-wait and execution limits,
+  each capped at five seconds or the shorter time left in the round. Blocked
+  locks receive a shorter server-side limit.
 - **Rate limit:** rounds are skipped until `cooldownUntil`; nothing to do.
+  `Retry-After` accepts delay seconds or a valid HTTP date. An impossible delay
+  is reported as `rate_limited` without storing an invalid cooldown; investigate
+  repeated impossible values with the ERP owner.
 - **`rejected_credentials`:** ask Lucas, through the PM, to confirm or rotate the
   team key, then update `ERP_API_KEY`.
 - **`already_running` after a crash:** the lease expires 30 s after the round
@@ -93,3 +104,8 @@ meant for development or administration machines, not for the production image.
   with Sérgio. The ERP lists titles issued since that date only.
 - How to handle ERP 502/504 responses and the numerical quota per key are open
   with Lucas, through the PM.
+- Swagger 3.3.0 does not document a stable ordering, snapshot or cursor for the
+  paginated listings. The sync detects changed totals and repeated identifiers,
+  but an unchanged total can still hide an omitted record during concurrent
+  changes. Confirm the listing guarantee with the ERP owner before relying on a
+  completed round as proof of complete coverage.

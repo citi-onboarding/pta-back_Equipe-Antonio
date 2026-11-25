@@ -27,24 +27,30 @@ records.
   - validates every page with Zod against the Swagger 3.3.0 contract;
   - retries at most once: after `Retry-After` below five minutes on 429/503, or
     after a provisional one-second delay on a 503 without that header;
+  - accepts delay seconds and HTTP dates in `Retry-After`, including UTC leap
+    seconds, and declines delays that cannot form a valid future cooldown;
   - aborts at the round deadline, using an injected clock;
   - raises `ErpRequestError` with a kind (`rate_limited`, `unavailable`,
     `rejected_credentials`, `invalid_request`, `invalid_payload`, `timeout`), the
     status and the advertised delay. Messages never contain the key or record
     data.
-- **Persistence** (seven additive migrations, `20261125000000` to
-  `20261125000600`):
+- **Persistence** (eight additive migrations, `20261125000000` to
+  `20261125000700`):
   - `customers`, `products` and `receivables` keyed by the ERP identifier, with
     integer cents and no foreign keys between resources;
-  - `sync_state`, one checkpoint row per resource;
+  - `sync_state`, one checkpoint row per resource, including the active scan's
+    start and observed listing total;
   - `erp_sync_status`, one row with the round outcome and rate-limit cooldown;
   - `erp_sync_lease`, one row for the concurrency lease.
 - **Module `src/modules/erp-sync/`:**
   - the repository writes each page and its checkpoint in one transaction, after
-    confirming the lease;
-  - the service runs customers, products and receivables in order. It resumes
-    from the stored page, derives the next filter from the scan start minus an
-    overlap, honors the cooldown, holds the lease and records the outcome;
+    confirming the lease; it bounds connection acquisition, transaction wait,
+    statement execution and lock wait against the round deadline;
+  - the service resumes pending resources before new scans, replays a legacy
+    checkpoint from page 1, detects changed totals and repeated ERP identifiers,
+    derives the next filter from the scan start minus an overlap, honors the
+    cooldown under the lease, retries transient failures within the deadline and
+    records the outcome;
   - the routers and the OpenAPI registration.
 - **Application layer:**
   - `create-erp-sync-round.ts` composes one round (270 s budget, 60 s overlap,
@@ -58,17 +64,24 @@ records.
 
 ## Resulting behavior
 
-- The first round copies every page of the three resources. Later rounds request
-  only records updated since the previous completed scan, with a 60-second
-  overlap, and replays leave one row per ERP identifier with the latest values.
+- Against a stable listing, the first round copies every page of the three
+  resources. Later rounds request records updated since the previous completed
+  scan, with a 60-second overlap, and replays leave one row per ERP identifier
+  with the latest values.
+- A changed listing total or repeated identifier interrupts the scan without
+  advancing its completed boundary; the next invocation replays that resource
+  from page 1 with the same filter. Pending work runs before new scans.
 - A failure while saving a page rolls back that page and its checkpoint, and the
   next round resumes from the same page.
-- A round finishes within its 270-second budget. When time runs out, it reports
-  `interrupted` and keeps the last full success.
+- Data copying uses a 270-second budget, leaving 30 seconds of the five-minute
+  function limit for bounded database cancellation and cleanup. When time runs
+  out between pages, the round reports `interrupted` and keeps the last full
+  success. A database timeout during a page leaves its previous checkpoint.
 - An ERP rejection or failure reports `failed` with its kind and records the
   failure time and kind. A 429 whose delay outlives the round stores the end of
   the delay, and triggers before it report `cooling_down` without contacting the
-  ERP.
+  ERP. An unrepresentable delay keeps the `rate_limited` failure kind without
+  storing an invalid cooldown.
 - A trigger during a running round reports `already_running` without contacting
   the ERP. A round that loses its lease saves nothing more and reports
   `lease_lost`, and an abandoned lease expires 30 seconds after the round budget.
@@ -88,7 +101,11 @@ records.
   `/api/v1/erp-sync/run` and the `erpSyncSchedulerSecret` security scheme
   (`X-Sync-Secret` header). Problem Details bodies are now validated by
   `problemSchema`, as on the S1-01 branch.
-- **Database:** seven additive migrations; no existing table changes.
+- **Database:** eight additive migrations; the eighth adds a nullable scan-total
+  column. Existing records remain valid. Database connection acquisition is
+  limited to one second. Synchronization transactions have separate limits for
+  pool wait and execution, each capped at five seconds or the shorter remaining
+  round time. A shorter server-side lock timeout cancels blocked statements.
 - **Environment:** `ERP_API_URL`, `ERP_API_KEY` and `SYNC_CRON_SECRET` are read
   from the server environment, with blank entries in `.env.example`.
 - **Operations:** an external scheduler must call the run route hourly with
@@ -109,24 +126,28 @@ records.
   dashboard. Available credit (RN-01) must not be computed from it until Sérgio
   decides on receivables issued before 2026-10-01.
 - **Rollback:** disable the scheduler and deploy the previous version. The migrations are additive, so the tables remain and the previous version ignores them. Removal would need a new corrective migration (see `docs/erp-sync-operations.md`).
-- **Risk:** numbered pages can shift while the ERP changes. The overlap and the
-  completed lower bound reduce, but do not eliminate, this risk.
+- **Risk:** numbered pages can shift while the ERP changes. The published Swagger
+  3.3.0 has no stable ordering, snapshot or cursor guarantee. Changed totals and
+  repeated identifiers are detectable, but a reorder with the same total can
+  still omit a record. A completed round is not proof of complete coverage under
+  concurrent ERP changes until the ERP owner confirms a guarantee or a separate
+  reconciliation strategy is agreed.
 
 ## Validations executed
 
-Run on 2026-11-25 against the final code of this change, after the review fixes, on Node v24.21.0
-locally (CI uses Node 22).
+Run on 2026-11-25 against the current code after the review fixes, on Node
+v24.21.0 locally; the production smoke image uses Node 22.23.2. No live ERP
+calls were made.
 
-| Command                               | Result                                                                                                                                                                                                                                     |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `pnpm db:generate`                    | exit 0; no drift in the committed client                                                                                                                                                                                                   |
-| `pnpm format:check`                   | `All matched files use Prettier code style!`                                                                                                                                                                                               |
-| `pnpm verify`                         | exit 0: typecheck and lint clean; `Test Files 10 passed (10)`, `Tests 86 passed (86)`; architecture `3 passed (3)`; `openspec validate --all --strict` `Totals: 2 passed, 0 failed (2 items)`; `openapi:check`; `skills:check`             |
-| `pnpm test:coverage`                  | `Tests 86 passed (86)`; all files 97.56% lines, 89.83% branches                                                                                                                                                                            |
-| `pnpm build`                          | exit 0                                                                                                                                                                                                                                     |
-| `pnpm test:integration`               | `Test Files 3 passed (3)`, `Tests 24 passed (24)` (PostgreSQL 17 via Testcontainers; no live ERP calls)                                                                                                                                    |
-| `pnpm test:container`                 | first run exit 1: port 3001 was held by an unrelated local container after all seven migrations applied. Repeated with the port freed: exit 0, `All migrations have been successfully applied.`, `Production container smoke test passed.` |
-| `openspec validate erp-sync --strict` | `Change 'erp-sync' is valid`                                                                                                                                                                                                               |
+| Command                 | Result                                                                                                                                                                  |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check`     | exit 0; `All matched files use Prettier code style!`                                                                                                                    |
+| `pnpm verify`           | exit 0; 116 unit tests, 3 architecture tests, 2 strict OpenSpec items, OpenAPI, skill checks, typecheck and lint                                                        |
+| `pnpm test:coverage`    | exit 0; 116 unit tests, 98.74% lines and 93.2% branches in the configured scope                                                                                         |
+| `pnpm build`            | exit 0; typecheck and TypeScript build                                                                                                                                  |
+| `pnpm test:integration` | exit 0; `Test Files 3 passed (3)`, `Tests 26 passed (26)` against disposable PostgreSQL 17, including a blocked second page and retained first-page checkpoint          |
+| `pnpm test:container`   | exit 0; eight migrations applied, `All migrations have been successfully applied.`, `Production container smoke test passed.` Production image built with Node 22.23.2. |
+| `git diff --check`      | exit 0; no whitespace errors                                                                                                                                            |
 
 Each Red, Green and Refactor phase, mutation check and environment issue is
 recorded in `openspec/changes/erp-sync/tdd-evidence.md`.
@@ -154,11 +175,14 @@ See `docs/erp-sync-operations.md`: configure `ERP_API_URL`, `ERP_API_KEY` and
 - **Pending decisions:**
   - unpaid receivables issued before 2026-10-01 and credit (Sérgio);
   - ERP 502/504 and the numerical quota (Lucas, through the PM);
+  - whether the ERP gives a stable order, snapshot or cursor across page reads;
   - the scheduler's header capability (initial setup owner).
 - **Provisional values:**
   - the one-second retry delay for a 503 without `Retry-After`;
   - the 270-second budget, 60-second overlap and page size of 20, chosen from
     the five-minute task limit and the documented default page size.
+- **Pagination limit:** a stable total does not prove a stable listing. The
+  observable drift checks are a recovery mechanism, not a completeness proof.
 - **Not covered by tests:**
   - two triggers in the exact same instant (protected by the single conditional
     upsert);
