@@ -111,6 +111,34 @@ class DiagnosisCommandTests(unittest.TestCase):
             self.assertRegex(report, rf"(?im)^.*{group}[^\n\d]*{count}\b")
         self.assertRegex(report, r"(?im)^.*\b4\s*,\s*5\b")
 
+    def test_report_write_failure_preserves_both_previous_outputs(self):
+        self.mapping.write_bytes(b"previous mapping")
+        self.report.write_bytes(b"previous report")
+        self.addCleanup(self.report.parent.chmod, 0o700)
+        self.report.chmod(0o400)
+        self.report.parent.chmod(0o500)
+
+        result = self.run_command()
+
+        self.assertEqual(self.pages, [1, 2])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.report.read_bytes(), b"previous report")
+        self.assertEqual(self.mapping.read_bytes(), b"previous mapping")
+
+    def test_report_replacement_failure_rolls_back_csv_publication(self):
+        self.report.mkdir()
+        for previous in (None, b"previous mapping"):
+            with self.subTest(previous=previous):
+                if previous is not None:
+                    self.mapping.write_bytes(previous)
+                result = self.run_command()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertTrue(self.report.is_dir())
+                if previous is None:
+                    self.assertFalse(self.mapping.exists())
+                else:
+                    self.assertEqual(self.mapping.read_bytes(), previous)
+
     def test_failed_second_page_preserves_previous_outputs(self):
         self.fail_second = True
         for path in (self.mapping, self.report):

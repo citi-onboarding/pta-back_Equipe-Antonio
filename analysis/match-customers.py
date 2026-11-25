@@ -3,6 +3,8 @@
 from collections import Counter, defaultdict
 import csv
 from pathlib import Path
+from shutil import copy2
+from tempfile import TemporaryDirectory
 import sys
 import re
 import unicodedata
@@ -162,14 +164,50 @@ def main():
         report.append(f"- {kind}: " + ", ".join(map(str, lines)))
     if not duplicates:
         report.append("None.")
-    with (data / "customer-mapping.csv").open("w", encoding="utf-8", newline="") as stream:
+    publish_outputs(
+        data / "customer-mapping.csv",
+        analysis / "reports" / "customers-match.md",
+        mapping,
+        rows,
+        "\n".join(report) + "\n",
+    )
+
+
+def write_mapping(path, mapping, rows):
+    with path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow(("source_row", "status", "erp_code", "reason", "legacy_name", "cnpj"))
         for record, (_, name, cnpj) in zip(mapping, rows, strict=True):
             writer.writerow((*record, name, normalize_cnpj(cnpj)))
-    (analysis / "reports" / "customers-match.md").write_text(
-        "\n".join(report) + "\n", encoding="utf-8"
-    )
+
+
+def publish_outputs(csv_path, report_path, mapping, rows, report_text):
+    # A single publisher owns the backup until both replacements finish.
+    staging = csv_path.parent / ".customer-mapping-publish"
+    staging.mkdir(mode=0o700)
+    try:
+        with TemporaryDirectory(dir=staging) as csv_dir, TemporaryDirectory(
+            dir=report_path.parent
+        ) as report_dir:
+            staged_csv = Path(csv_dir) / csv_path.name
+            staged_report = Path(report_dir) / report_path.name
+            write_mapping(staged_csv, mapping, rows)
+            staged_report.write_text(report_text, encoding="utf-8")
+
+            backup = Path(csv_dir) / "previous.csv"
+            if csv_path.exists():
+                copy2(csv_path, backup)
+            staged_csv.replace(csv_path)
+            try:
+                staged_report.replace(report_path)
+            except OSError:
+                if backup.exists():
+                    backup.replace(csv_path)
+                else:
+                    csv_path.unlink()
+                raise
+    finally:
+        staging.rmdir()
 
 
 if __name__ == "__main__":
