@@ -215,5 +215,160 @@ class ProblemTests(unittest.TestCase):
         })
 
 
+def october(line, number, **fields):
+    defaults = {
+        "number": number,
+        "emission": "05/10/2026",
+        "due": "04/11/2026",
+        "payment": "",
+        "status": "Em aberto",
+    }
+    defaults.update(fields)
+    return row(line, **defaults)
+
+
+def erp(number, **fields):
+    item = {
+        "numero": int(number),
+        "cliente": "C0001",
+        "pedidoErp": 40001,
+        "parcela": "1/1",
+        "valorCentavos": 10000,
+        "emissao": "2026-10-05",
+        "vencimento": "2026-11-04",
+        "pagamento": None,
+        "status": "EM_ABERTO",
+        "atualizadoEm": "2026-10-05T06:00:00-03:00",
+    }
+    item.update(fields)
+    return item
+
+
+class OctoberComparisonTests(unittest.TestCase):
+    REFERENCE = date(2026, 11, 5)
+
+    def compare(self, records, items):
+        return load("compare_october")(records, items, self.REFERENCE)
+
+    def test_same_number_and_value_is_a_match(self):
+        result = self.compare(
+            [october(2, "901914", value="983,48")],
+            [erp("901914", valorCentavos=98348)],
+        )
+        self.assertEqual(result["file_titles"], 1)
+        self.assertEqual(result["erp_titles"], 1)
+        self.assertEqual(result["matching"], 1)
+        self.assertEqual(result["value_mismatches"], [])
+        self.assertEqual(result["differences"], [])
+
+    def test_a_single_cent_of_difference_is_a_value_mismatch(self):
+        result = self.compare(
+            [october(2, "901914", value="100,00")],
+            [erp("901914", valorCentavos=10001)],
+        )
+        self.assertEqual(result["matching"], 0)
+        self.assertEqual(result["value_mismatches"], [("901914", 2, 10000, 10001)])
+
+    def test_titles_missing_on_either_side_are_listed(self):
+        result = self.compare(
+            [
+                october(2, "901914"),
+                october(3, "901915"),
+                october(4, "800001", emission="30/09/2026"),
+            ],
+            [
+                erp("901914"),
+                erp("920001", emissao="2026-10-01", atualizadoEm="2026-10-21T06:00:00-03:00"),
+                erp("920500", emissao="2026-11-03"),
+            ],
+        )
+        self.assertEqual(result["file_titles"], 2)
+        self.assertEqual(result["erp_titles"], 2)
+        self.assertEqual(result["file_only"], [("901915", 3)])
+        self.assertEqual(result["erp_only"], [("920001", "2026-10-01", "2026-10-21")])
+
+    def test_a_file_title_whose_erp_emission_left_october_still_matches(self):
+        result = self.compare(
+            [october(2, "901914")],
+            [erp("901914", emissao="2026-11-02")],
+        )
+        self.assertEqual(result["matching"], 1)
+        self.assertEqual(result["erp_titles"], 0)
+        self.assertEqual(result["erp_only"], [])
+        self.assertEqual(
+            {(field, reason) for field, _, _, _, _, reason in result["differences"]},
+            {("emission", "unexplained")},
+        )
+
+    def test_other_differences_are_explained_by_the_file_reference_date(self):
+        result = self.compare(
+            [
+                october(2, "1"),
+                october(3, "2", due="10/11/2026"),
+                october(4, "3", due="01/11/2026"),
+                october(5, "4", client="C114"),
+                october(6, "5", client="C0002"),
+                october(7, "6", installment="01/01", order="40001"),
+                october(8, "7", payment="20/10/2026", status="Pago"),
+                october(9, "8", payment="20/10/2026", status="Em aberto"),
+                october(10, "9", client=" "),
+            ],
+            [
+                erp("1", pagamento="2026-11-06", status="PAGO"),
+                erp("2", vencimento="2026-11-10", status="VENCIDO"),
+                erp("3", vencimento="2026-11-01", status="VENCIDO"),
+                erp("4", cliente="C0114"),
+                erp("5", cliente="C0003"),
+                erp("6"),
+                erp("7", pagamento="2026-10-21", status="PAGO"),
+                erp("8", pagamento="2026-10-20", status="PAGO"),
+                erp("9", cliente="C0006"),
+            ],
+        )
+        self.assertEqual(result["matching"], 9)
+        self.assertEqual(
+            {(field, number, reason) for field, number, _, _, _, reason in result["differences"]},
+            {
+                ("payment", "1", "paid after the file reference date"),
+                ("status", "1", "paid after the file reference date"),
+                ("status", "2", "fell due after the file reference date"),
+                ("status", "3", "already outdated in the file"),
+                ("client", "4", "client code format only"),
+                ("client", "5", "different client"),
+                ("payment", "7", "unexplained"),
+                ("status", "8", "already outdated in the file"),
+                ("client", "9", "client missing in the file"),
+            },
+        )
+
+    def test_an_unreadable_due_date_leaves_the_status_difference_unexplained(self):
+        result = self.compare(
+            [october(2, "1", due="31/11/2026")],
+            [erp("1", status="VENCIDO")],
+        )
+        self.assertEqual(result["matching"], 1)
+        self.assertIn(
+            ("status", "unexplained"),
+            {(field, reason) for field, _, _, _, _, reason in result["differences"]},
+        )
+
+    def test_duplicates_count_once_and_conflicting_copies_stay_unresolved(self):
+        result = self.compare(
+            [
+                october(2, "1"),
+                october(3, "1"),
+                october(4, "2", value="1.669,84"),
+                october(5, "2", value="1518,04"),
+                october(6, "3", value="-100,00", status="Estornado"),
+                october(7, "3", value="100,00"),
+            ],
+            [erp("1"), erp("2", valorCentavos=151804), erp("3")],
+        )
+        self.assertEqual(result["file_titles"], 3)
+        self.assertEqual(result["matching"], 2)
+        self.assertEqual(result["ambiguous"], [("2", (4, 5))])
+        self.assertEqual(result["value_mismatches"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

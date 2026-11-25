@@ -30,6 +30,8 @@ COMPARED_FIELDS = (
     "client", "order", "installment", "value", "emission", "due", "payment", "status",
 )
 INSTALLMENT = re.compile(r"\s*(\d+)\s*(/|de)\s*(\d+)\s*")
+CUTOFF = date(2026, 10, 1)
+NOVEMBER = date(2026, 11, 1)
 
 
 def parse_date(raw):
@@ -234,3 +236,107 @@ def find_problems(records):
         problems.extend(identity_problems(record))
     problems.extend(duplicate_problems(records))
     return problems
+
+
+def file_titles(records):
+    """Group rows by title number, leaving out reversal rows and unreadable emissions."""
+    readable = []
+    for record in records:
+        values = normalized(record)
+        if values["status"] != "ESTORNADO" and isinstance(values["emission"], date):
+            readable.append(record)
+    titles = {}
+    for number, copies in group_by_number(readable).items():
+        titles[number] = {
+            "record": copies[0][0],
+            "values": copies[0][1],
+            "lines": tuple(record["line"] for record, _ in copies),
+            "copies": [value for _, value in copies],
+            "conflicting": bool(differing_fields([value for _, value in copies])),
+        }
+    return titles
+
+
+def erp_values(item):
+    return {
+        "client": item["cliente"],
+        "order": str(item["pedidoErp"]),
+        "installment": normalize_installment(item["parcela"]),
+        "value": item["valorCentavos"],
+        "emission": date.fromisoformat(item["emissao"]),
+        "due": date.fromisoformat(item["vencimento"]),
+        "payment": date.fromisoformat(item["pagamento"]) if item["pagamento"] else None,
+        "status": item["status"],
+        "updated": item["atualizadoEm"][:10],
+    }
+
+
+def explain_difference(field, mine, theirs, reference):
+    if field == "client":
+        if not mine["client"]:
+            return "client missing in the file"
+        if mine["client"] == theirs["client"]:
+            return "client code format only"
+        return "different client"
+    if field not in ("payment", "status"):
+        return "unexplained"
+    if theirs["payment"] and not mine["payment"] and theirs["payment"] > reference:
+        return "paid after the file reference date"
+    if (field == "status" and mine["payment"] and mine["payment"] == theirs["payment"]
+            and theirs["status"] == "PAGO"):
+        return "already outdated in the file"
+    if (field == "status" and mine["status"] == "EM_ABERTO" and theirs["status"] == "VENCIDO"
+            and not mine["payment"] and not theirs["payment"]):
+        if not isinstance(mine["due"], date):
+            return "unexplained"
+        if mine["due"] >= reference:
+            return "fell due after the file reference date"
+        return "already outdated in the file"
+    return "unexplained"
+
+
+def compare_october(records, items, reference):
+    """Reconcile titles emitted in October 2026 by number and value."""
+    titles = {
+        number: title for number, title in file_titles(records).items()
+        if CUTOFF <= title["values"]["emission"] < NOVEMBER
+    }
+    erp = {str(item["numero"]): erp_values(item) for item in items}
+    erp_october = {
+        number for number, values in erp.items() if CUTOFF <= values["emission"] < NOVEMBER
+    }
+    result = {
+        "file_titles": len(titles),
+        "erp_titles": len(erp_october),
+        "matching": 0,
+        "value_mismatches": [],
+        "file_only": [],
+        "erp_only": [
+            (number, erp[number]["emission"].isoformat(), erp[number]["updated"])
+            for number in sorted(erp_october - titles.keys(), key=int)
+        ],
+        "ambiguous": [],
+        "differences": [],
+    }
+    for number, title in titles.items():
+        line = title["lines"][0]
+        if title["conflicting"]:
+            result["ambiguous"].append((number, title["lines"]))
+            continue
+        theirs = erp.get(number)
+        if theirs is None:
+            result["file_only"].append((number, line))
+            continue
+        mine = title["values"]
+        if mine["value"] == theirs["value"]:
+            result["matching"] += 1
+        else:
+            result["value_mismatches"].append((number, line, mine["value"], theirs["value"]))
+        for field in COMPARED_FIELDS:
+            file_value = title["record"]["client"].strip() if field == "client" else mine[field]
+            if field != "value" and file_value != theirs[field]:
+                reason = explain_difference(field, mine, theirs, reference)
+                result["differences"].append(
+                    (field, number, line, file_value, theirs[field], reason)
+                )
+    return result
