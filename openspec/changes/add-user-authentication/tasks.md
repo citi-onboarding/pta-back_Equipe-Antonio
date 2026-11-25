@@ -142,13 +142,18 @@ Red evidence from isolated runs on Node.js 22.23.5 and PostgreSQL 17:
 
 Green evidence from isolated runs on Node.js 22.23.5 and PostgreSQL 17:
 
-- `pnpm exec vitest run src/modules/auth` — `Tests  46 passed (46)`.
+- `pnpm exec vitest run --exclude '**/*.integration.test.ts' src/modules/auth` — `Tests  19 passed (19)`.
 - `pnpm exec vitest run --config vitest.integration.config.ts src/modules/auth` — `Tests  27 passed (27)`. Three further runs of `auth-throttling.integration.test.ts` each reported `Tests  9 passed (9)`, including the ten simultaneous attempts for one email and the twenty simultaneous sign-ins from one address.
 - `pnpm exec vitest run src/shared/config/env.test.ts` — `Tests  20 passed (20)`.
 
 ## 14. Refactor
 
-- [ ] 14.1 Review the repository and service boundaries and the environment parser, and rerun the affected tests.
+- [x] 14.1 Review the repository and service boundaries and the environment parser, and rerun the affected tests.
+
+Refactor evidence from Node.js 22.23.5 and PostgreSQL 17. The throttle evaluation moved into a private `findThrottle` helper so `login` reads as reserve, verify, and record. The repository and the environment parser needed no change.
+
+- `pnpm exec vitest run --exclude '**/*.integration.test.ts' src/modules/auth src/shared/config` — `Tests  39 passed (39)`.
+- `pnpm exec vitest run --config vitest.integration.config.ts src/modules/auth` — `Tests  27 passed (27)`.
 
 ## 15. Consolidation
 

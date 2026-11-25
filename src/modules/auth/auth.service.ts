@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import { verifyPassword } from "../../shared/security/password.js";
-import type { AuthRepository } from "./auth.repository.js";
+import type { AuthRepository, LoginRepository } from "./auth.repository.js";
 import type { LoginRequest } from "./auth.schemas.js";
 
 const dummyPasswordHash = `scrypt-v1$${"0".repeat(32)}$${"0".repeat(128)}`;
@@ -13,6 +13,39 @@ const attemptWindowMs = 15 * 60_000;
 
 function digest(value: string): string {
   return createHash("sha256").update(value).digest("hex");
+}
+
+type Attempt = Awaited<ReturnType<LoginRepository["registerAttempts"]>>[number];
+
+interface Throttle {
+  outcome: "throttled";
+  limit: "email" | "address";
+  retryAfterSeconds: number;
+}
+
+function findThrottle(
+  attempts: Attempt[],
+  emailKey: string,
+  at: number,
+): Throttle | undefined {
+  let blocked: Throttle | undefined;
+  for (const attempt of attempts) {
+    const limit = attempt.key === emailKey ? "email" : "address";
+    if (
+      attempt.failures <=
+      (limit === "email" ? emailAttemptLimit : addressAttemptLimit)
+    )
+      continue;
+    const retryAfterSeconds = Math.max(
+      1,
+      Math.ceil(
+        (attempt.windowStartedAt.getTime() + attemptWindowMs - at) / 1000,
+      ),
+    );
+    if (!blocked || retryAfterSeconds > blocked.retryAfterSeconds)
+      blocked = { outcome: "throttled", limit, retryAfterSeconds };
+  }
+  return blocked;
 }
 
 export function createAuthService(
@@ -37,29 +70,7 @@ export function createAuthService(
           new Date(at - attemptWindowMs),
         ),
       );
-      let blocked:
-        | {
-            outcome: "throttled";
-            limit: "email" | "address";
-            retryAfterSeconds: number;
-          }
-        | undefined;
-      for (const attempt of attempts) {
-        const limit = attempt.key === emailKey ? "email" : "address";
-        if (
-          attempt.failures <=
-          (limit === "email" ? emailAttemptLimit : addressAttemptLimit)
-        )
-          continue;
-        const retryAfterSeconds = Math.max(
-          1,
-          Math.ceil(
-            (attempt.windowStartedAt.getTime() + attemptWindowMs - at) / 1000,
-          ),
-        );
-        if (!blocked || retryAfterSeconds > blocked.retryAfterSeconds)
-          blocked = { outcome: "throttled", limit, retryAfterSeconds };
-      }
+      const blocked = findThrottle(attempts, emailKey, at);
       if (blocked) return blocked;
 
       const user = await repository.findUserByEmail(normalizedEmail);
