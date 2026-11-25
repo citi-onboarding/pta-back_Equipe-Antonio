@@ -354,3 +354,75 @@ it.each([
     expect(message).not.toContain(erpDetail);
   },
 );
+
+const invalidCustomerPage = {
+  dados: [
+    {
+      codigo: "C0099",
+      razaoSocial: "Synthetic Private Customer",
+      cnpj: "11222333000181",
+      cidade: "Recife",
+      uf: "PE",
+      segmento: "Comercial",
+      limiteCreditoCentavos: "12345",
+      vendedor: "V01",
+      dataCadastro: "2026-10-01",
+      status: "ATIVO",
+      atualizadoEm: "2026-11-05T10:00:00-03:00",
+    },
+  ],
+  pagina: 1,
+  tamanho: 20,
+  total: 1,
+  totalPaginas: 1,
+};
+
+it.each([
+  {
+    scenario: "a page outside the contract",
+    body: JSON.stringify(invalidCustomerPage),
+    contentType: "application/json",
+  },
+  {
+    scenario: "a body that is not JSON",
+    body: "<html>gateway page</html>",
+    contentType: "text/html",
+  },
+])("reports $scenario as an invalid payload", async ({ body, contentType }) => {
+  const events: string[] = [];
+  const transport: typeof fetch = () => {
+    events.push("request");
+    return Promise.resolve(
+      new Response(body, {
+        status: 200,
+        headers: { "Content-Type": contentType },
+      }),
+    );
+  };
+  const wait = () => {
+    events.push("wait");
+    return Promise.resolve();
+  };
+  const client = createTestClient(transport, wait);
+
+  const error: unknown = await client
+    .listCustomers({ page: 1, pageSize: 20 })
+    .then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+
+  expect(events).toEqual(["request"]);
+  expect(error).toBeInstanceOf(Error);
+  expect(error).toMatchObject({
+    name: "ErpRequestError",
+    kind: "invalid_payload",
+    status: 200,
+    retryAfterMs: undefined,
+  });
+  const { message } = error as Error;
+  expect(message).not.toContain("test-team-key");
+  expect(message).not.toContain("Synthetic Private Customer");
+  expect(message).not.toContain("11222333000181");
+  expect(message).not.toContain("<html");
+});

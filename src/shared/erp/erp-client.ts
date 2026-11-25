@@ -23,7 +23,11 @@ const customerPageSchema = z.object({
 });
 
 export type ErpFailureKind =
-  "rate_limited" | "unavailable" | "rejected_credentials" | "invalid_request";
+  | "rate_limited"
+  | "unavailable"
+  | "rejected_credentials"
+  | "invalid_request"
+  | "invalid_payload";
 
 const failureKindByStatus: Partial<Record<number, ErpFailureKind>> = {
   401: "rejected_credentials",
@@ -126,7 +130,24 @@ export function createErpClient(options: {
         }
         throw new Error(message);
       }
-      return customerPageSchema.parse(await response.json());
+      const invalidPayload = () =>
+        new ErpRequestError(
+          "ERP customer listing returned an invalid payload.",
+          {
+            kind: "invalid_payload",
+            status: response.status,
+            retryAfterMs: undefined,
+          },
+        );
+      let body: unknown;
+      try {
+        body = await response.json();
+      } catch {
+        throw invalidPayload();
+      }
+      const page = customerPageSchema.safeParse(body);
+      if (!page.success) throw invalidPayload();
+      return page.data;
     },
   };
 }

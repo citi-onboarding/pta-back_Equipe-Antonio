@@ -102,3 +102,22 @@ Red: in both cases the event assertion passed with one request. Vitest then repo
 Green: `ErpFailureKind` gained `rejected_credentials` and `invalid_request`, and the status-to-kind map gained 401 and 422. `retryDelayMs` is unchanged, so neither status is retried. The focused command reported `2 passed | 10 skipped (12)`. The full file reported `12 passed (12)`. `pnpm typecheck`, the scoped ESLint check and Prettier passed.
 
 Mutation check: the uncommitted Green file was first copied to a scratch backup. The error message was then temporarily changed to append `await response.text()`. Both scenarios failed with `expected 'ERP customer listing failed with HTTP…' not to contain 'test-team-key'` (`2 failed | 10 passed (12)`). The file was restored from the backup and confirmed identical with `cmp`, and the full file again reported `12 passed (12)`.
+
+Refactor review: skipped by agreement. `invalid_payload` is the last kind listed in the design, and it comes from response validation rather than the HTTP status. The placement of `ErpRequestError` and the status-to-kind map will be reassessed after that scenario. No code changed after Green.
+
+## Customer listing: typed error for an invalid payload
+
+Scenarios: the ERP answers 200 with a page outside the contract, where a synthetic customer has `limiteCreditoCentavos` as a string, or with a body that is not JSON (`<html>gateway page</html>`). The client must not retry. It must reject with `ErpRequestError` of kind `invalid_payload`, status 200 and no advertised delay. The message must not contain the team key, the synthetic company name, the synthetic CNPJ or any fragment of the body.
+
+Command: `pnpm test src/shared/erp/erp-client.test.ts -t "invalid payload"`
+
+Red: the event assertion passed with one request. Vitest reported `expected ZodError: [ { "expected": "number", … } ] to match object { name: 'ErpRequestError', …(3) }` and `expected SyntaxError: Unexpected token '<', "<html… to match object { name: 'ErpRequestError', …(3) }` (`2 failed | 12 skipped (14)`). The native JSON error copies the start of the body into its message (`Unexpected token '<', "<html>gate"... is not valid JSON`). An assertion that the message does not contain `<html` was therefore added before Green. A first draft checked for `gateway page`, which the truncated native message never contains, so it was replaced. The run still reported `2 failed | 12 skipped (14)`.
+
+Green: `ErpFailureKind` gained `invalid_payload`. The client reads the body as `unknown` and validates it with `safeParse`. A JSON read failure or a schema failure raises `ErpRequestError` with the fixed message `ERP customer listing returned an invalid payload.`. The original `ZodError` or `SyntaxError` is not attached, because it may carry body fragments. The focused command reported `2 passed | 12 skipped (14)`. The full file reported `14 passed (14)`. `pnpm typecheck`, the scoped ESLint check and Prettier passed.
+
+Mutation checks: the uncommitted Green file was copied to a scratch backup and restored after each mutation. Both restorations were confirmed identical with `cmp`.
+
+- Appending `JSON.stringify(body)` to the message made the contract scenario fail with `not to contain 'Synthetic Private Customer'` (`1 failed | 13 passed (14)`).
+- Forwarding the native JSON error as the message made the non-JSON scenario fail with `not to contain '<html'` (`1 failed | 13 passed (14)`).
+
+After restoration, the full file reported `14 passed (14)`.
