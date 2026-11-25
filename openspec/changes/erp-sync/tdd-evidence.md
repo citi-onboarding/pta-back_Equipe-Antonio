@@ -88,3 +88,17 @@ Command: `pnpm test src/shared/erp/erp-client.test.ts -t "unavailable ERP"`
 Red: in both cases the event assertion passed. Vitest then reported `expected Error: ERP customer listing failed with H… to match object { name: 'ErpRequestError', …(3) }` (`2 failed | 8 skipped (10)`). The full file reported `2 failed | 8 passed (10)`.
 
 Green: `ErpFailureKind` now accepts `rate_limited` and `unavailable`. A status-to-kind map raises `ErpRequestError` for both 429 and 503. Other statuses still raise a plain `Error` until their own scenarios. The focused command reported `2 passed | 8 skipped (10)`. `pnpm test src/shared/erp/erp-client.test.ts` reported `10 passed (10)`, including the earlier persistent-503 test that checks the message. `pnpm typecheck`, the scoped ESLint check and Prettier passed.
+
+Refactor review: skipped by agreement. The status-to-kind map and `retryDelayMs` both name 429 and 503, but they answer different questions. 401 and 422 will gain a kind without being retryable, so merging them would be wrong. Moving the error type to its own module will be reassessed once all four kinds exist. No code changed after Green.
+
+## Customer listing: typed errors for rejected credentials and invalid requests
+
+Scenarios: the ERP answers 401 or 422 with a synthetic `application/problem+json` body whose `detail` echoes the team key. The client must not wait or retry. It must reject with `ErpRequestError` of kind `rejected_credentials` (401) or `invalid_request` (422), with the status and no advertised delay. The message must contain neither the key nor the ERP detail.
+
+Command: `pnpm test src/shared/erp/erp-client.test.ts -t "without retrying"`
+
+Red: in both cases the event assertion passed with one request. Vitest then reported `expected Error: ERP customer listing failed with H… to match object { name: 'ErpRequestError', …(3) }` (`2 failed | 10 skipped (12)`). The full file reported `2 failed | 10 passed (12)`.
+
+Green: `ErpFailureKind` gained `rejected_credentials` and `invalid_request`, and the status-to-kind map gained 401 and 422. `retryDelayMs` is unchanged, so neither status is retried. The focused command reported `2 passed | 10 skipped (12)`. The full file reported `12 passed (12)`. `pnpm typecheck`, the scoped ESLint check and Prettier passed.
+
+Mutation check: the uncommitted Green file was first copied to a scratch backup. The error message was then temporarily changed to append `await response.text()`. Both scenarios failed with `expected 'ERP customer listing failed with HTTP…' not to contain 'test-team-key'` (`2 failed | 10 passed (12)`). The file was restored from the backup and confirmed identical with `cmp`, and the full file again reported `12 passed (12)`.

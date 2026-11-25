@@ -22,9 +22,12 @@ const customerPageSchema = z.object({
   totalPaginas: z.int(),
 });
 
-export type ErpFailureKind = "rate_limited" | "unavailable";
+export type ErpFailureKind =
+  "rate_limited" | "unavailable" | "rejected_credentials" | "invalid_request";
 
 const failureKindByStatus: Partial<Record<number, ErpFailureKind>> = {
+  401: "rejected_credentials",
+  422: "invalid_request",
   429: "rate_limited",
   503: "unavailable",
 };

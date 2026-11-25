@@ -303,3 +303,54 @@ it.each([
     expect((error as Error).message).not.toContain("test-team-key");
   },
 );
+
+it.each([
+  { status: 401, kind: "rejected_credentials" },
+  { status: 422, kind: "invalid_request" },
+])(
+  "reports HTTP $status as $kind without retrying",
+  async ({ status, kind }) => {
+    const erpDetail = "Rejected request sent with key test-team-key";
+    const events: string[] = [];
+    const transport: typeof fetch = () => {
+      events.push("request");
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            title: "Request rejected",
+            status,
+            detail: erpDetail,
+          }),
+          {
+            status,
+            headers: { "Content-Type": "application/problem+json" },
+          },
+        ),
+      );
+    };
+    const wait = () => {
+      events.push("wait");
+      return Promise.resolve();
+    };
+    const client = createTestClient(transport, wait);
+
+    const error: unknown = await client
+      .listCustomers({ page: 1, pageSize: 20 })
+      .then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+
+    expect(events).toEqual(["request"]);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).toMatchObject({
+      name: "ErpRequestError",
+      kind,
+      status,
+      retryAfterMs: undefined,
+    });
+    const { message } = error as Error;
+    expect(message).not.toContain("test-team-key");
+    expect(message).not.toContain(erpDetail);
+  },
+);
