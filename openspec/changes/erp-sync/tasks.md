@@ -21,10 +21,10 @@
 
 ## 4. Refactor
 
-- [ ] 4.1 For each matching Red and Green pair above, review the boundaries and simplify with the same tests green before starting the next slice. Capture each phase result.
+- [x] 4.1 For each matching Red and Green pair above, review the boundaries and simplify with the same tests green before starting the next slice. Capture each phase result.
 
 ## 5. Consolidation
 
-- [ ] 5.1 Check formatting, typecheck, lint, coverage, strict OpenSpec validation, generated OpenAPI and build. Run integration and migration/container gates against PostgreSQL without live ERP calls.
-- [ ] 5.2 Document operator setup, scheduling and recovery. Carry the deferred credit decision into the change summary and assess ADR criteria.
+- [x] 5.1 Check formatting, typecheck, lint, coverage, strict OpenSpec validation, generated OpenAPI and build. Run integration and migration/container gates against PostgreSQL without live ERP calls.
+- [x] 5.2 Document operator setup, scheduling and recovery. Carry the deferred credit decision into the change summary and assess ADR criteria.
 - [ ] 5.3 Prepare the pull request against develop for Bruno's review with TDD evidence. Obtain separate approval before archiving.

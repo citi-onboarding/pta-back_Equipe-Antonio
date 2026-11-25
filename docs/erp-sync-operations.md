@@ -1,0 +1,89 @@
+# Operating the ERP synchronization
+
+The API keeps a local copy of ERP customers, products and receivables. This guide
+covers configuration, scheduling, the local command and recovery. The behavior
+contract lives in `openspec/changes/erp-sync/`, and the ERP listing contract in
+[`erp-api-contract.md`](erp-api-contract.md).
+
+## Configuration
+
+Set these variables in the server environment only. Never commit them, place them
+in the web or mobile apps, or paste them into chats or screenshots.
+
+| Variable           | Purpose                                                                    |
+| ------------------ | -------------------------------------------------------------------------- |
+| `ERP_API_URL`      | ERP base URL, for example `https://pta-erp-api.onrender.com`               |
+| `ERP_API_KEY`      | Team key sent to the ERP as `X-Api-Key`                                    |
+| `SYNC_CRON_SECRET` | Secret the scheduler sends as `X-Sync-Secret`; long and random (32+ bytes) |
+
+With `ERP_API_URL` or `ERP_API_KEY` missing, the run route answers `503` and the
+local command exits with code 1 without contacting the ERP. With
+`SYNC_CRON_SECRET` unset, no scheduler call is accepted.
+
+Apply migrations before the first round: `pnpm db:migrate:deploy`, or the
+`migration` image target used by Docker Compose.
+
+## Hourly scheduler
+
+Configure the external scheduler to call, at least once an hour:
+
+```http
+POST /api/v1/erp-sync/run
+X-Sync-Secret: <SYNC_CRON_SECRET>
+```
+
+The secret travels in `X-Sync-Secret`, never in `Authorization` or in the URL.
+After S1-01, `Authorization: Bearer` carries user sessions on every `/api/v1`
+route. A scheduler that can only send `Authorization: Bearer` (for example Vercel
+Cron) needs a design change before use.
+
+| HTTP  | Body `status`            | Meaning                                               |
+| ----- | ------------------------ | ----------------------------------------------------- |
+| `200` | `completed`              | All three resources finished; freshness updated       |
+| `200` | `interrupted`            | The 270 s budget ended; the next call resumes         |
+| `200` | `cooling_down` + `until` | The ERP rate limit is active; no ERP call was made    |
+| `409` | `already_running`        | Another round holds the lease; no ERP call was made   |
+| `502` | `failed` + `kind`        | The round failed; progress already saved is kept      |
+| `401` | Problem Details          | Missing or wrong secret, and no administrator session |
+| `503` | Problem Details          | ERP address or key missing                            |
+
+Failure kinds: `rate_limited`, `unavailable`, `rejected_credentials`,
+`invalid_request`, `invalid_payload`, `timeout`, `unexpected` and `lease_lost`.
+
+## Freshness status
+
+`GET /api/v1/erp-sync/status` returns `lastSucceededAt`, `lastAttemptAt`,
+`lastOutcome`, `lastFailureKind` and `cooldownUntil`. It requires a signed-in
+session, so it answers `401` to everyone until S1-01 is merged and composed in
+`src/app/create-app.ts`.
+
+## Local command
+
+```bash
+pnpm sync:erp
+```
+
+The command loads `.env`, runs the same round as the scheduler route, prints one
+line and disconnects. It exits with 0 for completed, interrupted or cooling down,
+and with 1 for failed, already running or not configured. It needs `tsx` and is
+meant for development or administration machines, not for the production image.
+
+## Recovery
+
+- **Interrupted or failed round:** run it again, or wait for the next trigger. Each
+  page was saved together with its checkpoint, so the next round resumes from the
+  first unsaved page.
+- **Rate limit:** rounds are skipped until `cooldownUntil`; nothing to do.
+- **`rejected_credentials`:** ask Lucas, through the PM, to confirm or rotate the
+  team key, then update `ERP_API_KEY`.
+- **`already_running` after a crash:** the lease expires 30 s after the round
+  budget (300 s in total). Then a new trigger proceeds on its own.
+- **Full reload of one resource:** delete its row in `sync_state`. The next round
+  reads every page again, and the upserts do not duplicate records.
+
+## Open points
+
+- Whether unpaid receivables issued before 2026-10-01 count toward credit is open
+  with Sérgio. The ERP lists titles issued since that date only.
+- How to handle ERP 502/504 responses and the numerical quota per key are open
+  with Lucas, through the PM.
