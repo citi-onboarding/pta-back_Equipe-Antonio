@@ -1,6 +1,9 @@
 import type { Database } from "../../shared/database/create-database.js";
 import type { Prisma } from "../../shared/database/generated/client.js";
-import type { SyncResource } from "../../shared/database/generated/enums.js";
+import type {
+  SyncOutcome,
+  SyncResource,
+} from "../../shared/database/generated/enums.js";
 import type {
   ErpCustomer,
   ErpProduct,
@@ -12,6 +15,13 @@ export interface PageCheckpoint {
   nextPage: number;
   completedSince?: Date | null;
   activeStartedAt?: Date | null;
+}
+
+export interface RoundOutcome {
+  outcome: SyncOutcome;
+  at: Date;
+  failureKind?: string;
+  cooldownUntil?: Date;
 }
 
 export interface StoredCustomer {
@@ -92,6 +102,23 @@ export function createErpSyncRepository(database: Database) {
   }
 
   return {
+    async findStatus() {
+      return database.erpSyncStatus.findUnique({ where: { id: 1 } });
+    },
+    async recordOutcome(round: RoundOutcome): Promise<void> {
+      const data = {
+        lastAttemptAt: round.at,
+        lastOutcome: round.outcome,
+        lastFailureKind: round.failureKind ?? null,
+        cooldownUntil: round.cooldownUntil ?? null,
+        ...(round.outcome === "completed" ? { lastSucceededAt: round.at } : {}),
+      };
+      await database.erpSyncStatus.upsert({
+        where: { id: 1 },
+        create: { id: 1, ...data },
+        update: data,
+      });
+    },
     async findSyncState(resource: SyncResource) {
       return database.syncState.findUnique({ where: { resource } });
     },

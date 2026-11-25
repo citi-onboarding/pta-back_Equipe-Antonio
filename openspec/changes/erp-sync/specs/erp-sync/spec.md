@@ -46,6 +46,45 @@ A round SHALL finish in less than five minutes, retain its committed progress, r
 - **WHEN** a page cannot be saved completely
 - **THEN** previously committed data remains available and a later successful run can recover every record on the failed page
 
+### Requirement: Round outcome
+
+Every round SHALL report whether it completed, was interrupted, failed or was skipped during a rate-limit cooldown. The service SHALL keep the most recent fully successful synchronization time and record the latest failure without credentials or record data.
+
+#### Scenario: Round completes
+
+- **WHEN** all pages of customers, products and receivables are saved within the time budget
+- **THEN** the round reports completed and the most recent fully successful synchronization time becomes the time the round finished
+
+#### Scenario: Round runs out of time
+
+- **WHEN** a round reaches its deadline before every resource is saved
+- **THEN** the round reports interrupted and the most recent fully successful synchronization time is unchanged
+
+#### Scenario: ERP rejects the round
+
+- **WHEN** the ERP rejects the team key during a round
+- **THEN** the round reports failed with the rejected-credentials kind, the failure time and kind are recorded, and the most recent fully successful synchronization time is unchanged
+
+#### Scenario: Rate-limit delay outlives the round
+
+- **WHEN** the ERP answers 429 with a Retry-After longer than the time left in the round
+- **THEN** the round reports failed with the rate-limited kind and the end of the advertised delay is retained across invocations
+
+#### Scenario: Trigger during the cooldown
+
+- **WHEN** a round is triggered before a retained rate-limit delay has ended
+- **THEN** the round makes no ERP request and reports the time the delay ends
+
+#### Scenario: Cooldown has ended
+
+- **WHEN** a round is triggered after the retained rate-limit delay has ended
+- **THEN** the round contacts the ERP again and can complete
+
+#### Scenario: ERP request stalls
+
+- **WHEN** an ERP request does not answer before the round deadline
+- **THEN** the request is cancelled and reported as a timeout without the team key
+
 ### Requirement: Protected operations and freshness
 
 The service SHALL accept an hourly scheduler trigger, provide an equivalent local command and report the last successful round to signed-in users.

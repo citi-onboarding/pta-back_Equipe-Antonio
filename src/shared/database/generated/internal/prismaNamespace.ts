@@ -400,7 +400,8 @@ export const ModelName = {
   Customer: 'Customer',
   Product: 'Product',
   Receivable: 'Receivable',
-  SyncState: 'SyncState'
+  SyncState: 'SyncState',
+  ErpSyncStatus: 'ErpSyncStatus'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -416,7 +417,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "customer" | "product" | "receivable" | "syncState"
+    modelProps: "customer" | "product" | "receivable" | "syncState" | "erpSyncStatus"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -716,6 +717,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    ErpSyncStatus: {
+      payload: Prisma.$ErpSyncStatusPayload<ExtArgs>
+      fields: Prisma.ErpSyncStatusFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.ErpSyncStatusFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpSyncStatusPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.ErpSyncStatusFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpSyncStatusPayload>
+        }
+        findFirst: {
+          args: Prisma.ErpSyncStatusFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpSyncStatusPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.ErpSyncStatusFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpSyncStatusPayload>
+        }
+        findMany: {
+          args: Prisma.ErpSyncStatusFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpSyncStatusPayload>[]
+        }
+        create: {
+          args: Prisma.ErpSyncStatusCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpSyncStatusPayload>
+        }
+        createMany: {
+          args: Prisma.ErpSyncStatusCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.ErpSyncStatusCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpSyncStatusPayload>[]
+        }
+        delete: {
+          args: Prisma.ErpSyncStatusDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpSyncStatusPayload>
+        }
+        update: {
+          args: Prisma.ErpSyncStatusUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpSyncStatusPayload>
+        }
+        deleteMany: {
+          args: Prisma.ErpSyncStatusDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.ErpSyncStatusUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.ErpSyncStatusUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpSyncStatusPayload>[]
+        }
+        upsert: {
+          args: Prisma.ErpSyncStatusUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpSyncStatusPayload>
+        }
+        aggregate: {
+          args: Prisma.ErpSyncStatusAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateErpSyncStatus>
+        }
+        groupBy: {
+          args: Prisma.ErpSyncStatusGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ErpSyncStatusGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.ErpSyncStatusCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ErpSyncStatusCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -810,6 +885,18 @@ export const SyncStateScalarFieldEnum = {
 } as const
 
 export type SyncStateScalarFieldEnum = (typeof SyncStateScalarFieldEnum)[keyof typeof SyncStateScalarFieldEnum]
+
+
+export const ErpSyncStatusScalarFieldEnum = {
+  id: 'id',
+  lastSucceededAt: 'lastSucceededAt',
+  lastAttemptAt: 'lastAttemptAt',
+  lastOutcome: 'lastOutcome',
+  lastFailureKind: 'lastFailureKind',
+  cooldownUntil: 'cooldownUntil'
+} as const
+
+export type ErpSyncStatusScalarFieldEnum = (typeof ErpSyncStatusScalarFieldEnum)[keyof typeof ErpSyncStatusScalarFieldEnum]
 
 
 export const SortOrder = {
@@ -930,6 +1017,20 @@ export type EnumSyncResourceFieldRefInput<$PrismaModel> = FieldRefInputType<$Pri
  * Reference to a field of type 'SyncResource[]'
  */
 export type ListEnumSyncResourceFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'SyncResource[]'>
+    
+
+
+/**
+ * Reference to a field of type 'SyncOutcome'
+ */
+export type EnumSyncOutcomeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'SyncOutcome'>
+    
+
+
+/**
+ * Reference to a field of type 'SyncOutcome[]'
+ */
+export type ListEnumSyncOutcomeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'SyncOutcome[]'>
     
 
 
@@ -1101,6 +1202,7 @@ export type GlobalOmitConfig = {
   product?: Prisma.ProductOmit
   receivable?: Prisma.ReceivableOmit
   syncState?: Prisma.SyncStateOmit
+  erpSyncStatus?: Prisma.ErpSyncStatusOmit
 }
 
 /* Types for Logging */

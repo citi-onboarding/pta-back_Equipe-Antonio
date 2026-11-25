@@ -1,9 +1,19 @@
 import type { createErpClient } from "../../shared/erp/erp-client.js";
+import {
+  ErpRequestError,
+  type ErpFailureKind,
+} from "../../shared/erp/erp-request-error.js";
 import type { SyncResource } from "../../shared/database/generated/enums.js";
 import type {
   createErpSyncRepository,
   PageCheckpoint,
 } from "./erp-sync.repository.js";
+
+export type RoundResult =
+  | { status: "completed" }
+  | { status: "interrupted" }
+  | { status: "failed"; kind: ErpFailureKind | "unexpected" }
+  | { status: "cooling_down"; until: Date };
 
 export interface ErpSyncServiceOptions {
   client: ReturnType<typeof createErpClient>;
@@ -69,50 +79,67 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
     return false;
   }
 
+  async function copyAll(
+    startedAt: number,
+    deadlineMs: number,
+  ): Promise<boolean> {
+    if (now() >= deadlineMs) return false;
+    return (
+      (await copyResource(
+        "customers",
+        client.listCustomers,
+        (items, checkpoint) => repository.saveCustomers(items, checkpoint),
+        startedAt,
+        deadlineMs,
+      )) &&
+      (await copyResource(
+        "products",
+        client.listProducts,
+        (items, checkpoint) => repository.saveProducts(items, checkpoint),
+        startedAt,
+        deadlineMs,
+      )) &&
+      (await copyResource(
+        "receivables",
+        client.listReceivables,
+        (items, checkpoint) => repository.saveReceivables(items, checkpoint),
+        startedAt,
+        deadlineMs,
+      ))
+    );
+  }
+
   return {
-    async run(): Promise<{ status: "completed" | "interrupted" }> {
+    async run(): Promise<RoundResult> {
       const startedAt = now();
-      const deadlineMs = startedAt + options.maxDurationMs;
-      try {
-        if (now() >= deadlineMs) return { status: "interrupted" };
-        if (
-          !(await copyResource(
-            "customers",
-            client.listCustomers,
-            (items, checkpoint) => repository.saveCustomers(items, checkpoint),
-            startedAt,
-            deadlineMs,
-          ))
-        ) {
-          return { status: "interrupted" };
-        }
-        if (
-          !(await copyResource(
-            "products",
-            client.listProducts,
-            (items, checkpoint) => repository.saveProducts(items, checkpoint),
-            startedAt,
-            deadlineMs,
-          ))
-        ) {
-          return { status: "interrupted" };
-        }
-        if (
-          !(await copyResource(
-            "receivables",
-            client.listReceivables,
-            (items, checkpoint) =>
-              repository.saveReceivables(items, checkpoint),
-            startedAt,
-            deadlineMs,
-          ))
-        ) {
-          return { status: "interrupted" };
-        }
-        return { status: "completed" };
-      } catch {
-        return { status: "interrupted" };
+      const status = await repository.findStatus();
+      if (status?.cooldownUntil && status.cooldownUntil.getTime() > startedAt) {
+        return { status: "cooling_down", until: status.cooldownUntil };
       }
+      const deadlineMs = startedAt + options.maxDurationMs;
+      let completed: boolean;
+      try {
+        completed = await copyAll(startedAt, deadlineMs);
+      } catch (error) {
+        const kind =
+          error instanceof ErpRequestError ? error.kind : "unexpected";
+        const retryAfterMs =
+          error instanceof ErpRequestError && error.kind === "rate_limited"
+            ? error.retryAfterMs
+            : undefined;
+        await repository.recordOutcome({
+          outcome: "failed",
+          at: new Date(now()),
+          failureKind: kind,
+          ...(retryAfterMs === undefined
+            ? {}
+            : { cooldownUntil: new Date(now() + retryAfterMs) }),
+        });
+        return { status: "failed", kind };
+      }
+      const outcome = completed ? "completed" : "interrupted";
+      await repository.recordOutcome({ outcome, at: new Date(now()) });
+      return { status: outcome };
     },
   };
 }

@@ -278,7 +278,9 @@ it("cancels a stalled request when the round deadline expires", async () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(requests[0]?.signal.aborted).toBe(true);
     expect(settled).toBe(true);
-    expect(await outcome).toBeInstanceOf(Error);
+    const error = await outcome;
+    expect(error).toMatchObject({ name: "ErpRequestError", kind: "timeout" });
+    expect((error as Error).message).not.toContain("test-team-key");
     expect(requests).toHaveLength(1);
     expect(vi.getTimerCount()).toBe(0);
   } finally {
@@ -313,7 +315,10 @@ it("cancels a stalled response body at the round deadline", async () => {
       }),
     );
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(await outcome).toMatchObject({ name: "TimeoutError" });
+    expect(await outcome).toMatchObject({
+      name: "ErpRequestError",
+      kind: "timeout",
+    });
     expect(vi.getTimerCount()).toBe(0);
   } finally {
     vi.useRealTimers();
@@ -331,7 +336,7 @@ it("rejects an expired deadline before contacting the ERP", async () => {
       ...firstPageQuery,
       deadlineMs: Date.now() - 1,
     }),
-  ).rejects.toMatchObject({ name: "TimeoutError" });
+  ).rejects.toMatchObject({ name: "ErpRequestError", kind: "timeout" });
   expect(calls).toBe(0);
 });
 
@@ -761,4 +766,40 @@ it("reads a paid receivable with its payment date", async () => {
   const client = createTestClient(() => Promise.resolve(Response.json(page)));
 
   await expect(client.listReceivables(firstPageQuery)).resolves.toEqual(page);
+});
+
+it("decides on a retry wait with the injected clock instead of the wall clock", async () => {
+  vi.useFakeTimers();
+  try {
+    const roundStart = Date.parse("2026-11-25T12:00:00Z");
+    vi.setSystemTime(roundStart + 3_600_000);
+    const events: string[] = [];
+    let calls = 0;
+    const transport: typeof fetch = () => {
+      calls += 1;
+      events.push("request");
+      return Promise.resolve(
+        calls === 1
+          ? new Response(null, { status: 503, headers: { "Retry-After": "2" } })
+          : Response.json(emptyPage),
+      );
+    };
+    const client = createErpClient({
+      baseUrl: "https://erp.example.test",
+      apiKey: "test-team-key",
+      fetch: transport,
+      wait: recordingWait(events),
+      now: () => roundStart,
+    });
+
+    await expect(
+      client.listCustomers({
+        ...firstPageQuery,
+        deadlineMs: roundStart + 10_000,
+      }),
+    ).resolves.toEqual(emptyPage);
+    expect(events).toEqual(["request", "wait", "request"]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

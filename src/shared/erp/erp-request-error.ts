@@ -3,7 +3,8 @@ export type ErpFailureKind =
   | "unavailable"
   | "rejected_credentials"
   | "invalid_request"
-  | "invalid_payload";
+  | "invalid_payload"
+  | "timeout";
 
 const failureKindByStatus: Partial<Record<number, ErpFailureKind>> = {
   401: "rejected_credentials",
@@ -21,14 +22,14 @@ export function failureKindForStatus(
 export class ErpRequestError extends Error {
   override readonly name = "ErpRequestError";
   readonly kind: ErpFailureKind;
-  readonly status: number;
+  readonly status: number | undefined;
   readonly retryAfterMs: number | undefined;
 
   constructor(
     message: string,
     details: {
       kind: ErpFailureKind;
-      status: number;
+      status: number | undefined;
       retryAfterMs: number | undefined;
     },
   ) {

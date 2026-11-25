@@ -61,3 +61,8 @@ export type Receivable = Prisma.ReceivableModel
  * 
  */
 export type SyncState = Prisma.SyncStateModel
+/**
+ * Model ErpSyncStatus
+ * 
+ */
+export type ErpSyncStatus = Prisma.ErpSyncStatusModel

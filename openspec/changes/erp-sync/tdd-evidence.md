@@ -409,3 +409,37 @@ The final verify run passed 67 tests and 3 architecture tests, typecheck, lint, 
 The hand-written migration `20261125000400_add_erp_incremental_bounds` was compared with `prisma migrate diff --from-schema <schema at HEAD> --to-schema prisma/schema.prisma --script`. Both add the same two nullable `TIMESTAMPTZ(3)` columns; only the column order differs.
 
 `pnpm format:check` and `pnpm verify` passed (`67 passed (67)` unit, `3 passed (3)` architecture, OpenSpec `2 passed, 0 failed`). `pnpm test:integration` reported `14 passed (14)`.
+
+## Round outcome, failure record and rate-limit cooldown
+
+Specification first:
+
+- `spec.md` gained the "Round outcome" requirement with seven scenarios: completed, out of time, rejected key, rate-limit delay beyond the round, trigger during the cooldown, cooldown ended, and stalled request.
+- `design.md` records the single-row `erp_sync_status` table, the four round results, `unexpected` for errors outside the contract, the `timeout` kind and the shared injected clock.
+- The alternatives rejected are a run-history table (S1-13) and an in-memory cooldown.
+
+`openspec validate erp-sync --strict` reported `Change 'erp-sync' is valid`.
+
+Red:
+
+- **Service.** `pnpm test:integration src/modules/erp-sync/erp-sync.service.integration.test.ts` reported `6 failed | 4 passed (10)`. The completed and out-of-time cases failed with `createErpSyncRepository(...).findStatus is not a function`. The rejected-key, rate-limit, HTTP 500 and transport-failure cases failed with `expected { status: 'interrupted' } to deeply equal { status: 'failed', … }`. A guarded raw-SQL cleanup kept the new table from breaking test setup before it existed.
+- **Client.** `pnpm test src/shared/erp/erp-client.test.ts` reported `4 failed | 24 passed (28)`. The three deadline tests received `DOMException … TimeoutError` instead of `ErpRequestError` with `kind: "timeout"`. The new injected-clock test was rejected with that `TimeoutError`, because the client read the wall clock, set one hour ahead.
+- `pnpm typecheck` reported TS2339 (`findStatus`) and TS2353 (`now`).
+
+Green:
+
+- **Database.** The additive migration `20261125000500_add_erp_sync_status` adds the `SyncOutcome` enum and the `erp_sync_status` table. Its SQL was generated from the schema at HEAD, plus a `CHECK ("id" = 1)` to keep one row. `pnpm db:generate` followed.
+- **Repository.** `findStatus` and `recordOutcome` were added. `last_succeeded_at` changes only on `completed`.
+- **Service.** A trigger before `cooldown_until` returns `cooling_down` without an ERP request. `ErpRequestError` becomes `failed` with its kind, and a rate limit stores `now + retryAfterMs`. Any other error becomes `unexpected`. Completed and interrupted rounds are recorded.
+- **Client.** `ErpFailureKind` gained `timeout`, and the deadline abort raises `ErpRequestError` with a fixed message and no status. The client reads an optional injected `now` instead of the wall clock.
+- **Existing test.** The resume test used HTTP 502 and expected `interrupted`. Under the new specification an undocumented status is a failure, so it now expects `{ status: "failed", kind: "unexpected" }`. The resume behavior it checks is unchanged.
+
+The client suite reported `28 passed (28)`, and `pnpm test:integration` reported `20 passed (20)`.
+
+Refactor:
+
+- The guarded raw-SQL cleanup became `database.erpSyncStatus.deleteMany()`.
+- The design risk listing the closed gaps was replaced by the remaining trade-off: a shared-key cooldown blocks every resource, and a skipped round keeps the failure that caused it.
+- ESLint flagged two unnecessary `as typeof fetch` casts in the new test, which `eslint --fix` removed.
+
+`pnpm verify` passed (`68 passed (68)` unit, `3 passed (3)` architecture, OpenSpec `2 passed, 0 failed`). `pnpm format:check`, `prisma format --check` and `pnpm build` passed. `pnpm test:integration` reported `20 passed (20)`. `pnpm test:coverage` reported 96.63% lines and 89.65% branches.

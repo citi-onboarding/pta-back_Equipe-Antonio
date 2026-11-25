@@ -97,7 +97,9 @@ export function createErpClient(options: {
   apiKey: string;
   fetch: typeof fetch;
   wait?: (ms: number) => Promise<void>;
+  now?: () => number;
 }) {
+  const now = options.now ?? Date.now;
   const wait =
     options.wait ??
     ((ms: number) =>
@@ -120,10 +122,13 @@ export function createErpClient(options: {
 
     const controller = new AbortController();
     const timeoutError = () =>
-      new DOMException("ERP listing deadline exceeded.", "TimeoutError");
+      new ErpRequestError(
+        `ERP ${resourceLabel} listing exceeded the round deadline.`,
+        { kind: "timeout", status: undefined, retryAfterMs: undefined },
+      );
     let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
     if (query.deadlineMs !== undefined) {
-      const remainingMs = query.deadlineMs - Date.now();
+      const remainingMs = query.deadlineMs - now();
       if (remainingMs <= 0) throw timeoutError();
       deadlineTimer = setTimeout(() => {
         controller.abort(timeoutError());
@@ -142,8 +147,7 @@ export function createErpClient(options: {
       const delayMs = retryDelayMs(response);
       if (
         delayMs !== undefined &&
-        (query.deadlineMs === undefined ||
-          delayMs < query.deadlineMs - Date.now())
+        (query.deadlineMs === undefined || delayMs < query.deadlineMs - now())
       ) {
         await response.body?.cancel();
         await wait(delayMs);
@@ -180,6 +184,9 @@ export function createErpClient(options: {
       const page = pageSchema.safeParse(body);
       if (!page.success) throw invalidPayload();
       return page.data;
+    } catch (error) {
+      if (controller.signal.aborted) throw timeoutError();
+      throw error;
     } finally {
       clearTimeout(deadlineTimer);
     }

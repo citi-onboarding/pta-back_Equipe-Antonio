@@ -26,6 +26,7 @@ beforeEach(async () => {
     database.product.deleteMany(),
     database.receivable.deleteMany(),
     database.syncState.deleteMany(),
+    database.erpSyncStatus.deleteMany(),
   ]);
 });
 
@@ -176,8 +177,9 @@ it("resumes an interrupted page using a new service instance", async () => {
       page([{ ...customer, codigo: "C009" + String(number) }], number, 2),
     );
   };
-  expect(await (await service(transport, Date.now)).run()).toMatchObject({
-    status: "interrupted",
+  expect(await (await service(transport, Date.now)).run()).toEqual({
+    status: "failed",
+    kind: "unexpected",
   });
   expect(await database.customer.count()).toBe(1);
   expect(
@@ -207,3 +209,137 @@ it("stops before requesting a page when the round budget is exhausted", async ()
   expect(await database.customer.count()).toBe(0);
   expect(requests).toBe(0);
 });
+
+function emptyRound(): typeof fetch {
+  return () => Promise.resolve(page([]));
+}
+
+it("records the finish time of a completed round as the last success", async () => {
+  const finishedAt = Date.now();
+  const round = await service(emptyRound(), () => finishedAt);
+
+  expect(await round.run()).toEqual({ status: "completed" });
+
+  const status = await createErpSyncRepository(database).findStatus();
+  expect(status).toMatchObject({
+    lastSucceededAt: new Date(finishedAt),
+    lastAttemptAt: new Date(finishedAt),
+    lastOutcome: "completed",
+    lastFailureKind: null,
+    cooldownUntil: null,
+  });
+});
+
+it("keeps the last success when a later round runs out of time", async () => {
+  const firstFinish = Date.now();
+  await (await service(emptyRound(), () => firstFinish)).run();
+
+  const secondStart = firstFinish + 3_600_000;
+  let clockReads = 0;
+  const timedRound = await service(emptyRound(), () => {
+    clockReads += 1;
+    return clockReads === 1 ? secondStart : secondStart + 290_000;
+  });
+
+  expect(await timedRound.run()).toEqual({ status: "interrupted" });
+  expect(await createErpSyncRepository(database).findStatus()).toMatchObject({
+    lastSucceededAt: new Date(firstFinish),
+    lastOutcome: "interrupted",
+  });
+});
+
+it("records a rejected key as a failed round without touching the last success", async () => {
+  const attemptAt = Date.now();
+  const rejected: typeof fetch = () =>
+    Promise.resolve(
+      Response.json(
+        { title: "Invalid key", status: 401 },
+        {
+          status: 401,
+          headers: { "Content-Type": "application/problem+json" },
+        },
+      ),
+    );
+
+  expect(await (await service(rejected, () => attemptAt)).run()).toEqual({
+    status: "failed",
+    kind: "rejected_credentials",
+  });
+  expect(await createErpSyncRepository(database).findStatus()).toMatchObject({
+    lastSucceededAt: null,
+    lastAttemptAt: new Date(attemptAt),
+    lastOutcome: "failed",
+    lastFailureKind: "rejected_credentials",
+    cooldownUntil: null,
+  });
+});
+
+it("keeps a long rate-limit delay across invocations and skips the ERP until it ends", async () => {
+  const start = Date.now();
+  let limited = true;
+  let requests = 0;
+  const transport: typeof fetch = () => {
+    requests += 1;
+    return Promise.resolve(
+      limited
+        ? new Response(null, { status: 429, headers: { "Retry-After": "600" } })
+        : page([]),
+    );
+  };
+
+  expect(await (await service(transport, () => start)).run()).toEqual({
+    status: "failed",
+    kind: "rate_limited",
+  });
+  expect(requests).toBe(1);
+  expect(await createErpSyncRepository(database).findStatus()).toMatchObject({
+    lastOutcome: "failed",
+    lastFailureKind: "rate_limited",
+    cooldownUntil: new Date(start + 600_000),
+  });
+
+  limited = false;
+  expect(await (await service(transport, () => start + 60_000)).run()).toEqual({
+    status: "cooling_down",
+    until: new Date(start + 600_000),
+  });
+  expect(requests).toBe(1);
+
+  expect(await (await service(transport, () => start + 600_000)).run()).toEqual(
+    { status: "completed" },
+  );
+  expect(requests).toBeGreaterThan(1);
+  expect(await createErpSyncRepository(database).findStatus()).toMatchObject({
+    lastSucceededAt: new Date(start + 600_000),
+    lastOutcome: "completed",
+    cooldownUntil: null,
+  });
+});
+
+it.each([
+  {
+    scenario: "an undocumented ERP status",
+    transport: () => Promise.resolve(new Response(null, { status: 500 })),
+    kind: "unexpected",
+  },
+  {
+    scenario: "a transport failure",
+    transport: () => Promise.reject(new TypeError("fetch failed")),
+    kind: "unexpected",
+  },
+])(
+  "records $scenario as an unexpected failure",
+  async ({ transport, kind }) => {
+    const attemptAt = Date.now();
+
+    expect(await (await service(transport, () => attemptAt)).run()).toEqual({
+      status: "failed",
+      kind,
+    });
+    expect(await createErpSyncRepository(database).findStatus()).toMatchObject({
+      lastOutcome: "failed",
+      lastFailureKind: kind,
+      lastSucceededAt: null,
+    });
+  },
+);

@@ -77,3 +77,20 @@ model SyncState {
 
   @@map("sync_state")
 }
+
+enum SyncOutcome {
+  completed
+  interrupted
+  failed
+}
+
+model ErpSyncStatus {
+  id              Int         @id @default(1)
+  lastSucceededAt DateTime?   @map("last_succeeded_at") @db.Timestamptz(3)
+  lastAttemptAt   DateTime    @map("last_attempt_at") @db.Timestamptz(3)
+  lastOutcome     SyncOutcome @map("last_outcome")
+  lastFailureKind String?     @map("last_failure_kind")
+  cooldownUntil   DateTime?   @map("cooldown_until") @db.Timestamptz(3)
+
+  @@map("erp_sync_status")
+}

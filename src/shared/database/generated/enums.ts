@@ -34,3 +34,12 @@ export const SyncResource = {
 } as const
 
 export type SyncResource = (typeof SyncResource)[keyof typeof SyncResource]
+
+
+export const SyncOutcome = {
+  completed: 'completed',
+  interrupted: 'interrupted',
+  failed: 'failed'
+} as const
+
+export type SyncOutcome = (typeof SyncOutcome)[keyof typeof SyncOutcome]
