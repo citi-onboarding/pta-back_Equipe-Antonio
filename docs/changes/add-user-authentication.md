@@ -89,16 +89,16 @@ workflow.
 
 Verification used Node.js 22.23.5 and pnpm 12.5.1 on 2026-11-25.
 
-| Command                          | Result                                                                                                                                       |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm format:check`              | `All matched files use Prettier code style!`                                                                                                 |
-| `pnpm verify`                    | Typecheck and lint exited 0. Vitest ran `Tests 91 passed (91)` across 15 files, and all 3 architecture tests passed. Skill discovery passed. |
-| `pnpm spec:validate` (in verify) | `Totals: 2 passed, 0 failed (2 items)`.                                                                                                      |
-| `pnpm openapi:check` (in verify) | Exited 0. The generated file matches the application contract.                                                                               |
-| `pnpm build`                     | Typecheck and `tsc -p tsconfig.build.json` exited 0.                                                                                         |
-| `pnpm test:coverage`             | `Tests 91 passed (91)`. Statements 95.8%, branches 90%, functions 94.28%, lines 96.32%, against 90% thresholds.                              |
-| `pnpm test:integration`          | `Test Files 2 passed (2)`, `Tests 26 passed (26)` against disposable PostgreSQL.                                                             |
-| `pnpm test:container`            | Both migrations were applied to the smoke database. `Production container smoke test passed.`                                                |
+| Command                          | Result                                                                                                                                                                                                                                              |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check`              | `All matched files use Prettier code style!`                                                                                                                                                                                                        |
+| `pnpm verify`                    | Run in a clean worktree of the branch, because ESLint also reads an untracked local `analysis/.venv/`. Typecheck and lint exited 0. Vitest ran `Tests 97 passed (97)` across 15 files, and all 3 architecture tests passed. Skill discovery passed. |
+| `pnpm spec:validate` (in verify) | `Totals: 2 passed, 0 failed (2 items)`.                                                                                                                                                                                                             |
+| `pnpm openapi:check` (in verify) | Exited 0. The generated file matches the application contract.                                                                                                                                                                                      |
+| `pnpm build`                     | Typecheck and `tsc -p tsconfig.build.json` exited 0.                                                                                                                                                                                                |
+| `pnpm test:coverage`             | `Tests 97 passed (97)`. Statements 95.94%, branches 90.62%, functions 94.59%, lines 96.45%, against 90% thresholds.                                                                                                                                 |
+| `pnpm test:integration`          | `Test Files 2 passed (2)`, `Tests 27 passed (27)` against disposable PostgreSQL, including twenty simultaneous sign-ins from one address.                                                                                                           |
+| `pnpm test:container`            | Both migrations were applied to the smoke database with `TRUST_PROXY_HOPS=0`. `Production container smoke test passed.` Without the variable, the image refused to start.                                                                           |
 
 ## Related artifacts
 

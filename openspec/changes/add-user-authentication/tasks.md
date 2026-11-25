@@ -157,5 +157,5 @@ Refactor evidence from Node.js 22.23.5 and PostgreSQL 17. The throttle evaluatio
 
 ## 15. Consolidation
 
-- [ ] 15.1 Update ADR-0002, the change summary, the architecture guide, and `.env.example`.
-- [ ] 15.2 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, `pnpm build`, `pnpm test:integration`, `pnpm test:container`, and strict OpenSpec validation.
+- [x] 15.1 Update ADR-0002, the change summary, the architecture guide, and `.env.example`.
+- [x] 15.2 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, `pnpm build`, `pnpm test:integration`, `pnpm test:container`, and strict OpenSpec validation. On Node.js 22.23.5 all gates passed: 97 unit tests in 15 files, 27 integration tests, the container smoke test with `TRUST_PROXY_HOPS=0`, and `Totals: 2 passed, 0 failed (2 items)`. Without `TRUST_PROXY_HOPS`, the smoke image refused to start with `TRUST_PROXY_HOPS is required in production.` The change summary records each result.
