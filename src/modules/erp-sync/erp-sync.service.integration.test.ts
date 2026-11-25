@@ -98,6 +98,40 @@ function service(transport: typeof fetch, now: () => number) {
   );
 }
 
+it("does not complete a scan whose changing pages omit a customer", async () => {
+  const first = { ...customer, codigo: "C0071" };
+  const omitted = { ...customer, codigo: "C0072" };
+  const last = { ...customer, codigo: "C0073" };
+  const requests: number[] = [];
+  let listingChanged = false;
+  const transport: typeof fetch = (input) => {
+    const url = new URL(new Request(input).url);
+    if (url.pathname !== "/v1/clientes") return Promise.resolve(page([]));
+    const number = Number(url.searchParams.get("pagina"));
+    requests.push(number);
+    if (!listingChanged) {
+      listingChanged = true;
+      return Promise.resolve(page([first], 1, 3));
+    }
+    // The first record disappears. The remaining records shift back one page.
+    return Promise.resolve(page([last], number, 2));
+  };
+
+  const result = await (await service(transport, Date.now)).run();
+
+  expect(result.status).not.toBe("completed");
+  expect(requests).toEqual([1, 2]);
+  expect(
+    await database.customer.findUnique({ where: { erpCode: omitted.codigo } }),
+  ).toBeNull();
+  expect(
+    await database.erpSyncStatus.findUnique({ where: { id: 1 } }),
+  ).toMatchObject({ lastSucceededAt: null });
+  expect(
+    await createErpSyncRepository(database).findSyncState("customers"),
+  ).toMatchObject({ completedSince: null });
+});
+
 it("copies every page of all resources in the initial round", async () => {
   const requests: string[] = [];
   const transport: typeof fetch = (input) => {

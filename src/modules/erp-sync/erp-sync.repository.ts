@@ -15,6 +15,7 @@ export interface PageCheckpoint {
   nextPage: number;
   completedSince?: Date | null;
   activeStartedAt?: Date | null;
+  scanTotal?: number | null;
 }
 
 export interface Lease {

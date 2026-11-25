@@ -39,6 +39,7 @@ export type ErpSyncStore = Pick<
 >;
 
 type SyncResource = "customers" | "products" | "receivables";
+type SyncState = Awaited<ReturnType<ErpSyncStore["findSyncState"]>>;
 
 export interface ErpSyncServiceOptions {
   client: ErpListingClient;
@@ -49,24 +50,64 @@ export interface ErpSyncServiceOptions {
   leaseMs?: number;
   overlapMs: number;
   pageSize: number;
+  wait?: (ms: number) => Promise<void>;
 }
 
 export function createErpSyncService(options: ErpSyncServiceOptions) {
   const { client, repository, now } = options;
+  const wait =
+    options.wait ??
+    ((ms: number) =>
+      new Promise<void>((resolve) => {
+        setTimeout(resolve, ms);
+      }));
   type Query = Parameters<typeof client.listCustomers>[0];
 
+  async function listWithRetry<Page>(
+    list: (query: Query) => Promise<Page>,
+    query: Query,
+    deadlineMs: number,
+  ): Promise<Page> {
+    for (let retry = 0; ; retry += 1) {
+      try {
+        return await list(query);
+      } catch (error) {
+        const transient =
+          error instanceof TypeError ||
+          (error instanceof ErpRequestError &&
+            (error.kind === "unavailable" ||
+              (error.kind === "rate_limited" &&
+                error.retryAfterMs !== undefined)));
+        if (!transient || retry >= 2) throw error;
+        const delayMs =
+          error instanceof ErpRequestError && error.retryAfterMs !== undefined
+            ? error.retryAfterMs
+            : 1_000 * (retry + 1);
+        if (delayMs >= deadlineMs - now()) throw error;
+        await wait(delayMs);
+        if (now() >= deadlineMs) throw error;
+      }
+    }
+  }
+
   async function copyResource<Item>(
-    resource: SyncResource,
-    list: (
-      query: Query,
-    ) => Promise<{ dados: Item[]; pagina: number; totalPaginas: number }>,
+    state: SyncState,
+    list: (query: Query) => Promise<{
+      dados: Item[];
+      pagina: number;
+      total: number;
+      totalPaginas: number;
+    }>,
     save: (items: readonly Item[], checkpoint: PageCheckpoint) => Promise<void>,
+    identifier: (item: Item) => string,
     startedAt: number,
     deadlineMs: number,
   ): Promise<boolean> {
-    const state = await repository.findSyncState(resource);
     let nextPage = state?.nextPage ?? 1;
+    if (nextPage > 1 && state?.scanTotal === null) nextPage = 1;
     const updatedSince = state?.updatedSince ?? null;
+    let expectedTotal = state?.scanTotal ?? null;
+    const seenInRun = new Set<string>();
     // Legacy checkpoints lack a start time; retaining their filter avoids
     // advancing past updates made while the interrupted scan was running.
     const scanStart =
@@ -79,11 +120,29 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
         deadlineMs,
       };
       if (updatedSince) query.updatedSince = updatedSince.toISOString();
-      const page = await list(query);
+      const page = await listWithRetry(list, query, deadlineMs);
       if (page.pagina !== nextPage || page.totalPaginas < 0) {
         throw new Error("ERP pagination is inconsistent.");
       }
       if (now() >= deadlineMs) return false;
+      const pageIds = page.dados.map(identifier);
+      const totalChanged =
+        expectedTotal !== null && page.total !== expectedTotal;
+      const repeatedId =
+        pageIds.some((id) => seenInRun.has(id)) ||
+        new Set(pageIds).size !== pageIds.length;
+      if (totalChanged || repeatedId) {
+        await save([], {
+          nextPage: 1,
+          updatedSince,
+          completedSince: state?.completedSince ?? null,
+          activeStartedAt: new Date(scanStart),
+          scanTotal: null,
+        });
+        return false;
+      }
+      for (const id of pageIds) seenInRun.add(id);
+      expectedTotal = page.total;
       const finished = nextPage >= page.totalPaginas;
       const boundary = new Date(Math.max(0, scanStart - options.overlapMs));
       const checkpoint: PageCheckpoint = finished
@@ -92,12 +151,14 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
             updatedSince: boundary,
             completedSince: boundary,
             activeStartedAt: null,
+            scanTotal: null,
           }
         : {
             nextPage: nextPage + 1,
             updatedSince,
             completedSince: state?.completedSince ?? null,
             activeStartedAt: new Date(scanStart),
+            scanTotal: expectedTotal,
           };
       await save(page.dados, checkpoint);
       if (finished) return now() < deadlineMs;
@@ -112,35 +173,72 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
     lease: () => Lease;
   }
 
-  async function copyAll(round: Round): Promise<boolean> {
+  async function copyOne(
+    resource: SyncResource,
+    state: SyncState,
+    round: Round,
+  ): Promise<boolean> {
     const { startedAt, deadlineMs, lease } = round;
+    switch (resource) {
+      case "customers":
+        return copyResource(
+          state,
+          client.listCustomers,
+          (items, checkpoint) =>
+            repository.saveCustomers(items, checkpoint, lease()),
+          (item) => item.codigo,
+          startedAt,
+          deadlineMs,
+        );
+      case "products":
+        return copyResource(
+          state,
+          client.listProducts,
+          (items, checkpoint) =>
+            repository.saveProducts(items, checkpoint, lease()),
+          (item) => item.codigo,
+          startedAt,
+          deadlineMs,
+        );
+      case "receivables":
+        return copyResource(
+          state,
+          client.listReceivables,
+          (items, checkpoint) =>
+            repository.saveReceivables(items, checkpoint, lease()),
+          (item) => String(item.numero),
+          startedAt,
+          deadlineMs,
+        );
+    }
+  }
+
+  async function copyAll(round: Round): Promise<boolean> {
+    const { deadlineMs } = round;
     if (now() >= deadlineMs) return false;
-    return (
-      (await copyResource(
-        "customers",
-        client.listCustomers,
-        (items, checkpoint) =>
-          repository.saveCustomers(items, checkpoint, lease()),
-        startedAt,
-        deadlineMs,
-      )) &&
-      (await copyResource(
-        "products",
-        client.listProducts,
-        (items, checkpoint) =>
-          repository.saveProducts(items, checkpoint, lease()),
-        startedAt,
-        deadlineMs,
-      )) &&
-      (await copyResource(
-        "receivables",
-        client.listReceivables,
-        (items, checkpoint) =>
-          repository.saveReceivables(items, checkpoint, lease()),
-        startedAt,
-        deadlineMs,
-      ))
-    );
+    const resources: SyncResource[] = ["customers", "products", "receivables"];
+    const [customers, products, receivables] = await Promise.all([
+      repository.findSyncState("customers"),
+      repository.findSyncState("products"),
+      repository.findSyncState("receivables"),
+    ]);
+    const states = { customers, products, receivables };
+    const pending = resources.filter((resource) => {
+      const state = states[resource];
+      return (
+        state !== null && (state.nextPage > 1 || state.activeStartedAt !== null)
+      );
+    });
+    const ordered = [
+      ...pending,
+      ...resources.filter((resource) => !pending.includes(resource)),
+    ];
+    for (const resource of ordered) {
+      if (now() >= deadlineMs) return false;
+      const finished = await copyOne(resource, states[resource], round);
+      if (!finished) return false;
+    }
+    return true;
   }
 
   async function recordFailure(
@@ -203,6 +301,13 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
       );
       if (!acquired) return { status: "already_running" };
       try {
+        const lockedStatus = await repository.findStatus();
+        if (
+          lockedStatus?.cooldownUntil &&
+          lockedStatus.cooldownUntil.getTime() > now()
+        ) {
+          return { status: "cooling_down", until: lockedStatus.cooldownUntil };
+        }
         return await runWithLease({
           startedAt,
           deadlineMs: startedAt + options.maxDurationMs,

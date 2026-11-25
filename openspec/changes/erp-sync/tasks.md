@@ -28,3 +28,25 @@
 - [x] 5.1 Check formatting, typecheck, lint, coverage, strict OpenSpec validation, generated OpenAPI and build. Run integration and migration/container gates against PostgreSQL without live ERP calls.
 - [x] 5.2 Document operator setup, scheduling and recovery. Carry the deferred credit decision into the change summary and assess ADR criteria.
 - [ ] 5.3 Prepare the pull request against develop for Bruno's review with TDD evidence. Obtain separate approval before archiving.
+
+## 6. Review findings: SDD
+
+- [x] 6.1 Specify observable pagination drift, pending-resource priority, database deadlines, transient retry, cooldown races and HTTP-date Retry-After.
+- [ ] 6.2 Confirm the ERP's ordering, snapshot or cursor guarantee and record the attainable completeness claim before closing the pagination finding.
+
+## 7. Review findings: Red
+
+- [x] 7.1 Write failing tests for page drift, legacy checkpoints and resume order against changed ERP listings.
+- [ ] 7.2 Write failing tests for deadline-bound PostgreSQL work, transient retries and cooldown after lease acquisition.
+- [ ] 7.3 Write failing tests for HTTP-date Retry-After and malformed or past values.
+
+## 8. Review findings: Green
+
+- [x] 8.1 Implement detectable page-drift recovery, safe legacy-checkpoint replay and pending-resource priority while preserving the completed filter.
+- [ ] 8.2 Bound database work, add service-owned transient retries and recheck cooldown under the lease.
+- [ ] 8.3 Parse both supported Retry-After forms using the injected clock.
+
+## 9. Review findings: Refactor and consolidation
+
+- [ ] 9.1 Review the changed boundaries after each Red and Green group and retain the test evidence.
+- [ ] 9.2 Run format, typecheck, lint, unit, coverage, strict OpenSpec, OpenAPI, integration, build and container gates; update the change summary and any affected ADR before handoff.

@@ -74,6 +74,7 @@ model SyncState {
   nextPage        Int          @map("next_page")
   completedSince  DateTime?    @map("completed_since") @db.Timestamptz(3)
   activeStartedAt DateTime?    @map("active_started_at") @db.Timestamptz(3)
+  scanTotal       Int?         @map("scan_total")
 
   @@map("sync_state")
 }

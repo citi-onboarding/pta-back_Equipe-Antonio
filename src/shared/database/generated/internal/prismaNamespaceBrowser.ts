@@ -126,7 +126,8 @@ export const SyncStateScalarFieldEnum = {
   updatedSince: 'updatedSince',
   nextPage: 'nextPage',
   completedSince: 'completedSince',
-  activeStartedAt: 'activeStartedAt'
+  activeStartedAt: 'activeStartedAt',
+  scanTotal: 'scanTotal'
 } as const
 
 export type SyncStateScalarFieldEnum = (typeof SyncStateScalarFieldEnum)[keyof typeof SyncStateScalarFieldEnum]

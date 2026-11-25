@@ -27,6 +27,21 @@ The service SHALL synchronize every page of customers, products and published re
 - **WHEN** a customer's credit limit changes after a completed round
 - **THEN** the next round requests changes since the previous synchronization, and replaying the update leaves one customer with the new limit
 
+#### Scenario: Listing changes while pages are read
+
+- **WHEN** the ERP changes a paginated listing during a scan and the responses reveal a changed total or repeated ERP identifier
+- **THEN** the round does not report a fully successful synchronization or advance the completed incremental boundary past records that may have been omitted, and a later invocation replays the affected resource
+
+#### Scenario: Resume a scan without a saved listing total
+
+- **WHEN** an interrupted scan created before listing totals were retained points to a page after the first
+- **THEN** the next invocation replays that resource from page 1 with its original incremental filter and does not advance the completed boundary based on the old checkpoint
+
+#### Scenario: Resume a pending resource
+
+- **WHEN** a prior invocation saved some pages of receivables or reset that scan to page 1 after detecting pagination drift, then stopped before the resource completed
+- **THEN** the next invocation resumes receivables before starting new scans of customers and products
+
 ### Requirement: Recovery within the time budget
 
 A round SHALL finish in less than five minutes, retain its committed progress, respect ERP retry delays and resume incomplete work on a subsequent invocation.
@@ -35,6 +50,16 @@ A round SHALL finish in less than five minutes, retain its committed progress, r
 
 - **WHEN** a page request fails temporarily and the ERP recovers within the available time
 - **THEN** the service retries after waiting and commits the recovered page
+
+#### Scenario: Transient failure survives the client retry
+
+- **WHEN** a listing remains temporarily unavailable or its connection fails and then recovers within the round's remaining time
+- **THEN** the service retries within the deadline and saves the page without advancing its checkpoint during unsuccessful attempts
+
+#### Scenario: Retry-After uses an HTTP date
+
+- **WHEN** the ERP supplies a valid future HTTP date in Retry-After on a rate-limited response
+- **THEN** the service respects that date across invocations and makes no new ERP request before it
 
 #### Scenario: Quota wait exceeds remaining time
 
@@ -45,6 +70,11 @@ A round SHALL finish in less than five minutes, retain its committed progress, r
 
 - **WHEN** a page cannot be saved completely
 - **THEN** previously committed data remains available and a later successful run can recover every record on the failed page
+
+#### Scenario: Database work reaches the round deadline
+
+- **WHEN** waiting for a database connection, lock, read or write would exceed the round's remaining time
+- **THEN** the round stops within its time budget, preserves committed pages and does not report a fully successful synchronization
 
 ### Requirement: Round outcome
 
@@ -74,6 +104,11 @@ Every round SHALL report whether it completed, was interrupted, failed or was sk
 
 - **WHEN** a round is triggered before a retained rate-limit delay has ended
 - **THEN** the round makes no ERP request and reports the time the delay ends
+
+#### Scenario: Cooldown is recorded while another trigger waits for the lease
+
+- **WHEN** one round records a future cooldown before a waiting trigger acquires the lease
+- **THEN** the waiting trigger makes no ERP request and reports the retained cooldown
 
 #### Scenario: Cooldown has ended
 

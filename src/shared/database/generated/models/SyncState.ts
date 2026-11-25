@@ -28,10 +28,12 @@ export type AggregateSyncState = {
 
 export type SyncStateAvgAggregateOutputType = {
   nextPage: number | null
+  scanTotal: number | null
 }
 
 export type SyncStateSumAggregateOutputType = {
   nextPage: number | null
+  scanTotal: number | null
 }
 
 export type SyncStateMinAggregateOutputType = {
@@ -40,6 +42,7 @@ export type SyncStateMinAggregateOutputType = {
   nextPage: number | null
   completedSince: Date | null
   activeStartedAt: Date | null
+  scanTotal: number | null
 }
 
 export type SyncStateMaxAggregateOutputType = {
@@ -48,6 +51,7 @@ export type SyncStateMaxAggregateOutputType = {
   nextPage: number | null
   completedSince: Date | null
   activeStartedAt: Date | null
+  scanTotal: number | null
 }
 
 export type SyncStateCountAggregateOutputType = {
@@ -56,16 +60,19 @@ export type SyncStateCountAggregateOutputType = {
   nextPage: number
   completedSince: number
   activeStartedAt: number
+  scanTotal: number
   _all: number
 }
 
 
 export type SyncStateAvgAggregateInputType = {
   nextPage?: true
+  scanTotal?: true
 }
 
 export type SyncStateSumAggregateInputType = {
   nextPage?: true
+  scanTotal?: true
 }
 
 export type SyncStateMinAggregateInputType = {
@@ -74,6 +81,7 @@ export type SyncStateMinAggregateInputType = {
   nextPage?: true
   completedSince?: true
   activeStartedAt?: true
+  scanTotal?: true
 }
 
 export type SyncStateMaxAggregateInputType = {
@@ -82,6 +90,7 @@ export type SyncStateMaxAggregateInputType = {
   nextPage?: true
   completedSince?: true
   activeStartedAt?: true
+  scanTotal?: true
 }
 
 export type SyncStateCountAggregateInputType = {
@@ -90,6 +99,7 @@ export type SyncStateCountAggregateInputType = {
   nextPage?: true
   completedSince?: true
   activeStartedAt?: true
+  scanTotal?: true
   _all?: true
 }
 
@@ -185,6 +195,7 @@ export type SyncStateGroupByOutputType = {
   nextPage: number
   completedSince: Date | null
   activeStartedAt: Date | null
+  scanTotal: number | null
   _count: SyncStateCountAggregateOutputType | null
   _avg: SyncStateAvgAggregateOutputType | null
   _sum: SyncStateSumAggregateOutputType | null
@@ -216,6 +227,7 @@ export type SyncStateWhereInput = {
   nextPage?: Prisma.IntFilter<"SyncState"> | number
   completedSince?: Prisma.DateTimeNullableFilter<"SyncState"> | Date | string | null
   activeStartedAt?: Prisma.DateTimeNullableFilter<"SyncState"> | Date | string | null
+  scanTotal?: Prisma.IntNullableFilter<"SyncState"> | number | null
 }
 
 export type SyncStateOrderByWithRelationInput = {
@@ -224,6 +236,7 @@ export type SyncStateOrderByWithRelationInput = {
   nextPage?: Prisma.SortOrder
   completedSince?: Prisma.SortOrderInput | Prisma.SortOrder
   activeStartedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  scanTotal?: Prisma.SortOrderInput | Prisma.SortOrder
 }
 
 export type SyncStateWhereUniqueInput = Prisma.AtLeast<{
@@ -235,6 +248,7 @@ export type SyncStateWhereUniqueInput = Prisma.AtLeast<{
   nextPage?: Prisma.IntFilter<"SyncState"> | number
   completedSince?: Prisma.DateTimeNullableFilter<"SyncState"> | Date | string | null
   activeStartedAt?: Prisma.DateTimeNullableFilter<"SyncState"> | Date | string | null
+  scanTotal?: Prisma.IntNullableFilter<"SyncState"> | number | null
 }, "resource">
 
 export type SyncStateOrderByWithAggregationInput = {
@@ -243,6 +257,7 @@ export type SyncStateOrderByWithAggregationInput = {
   nextPage?: Prisma.SortOrder
   completedSince?: Prisma.SortOrderInput | Prisma.SortOrder
   activeStartedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  scanTotal?: Prisma.SortOrderInput | Prisma.SortOrder
   _count?: Prisma.SyncStateCountOrderByAggregateInput
   _avg?: Prisma.SyncStateAvgOrderByAggregateInput
   _max?: Prisma.SyncStateMaxOrderByAggregateInput
@@ -259,6 +274,7 @@ export type SyncStateScalarWhereWithAggregatesInput = {
   nextPage?: Prisma.IntWithAggregatesFilter<"SyncState"> | number
   completedSince?: Prisma.DateTimeNullableWithAggregatesFilter<"SyncState"> | Date | string | null
   activeStartedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"SyncState"> | Date | string | null
+  scanTotal?: Prisma.IntNullableWithAggregatesFilter<"SyncState"> | number | null
 }
 
 export type SyncStateCreateInput = {
@@ -267,6 +283,7 @@ export type SyncStateCreateInput = {
   nextPage: number
   completedSince?: Date | string | null
   activeStartedAt?: Date | string | null
+  scanTotal?: number | null
 }
 
 export type SyncStateUncheckedCreateInput = {
@@ -275,6 +292,7 @@ export type SyncStateUncheckedCreateInput = {
   nextPage: number
   completedSince?: Date | string | null
   activeStartedAt?: Date | string | null
+  scanTotal?: number | null
 }
 
 export type SyncStateUpdateInput = {
@@ -283,6 +301,7 @@ export type SyncStateUpdateInput = {
   nextPage?: Prisma.IntFieldUpdateOperationsInput | number
   completedSince?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   activeStartedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  scanTotal?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
 }
 
 export type SyncStateUncheckedUpdateInput = {
@@ -291,6 +310,7 @@ export type SyncStateUncheckedUpdateInput = {
   nextPage?: Prisma.IntFieldUpdateOperationsInput | number
   completedSince?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   activeStartedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  scanTotal?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
 }
 
 export type SyncStateCreateManyInput = {
@@ -299,6 +319,7 @@ export type SyncStateCreateManyInput = {
   nextPage: number
   completedSince?: Date | string | null
   activeStartedAt?: Date | string | null
+  scanTotal?: number | null
 }
 
 export type SyncStateUpdateManyMutationInput = {
@@ -307,6 +328,7 @@ export type SyncStateUpdateManyMutationInput = {
   nextPage?: Prisma.IntFieldUpdateOperationsInput | number
   completedSince?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   activeStartedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  scanTotal?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
 }
 
 export type SyncStateUncheckedUpdateManyInput = {
@@ -315,6 +337,7 @@ export type SyncStateUncheckedUpdateManyInput = {
   nextPage?: Prisma.IntFieldUpdateOperationsInput | number
   completedSince?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   activeStartedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  scanTotal?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
 }
 
 export type SyncStateCountOrderByAggregateInput = {
@@ -323,10 +346,12 @@ export type SyncStateCountOrderByAggregateInput = {
   nextPage?: Prisma.SortOrder
   completedSince?: Prisma.SortOrder
   activeStartedAt?: Prisma.SortOrder
+  scanTotal?: Prisma.SortOrder
 }
 
 export type SyncStateAvgOrderByAggregateInput = {
   nextPage?: Prisma.SortOrder
+  scanTotal?: Prisma.SortOrder
 }
 
 export type SyncStateMaxOrderByAggregateInput = {
@@ -335,6 +360,7 @@ export type SyncStateMaxOrderByAggregateInput = {
   nextPage?: Prisma.SortOrder
   completedSince?: Prisma.SortOrder
   activeStartedAt?: Prisma.SortOrder
+  scanTotal?: Prisma.SortOrder
 }
 
 export type SyncStateMinOrderByAggregateInput = {
@@ -343,14 +369,24 @@ export type SyncStateMinOrderByAggregateInput = {
   nextPage?: Prisma.SortOrder
   completedSince?: Prisma.SortOrder
   activeStartedAt?: Prisma.SortOrder
+  scanTotal?: Prisma.SortOrder
 }
 
 export type SyncStateSumOrderByAggregateInput = {
   nextPage?: Prisma.SortOrder
+  scanTotal?: Prisma.SortOrder
 }
 
 export type EnumSyncResourceFieldUpdateOperationsInput = {
   set?: $Enums.SyncResource
+}
+
+export type NullableIntFieldUpdateOperationsInput = {
+  set?: number | null
+  increment?: number
+  decrement?: number
+  multiply?: number
+  divide?: number
 }
 
 
@@ -361,6 +397,7 @@ export type SyncStateSelect<ExtArgs extends runtime.Types.Extensions.InternalArg
   nextPage?: boolean
   completedSince?: boolean
   activeStartedAt?: boolean
+  scanTotal?: boolean
 }, ExtArgs["result"]["syncState"]>
 
 export type SyncStateSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
@@ -369,6 +406,7 @@ export type SyncStateSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Ext
   nextPage?: boolean
   completedSince?: boolean
   activeStartedAt?: boolean
+  scanTotal?: boolean
 }, ExtArgs["result"]["syncState"]>
 
 export type SyncStateSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
@@ -377,6 +415,7 @@ export type SyncStateSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Ext
   nextPage?: boolean
   completedSince?: boolean
   activeStartedAt?: boolean
+  scanTotal?: boolean
 }, ExtArgs["result"]["syncState"]>
 
 export type SyncStateSelectScalar = {
@@ -385,9 +424,10 @@ export type SyncStateSelectScalar = {
   nextPage?: boolean
   completedSince?: boolean
   activeStartedAt?: boolean
+  scanTotal?: boolean
 }
 
-export type SyncStateOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"resource" | "updatedSince" | "nextPage" | "completedSince" | "activeStartedAt", ExtArgs["result"]["syncState"]>
+export type SyncStateOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"resource" | "updatedSince" | "nextPage" | "completedSince" | "activeStartedAt" | "scanTotal", ExtArgs["result"]["syncState"]>
 
 export type $SyncStatePayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "SyncState"
@@ -398,6 +438,7 @@ export type $SyncStatePayload<ExtArgs extends runtime.Types.Extensions.InternalA
     nextPage: number
     completedSince: Date | null
     activeStartedAt: Date | null
+    scanTotal: number | null
   }, ExtArgs["result"]["syncState"]>
   composites: {}
 }
@@ -826,6 +867,7 @@ export interface SyncStateFieldRefs {
   readonly nextPage: Prisma.FieldRef<"SyncState", 'Int'>
   readonly completedSince: Prisma.FieldRef<"SyncState", 'DateTime'>
   readonly activeStartedAt: Prisma.FieldRef<"SyncState", 'DateTime'>
+  readonly scanTotal: Prisma.FieldRef<"SyncState", 'Int'>
 }
     
 
