@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+function emptyAsUndefined(value: unknown) {
+  return value === "" ? undefined : value;
+}
+
 const envSchema = z.object({
   NODE_ENV: z
     .enum(["development", "test", "production"])
@@ -11,6 +15,12 @@ const envSchema = z.object({
     .default("info"),
   CORS_ORIGINS: z.string().default("http://localhost:5173"),
   DATABASE_URL: z.url().startsWith("postgresql://"),
+  ERP_API_URL: z.preprocess(
+    emptyAsUndefined,
+    z.url({ protocol: /^https?$/ }).optional(),
+  ),
+  ERP_API_KEY: z.preprocess(emptyAsUndefined, z.string().optional()),
+  SYNC_CRON_SECRET: z.preprocess(emptyAsUndefined, z.string().optional()),
 });
 
 export type Environment = z.infer<typeof envSchema> & { corsOrigins: string[] };

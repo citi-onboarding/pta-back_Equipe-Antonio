@@ -5,7 +5,7 @@
 
 ## 2. Red
 
-- [ ] 2.1 Write the configuration scenario against the existing environment parser using synthetic credentials.
+- [x] 2.1 Write the configuration scenario against the existing environment parser using synthetic credentials.
 - [ ] 2.2 Cover pagination, incremental filters, authentication to the ERP and retry handling with sanitized HTTP fixtures.
 - [ ] 2.3 Write PostgreSQL integration tests for all three resources, duplicate replay, changes, integer cents and rollback of a failed page.
 - [ ] 2.4 Exercise the deadline, rate-limit cooldown, checkpoint resume, overlapping triggers and last successful round using a controlled clock.
@@ -13,7 +13,7 @@
 
 ## 3. Green
 
-- [ ] 3.1 Read server settings and add blank variable entries to .env.example.
+- [x] 3.1 Read server settings and add blank variable entries to .env.example.
 - [ ] 3.2 Implement the validated shared ERP client and bounded retries against the Red fixtures.
 - [ ] 3.3 Add migrations for customers, products, receivables and sync_state. Commit validated pages atomically with their checkpoints.
 - [ ] 3.4 Implement incremental rounds and deadline-aware recovery. Verify retries and concurrency preserve committed data.

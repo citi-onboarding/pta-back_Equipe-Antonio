@@ -19,6 +19,21 @@ describe("parseEnvironment", () => {
     ]);
   });
 
+  it("reads ERP synchronization settings from the server environment", () => {
+    const syncSettings = {
+      ERP_API_URL: "https://erp.example.test",
+      ERP_API_KEY: "test-erp-key",
+      SYNC_CRON_SECRET: "test-scheduler-secret",
+    };
+
+    const environment = parseEnvironment({
+      ...validEnvironment,
+      ...syncSettings,
+    });
+
+    expect(environment).toMatchObject(syncSettings);
+  });
+
   it("rejects invalid database URLs", () => {
     expect(() =>
       parseEnvironment({
