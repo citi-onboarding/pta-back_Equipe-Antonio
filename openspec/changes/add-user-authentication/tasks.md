@@ -48,4 +48,40 @@
 
 - [x] 5.1 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, `pnpm build`, `pnpm test:integration`, `pnpm test:container`, and strict OpenSpec validation.
 - [x] 5.2 Write `docs/adr/0001-session-strategy.md` and update the ADR index. Record verification in the change summary.
-- [x] 5.3 Prepare the PR for `develop` and obtain Kaio's review.
+- [x] 5.3 Prepare the PR for develop. Kaio reviewed the branch; review follow-ups are tracked in sections 6 to 10.
+
+## 6. SDD (review follow-up)
+
+- [x] 6.1 Record the review outcome: two-hour idle window, authentication for every `/api/v1` route except sign-in, sign-in throttling, trusted proxy configuration, and CI coverage of the integration suite. The proposal, capability deltas, and design record these decisions.
+- [x] 6.2 Update the proposal, specifications, design, and tasks, and pass strict OpenSpec validation. `pnpm spec:validate` reported `2 passed, 0 failed (2 items)`.
+
+## 7. Red
+
+- [ ] 7.1 Write environment tests for the two-hour default and for `TRUST_PROXY_HOPS`.
+- [ ] 7.2 Write unit tests for the authentication middleware.
+- [ ] 7.3 Write unit tests for sign-in throttling in the authentication service.
+- [ ] 7.4 Write router tests for the `429` response and the `Retry-After` header.
+- [ ] 7.5 Write application tests for default authentication under `/api/v1`, public operational routes, and cross-origin preflight.
+- [ ] 7.6 Replace the hand-built role guard chain in the integration suite with the production chain, and cover role removal, renewal from a protected route, deleted users, unknown authenticated paths, and the two-hour window.
+- [ ] 7.7 Write PostgreSQL integration tests for the throttling migration, limits, digests, concurrency, cleanup, the first counted attempt after a successful sign-in, trusted proxy handling, and safe logging.
+- [ ] 7.8 Run each test file and record the expected failures, and the tests that pass because they characterize existing behavior.
+
+## 8. Green
+
+- [ ] 8.1 Default `SESSION_TTL_HOURS` to two hours and add `TRUST_PROXY_HOPS`.
+- [ ] 8.2 Add the authentication middleware and require it for every `/api/v1` route except sign-in.
+- [ ] 8.3 Add the `login_attempts` migration, the repository operations, and the throttling policy.
+- [ ] 8.4 Map throttling to `429` with `Retry-After`, log it safely, and regenerate OpenAPI.
+- [ ] 8.5 Run the narrow tests for each slice and record the passing results.
+
+## 9. Refactor
+
+- [ ] 9.1 Replace temporary module loaders with direct imports.
+- [ ] 9.2 Review the module boundaries, naming, and SQL, and rerun the affected tests.
+
+## 10. Consolidation
+
+- [ ] 10.1 Run the integration suite and coverage in CI, and include `src/modules` in the coverage scope.
+- [ ] 10.2 Update ADR-0001, add ADR-0002, update the change summary and the architecture guide, and accept both ADRs.
+- [ ] 10.3 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, `pnpm build`, `pnpm test:integration`, `pnpm test:container`, and strict OpenSpec validation.
+- [ ] 10.4 Update the pull request description.
