@@ -344,3 +344,11 @@ Refactor: the test now removes the synthetic customer and its checkpoint in one 
 `pnpm test:integration src/modules/erp-sync/erp-sync.repository.integration.test.ts -t "rolls back the customer page"` reported `1 passed | 7 skipped (8)` against the existing transaction. A test-only PostgreSQL constraint rejects checkpoint page 3 after the customer writes. An independent connection confirms page 2, the original credit limit and the absence of the new customer.
 
 Mutation check: executing the writes individually yielded `1 failed | 7 skipped (8)`. The reader saw a credit limit of 100 instead of 5,000,000 cents and the extra customer. After restoring the transaction, `pnpm test:integration` reported `8 passed (8)`.
+
+## Persistence: resume products independently of customers
+
+Red: `pnpm test:integration src/modules/erp-sync/erp-sync.repository.integration.test.ts -t "resumes the next product page"` reported `1 failed | 8 skipped (9)`. A second connection read the saved product and the original customer checkpoint at page 5. The product checkpoint returned `null` instead of page 2 with the incremental filter `2026-11-24T12:00:00.000Z`.
+
+Green: the same filtered command reported `1 passed | 8 skipped (9)`. The product upserts and optional product checkpoint now share a transaction. The second connection read page 2 with the original filter for products and page 5 for customers. The full `pnpm test:integration` run reported `9 passed (9)`, and `pnpm typecheck` exited with code 0.
+
+Refactor: customer and product writes share a private page transaction that appends the optional checkpoint for the specified resource. The first filtered run stopped during Prisma migration setup before any test executed. Retrying `pnpm test:integration src/modules/erp-sync/erp-sync.repository.integration.test.ts -t "resumes the next|rolls back the customer page"` reported `3 passed | 6 skipped (9)`. The full `pnpm test:integration` run reported `9 passed (9)`.

@@ -72,6 +72,23 @@ function customerData(customer: ErpCustomer) {
 }
 
 export function createErpSyncRepository(database: Database) {
+  async function savePage(
+    resource: SyncResource,
+    writes: Prisma.PrismaPromise<unknown>[],
+    checkpoint?: PageCheckpoint,
+  ): Promise<void> {
+    if (checkpoint) {
+      writes.push(
+        database.syncState.upsert({
+          where: { resource },
+          create: { resource, ...checkpoint },
+          update: checkpoint,
+        }),
+      );
+    }
+    await database.$transaction(writes);
+  }
+
   return {
     async findCheckpoint(
       resource: SyncResource,
@@ -85,26 +102,15 @@ export function createErpSyncRepository(database: Database) {
       customers: readonly ErpCustomer[],
       checkpoint?: PageCheckpoint,
     ): Promise<void> {
-      const writes: Prisma.PrismaPromise<unknown>[] = customers.map(
-        (customer) => {
-          const data = customerData(customer);
-          return database.customer.upsert({
-            where: { erpCode: customer.codigo },
-            create: { erpCode: customer.codigo, ...data },
-            update: data,
-          });
-        },
-      );
-      if (checkpoint) {
-        writes.push(
-          database.syncState.upsert({
-            where: { resource: "customers" },
-            create: { resource: "customers", ...checkpoint },
-            update: checkpoint,
-          }),
-        );
-      }
-      await database.$transaction(writes);
+      const writes = customers.map((customer) => {
+        const data = customerData(customer);
+        return database.customer.upsert({
+          where: { erpCode: customer.codigo },
+          create: { erpCode: customer.codigo, ...data },
+          update: data,
+        });
+      });
+      await savePage("customers", writes, checkpoint);
     },
     async findCustomers(): Promise<StoredCustomer[]> {
       return database.customer.findMany({
@@ -112,17 +118,19 @@ export function createErpSyncRepository(database: Database) {
         orderBy: { erpCode: "asc" },
       });
     },
-    async saveProducts(products: readonly ErpProduct[]): Promise<void> {
-      await database.$transaction(
-        products.map((product) => {
-          const data = productData(product);
-          return database.product.upsert({
-            where: { erpCode: product.codigo },
-            create: { erpCode: product.codigo, ...data },
-            update: data,
-          });
-        }),
-      );
+    async saveProducts(
+      products: readonly ErpProduct[],
+      checkpoint?: PageCheckpoint,
+    ): Promise<void> {
+      const writes = products.map((product) => {
+        const data = productData(product);
+        return database.product.upsert({
+          where: { erpCode: product.codigo },
+          create: { erpCode: product.codigo, ...data },
+          update: data,
+        });
+      });
+      await savePage("products", writes, checkpoint);
     },
     async findProducts(): Promise<StoredProduct[]> {
       return database.product.findMany({

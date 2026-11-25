@@ -218,6 +218,55 @@ it("stores every customer field from one page and reads them in code order", asy
   expect(codes).toEqual([...codes].sort());
 });
 
+it("resumes the next product page independently of the customer checkpoint", async () => {
+  if (!postgres) throw new Error("Database was not started.");
+  const db = connectedDatabase();
+  const writer = createErpSyncRepository(db);
+  const customerCheckpoint = { updatedSince: null, nextPage: 5 };
+  const productCheckpoint = {
+    updatedSince: new Date("2026-11-24T12:00:00.000Z"),
+    nextPage: 2,
+  };
+  const product = {
+    codigo: "P00091",
+    descricao: "Synthetic lamp",
+    categoria: "Iluminacao",
+    unidade: "UN",
+    precoTabelaCentavos: 1_250,
+    ativo: true,
+    atualizadoEm: "2026-11-24T12:30:00Z",
+  };
+  const readDatabase = createDatabase(postgres.url);
+  try {
+    await db.syncState.create({
+      data: { resource: "customers", ...customerCheckpoint },
+    });
+    await writer.saveProducts([product], productCheckpoint);
+
+    const reader = createErpSyncRepository(readDatabase);
+    expect(await reader.findProducts()).toContainEqual({
+      erpCode: product.codigo,
+      listPriceCents: product.precoTabelaCentavos,
+      active: product.ativo,
+    });
+    expect(await reader.findCheckpoint("customers")).toEqual(
+      customerCheckpoint,
+    );
+    expect(await reader.findCheckpoint("products")).toEqual(productCheckpoint);
+  } finally {
+    try {
+      await db.$transaction([
+        db.product.deleteMany({ where: { erpCode: product.codigo } }),
+        db.syncState.deleteMany({
+          where: { resource: { in: ["customers", "products"] } },
+        }),
+      ]);
+    } finally {
+      await readDatabase.$disconnect();
+    }
+  }
+});
+
 it("keeps one product per ERP code and replaces its price on replay", async () => {
   const repository = createErpSyncRepository(connectedDatabase());
   const activeProduct = {
