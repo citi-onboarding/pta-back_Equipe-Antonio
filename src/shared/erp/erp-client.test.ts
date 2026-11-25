@@ -514,3 +514,54 @@ it("reads an incremental product page using the team key", async () => {
   expect(request.headers.get("X-Api-Key")).toBe("test-team-key");
   expect(result).toEqual(page);
 });
+
+it("reads an incremental receivable page using the team key", async () => {
+  const updatedSince = "2026-11-05T09:00:00-03:00";
+  const page = {
+    dados: [
+      {
+        numero: 900999,
+        cliente: "C0099",
+        pedidoErp: 41001,
+        parcela: "1/3",
+        valorCentavos: 123456,
+        emissao: "2026-10-05",
+        vencimento: "2026-11-04",
+        pagamento: null,
+        status: "EM_ABERTO",
+        atualizadoEm: "2026-11-05T06:00:00-03:00",
+      },
+    ],
+    pagina: 2,
+    tamanho: 1,
+    total: 3,
+    totalPaginas: 3,
+  };
+  const requests: Request[] = [];
+  const transport: typeof fetch = (input, init) => {
+    requests.push(new Request(input, init));
+    return Promise.resolve(Response.json(page));
+  };
+  const client = createTestClient(transport);
+
+  const result = await client.listReceivables({
+    page: 2,
+    pageSize: 1,
+    updatedSince,
+  });
+
+  expect(requests).toHaveLength(1);
+  const [request] = requests;
+  assert.isDefined(request);
+  const url = new URL(request.url);
+  expect(request.method).toBe("GET");
+  expect(url.origin).toBe("https://erp.example.test");
+  expect(url.pathname).toBe("/v1/titulos");
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    pagina: "2",
+    tamanho: "1",
+    atualizadoDesde: updatedSince,
+  });
+  expect(request.headers.get("X-Api-Key")).toBe("test-team-key");
+  expect(result).toEqual(page);
+});

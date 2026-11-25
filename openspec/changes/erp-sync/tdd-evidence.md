@@ -159,3 +159,20 @@ Mutation check: `listProducts` was temporarily rewritten to call the ERP directl
 - the non-JSON case, which raised a raw `SyntaxError`.
 
 The successful product page test still passed, which shows it alone could not detect the bypass. `git checkout -- src/shared/erp/erp-client.ts` restored the committed file, after which the full file reported `18 passed (18)`. `pnpm typecheck`, the scoped ESLint check and Prettier passed.
+
+## Receivable listing: first incremental page request
+
+Contract: `Titulo` in the public `openapi.json` 3.3.0 requires the following fields:
+
+- `numero`, `pedidoErp` and `valorCentavos` as integers;
+- `cliente`, `parcela`, `emissao`, `vencimento` and `atualizadoEm` as strings;
+- `pagamento` as a string or `null`;
+- `status` as one of `PAGO`, `EM_ABERTO` or `VENCIDO`.
+
+Command: `pnpm test src/shared/erp/erp-client.test.ts -t "receivable page"`
+
+Red: `TypeError: client.listReceivables is not a function` (`1 failed | 18 skipped (19)`). The full file reported `1 failed | 18 passed (19)`, and `pnpm typecheck` reported TS2339 for the missing operation.
+
+Green: added `receivableSchema`, `receivablePageSchema` and `listReceivables` as a single call to the shared `listPage` with `/v1/titulos`. The test checks one GET to `/v1/titulos` with `pagina`, `tamanho` and `atualizadoDesde`, and the team key. It also checks the validated page, which holds an open synthetic installment with `pagamento: null` and integer identifiers and cents. The focused command reported `1 passed | 18 skipped (19)`, and the full file reported `19 passed (19)`. `pnpm typecheck`, the scoped ESLint check and Prettier passed.
+
+The listing copies what the ERP publishes (titles issued since 2026-10-01). Whether earlier unpaid installments count toward credit remains Sérgio's open decision.

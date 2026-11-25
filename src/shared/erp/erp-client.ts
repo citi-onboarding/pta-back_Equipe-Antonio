@@ -42,6 +42,27 @@ const productPageSchema = z.object({
   totalPaginas: z.int(),
 });
 
+const receivableSchema = z.object({
+  numero: z.int(),
+  cliente: z.string(),
+  pedidoErp: z.int(),
+  parcela: z.string(),
+  valorCentavos: z.int(),
+  emissao: z.string(),
+  vencimento: z.string(),
+  pagamento: z.string().nullable(),
+  status: z.enum(["PAGO", "EM_ABERTO", "VENCIDO"]),
+  atualizadoEm: z.string(),
+});
+
+const receivablePageSchema = z.object({
+  dados: z.array(receivableSchema),
+  pagina: z.int(),
+  tamanho: z.int(),
+  total: z.int(),
+  totalPaginas: z.int(),
+});
+
 const unadvertisedOutageDelayMs = 1000;
 const maxClientRetryDelayMs = 5 * 60 * 1000;
 
@@ -146,5 +167,7 @@ export function createErpClient(options: {
       listPage("/v1/clientes", "customer", customerPageSchema, query),
     listProducts: (query: ListQuery) =>
       listPage("/v1/produtos", "product", productPageSchema, query),
+    listReceivables: (query: ListQuery) =>
+      listPage("/v1/titulos", "receivable", receivablePageSchema, query),
   };
 }
