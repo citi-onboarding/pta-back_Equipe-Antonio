@@ -136,7 +136,7 @@ Red evidence from isolated runs on Node.js 22.23.5 and PostgreSQL 17:
 
 ## 13. Green
 
-- [ ] 13.1 Split sign-in into a short transaction that reserves both attempts, password verification outside any transaction, and a short transaction that records a successful sign-in.
+- [x] 13.1 Split sign-in into a short transaction that reserves both attempts, password verification outside any transaction, and a short transaction that records a successful sign-in.
 - [ ] 13.2 Reject a production environment without `TRUST_PROXY_HOPS`, and declare `TRUST_PROXY_HOPS=0` in `docker-compose.yml` and the container smoke test.
 - [ ] 13.3 Run the narrow tests and record the passing results.
 

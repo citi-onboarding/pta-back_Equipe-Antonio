@@ -31,7 +31,6 @@ export interface LoginRepository {
   ): Promise<Attempt[]>;
   clearAttempts(key: string): Promise<void>;
   forgiveAttempt(key: string): Promise<void>;
-  findUserByEmail(email: string): Promise<LoginUser | null>;
   createSession(session: NewSession): Promise<void>;
 }
 
@@ -39,6 +38,7 @@ export interface AuthRepository {
   withLoginTransaction<T>(
     run: (repository: LoginRepository) => Promise<T>,
   ): Promise<T>;
+  findUserByEmail(email: string): Promise<LoginUser | null>;
   renewSession(
     tokenDigest: string,
     at: Date,
@@ -52,12 +52,6 @@ export function createAuthRepository(database: Database): AuthRepository {
     withLoginTransaction(run) {
       return database.$transaction((tx) =>
         run({
-          findUserByEmail(email) {
-            return tx.user.findUnique({
-              where: { email },
-              select: { id: true, email: true, passwordHash: true, role: true },
-            });
-          },
           async createSession(session) {
             await tx.session.create({ data: session });
           },
@@ -85,6 +79,12 @@ export function createAuthRepository(database: Database): AuthRepository {
           },
         }),
       );
+    },
+    findUserByEmail(email) {
+      return database.user.findUnique({
+        where: { email },
+        select: { id: true, email: true, passwordHash: true, role: true },
+      });
     },
     renewSession(tokenDigest, at, expiresAt) {
       return database.$transaction(async (transaction) => {

@@ -22,53 +22,56 @@ export function createAuthService(
 ) {
   const sessionTtlMs = sessionTtlHours * millisecondsPerHour;
   return {
-    login(
+    async login(
       { email, password }: LoginRequest,
       { clientAddress }: { clientAddress: string },
     ) {
-      return repository.withLoginTransaction(async (store) => {
-        const at = now();
-        const normalizedEmail = email.toLowerCase();
-        const emailKey = "email:" + digest(normalizedEmail);
-        const addressKey = "address:" + digest(clientAddress);
-        const attempts = await store.registerAttempts(
+      const at = now();
+      const normalizedEmail = email.toLowerCase();
+      const emailKey = "email:" + digest(normalizedEmail);
+      const addressKey = "address:" + digest(clientAddress);
+      const attempts = await repository.withLoginTransaction((store) =>
+        store.registerAttempts(
           [emailKey, addressKey],
           new Date(at),
           new Date(at - attemptWindowMs),
+        ),
+      );
+      let blocked:
+        | {
+            outcome: "throttled";
+            limit: "email" | "address";
+            retryAfterSeconds: number;
+          }
+        | undefined;
+      for (const attempt of attempts) {
+        const limit = attempt.key === emailKey ? "email" : "address";
+        if (
+          attempt.failures <=
+          (limit === "email" ? emailAttemptLimit : addressAttemptLimit)
+        )
+          continue;
+        const retryAfterSeconds = Math.max(
+          1,
+          Math.ceil(
+            (attempt.windowStartedAt.getTime() + attemptWindowMs - at) / 1000,
+          ),
         );
-        let blocked:
-          | {
-              outcome: "throttled";
-              limit: "email" | "address";
-              retryAfterSeconds: number;
-            }
-          | undefined;
-        for (const attempt of attempts) {
-          const limit = attempt.key === emailKey ? "email" : "address";
-          if (
-            attempt.failures <=
-            (limit === "email" ? emailAttemptLimit : addressAttemptLimit)
-          )
-            continue;
-          const retryAfterSeconds = Math.max(
-            1,
-            Math.ceil(
-              (attempt.windowStartedAt.getTime() + attemptWindowMs - at) / 1000,
-            ),
-          );
-          if (!blocked || retryAfterSeconds > blocked.retryAfterSeconds)
-            blocked = { outcome: "throttled", limit, retryAfterSeconds };
-        }
-        if (blocked) return blocked;
-        const user = await store.findUserByEmail(normalizedEmail);
-        const validPassword = await verifyPassword(
-          password,
-          user?.passwordHash ?? dummyPasswordHash,
-        );
-        if (!user || !validPassword)
-          return { outcome: "invalid-credentials" } as const;
+        if (!blocked || retryAfterSeconds > blocked.retryAfterSeconds)
+          blocked = { outcome: "throttled", limit, retryAfterSeconds };
+      }
+      if (blocked) return blocked;
 
-        const token = randomBytes(32).toString("base64url");
+      const user = await repository.findUserByEmail(normalizedEmail);
+      const validPassword = await verifyPassword(
+        password,
+        user?.passwordHash ?? dummyPasswordHash,
+      );
+      if (!user || !validPassword)
+        return { outcome: "invalid-credentials" } as const;
+
+      const token = randomBytes(32).toString("base64url");
+      await repository.withLoginTransaction(async (store) => {
         await store.clearAttempts(emailKey);
         await store.forgiveAttempt(addressKey);
         await store.createSession({
@@ -76,13 +79,13 @@ export function createAuthService(
           tokenDigest: digest(token),
           expiresAt: new Date(at + sessionTtlMs),
         });
-
-        return {
-          outcome: "signed-in" as const,
-          token,
-          user: { id: user.id, email: user.email, role: user.role },
-        };
       });
+
+      return {
+        outcome: "signed-in" as const,
+        token,
+        user: { id: user.id, email: user.email, role: user.role },
+      };
     },
     authenticate(token: string) {
       const at = now();
