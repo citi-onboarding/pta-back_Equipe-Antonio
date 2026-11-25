@@ -24,6 +24,24 @@ const customerPageSchema = z.object({
   totalPaginas: z.int(),
 });
 
+const productSchema = z.object({
+  codigo: z.string(),
+  descricao: z.string(),
+  categoria: z.string(),
+  unidade: z.string(),
+  precoTabelaCentavos: z.int(),
+  ativo: z.boolean(),
+  atualizadoEm: z.string(),
+});
+
+const productPageSchema = z.object({
+  dados: z.array(productSchema),
+  pagina: z.int(),
+  tamanho: z.int(),
+  total: z.int(),
+  totalPaginas: z.int(),
+});
+
 const unadvertisedOutageDelayMs = 1000;
 const maxClientRetryDelayMs = 5 * 60 * 1000;
 
@@ -113,6 +131,62 @@ export function createErpClient(options: {
         throw invalidPayload();
       }
       const page = customerPageSchema.safeParse(body);
+      if (!page.success) throw invalidPayload();
+      return page.data;
+    },
+
+    async listProducts(query: {
+      page: number;
+      pageSize: number;
+      updatedSince?: string;
+    }) {
+      const url = new URL("/v1/produtos", options.baseUrl);
+      url.searchParams.set("pagina", String(query.page));
+      url.searchParams.set("tamanho", String(query.pageSize));
+      if (query.updatedSince !== undefined) {
+        url.searchParams.set("atualizadoDesde", query.updatedSince);
+      }
+
+      const requestPage = () =>
+        options.fetch(url, {
+          headers: { "X-Api-Key": options.apiKey },
+          redirect: "error",
+        });
+      let response = await requestPage();
+      const delayMs = retryDelayMs(response);
+      if (delayMs !== undefined) {
+        await response.body?.cancel();
+        await wait(delayMs);
+        response = await requestPage();
+      }
+      if (!response.ok) {
+        const message = `ERP product listing failed with HTTP ${String(response.status)}.`;
+        const kind = failureKindForStatus(response.status);
+        if (kind !== undefined) {
+          throw new ErpRequestError(message, {
+            kind,
+            status: response.status,
+            retryAfterMs: advertisedDelayMs(response),
+          });
+        }
+        throw new Error(message);
+      }
+      const invalidPayload = () =>
+        new ErpRequestError(
+          "ERP product listing returned an invalid payload.",
+          {
+            kind: "invalid_payload",
+            status: response.status,
+            retryAfterMs: undefined,
+          },
+        );
+      let body: unknown;
+      try {
+        body = await response.json();
+      } catch {
+        throw invalidPayload();
+      }
+      const page = productPageSchema.safeParse(body);
       if (!page.success) throw invalidPayload();
       return page.data;
     },

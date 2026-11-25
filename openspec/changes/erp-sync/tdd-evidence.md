@@ -128,3 +128,13 @@ Refactor after `9cd8ed8` (all five failure kinds present):
 - **Tests.** The repeated recording wait (8 copies) became `recordingWait(events, waits?)`. The repeated rejection capture (4 copies) became `captureRejection(promise)`. `git diff` showed no changed `expect` line.
 
 `pnpm test src/shared/erp/erp-client.test.ts` reported `14 passed (14)`. `pnpm typecheck`, the scoped ESLint check, Prettier and `pnpm test:architecture` (`3 passed (3)`) passed.
+
+## Product listing: first incremental page request
+
+Contract: the public `openapi.json` (ERP API 3.3.0) was inspected on 2026-11-25 without calling data endpoints. `Produto` requires `codigo`, `descricao`, `categoria`, `unidade`, `precoTabelaCentavos` (integer), `ativo` (boolean) and `atualizadoEm`. The page envelope matches the customer listing. The same specification types the receivable `numero` as an integer.
+
+Command: `pnpm test src/shared/erp/erp-client.test.ts -t "product page"`
+
+Red: `TypeError: client.listProducts is not a function` (`1 failed | 14 skipped (15)`). The test file was collected and the other scenarios ran (`1 failed | 14 passed (15)`), so no placeholder was needed. `pnpm typecheck` reported TS2339 for the missing operation, as expected before Green.
+
+Green: added `productSchema`, `productPageSchema` and `listProducts`. The method deliberately duplicates the customer flow with the `/v1/produtos` path, the product schema and "ERP product listing" messages. This duplication is the minimal step and is reserved for the next Refactor. The test checks one GET to `/v1/produtos` with `pagina`, `tamanho` and `atualizadoDesde`, the team key, and a validated page holding an inactive synthetic product priced in integer cents. The focused command reported `1 passed | 14 skipped (15)`. The full file reported `15 passed (15)`. `pnpm typecheck`, the scoped ESLint check and Prettier passed.

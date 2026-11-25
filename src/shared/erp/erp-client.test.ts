@@ -403,3 +403,51 @@ it.each([
   expect(message).not.toContain("11222333000181");
   expect(message).not.toContain("<html");
 });
+
+it("reads an incremental product page using the team key", async () => {
+  const updatedSince = "2026-11-05T09:00:00-03:00";
+  const page = {
+    dados: [
+      {
+        codigo: "P00042",
+        descricao: "Synthetic cable 2.5 mm",
+        categoria: "Cabos",
+        unidade: "RL",
+        precoTabelaCentavos: 18990,
+        ativo: false,
+        atualizadoEm: "2026-11-05T10:00:00-03:00",
+      },
+    ],
+    pagina: 2,
+    tamanho: 1,
+    total: 3,
+    totalPaginas: 3,
+  };
+  const requests: Request[] = [];
+  const transport: typeof fetch = (input, init) => {
+    requests.push(new Request(input, init));
+    return Promise.resolve(Response.json(page));
+  };
+  const client = createTestClient(transport);
+
+  const result = await client.listProducts({
+    page: 2,
+    pageSize: 1,
+    updatedSince,
+  });
+
+  expect(requests).toHaveLength(1);
+  const [request] = requests;
+  assert.isDefined(request);
+  const url = new URL(request.url);
+  expect(request.method).toBe("GET");
+  expect(url.origin).toBe("https://erp.example.test");
+  expect(url.pathname).toBe("/v1/produtos");
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    pagina: "2",
+    tamanho: "1",
+    atualizadoDesde: updatedSince,
+  });
+  expect(request.headers.get("X-Api-Key")).toBe("test-team-key");
+  expect(result).toEqual(page);
+});
