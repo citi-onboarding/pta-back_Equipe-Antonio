@@ -81,6 +81,12 @@ meant for development or administration machines, not for the production image.
 - **Full reload of one resource:** delete its row in `sync_state`. The next round
   reads every page again, and the upserts do not duplicate records.
 
+## Rollback
+
+1. Disable the scheduler call to `POST /api/v1/erp-sync/run`.
+2. Deploy the previous application version. The synchronization migrations only add tables, so the previous version runs beside them unchanged.
+3. Keep the tables: they hold the copy, checkpoints, status and lease for a later redeploy. Removing them, if ever required, needs a new corrective migration, never an edit to an applied one.
+
 ## Open points
 
 - Whether unpaid receivables issued before 2026-10-01 count toward credit is open

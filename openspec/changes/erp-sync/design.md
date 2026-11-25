@@ -20,7 +20,7 @@ Keep the shared ERP transport reusable for future orders. Keep synchronization r
   - `receivables`: unique `erp_number` (`numero`), `customer_code`, `erp_order_number`, installment, `amount_cents`, `issued_on`, `due_on`, nullable `paid_on`, status (`PAGO`, `EM_ABERTO`, `VENCIDO`) and `erp_updated_at`.
   - `sync_state`: one row per resource (`customers`, `products`, `receivables`). `updated_since` is the filter of the scan in progress, `next_page` the next page to request, `active_started_at` the start of the scan in progress, and `completed_since` the lower bound of the last completed scan. Lease, cooldown and last-success columns arrive in their own additive migrations.
 
-  Calendar dates use `date`, and ERP modification times use `timestamptz`. Cents fit `integer`, because the largest documented credit limit is about 60 million cents. Receivables keep the customer code without a foreign key, because a partial round can store a title before its customer. Each repository write upserts by the ERP identifier and replaces every copied field. Alternatives rejected:
+  Calendar dates use `date`, and ERP modification times use `timestamptz`. The Swagger gives date fields no `format`, only examples (`2021-12-20` and `2026-11-05T09:00:00-03:00`). The client therefore validates calendar dates as ISO dates and modification times as ISO date-times with an offset. A value outside those shapes fails as `invalid_payload` instead of becoming an invalid `Date` that blocks the page on every round. Cents fit `integer`, because the largest documented credit limit is about 60 million cents. Receivables keep the customer code without a foreign key, because a partial round can store a title before its customer. Each repository write upserts by the ERP identifier and replaces every copied field. Alternatives rejected:
   - Storing raw ERP JSON. It would hide type errors until read time and complicate queries for credit and dashboards.
   - Foreign keys to customers. They would make page order between resources a correctness requirement.
 
@@ -52,6 +52,8 @@ Keep the shared ERP transport reusable for future orders. Keep synchronization r
 - The generated Prisma client is committed, and S1-01 also regenerates it. Whoever merges second resolves `schema.prisma` and runs `pnpm db:generate` instead of editing generated files.
 
 ## Migration Plan
+
+Rollback: disable the scheduler trigger, then deploy the previous application version. The seven migrations only add tables, so the previous version runs unchanged beside them. The copied data, checkpoints, status and lease stay in place for a later redeploy. Removing the tables, if ever needed, takes a new corrective migration, never an edit to an applied one.
 
 Apply additive migrations before enabling the scheduler. Configure ERP_API_URL, ERP_API_KEY and SYNC_CRON_SECRET server-side and document blank entries in .env.example. Verify the initial run and status before enabling hourly calls. For rollback, disable the trigger and revert the service deployment, preserving synchronized data and checkpoints.
 

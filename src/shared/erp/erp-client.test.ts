@@ -609,6 +609,54 @@ it.each([
     contentType: "text/html",
     bodyFragments: ["<html"],
   },
+  {
+    ...customerListing,
+    scenario: "a malformed modification time",
+    body: JSON.stringify({
+      ...invalidCustomerPage,
+      dados: [
+        {
+          ...invalidCustomerPage.dados[0],
+          limiteCreditoCentavos: 12_345,
+          atualizadoEm: "yesterday",
+        },
+      ],
+    }),
+    contentType: "application/json",
+    bodyFragments: ["yesterday", "Synthetic Private Customer"],
+  },
+  {
+    ...productListing,
+    scenario: "a modification time without an offset",
+    body: JSON.stringify({
+      ...invalidProductPage,
+      dados: [
+        {
+          ...invalidProductPage.dados[0],
+          ativo: true,
+          atualizadoEm: "2026-11-10 09:00",
+        },
+      ],
+    }),
+    contentType: "application/json",
+    bodyFragments: ["2026-11-10 09:00", "Synthetic Private Product"],
+  },
+  {
+    ...receivableListing,
+    scenario: "a due date in day/month/year form",
+    body: JSON.stringify({
+      ...invalidReceivablePage,
+      dados: [
+        {
+          ...invalidReceivablePage.dados[0],
+          status: "EM_ABERTO",
+          vencimento: "04/12/2026",
+        },
+      ],
+    }),
+    contentType: "application/json",
+    bodyFragments: ["04/12/2026", "654321"],
+  },
 ])(
   "reports $scenario from the $resource listing as an invalid payload",
   async ({ body, contentType, list, bodyFragments }) => {

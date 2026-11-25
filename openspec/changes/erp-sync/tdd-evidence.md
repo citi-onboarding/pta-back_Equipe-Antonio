@@ -561,3 +561,20 @@ The base is `develop`, as declared in `CONTRIBUTING.md`; 43 non-generated files 
 `pnpm test:container` built both images and started PostgreSQL. `prisma migrate deploy` then applied all seven migrations, from `20261125000000_add_erp_customers` to `20261125000600_add_erp_sync_lease`, and reported `All migrations have been successfully applied.` The API container then failed to start with `Bind for 0.0.0.0:3001 failed: port is already allocated`. Port 3001 belongs to an unrelated local container, `treinamento-crud-server`, which had been up for 17 hours. The script cleaned up its own smoke containers and network. The health check therefore did not run, and the gate must be repeated once port 3001 is free.
 
 `pnpm test:container` was repeated with the owner's approval. The unrelated `treinamento-crud-server` container was stopped to free port 3001 and restarted immediately afterwards, in the same command. The gate exited 0 in 66 s, using the build cache. `prisma migrate deploy` applied the seven migrations and reported `All migrations have been successfully applied.`, and the script reported `Production container smoke test passed.` No smoke containers remained, and `treinamento-crud-server` was running again.
+
+## Review findings (`citi-review-change`, base `develop`)
+
+The review reported five findings. All were addressed:
+
+1. **ERP dates were not validated (high).** A malformed date became an invalid `Date`, rolled back the page and blocked it on every round as `unexpected`.
+   - **Red:** three new invalid-payload cases (customer `atualizadoEm: "yesterday"`, product time without an offset, receivable `vencimento: "04/12/2026"`) failed with `expected undefined to be an instance of Error` (`3 failed | 28 passed (31)`).
+   - **Green:** `dataCadastro`, `emissao`, `vencimento` and `pagamento` use `z.iso.date()`, and `atualizadoEm` uses `z.iso.datetime({ offset: true })`. The client suite reported `31 passed (31)`.
+   - The Swagger gives no `format` for dates, only examples, so `design.md` and `docs/erp-api-contract.md` record the shapes as inferred from those examples.
+2. **"Failure during persistence" lacked its recovery half (medium).** The rollback test now drops the injected constraint, saves the same page again and checks that the checkpoint advances and that both the updated and the new customer are present. It passed on its first run, because the behavior already existed.
+3. **Tasks 2.2 and 3.2 were open (medium).** Both are marked complete: the client's pagination, incremental filter, authentication and retries are implemented and tested. The synthetic ERP responses live inside the tests rather than in a separate recorded-fixture file under `src/shared/erp/`. A separate file would ship test data in the production build, because `tsconfig.build.json` only excludes `*.test.ts`.
+4. **Rollback was undocumented (medium).** `design.md`, `docs/changes/erp-sync.md` and `docs/erp-sync-operations.md` now describe it: disable the scheduler and deploy the previous version. The additive tables stay, and removing them would take a corrective migration.
+5. **The service depended on concrete types (low).** `ErpListingClient` and `ErpSyncStore` narrow the client and the repository to what a round uses, and the service declares its own resource union instead of importing the Prisma enum.
+
+The review's observation about logging failed rounds was not implemented, because it would add production code without a test.
+
+Environment: during this work the machine ran out of memory, with 0.5 GB of RAM and 0.2 GB of virtual memory free. `prisma migrate deploy` in the test helper and ESLint aborted with exit 134, and one `pnpm` launch exited 127. The unrelated `treinamento-crud` containers were stopped, and the owner closed applications and restarted Docker Desktop, after which the free virtual memory reached 3.6–4.3 GB. On the rerun, `pnpm typecheck` and the scoped ESLint passed, and `pnpm test:integration` reported `3 passed (3)` files and `24 passed (24)` tests.

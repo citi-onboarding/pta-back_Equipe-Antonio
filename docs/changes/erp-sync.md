@@ -108,20 +108,21 @@ records.
 - **Downstream:** the copy unblocks S1-13, S1-14, customer search, orders and the
   dashboard. Available credit (RN-01) must not be computed from it until Sérgio
   decides on receivables issued before 2026-10-01.
+- **Rollback:** disable the scheduler and deploy the previous version. The migrations are additive, so the tables remain and the previous version ignores them. Removal would need a new corrective migration (see `docs/erp-sync-operations.md`).
 - **Risk:** numbered pages can shift while the ERP changes. The overlap and the
   completed lower bound reduce, but do not eliminate, this risk.
 
 ## Validations executed
 
-Run on 2026-11-25 against the final code of this change, on Node v24.21.0
+Run on 2026-11-25 against the final code of this change, after the review fixes, on Node v24.21.0
 locally (CI uses Node 22).
 
 | Command                               | Result                                                                                                                                                                                                                                     |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `pnpm db:generate`                    | exit 0; no drift in the committed client                                                                                                                                                                                                   |
 | `pnpm format:check`                   | `All matched files use Prettier code style!`                                                                                                                                                                                               |
-| `pnpm verify`                         | exit 0: typecheck and lint clean; `Test Files 10 passed (10)`, `Tests 83 passed (83)`; architecture `3 passed (3)`; `openspec validate --all --strict` `Totals: 2 passed, 0 failed (2 items)`; `openapi:check`; `skills:check`             |
-| `pnpm test:coverage`                  | `Tests 83 passed (83)`; all files 97.52% lines, 89.83% branches                                                                                                                                                                            |
+| `pnpm verify`                         | exit 0: typecheck and lint clean; `Test Files 10 passed (10)`, `Tests 86 passed (86)`; architecture `3 passed (3)`; `openspec validate --all --strict` `Totals: 2 passed, 0 failed (2 items)`; `openapi:check`; `skills:check`             |
+| `pnpm test:coverage`                  | `Tests 86 passed (86)`; all files 97.56% lines, 89.83% branches                                                                                                                                                                            |
 | `pnpm build`                          | exit 0                                                                                                                                                                                                                                     |
 | `pnpm test:integration`               | `Test Files 3 passed (3)`, `Tests 24 passed (24)` (PostgreSQL 17 via Testcontainers; no live ERP calls)                                                                                                                                    |
 | `pnpm test:container`                 | first run exit 1: port 3001 was held by an unrelated local container after all seven migrations applied. Repeated with the port freed: exit 0, `All migrations have been successfully applied.`, `Production container smoke test passed.` |

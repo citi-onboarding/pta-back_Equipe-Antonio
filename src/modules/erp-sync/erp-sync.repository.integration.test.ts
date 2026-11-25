@@ -106,6 +106,28 @@ it("rolls back the customer page when its checkpoint cannot be saved", async () 
       creditLimitCents: existing.limiteCreditoCentavos,
     });
     expect(customers.map((row) => row.erpCode)).not.toContain(added.codigo);
+
+    await db.$executeRaw`
+      ALTER TABLE sync_state DROP CONSTRAINT test_reject_customer_page_three
+    `;
+    await writer.saveCustomers(
+      [{ ...existing, limiteCreditoCentavos: 100 }, added],
+      { ...checkpoint, nextPage: 3 },
+    );
+
+    expect(await reader.findCheckpoint("customers")).toEqual({
+      ...checkpoint,
+      nextPage: 3,
+    });
+    const recovered = await reader.findCustomers();
+    expect(recovered).toContainEqual({
+      erpCode: existing.codigo,
+      creditLimitCents: 100,
+    });
+    expect(recovered).toContainEqual({
+      erpCode: added.codigo,
+      creditLimitCents: added.limiteCreditoCentavos,
+    });
   } finally {
     try {
       await db.$transaction([

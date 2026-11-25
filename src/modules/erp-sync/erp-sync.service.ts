@@ -5,7 +5,6 @@ import {
   ErpRequestError,
   type ErpFailureKind,
 } from "../../shared/erp/erp-request-error.js";
-import type { SyncResource } from "../../shared/database/generated/enums.js";
 import {
   LeaseLostError,
   type createErpSyncRepository,
@@ -20,9 +19,30 @@ export type RoundResult =
   | { status: "cooling_down"; until: Date }
   | { status: "already_running" };
 
+/** The ERP listings a round reads; satisfied by the shared ERP client. */
+export type ErpListingClient = Pick<
+  ReturnType<typeof createErpClient>,
+  "listCustomers" | "listProducts" | "listReceivables"
+>;
+
+/** The persistence a round needs; satisfied by the erp-sync repository. */
+export type ErpSyncStore = Pick<
+  ReturnType<typeof createErpSyncRepository>,
+  | "acquireLease"
+  | "releaseLease"
+  | "findStatus"
+  | "recordOutcome"
+  | "findSyncState"
+  | "saveCustomers"
+  | "saveProducts"
+  | "saveReceivables"
+>;
+
+type SyncResource = "customers" | "products" | "receivables";
+
 export interface ErpSyncServiceOptions {
-  client: ReturnType<typeof createErpClient>;
-  repository: ReturnType<typeof createErpSyncRepository>;
+  client: ErpListingClient;
+  repository: ErpSyncStore;
   now: () => number;
   maxDurationMs: number;
   /** Lease lifetime; defaults to the round budget plus 30 seconds. */

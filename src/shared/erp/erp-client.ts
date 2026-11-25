@@ -12,6 +12,11 @@ function pageOf<ItemSchema extends z.ZodType>(itemSchema: ItemSchema) {
   });
 }
 
+/** Calendar dates as in the Swagger examples, such as `2021-12-20`. */
+const erpDate = z.iso.date();
+/** Modification times with an offset, such as `2026-11-05T09:00:00-03:00`. */
+const erpDateTime = z.iso.datetime({ offset: true });
+
 const customerSchema = z.object({
   codigo: z.string(),
   razaoSocial: z.string(),
@@ -21,9 +26,9 @@ const customerSchema = z.object({
   segmento: z.string(),
   limiteCreditoCentavos: z.int(),
   vendedor: z.string(),
-  dataCadastro: z.string(),
+  dataCadastro: erpDate,
   status: z.enum(["ATIVO", "BLOQUEADO", "INATIVO"]),
-  atualizadoEm: z.string(),
+  atualizadoEm: erpDateTime,
 });
 
 const customerPageSchema = pageOf(customerSchema);
@@ -37,7 +42,7 @@ const productSchema = z.object({
   unidade: z.string(),
   precoTabelaCentavos: z.int(),
   ativo: z.boolean(),
-  atualizadoEm: z.string(),
+  atualizadoEm: erpDateTime,
 });
 
 const productPageSchema = pageOf(productSchema);
@@ -50,11 +55,11 @@ const receivableSchema = z.object({
   pedidoErp: z.int(),
   parcela: z.string(),
   valorCentavos: z.int(),
-  emissao: z.string(),
-  vencimento: z.string(),
-  pagamento: z.string().nullable(),
+  emissao: erpDate,
+  vencimento: erpDate,
+  pagamento: erpDate.nullable(),
   status: z.enum(["PAGO", "EM_ABERTO", "VENCIDO"]),
-  atualizadoEm: z.string(),
+  atualizadoEm: erpDateTime,
 });
 
 const receivablePageSchema = pageOf(receivableSchema);
