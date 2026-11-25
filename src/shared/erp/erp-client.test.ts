@@ -109,3 +109,54 @@ it.each([503, 429])(
     }
   },
 );
+
+it("backs off and retries a customer page when 503 has no Retry-After", async () => {
+  const page = {
+    dados: [],
+    pagina: 1,
+    tamanho: 20,
+    total: 0,
+    totalPaginas: 0,
+  };
+  const events: string[] = [];
+  const requests: Request[] = [];
+  const waits: number[] = [];
+  const transport: typeof fetch = (input, init) => {
+    events.push("request");
+    requests.push(new Request(input, init));
+    return Promise.resolve(
+      requests.length === 1
+        ? new Response(null, { status: 503 })
+        : Response.json(page),
+    );
+  };
+  const wait = (ms: number) => {
+    events.push("wait");
+    waits.push(ms);
+    return Promise.resolve();
+  };
+  const client = createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "test-team-key",
+    fetch: transport,
+    wait,
+  });
+
+  const outcome = await Promise.allSettled([
+    client.listCustomers({ page: 1, pageSize: 20 }),
+  ]);
+
+  expect(events).toEqual(["request", "wait", "request"]);
+  expect(waits).toHaveLength(1);
+  const [delayMs] = waits;
+  assert.isDefined(delayMs);
+  expect(Number.isFinite(delayMs)).toBe(true);
+  expect(delayMs).toBeGreaterThan(0);
+  const [first, retry] = requests;
+  assert.isDefined(first);
+  assert.isDefined(retry);
+  expect(retry.method).toBe(first.method);
+  expect(retry.url).toBe(first.url);
+  expect(retry.headers.get("X-Api-Key")).toBe("test-team-key");
+  expect(outcome).toEqual([{ status: "fulfilled", value: page }]);
+});

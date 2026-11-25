@@ -27,3 +27,15 @@ Refactor: extracted the status and Retry-After checks into a private function re
 Red: parameterized the recovery test to run the same two-second delay for 503 and 429. With `pnpm test src/shared/erp/erp-client.test.ts -t "429 Retry-After"`, the 1,999 ms check passed. At 2,000 ms Vitest reported `expected [ …(1) ] to have a length of 2 but got 1` (`1 failed | 2 skipped (3)`). The control run, `pnpm test src/shared/erp/erp-client.test.ts -t "503 Retry-After"`, reported `1 passed | 2 skipped (3)`.
 
 Green: added 429 to the status check for the existing single retry. The same focused command reported `1 passed | 2 skipped (3)`. The fake transport received the second request at 2,000 ms with the original URL and team key, and the caller received the recovered page. The full client test file (`pnpm test src/shared/erp/erp-client.test.ts`) reported `3 passed (3)`.
+
+Refactor review at `fa17a52`: both statuses use the same delay function and parameterized test. The review retained that structure. Rerunning `pnpm test src/shared/erp/erp-client.test.ts` reported `3 passed (3)`.
+
+## Customer listing: backoff after HTTP 503 without Retry-After
+
+Scenario: "Temporary outage clears". The test injects a `wait` function into the client and records the order of transport calls and waits. The simulated ERP replies with 503 and no `Retry-After` header, then returns a valid empty page.
+
+Command: `pnpm test src/shared/erp/erp-client.test.ts -t "no Retry-After"`
+
+Red: Vitest reported `expected [ 'request' ] to deeply equal [ 'request', 'wait', 'request' ]` (`1 failed | 3 skipped (4)`). The client made a single request, did not wait and propagated the 503 error. The full file reported `1 failed | 3 passed (4)`, so the earlier scenarios were unaffected. The run used Node v24.21.0 locally; CI uses Node 22.
+
+Green: the client accepts an optional `wait` function and defaults to a timer. A 503 without `Retry-After` now waits a fixed internal delay of 1,000 ms and retries once. This is a provisional technical choice, not a business requirement, and the round deadline still has to bound it. The same focused command reported `1 passed | 3 skipped (4)`. The test checks the order request, wait, request; one positive finite delay; the same URL, method and team key on the retry; and the recovered page for the caller. `pnpm test src/shared/erp/erp-client.test.ts` reported `4 passed (4)`. `pnpm typecheck` and the scoped ESLint and Prettier checks passed.
