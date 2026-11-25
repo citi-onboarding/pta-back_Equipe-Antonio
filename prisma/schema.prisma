@@ -69,9 +69,11 @@ enum SyncResource {
 }
 
 model SyncState {
-  resource     SyncResource @id
-  updatedSince DateTime?    @map("updated_since") @db.Timestamptz(3)
-  nextPage     Int          @map("next_page")
+  resource        SyncResource @id
+  updatedSince    DateTime?    @map("updated_since") @db.Timestamptz(3)
+  nextPage        Int          @map("next_page")
+  completedSince  DateTime?    @map("completed_since") @db.Timestamptz(3)
+  activeStartedAt DateTime?    @map("active_started_at") @db.Timestamptz(3)
 
   @@map("sync_state")
 }

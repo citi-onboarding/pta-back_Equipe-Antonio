@@ -18,12 +18,16 @@ Keep the shared ERP transport reusable for future orders. Keep synchronization r
   - `customers`: unique `erp_code` (`codigo`), company name, CNPJ, city, state, segment, `credit_limit_cents`, seller code, `registered_on`, status (`ATIVO`, `BLOQUEADO`, `INATIVO`) and `erp_updated_at`.
   - `products`: unique `erp_code`, description, category, unit, `list_price_cents`, `active` and `erp_updated_at`.
   - `receivables`: unique `erp_number` (`numero`), `customer_code`, `erp_order_number`, installment, `amount_cents`, `issued_on`, `due_on`, nullable `paid_on`, status (`PAGO`, `EM_ABERTO`, `VENCIDO`) and `erp_updated_at`.
-  - `sync_state`: one row per resource for the checkpoint, specified in the checkpoint slice.
+  - `sync_state`: one row per resource (`customers`, `products`, `receivables`). `updated_since` is the filter of the scan in progress, `next_page` the next page to request, `active_started_at` the start of the scan in progress, and `completed_since` the lower bound of the last completed scan. Lease, cooldown and last-success columns arrive in their own additive migrations.
 
   Calendar dates use `date`, and ERP modification times use `timestamptz`. Cents fit `integer`, because the largest documented credit limit is about 60 million cents. Receivables keep the customer code without a foreign key, because a partial round can store a title before its customer. Each repository write upserts by the ERP identifier and replaces every copied field. Alternatives rejected:
   - Storing raw ERP JSON. It would hide type errors until read time and complicate queries for credit and dashboards.
   - Foreign keys to customers. They would make page order between resources a correctness requirement.
 
+- Run a round as customers, then products, then receivables. For each resource, the service reads its `sync_state` row and requests pages from `next_page` with the stored filter. Each page is written with the checkpoint for the following page. After the last page, the next filter becomes the scan start minus a configurable overlap, and `next_page` returns to 1. A failed or interrupted page leaves the previous checkpoint, so a new service instance resumes from the same page. The service passes the absolute round deadline to the client and checks it between pages. Alternatives rejected:
+  - Advancing the filter to the newest `atualizadoEm` seen. Records changed during the scan could be skipped when pages shift.
+  - Running the three resources in parallel. It would multiply calls against the shared quota and complicate resume.
+- Bound each listing call by the round deadline. The client aborts the request and the body read with an `AbortSignal` at the deadline and refuses to start a call after it. This closes the hung-response risk at the client boundary.
 - Test persistence against a disposable PostgreSQL 17 container started with Testcontainers. The suite applies the committed migrations with `prisma migrate deploy` before it runs, so migrations are exercised exactly as deployed.
 - Coordinate concurrent triggers with a database lease and verify ownership on each checkpoint write. Persist a rate-limit cooldown for the shared key so an early invocation cannot retry during Retry-After. A timer in the API process would not survive function termination.
 - Mount `GET /api/v1/erp-sync/status` behind the session guard. Mount `POST /api/v1/erp-sync/run` with scheduler-secret or ADMIN authorization. Until S1-01 lands, fail closed for session-based access and allow only the configured scheduler credential to start a round. Reuse S1-01 through app composition once available. Agree the scheduler header with its provisioning configuration before wiring the route. Generate OpenAPI from the route schemas. Keep credentials and record payloads out of logs and responses.
@@ -34,7 +38,10 @@ Keep the shared ERP transport reusable for future orders. Keep synchronization r
 - The listing contract does not specify a numerical request quota. Honor actual rate-limit responses and keep the deadline independent of any assumed quota.
 - PostgreSQL writes and network retries consume the same time budget. Test cancellation and late failures with a controlled clock and persistence faults.
 - The one-second delay for a 503 without `Retry-After` is a provisional technical choice, not a business rule. The round deadline still bounds it. Revisit it if the ERP owner documents outage behavior.
-- The client does not yet bound the time of a single request, so a hung response could consume the whole round. A per-request deadline belongs to the recovery slice.
+- The orchestration slice still has known gaps, closed by the next slice:
+  - The service reports every failure as `interrupted`. It does not yet separate a failed round from an interrupted one, record the failure, or persist the advertised rate-limit delay.
+  - The deadline abort surfaces as a `TimeoutError` rather than an `ErpRequestError`.
+  - The client reads the wall clock for the deadline, while the service uses an injected clock.
 - `develop` has no migrations yet, and the unmerged S1-01 branch adds `20261124000000_add_user_authentication`. This change uses later, additive migrations, and S1-01 should merge first. If this change merges first, rehearse `prisma migrate deploy` with both migrations before release.
 - The generated Prisma client is committed, and S1-01 also regenerates it. Whoever merges second resolves `schema.prisma` and runs `pnpm db:generate` instead of editing generated files.
 

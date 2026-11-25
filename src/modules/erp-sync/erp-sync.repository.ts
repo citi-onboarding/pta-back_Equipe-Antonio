@@ -10,6 +10,8 @@ import type {
 export interface PageCheckpoint {
   updatedSince: Date | null;
   nextPage: number;
+  completedSince?: Date | null;
+  activeStartedAt?: Date | null;
 }
 
 export interface StoredCustomer {
@@ -90,6 +92,9 @@ export function createErpSyncRepository(database: Database) {
   }
 
   return {
+    async findSyncState(resource: SyncResource) {
+      return database.syncState.findUnique({ where: { resource } });
+    },
     async findCheckpoint(
       resource: SyncResource,
     ): Promise<PageCheckpoint | null> {

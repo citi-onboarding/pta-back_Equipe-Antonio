@@ -804,7 +804,9 @@ export type ReceivableScalarFieldEnum = (typeof ReceivableScalarFieldEnum)[keyof
 export const SyncStateScalarFieldEnum = {
   resource: 'resource',
   updatedSince: 'updatedSince',
-  nextPage: 'nextPage'
+  nextPage: 'nextPage',
+  completedSince: 'completedSince',
+  activeStartedAt: 'activeStartedAt'
 } as const
 
 export type SyncStateScalarFieldEnum = (typeof SyncStateScalarFieldEnum)[keyof typeof SyncStateScalarFieldEnum]

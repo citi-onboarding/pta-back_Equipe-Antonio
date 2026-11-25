@@ -368,3 +368,44 @@ Red: `pnpm test src/shared/erp/erp-client.test.ts -t "beyond the remaining round
 Green: the same command reported `1 passed | 23 skipped (24)`. The client made one request, skipped the wait and returned the rate-limit error with the advertised 30,000 ms delay. The complete ERP client test file reported `24 passed (24)`, and `pnpm typecheck` exited with code 0.
 
 Refactor review: retained the response-based retry policy in `retryDelayMs` and the remaining-time check immediately before scheduling a wait. The caller's deadline is local to the round. It never enters the ERP request URL. `pnpm test src/shared/erp/erp-client.test.ts` reported `24 passed (24)`. Verification, coverage and build passed.
+
+## Recovery: cancel a stalled request at the round deadline
+
+Red: `pnpm test src/shared/erp/erp-client.test.ts -t "cancels a stalled request"` reported `1 failed | 24 skipped (25)`. With a controlled clock and a transport waiting for cancellation, the request remained pending just before the deadline. At the deadline its signal was still not aborted (`expected false to be true`). Further assertions require rejection, one request and no remaining timers. The fixture releases its pending response during cleanup.
+
+Green: the same command reported `1 passed | 24 skipped (25)`. At the deadline the transport received cancellation, the call rejected, one request had been issued and no timers remained. A deadline timer controls the fetch signal and is cleared in a finally block after the listing finishes. The complete client suite reported `25 passed (25)`; `pnpm typecheck` exited with code 0.
+
+Refactor: reviewed timer lifetime through response-body consumption and cancellation propagation. Lint identified void arrow callbacks and an untyped rejection reason in the simulated transport; explicit callback blocks and an Error guard corrected them. The final verify run passed 65 tests, 3 architecture tests, typecheck, lint, strict OpenSpec validation, OpenAPI and skills checks. Coverage and build passed before these callback-style corrections. Separate boundary tests for body consumption, expired deadlines and retry timing remain planned in the recovery block.
+
+## Remaining delivery grouping
+
+Following the user's request to group related cycles and commits, plan the remaining work around three functional deliveries: round orchestration with incremental pagination and deadline recovery; durable cooldown and concurrency coordination; and protected HTTP operations with the local command and operator documentation. Group related Red scenarios before their Green phase and propose commits for completed deliveries.
+
+## Grouped recovery block: round orchestration
+
+Prepared integration scenarios for initial multi-page loads across all three resources, incremental replay with a one-second test overlap, resume through a fresh service instance, and an exhausted budget. Tests use the real ERP client and repository with disposable PostgreSQL, a simulated transport and an injected clock. Test settings use a 290-second budget; production defaults remain to be decided.
+
+The first run failed because the service module was absent. A minimal executable service interface was then introduced, returning interrupted without issuing requests. This scaffold is unfinished production code and must be completed before committing the delivery.
+
+Command: `pnpm test:integration src/modules/erp-sync/erp-sync.service.integration.test.ts`
+
+Result after scaffolding: `3 failed | 1 passed (4)`. Initial load returns interrupted instead of completed; incremental calls are absent; resume has zero saved customers instead of one. The exhausted-budget guard passes with the inert scaffold and is not evidence of implemented deadline handling. Additional client characterization covers stalled response-body cancellation and an already expired deadline. Both pass with the existing implementation; the client suite reports 27 passed (27). Further deadline boundaries remain part of the grouped recovery work.
+
+Green for round orchestration: the focused service suite reported 4 passed (4), and the full PostgreSQL suite reported 14 passed (14). The service copies pages for customers, products and receivables, persists active scan starts and completed incremental bounds with page writes, and resumes failed pages. Additive migration 20261125000400 adds nullable fields for existing checkpoints. Legacy active checkpoints conservatively retain their previous filter as a boundary when their original start time is unknown.
+
+The final verify run passed 67 tests and 3 architecture tests, typecheck, lint, strict OpenSpec validation, OpenAPI and skills checks. Initial implementation and lint failures were corrected before this run. The service currently returns interrupted on failures and checks its deadline between operations. Database operation timeouts, diagnostic failure classification, durable cooldowns, concurrency leases and last fully successful round state remain pending. A passing exhausted-budget scenario does not establish a strict bound on in-flight database operations.
+
+## Consolidation of the round orchestration block
+
+`design.md` now records the following, and `openspec validate erp-sync --strict` reported `Change 'erp-sync' is valid`:
+
+- the `sync_state` columns;
+- the sequential round, its resume rule and the overlap-based filter, with the alternatives rejected;
+- the deadline-bounded client call;
+- the known gaps for the next slice: failures reported as `interrupted`, no failure record, no persisted rate-limit delay, `TimeoutError` outside the typed error contract, and two clocks.
+
+`prisma format` aligned the two new `SyncState` columns, and `prisma format --check` now passes. `pnpm db:generate` changed the same four generated files as before.
+
+The hand-written migration `20261125000400_add_erp_incremental_bounds` was compared with `prisma migrate diff --from-schema <schema at HEAD> --to-schema prisma/schema.prisma --script`. Both add the same two nullable `TIMESTAMPTZ(3)` columns; only the column order differs.
+
+`pnpm format:check` and `pnpm verify` passed (`67 passed (67)` unit, `3 passed (3)` architecture, OpenSpec `2 passed, 0 failed`). `pnpm test:integration` reported `14 passed (14)`.

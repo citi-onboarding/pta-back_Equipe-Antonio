@@ -38,18 +38,24 @@ export type SyncStateMinAggregateOutputType = {
   resource: $Enums.SyncResource | null
   updatedSince: Date | null
   nextPage: number | null
+  completedSince: Date | null
+  activeStartedAt: Date | null
 }
 
 export type SyncStateMaxAggregateOutputType = {
   resource: $Enums.SyncResource | null
   updatedSince: Date | null
   nextPage: number | null
+  completedSince: Date | null
+  activeStartedAt: Date | null
 }
 
 export type SyncStateCountAggregateOutputType = {
   resource: number
   updatedSince: number
   nextPage: number
+  completedSince: number
+  activeStartedAt: number
   _all: number
 }
 
@@ -66,18 +72,24 @@ export type SyncStateMinAggregateInputType = {
   resource?: true
   updatedSince?: true
   nextPage?: true
+  completedSince?: true
+  activeStartedAt?: true
 }
 
 export type SyncStateMaxAggregateInputType = {
   resource?: true
   updatedSince?: true
   nextPage?: true
+  completedSince?: true
+  activeStartedAt?: true
 }
 
 export type SyncStateCountAggregateInputType = {
   resource?: true
   updatedSince?: true
   nextPage?: true
+  completedSince?: true
+  activeStartedAt?: true
   _all?: true
 }
 
@@ -171,6 +183,8 @@ export type SyncStateGroupByOutputType = {
   resource: $Enums.SyncResource
   updatedSince: Date | null
   nextPage: number
+  completedSince: Date | null
+  activeStartedAt: Date | null
   _count: SyncStateCountAggregateOutputType | null
   _avg: SyncStateAvgAggregateOutputType | null
   _sum: SyncStateSumAggregateOutputType | null
@@ -200,12 +214,16 @@ export type SyncStateWhereInput = {
   resource?: Prisma.EnumSyncResourceFilter<"SyncState"> | $Enums.SyncResource
   updatedSince?: Prisma.DateTimeNullableFilter<"SyncState"> | Date | string | null
   nextPage?: Prisma.IntFilter<"SyncState"> | number
+  completedSince?: Prisma.DateTimeNullableFilter<"SyncState"> | Date | string | null
+  activeStartedAt?: Prisma.DateTimeNullableFilter<"SyncState"> | Date | string | null
 }
 
 export type SyncStateOrderByWithRelationInput = {
   resource?: Prisma.SortOrder
   updatedSince?: Prisma.SortOrderInput | Prisma.SortOrder
   nextPage?: Prisma.SortOrder
+  completedSince?: Prisma.SortOrderInput | Prisma.SortOrder
+  activeStartedAt?: Prisma.SortOrderInput | Prisma.SortOrder
 }
 
 export type SyncStateWhereUniqueInput = Prisma.AtLeast<{
@@ -215,12 +233,16 @@ export type SyncStateWhereUniqueInput = Prisma.AtLeast<{
   NOT?: Prisma.SyncStateWhereInput | Prisma.SyncStateWhereInput[]
   updatedSince?: Prisma.DateTimeNullableFilter<"SyncState"> | Date | string | null
   nextPage?: Prisma.IntFilter<"SyncState"> | number
+  completedSince?: Prisma.DateTimeNullableFilter<"SyncState"> | Date | string | null
+  activeStartedAt?: Prisma.DateTimeNullableFilter<"SyncState"> | Date | string | null
 }, "resource">
 
 export type SyncStateOrderByWithAggregationInput = {
   resource?: Prisma.SortOrder
   updatedSince?: Prisma.SortOrderInput | Prisma.SortOrder
   nextPage?: Prisma.SortOrder
+  completedSince?: Prisma.SortOrderInput | Prisma.SortOrder
+  activeStartedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   _count?: Prisma.SyncStateCountOrderByAggregateInput
   _avg?: Prisma.SyncStateAvgOrderByAggregateInput
   _max?: Prisma.SyncStateMaxOrderByAggregateInput
@@ -235,54 +257,72 @@ export type SyncStateScalarWhereWithAggregatesInput = {
   resource?: Prisma.EnumSyncResourceWithAggregatesFilter<"SyncState"> | $Enums.SyncResource
   updatedSince?: Prisma.DateTimeNullableWithAggregatesFilter<"SyncState"> | Date | string | null
   nextPage?: Prisma.IntWithAggregatesFilter<"SyncState"> | number
+  completedSince?: Prisma.DateTimeNullableWithAggregatesFilter<"SyncState"> | Date | string | null
+  activeStartedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"SyncState"> | Date | string | null
 }
 
 export type SyncStateCreateInput = {
   resource: $Enums.SyncResource
   updatedSince?: Date | string | null
   nextPage: number
+  completedSince?: Date | string | null
+  activeStartedAt?: Date | string | null
 }
 
 export type SyncStateUncheckedCreateInput = {
   resource: $Enums.SyncResource
   updatedSince?: Date | string | null
   nextPage: number
+  completedSince?: Date | string | null
+  activeStartedAt?: Date | string | null
 }
 
 export type SyncStateUpdateInput = {
   resource?: Prisma.EnumSyncResourceFieldUpdateOperationsInput | $Enums.SyncResource
   updatedSince?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   nextPage?: Prisma.IntFieldUpdateOperationsInput | number
+  completedSince?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activeStartedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 export type SyncStateUncheckedUpdateInput = {
   resource?: Prisma.EnumSyncResourceFieldUpdateOperationsInput | $Enums.SyncResource
   updatedSince?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   nextPage?: Prisma.IntFieldUpdateOperationsInput | number
+  completedSince?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activeStartedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 export type SyncStateCreateManyInput = {
   resource: $Enums.SyncResource
   updatedSince?: Date | string | null
   nextPage: number
+  completedSince?: Date | string | null
+  activeStartedAt?: Date | string | null
 }
 
 export type SyncStateUpdateManyMutationInput = {
   resource?: Prisma.EnumSyncResourceFieldUpdateOperationsInput | $Enums.SyncResource
   updatedSince?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   nextPage?: Prisma.IntFieldUpdateOperationsInput | number
+  completedSince?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activeStartedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 export type SyncStateUncheckedUpdateManyInput = {
   resource?: Prisma.EnumSyncResourceFieldUpdateOperationsInput | $Enums.SyncResource
   updatedSince?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   nextPage?: Prisma.IntFieldUpdateOperationsInput | number
+  completedSince?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activeStartedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 export type SyncStateCountOrderByAggregateInput = {
   resource?: Prisma.SortOrder
   updatedSince?: Prisma.SortOrder
   nextPage?: Prisma.SortOrder
+  completedSince?: Prisma.SortOrder
+  activeStartedAt?: Prisma.SortOrder
 }
 
 export type SyncStateAvgOrderByAggregateInput = {
@@ -293,12 +333,16 @@ export type SyncStateMaxOrderByAggregateInput = {
   resource?: Prisma.SortOrder
   updatedSince?: Prisma.SortOrder
   nextPage?: Prisma.SortOrder
+  completedSince?: Prisma.SortOrder
+  activeStartedAt?: Prisma.SortOrder
 }
 
 export type SyncStateMinOrderByAggregateInput = {
   resource?: Prisma.SortOrder
   updatedSince?: Prisma.SortOrder
   nextPage?: Prisma.SortOrder
+  completedSince?: Prisma.SortOrder
+  activeStartedAt?: Prisma.SortOrder
 }
 
 export type SyncStateSumOrderByAggregateInput = {
@@ -315,27 +359,35 @@ export type SyncStateSelect<ExtArgs extends runtime.Types.Extensions.InternalArg
   resource?: boolean
   updatedSince?: boolean
   nextPage?: boolean
+  completedSince?: boolean
+  activeStartedAt?: boolean
 }, ExtArgs["result"]["syncState"]>
 
 export type SyncStateSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   resource?: boolean
   updatedSince?: boolean
   nextPage?: boolean
+  completedSince?: boolean
+  activeStartedAt?: boolean
 }, ExtArgs["result"]["syncState"]>
 
 export type SyncStateSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   resource?: boolean
   updatedSince?: boolean
   nextPage?: boolean
+  completedSince?: boolean
+  activeStartedAt?: boolean
 }, ExtArgs["result"]["syncState"]>
 
 export type SyncStateSelectScalar = {
   resource?: boolean
   updatedSince?: boolean
   nextPage?: boolean
+  completedSince?: boolean
+  activeStartedAt?: boolean
 }
 
-export type SyncStateOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"resource" | "updatedSince" | "nextPage", ExtArgs["result"]["syncState"]>
+export type SyncStateOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"resource" | "updatedSince" | "nextPage" | "completedSince" | "activeStartedAt", ExtArgs["result"]["syncState"]>
 
 export type $SyncStatePayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "SyncState"
@@ -344,6 +396,8 @@ export type $SyncStatePayload<ExtArgs extends runtime.Types.Extensions.InternalA
     resource: $Enums.SyncResource
     updatedSince: Date | null
     nextPage: number
+    completedSince: Date | null
+    activeStartedAt: Date | null
   }, ExtArgs["result"]["syncState"]>
   composites: {}
 }
@@ -770,6 +824,8 @@ export interface SyncStateFieldRefs {
   readonly resource: Prisma.FieldRef<"SyncState", 'SyncResource'>
   readonly updatedSince: Prisma.FieldRef<"SyncState", 'DateTime'>
   readonly nextPage: Prisma.FieldRef<"SyncState", 'Int'>
+  readonly completedSince: Prisma.FieldRef<"SyncState", 'DateTime'>
+  readonly activeStartedAt: Prisma.FieldRef<"SyncState", 'DateTime'>
 }
     
 
