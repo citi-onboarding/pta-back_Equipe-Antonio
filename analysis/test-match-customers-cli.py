@@ -1,0 +1,126 @@
+"""Exercise the diagnosis command in an isolated repository layout."""
+
+import csv
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+from threading import Thread
+import unittest
+from urllib.parse import parse_qs, urlsplit
+
+from openpyxl import Workbook
+
+
+class DiagnosisCommandTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        analysis = self.root / "analysis"
+        data = analysis / "data"
+        reports = analysis / "reports"
+        data.mkdir(parents=True)
+        reports.mkdir()
+        self.script = analysis / "match-customers.py"
+        shutil.copyfile(Path(__file__).with_name(self.script.name), self.script)
+        self.mapping = data / "customer-mapping.csv"
+        self.report = reports / "customers-match.md"
+
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "Clientes"
+        sheet.append(["CADASTRO DE CLIENTES – COMERCIAL"])
+        sheet.append([])
+        sheet.append(["Cód.", "Razão Social", "CNPJ"])
+        sheet.append(["001", "Old North", "01.234.567/0001-90"])
+        sheet.append(["002", "Old North", "01234567000190"])
+        sheet.append(["003", "Const. South", None])
+        sheet.append(["004", "West", None])
+        workbook.save(data / "Clientes - Comercial.xlsx")
+
+        self.pages = []
+        self.fail_second = False
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(handler):
+                url = urlsplit(handler.path)
+                if url.path != "/v1/clientes" or handler.headers.get("X-Api-Key") != "test-key":
+                    handler.send_error(403)
+                    return
+                page = int(parse_qs(url.query).get("pagina", ["1"])[0])
+                self.pages.append(page)
+                if page not in (1, 2) or (page == 2 and self.fail_second):
+                    handler.send_error(422)
+                    return
+                customer = (
+                    {"codigo": "A", "razaoSocial": "North", "cnpj": "01234567000190"}
+                    if page == 1 else
+                    {"codigo": "B", "razaoSocial": "Construtora South", "cnpj": "22222222000122"}
+                )
+                handler.send_response(200)
+                handler.send_header("Content-Type", "application/json")
+                handler.end_headers()
+                handler.wfile.write(json.dumps({
+                    "dados": [customer], "pagina": page, "tamanho": 1,
+                    "total": 2, "totalPaginas": 2,
+                }).encode())
+
+            def log_message(handler, *args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+        (self.root / ".env").write_text(
+            f"ERP_API_URL=http://127.0.0.1:{server.server_port}\nERP_API_KEY=test-key\n"
+        )
+
+    def run_command(self):
+        env = os.environ.copy()
+        for key in ("ERP_API_KEY", "ERP_API_URL"):
+            env.pop(key, None)
+        env["NO_PROXY"] = "127.0.0.1"
+        return subprocess.run(
+            [sys.executable, self.script], cwd=self.root, env=env,
+            capture_output=True, text=True, timeout=15,
+        )
+
+    def test_complete_diagnosis(self):
+        result = self.run_command()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.pages, [1, 2])
+        with self.mapping.open(encoding="utf-8-sig", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertEqual(
+            [(r["source_row"], r["status"], r["erp_code"]) for r in rows],
+            [("4", "cnpj_match", "A"), ("5", "cnpj_match", "A"),
+             ("6", "name_review", "B"), ("7", "unmatched", "")],
+        )
+        for row in rows[2:]:
+            self.assertTrue(row["reason"].strip())
+        report = self.report.read_text()
+        for group, count in (("cnpj_match", 2), ("name_review", 1), ("unmatched", 1)):
+            self.assertRegex(report, rf"(?im)^.*{group}[^\n\d]*{count}\b")
+        self.assertRegex(report, r"(?im)^.*\b4\s*,\s*5\b")
+
+    def test_failed_second_page_preserves_previous_outputs(self):
+        self.fail_second = True
+        for path in (self.mapping, self.report):
+            path.write_bytes(b"previous result")
+        result = self.run_command()
+        self.assertEqual(self.pages, [1, 2])
+        self.assertNotEqual(result.returncode, 0)
+        for path in (self.mapping, self.report):
+            self.assertEqual(path.read_bytes(), b"previous result")
+
+
+if __name__ == "__main__":
+    unittest.main()
