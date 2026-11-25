@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { ErpRequestError, failureKindForStatus } from "./erp-request-error.js";
+
 const customerSchema = z.object({
   codigo: z.string(),
   razaoSocial: z.string(),
@@ -21,41 +23,6 @@ const customerPageSchema = z.object({
   total: z.int(),
   totalPaginas: z.int(),
 });
-
-export type ErpFailureKind =
-  | "rate_limited"
-  | "unavailable"
-  | "rejected_credentials"
-  | "invalid_request"
-  | "invalid_payload";
-
-const failureKindByStatus: Partial<Record<number, ErpFailureKind>> = {
-  401: "rejected_credentials",
-  422: "invalid_request",
-  429: "rate_limited",
-  503: "unavailable",
-};
-
-export class ErpRequestError extends Error {
-  override readonly name = "ErpRequestError";
-  readonly kind: ErpFailureKind;
-  readonly status: number;
-  readonly retryAfterMs: number | undefined;
-
-  constructor(
-    message: string,
-    details: {
-      kind: ErpFailureKind;
-      status: number;
-      retryAfterMs: number | undefined;
-    },
-  ) {
-    super(message);
-    this.kind = details.kind;
-    this.status = details.status;
-    this.retryAfterMs = details.retryAfterMs;
-  }
-}
 
 const unadvertisedOutageDelayMs = 1000;
 const maxClientRetryDelayMs = 5 * 60 * 1000;
@@ -120,7 +87,7 @@ export function createErpClient(options: {
       }
       if (!response.ok) {
         const message = `ERP customer listing failed with HTTP ${String(response.status)}.`;
-        const kind = failureKindByStatus[response.status];
+        const kind = failureKindForStatus(response.status);
         if (kind !== undefined) {
           throw new ErpRequestError(message, {
             kind,

@@ -121,3 +121,10 @@ Mutation checks: the uncommitted Green file was copied to a scratch backup and r
 - Forwarding the native JSON error as the message made the non-JSON scenario fail with `not to contain '<html'` (`1 failed | 13 passed (14)`).
 
 After restoration, the full file reported `14 passed (14)`.
+
+Refactor after `9cd8ed8` (all five failure kinds present):
+
+- **Production.** `ErpFailureKind`, `ErpRequestError` and the status-to-kind map moved to `src/shared/erp/erp-request-error.ts`. The error is now the contract that the sync service and, later, the orders module consume, separate from the transport. The client reads the map through `failureKindForStatus` and imports the module directly, without a barrel. The generic page request was not extracted, because products and receivables will show its shape.
+- **Tests.** The repeated recording wait (8 copies) became `recordingWait(events, waits?)`. The repeated rejection capture (4 copies) became `captureRejection(promise)`. `git diff` showed no changed `expect` line.
+
+`pnpm test src/shared/erp/erp-client.test.ts` reported `14 passed (14)`. `pnpm typecheck`, the scoped ESLint check, Prettier and `pnpm test:architecture` (`3 passed (3)`) passed.

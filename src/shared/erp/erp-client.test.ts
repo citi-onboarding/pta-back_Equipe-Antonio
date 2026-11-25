@@ -22,6 +22,21 @@ function createTestClient(
   });
 }
 
+function recordingWait(events: string[], waits: number[] = []) {
+  return (ms: number) => {
+    events.push("wait");
+    waits.push(ms);
+    return Promise.resolve();
+  };
+}
+
+function captureRejection(promise: Promise<unknown>): Promise<unknown> {
+  return promise.then(
+    () => undefined,
+    (reason: unknown) => reason,
+  );
+}
+
 it("reads an incremental customer page using the team key", async () => {
   const updatedSince = "2026-11-05T09:00:00-03:00";
   const page = {
@@ -130,11 +145,7 @@ it("backs off and retries a customer page when 503 has no Retry-After", async ()
         : Response.json(emptyPage),
     );
   };
-  const wait = (ms: number) => {
-    events.push("wait");
-    waits.push(ms);
-    return Promise.resolve();
-  };
+  const wait = recordingWait(events, waits);
   const client = createTestClient(transport, wait);
 
   const outcome = await Promise.allSettled([
@@ -162,10 +173,7 @@ it("stops after one backoff retry when the ERP stays unavailable", async () => {
     events.push("request");
     return Promise.resolve(new Response(null, { status: 503 }));
   };
-  const wait = () => {
-    events.push("wait");
-    return Promise.resolve();
-  };
+  const wait = recordingWait(events);
   const client = createTestClient(transport, wait);
 
   await expect(client.listCustomers({ page: 1, pageSize: 20 })).rejects.toThrow(
@@ -182,18 +190,12 @@ it("reports a quota delay longer than the round instead of waiting", async () =>
       new Response(null, { status: 429, headers: { "Retry-After": "600" } }),
     );
   };
-  const wait = () => {
-    events.push("wait");
-    return Promise.resolve();
-  };
+  const wait = recordingWait(events);
   const client = createTestClient(transport, wait);
 
-  const error: unknown = await client
-    .listCustomers({ page: 1, pageSize: 20 })
-    .then(
-      () => undefined,
-      (reason: unknown) => reason,
-    );
+  const error = await captureRejection(
+    client.listCustomers({ page: 1, pageSize: 20 }),
+  );
 
   expect(events).toEqual(["request"]);
   expect(error).toBeInstanceOf(Error);
@@ -219,11 +221,7 @@ it("retries a quota delay just below five minutes", async () => {
         : Response.json(emptyPage),
     );
   };
-  const wait = (ms: number) => {
-    events.push("wait");
-    waits.push(ms);
-    return Promise.resolve();
-  };
+  const wait = recordingWait(events, waits);
   const client = createTestClient(transport, wait);
 
   const result = await client.listCustomers({ page: 1, pageSize: 20 });
@@ -241,10 +239,7 @@ it("reports a quota delay of exactly five minutes without waiting", async () => 
       new Response(null, { status: 429, headers: { "Retry-After": "300" } }),
     );
   };
-  const wait = () => {
-    events.push("wait");
-    return Promise.resolve();
-  };
+  const wait = recordingWait(events);
   const client = createTestClient(transport, wait);
 
   await expect(
@@ -279,18 +274,12 @@ it.each([
       events.push("request");
       return Promise.resolve(new Response(null, { status: 503, headers }));
     };
-    const wait = () => {
-      events.push("wait");
-      return Promise.resolve();
-    };
+    const wait = recordingWait(events);
     const client = createTestClient(transport, wait);
 
-    const error: unknown = await client
-      .listCustomers({ page: 1, pageSize: 20 })
-      .then(
-        () => undefined,
-        (reason: unknown) => reason,
-      );
+    const error = await captureRejection(
+      client.listCustomers({ page: 1, pageSize: 20 }),
+    );
 
     expect(events).toEqual(expectedEvents);
     expect(error).toBeInstanceOf(Error);
@@ -328,18 +317,12 @@ it.each([
         ),
       );
     };
-    const wait = () => {
-      events.push("wait");
-      return Promise.resolve();
-    };
+    const wait = recordingWait(events);
     const client = createTestClient(transport, wait);
 
-    const error: unknown = await client
-      .listCustomers({ page: 1, pageSize: 20 })
-      .then(
-        () => undefined,
-        (reason: unknown) => reason,
-      );
+    const error = await captureRejection(
+      client.listCustomers({ page: 1, pageSize: 20 }),
+    );
 
     expect(events).toEqual(["request"]);
     expect(error).toBeInstanceOf(Error);
@@ -399,18 +382,12 @@ it.each([
       }),
     );
   };
-  const wait = () => {
-    events.push("wait");
-    return Promise.resolve();
-  };
+  const wait = recordingWait(events);
   const client = createTestClient(transport, wait);
 
-  const error: unknown = await client
-    .listCustomers({ page: 1, pageSize: 20 })
-    .then(
-      () => undefined,
-      (reason: unknown) => reason,
-    );
+  const error = await captureRejection(
+    client.listCustomers({ page: 1, pageSize: 20 }),
+  );
 
   expect(events).toEqual(["request"]);
   expect(error).toBeInstanceOf(Error);
