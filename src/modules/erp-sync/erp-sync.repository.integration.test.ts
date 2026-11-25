@@ -42,6 +42,41 @@ const customer = {
   atualizadoEm: "2026-11-24T10:00:00-03:00",
 } as const;
 
+it("resumes the next customer page from a durable per-resource checkpoint", async () => {
+  if (!postgres) throw new Error("Database was not started.");
+  const writer = createErpSyncRepository(connectedDatabase());
+  const record = { ...customer, codigo: "C0091" };
+  const checkpoint = {
+    updatedSince: new Date("2026-11-23T12:00:00.000Z"),
+    nextPage: 2,
+  };
+  const readDatabase = createDatabase(postgres.url);
+  try {
+    await writer.saveCustomers([record], checkpoint);
+
+    const reader = createErpSyncRepository(readDatabase);
+    expect(await reader.findCustomers()).toContainEqual({
+      erpCode: record.codigo,
+      creditLimitCents: record.limiteCreditoCentavos,
+    });
+    const tables = await readDatabase.$queryRaw<{ present: boolean }[]>`
+      SELECT to_regclass('public.sync_state') IS NOT NULL AS present
+    `;
+    expect(tables).toEqual([{ present: true }]);
+    expect(await reader.findCheckpoint("customers")).toMatchObject(checkpoint);
+    expect(await reader.findCheckpoint("products")).toBeNull();
+  } finally {
+    try {
+      await readDatabase.$transaction([
+        readDatabase.customer.deleteMany({ where: { erpCode: record.codigo } }),
+        readDatabase.syncState.deleteMany({ where: { resource: "customers" } }),
+      ]);
+    } finally {
+      await readDatabase.$disconnect();
+    }
+  }
+});
+
 it("keeps one customer per ERP code and replaces its credit limit on replay", async () => {
   const repository = createErpSyncRepository(connectedDatabase());
   const updated = {

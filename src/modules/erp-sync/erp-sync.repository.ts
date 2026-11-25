@@ -1,9 +1,16 @@
 import type { Database } from "../../shared/database/create-database.js";
+import type { Prisma } from "../../shared/database/generated/client.js";
+import type { SyncResource } from "../../shared/database/generated/enums.js";
 import type {
   ErpCustomer,
   ErpProduct,
   ErpReceivable,
 } from "../../shared/erp/erp-client.js";
+
+export interface PageCheckpoint {
+  updatedSince: Date | null;
+  nextPage: number;
+}
 
 export interface StoredCustomer {
   erpCode: string;
@@ -66,17 +73,38 @@ function customerData(customer: ErpCustomer) {
 
 export function createErpSyncRepository(database: Database) {
   return {
-    async saveCustomers(customers: readonly ErpCustomer[]): Promise<void> {
-      await database.$transaction(
-        customers.map((customer) => {
+    async findCheckpoint(
+      resource: SyncResource,
+    ): Promise<PageCheckpoint | null> {
+      return database.syncState.findUnique({
+        where: { resource },
+        select: { updatedSince: true, nextPage: true },
+      });
+    },
+    async saveCustomers(
+      customers: readonly ErpCustomer[],
+      checkpoint?: PageCheckpoint,
+    ): Promise<void> {
+      const writes: Prisma.PrismaPromise<unknown>[] = customers.map(
+        (customer) => {
           const data = customerData(customer);
           return database.customer.upsert({
             where: { erpCode: customer.codigo },
             create: { erpCode: customer.codigo, ...data },
             update: data,
           });
-        }),
+        },
       );
+      if (checkpoint) {
+        writes.push(
+          database.syncState.upsert({
+            where: { resource: "customers" },
+            create: { resource: "customers", ...checkpoint },
+            update: checkpoint,
+          }),
+        );
+      }
+      await database.$transaction(writes);
     },
     async findCustomers(): Promise<StoredCustomer[]> {
       return database.customer.findMany({

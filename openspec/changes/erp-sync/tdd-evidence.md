@@ -328,3 +328,13 @@ Mutation checks were run on `src/modules/erp-sync/erp-sync.repository.ts`, which
 - reading the title time as UTC.
 
 After restoration, the suite reported `6 passed (6)`.
+
+## Persistence: resume a customer page across database connections
+
+Command: `pnpm test:integration src/modules/erp-sync/erp-sync.repository.integration.test.ts -t "resumes the next customer page"`
+
+Red: a fresh connection read the synthetic customer saved by the writer. The migrated PostgreSQL database then reported that `public.sync_state` was absent: `expected [ { present: false } ] to deeply equal [ { present: true } ]` (`1 failed | 6 skipped (7)`). The subsequent assertions require the customer checkpoint to preserve the incremental filter and next page, and the product checkpoint to be absent. Page rollback, round deadlines (including stalled network I/O and retry waits), persisted cooldowns, and protected operational entry points remain separate scenarios.
+
+Green: the same command reported `1 passed | 6 skipped (7)` after the additive migration and the transactional checkpoint write. The second connection read the saved customer, the original incremental filter and next page 2. The product checkpoint was absent. The full `pnpm test:integration` run reported `7 passed (7)`, and `pnpm typecheck` exited with code 0.
+
+Refactor: the test now removes the synthetic customer and its checkpoint in one cleanup transaction and disconnects the reader even if cleanup fails. The same filtered command reported `1 passed | 6 skipped (7)`. The full `pnpm test:integration` run reported `7 passed (7)`.

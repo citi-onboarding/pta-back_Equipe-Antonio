@@ -61,3 +61,17 @@ model Receivable {
 
   @@map("receivables")
 }
+
+enum SyncResource {
+  customers
+  products
+  receivables
+}
+
+model SyncState {
+  resource     SyncResource @id
+  updatedSince DateTime?    @map("updated_since") @db.Timestamptz(3)
+  nextPage     Int          @map("next_page")
+
+  @@map("sync_state")
+}

@@ -25,3 +25,12 @@ export const ReceivableStatus = {
 } as const
 
 export type ReceivableStatus = (typeof ReceivableStatus)[keyof typeof ReceivableStatus]
+
+
+export const SyncResource = {
+  customers: 'customers',
+  products: 'products',
+  receivables: 'receivables'
+} as const
+
+export type SyncResource = (typeof SyncResource)[keyof typeof SyncResource]

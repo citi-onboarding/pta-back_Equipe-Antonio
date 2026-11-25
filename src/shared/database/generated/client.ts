@@ -56,3 +56,8 @@ export type Product = Prisma.ProductModel
  * 
  */
 export type Receivable = Prisma.ReceivableModel
+/**
+ * Model SyncState
+ * 
+ */
+export type SyncState = Prisma.SyncStateModel

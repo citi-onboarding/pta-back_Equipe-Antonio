@@ -176,6 +176,23 @@ export type EnumReceivableStatusWithAggregatesFilter<$PrismaModel = never> = {
   _max?: Prisma.NestedEnumReceivableStatusFilter<$PrismaModel>
 }
 
+export type EnumSyncResourceFilter<$PrismaModel = never> = {
+  equals?: $Enums.SyncResource | Prisma.EnumSyncResourceFieldRefInput<$PrismaModel>
+  in?: $Enums.SyncResource[] | Prisma.ListEnumSyncResourceFieldRefInput<$PrismaModel>
+  notIn?: $Enums.SyncResource[] | Prisma.ListEnumSyncResourceFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumSyncResourceFilter<$PrismaModel> | $Enums.SyncResource
+}
+
+export type EnumSyncResourceWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.SyncResource | Prisma.EnumSyncResourceFieldRefInput<$PrismaModel>
+  in?: $Enums.SyncResource[] | Prisma.ListEnumSyncResourceFieldRefInput<$PrismaModel>
+  notIn?: $Enums.SyncResource[] | Prisma.ListEnumSyncResourceFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumSyncResourceWithAggregatesFilter<$PrismaModel> | $Enums.SyncResource
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumSyncResourceFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumSyncResourceFilter<$PrismaModel>
+}
+
 export type NestedStringFilter<$PrismaModel = never> = {
   equals?: string | Prisma.StringFieldRefInput<$PrismaModel>
   in?: string[] | Prisma.ListStringFieldRefInput<$PrismaModel>
@@ -351,6 +368,23 @@ export type NestedEnumReceivableStatusWithAggregatesFilter<$PrismaModel = never>
   _count?: Prisma.NestedIntFilter<$PrismaModel>
   _min?: Prisma.NestedEnumReceivableStatusFilter<$PrismaModel>
   _max?: Prisma.NestedEnumReceivableStatusFilter<$PrismaModel>
+}
+
+export type NestedEnumSyncResourceFilter<$PrismaModel = never> = {
+  equals?: $Enums.SyncResource | Prisma.EnumSyncResourceFieldRefInput<$PrismaModel>
+  in?: $Enums.SyncResource[] | Prisma.ListEnumSyncResourceFieldRefInput<$PrismaModel>
+  notIn?: $Enums.SyncResource[] | Prisma.ListEnumSyncResourceFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumSyncResourceFilter<$PrismaModel> | $Enums.SyncResource
+}
+
+export type NestedEnumSyncResourceWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.SyncResource | Prisma.EnumSyncResourceFieldRefInput<$PrismaModel>
+  in?: $Enums.SyncResource[] | Prisma.ListEnumSyncResourceFieldRefInput<$PrismaModel>
+  notIn?: $Enums.SyncResource[] | Prisma.ListEnumSyncResourceFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumSyncResourceWithAggregatesFilter<$PrismaModel> | $Enums.SyncResource
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumSyncResourceFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumSyncResourceFilter<$PrismaModel>
 }
 
 
