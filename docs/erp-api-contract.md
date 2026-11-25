@@ -1,0 +1,15 @@
+# ERP listing contract for S1-05
+
+Source: [DistriLux ERP API 3.3.0 Swagger](https://pta-erp-api.onrender.com/docs/), inspected on 2026-11-24. This records the published contract; no authenticated ERP requests were made.
+
+| Resource    | Listing endpoint   | Incremental filter            | Other documented filters                                                                            | ERP identifier |
+| ----------- | ------------------ | ----------------------------- | --------------------------------------------------------------------------------------------------- | -------------- |
+| Customers   | `GET /v1/clientes` | `atualizadoDesde` (date-time) | `uf`, `status` (`ATIVO`, `BLOQUEADO`, `INATIVO`)                                                    | `codigo`       |
+| Products    | `GET /v1/produtos` | `atualizadoDesde` (date-time) | `categoria`, `ativo` (`true`, `false`)                                                              | `codigo`       |
+| Receivables | `GET /v1/titulos`  | `atualizadoDesde` (date-time) | `cliente`, `status` (`PAGO`, `EM_ABERTO`, `VENCIDO`), `emissaoDesde` (date), `vencimentoAte` (date) | `numero`       |
+
+All three listings accept `pagina` (default `1`) and `tamanho` (default `20`). A successful response contains `dados`, `pagina`, `tamanho`, `total`, and `totalPaginas`. The ERP accepts the team key in the `X-Api-Key` header and represents monetary values as integer cents. The receivables listing is described as covering titles issued since **2026-10-01**.
+
+The documented listing failures are `401` for a missing or invalid key, `422` for invalid parameters, `429` for rate limiting, and `503` for unavailability. Both `429` and `503` direct clients to the `Retry-After` header. Error bodies use `application/problem+json`.
+
+The Swagger does not state a numeric per-key request quota, a maximum `tamanho`, or whether `atualizadoDesde` includes records with exactly the supplied timestamp. These must not be guessed. The S1-05 task also leaves open whether receivables issued before 2026-10-01 count toward available credit; that business decision belongs to Sérgio.
