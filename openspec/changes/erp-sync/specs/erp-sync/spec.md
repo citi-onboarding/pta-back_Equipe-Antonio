@@ -116,7 +116,17 @@ The service SHALL accept an hourly scheduler trigger, provide an equivalent loca
 #### Scenario: Unauthorized invocation
 
 - **WHEN** a caller has neither a valid scheduler secret nor an authenticated administrator role
-- **THEN** the service denies execution before contacting the ERP
+- **THEN** the service denies execution with 401 or 403 before contacting the ERP, and the response does not reveal the secret
+
+#### Scenario: Synchronization not configured
+
+- **WHEN** an authorized trigger arrives while the ERP address or team key is missing from the server environment
+- **THEN** the service answers 503 without contacting the ERP
+
+#### Scenario: Trigger reports the round result
+
+- **WHEN** an authorized trigger runs a round
+- **THEN** the response reports the round result: 200 for completed, interrupted or cooling down (with the end of the delay), 409 when a round is already running, and 502 with the failure kind when the round failed
 
 #### Scenario: Local operator runs synchronization
 
@@ -126,7 +136,7 @@ The service SHALL accept an hourly scheduler trigger, provide an equivalent loca
 #### Scenario: Signed-in user checks freshness
 
 - **WHEN** a signed-in user checks freshness
-- **THEN** the service reports the most recent fully successful synchronization time, or indicates that none has completed
+- **THEN** the service reports the most recent fully successful synchronization time, the latest attempt and its result, or indicates that none has completed
 
 #### Scenario: Anonymous status request
 

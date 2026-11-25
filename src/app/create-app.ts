@@ -3,30 +3,48 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import cors from "cors";
 import express from "express";
-import type { Express } from "express";
+import type { Express, RequestHandler } from "express";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import { pinoHttp } from "pino-http";
 import swaggerUi from "swagger-ui-express";
 
+import { createErpSyncRepository } from "../modules/erp-sync/erp-sync.repository.js";
+import {
+  createErpSyncRunRouter,
+  createErpSyncStatusRouter,
+  type ErpSyncHttpDependencies,
+} from "../modules/erp-sync/erp-sync.router.js";
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
-import { createOpenApiDocument } from "../shared/http/openapi.js";
-import { notFoundHandler, problemHandler } from "../shared/http/problem.js";
+import {
+  HttpProblem,
+  notFoundHandler,
+  problemHandler,
+} from "../shared/http/problem.js";
 import { createLogger } from "../shared/logging/logger.js";
+import { createApiContract } from "./create-api-contract.js";
+import { createErpSyncRound } from "./create-erp-sync-round.js";
 
 interface CreateAppOptions {
   database: Database;
   environment: Environment;
+  erpSync?: Partial<ErpSyncHttpDependencies>;
 }
+
+/** Denies session-only routes until S1-01 provides authentication. */
+const denyWithoutSession: RequestHandler = () => {
+  throw new HttpProblem(401, "Unauthorized", "A valid session is required.");
+};
 
 export function createApp({
   database,
   environment,
+  erpSync = {},
 }: CreateAppOptions): Express {
   const app = express();
   const logger = createLogger(environment);
-  const openApiDocument = createOpenApiDocument();
+  const openApiDocument = createApiContract();
 
   app.disable("x-powered-by");
   app.use(helmet());
@@ -87,6 +105,15 @@ export function createApp({
   );
   app.use("/docs", swaggerUi.serve, swaggerUi.setup(openApiDocument));
 
+  const erpSyncDependencies: ErpSyncHttpDependencies = {
+    runRound: createErpSyncRound(database, environment),
+    readStatus: () => createErpSyncRepository(database).findStatus(),
+    schedulerSecret: environment.SYNC_CRON_SECRET,
+    requireSession: denyWithoutSession,
+    ...erpSync,
+  };
+  app.use("/api/v1/erp-sync", createErpSyncRunRouter(erpSyncDependencies));
+  app.use("/api/v1/erp-sync", createErpSyncStatusRouter(erpSyncDependencies));
   app.use(notFoundHandler);
   app.use(problemHandler);
 

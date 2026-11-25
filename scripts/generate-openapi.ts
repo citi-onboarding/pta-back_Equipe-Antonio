@@ -1,9 +1,9 @@
 import { writeFile } from "node:fs/promises";
 
-import { createOpenApiDocument } from "../src/shared/http/openapi.js";
+import { createApiContract } from "../src/app/create-api-contract.js";
 
 await writeFile(
   "openapi.json",
-  `${JSON.stringify(createOpenApiDocument(), null, 2)}\n`,
+  `${JSON.stringify(createApiContract(), null, 2)}\n`,
   "utf8",
 );

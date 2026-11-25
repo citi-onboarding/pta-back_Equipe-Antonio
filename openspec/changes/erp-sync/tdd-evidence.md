@@ -475,3 +475,46 @@ Refactor: `run` passes a `Round` context (start, deadline, lease factory) to `co
 Mutation check: with the uncommitted repository copied to a scratch backup, the ownership check was disabled (`void held`). The takeover test failed (`1 failed | 21 passed (22)`), with the abandoned round returning `completed`. The file was restored from the backup and confirmed identical with `cmp`.
 
 `pnpm verify` passed (`68 passed (68)` unit, `3 passed (3)` architecture, OpenSpec `2 passed, 0 failed`). `pnpm format:check`, `prisma format --check` and `pnpm build` passed. `pnpm test:integration` reported `22 passed (22)`, and coverage stayed at 96.63% lines.
+
+## Protected HTTP operations, composition and OpenAPI
+
+Discovery before the specification: on the unmerged S1-01 branch, `app.use("/api/v1", createAuthenticate(...))` parses `Authorization: Bearer` as a session token and rejects every `/api/v1` request without a valid session. A scheduler secret sent as a bearer token would therefore be refused once S1-01 merges.
+
+The design was changed accordingly:
+
+- The secret travels in `X-Sync-Secret` and is compared in constant time through SHA-256 digests. An unset `SYNC_CRON_SECRET` matches nothing.
+- The run route mounts before the session middleware and otherwise delegates to an injected administrator guard.
+- Until S1-01, the status route uses a guard that denies every request.
+- `spec.md` gained the "Synchronization not configured" and "Trigger reports the round result" scenarios. "Unauthorized invocation" now states 401/403 and no secret disclosure, and the freshness scenario includes the latest attempt.
+
+`openspec validate erp-sync --strict` reported `Change 'erp-sync' is valid`.
+
+Red: `pnpm test src/app/create-app.test.ts` reported `15 failed | 4 passed (19)`. Every new request received `404 "Not Found"` (for example `expected 401 "Unauthorized", got 404 "Not Found"` and `expected 502 "Bad Gateway", got 404 "Not Found"`), because the routes were absent. The tests inject `runRound`, `readStatus`, `requireSession` and `requireAdmin` through `createApp`, so the failure was behavioral without a placeholder module. The cases were:
+
+- status without a session;
+- status with and without a previous round;
+- run with no secret, a wrong secret, the secret as a bearer token, and an unset server secret;
+- run results mapped to 200, 200, 200, 409 and 502;
+- an administrator with and without the role;
+- a missing ERP address answering 503.
+
+Green:
+
+- **Shared files mirrored from S1-01.** `src/shared/http/problem.ts` (`problemSchema`, validated problem bodies), `src/shared/http/openapi.ts` (registry parameter) and both OpenAPI scripts were copied byte for byte from the S1-01 branch, so that identical changes merge cleanly.
+- **Module.** `erp-sync.schemas.ts`, `erp-sync.router.ts` (run and status routers, constant-time secret check, result-to-status mapping, Zod-validated responses) and `erp-sync.openapi.ts`.
+- **App layer.**
+  - `create-api-contract.ts` builds the OpenAPI document.
+  - `create-erp-sync-round.ts` composes the client, repository and service with one clock, a 270-second budget, a 60-second overlap and the documented page size of 20, and answers 503 when the ERP address or key is missing.
+  - `createApp` mounts both routers with injectable dependencies.
+- **Contract.** `pnpm openapi:generate` added `/api/v1/erp-sync/status`, `/api/v1/erp-sync/run` and the `erpSyncSchedulerSecret` scheme to `openapi.json`.
+
+The app tests reported `19 passed (19)`.
+
+Refactor:
+
+- The test overrides are now typed as `Partial<ErpSyncHttpDependencies>` instead of `Record<string, unknown>`.
+- ESLint removed an unnecessary cast on the `createApp` options.
+
+Mutation check: with the router copied to a scratch backup, the run route was opened when no administrator guard exists. The four refusal cases failed (`4 failed | 15 passed (19)`). The router was restored from the backup and confirmed identical with `cmp`.
+
+`pnpm verify` passed (`83 passed (83)` unit, `3 passed (3)` architecture, OpenSpec `2 passed, 0 failed`, `openapi:check`). `pnpm format:check` and `pnpm build` passed. `pnpm test:integration` reported `22 passed (22)`, and `pnpm test:coverage` reported 97.52% lines.
