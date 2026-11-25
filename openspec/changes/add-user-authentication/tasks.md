@@ -57,14 +57,26 @@
 
 ## 7. Red
 
-- [ ] 7.1 Write environment tests for the two-hour default and for `TRUST_PROXY_HOPS`.
-- [ ] 7.2 Write unit tests for the authentication middleware.
-- [ ] 7.3 Write unit tests for sign-in throttling in the authentication service.
-- [ ] 7.4 Write router tests for the `429` response and the `Retry-After` header.
-- [ ] 7.5 Write application tests for default authentication under `/api/v1`, public operational routes, and cross-origin preflight.
-- [ ] 7.6 Replace the hand-built role guard chain in the integration suite with the production chain, and cover role removal, renewal from a protected route, deleted users, unknown authenticated paths, and the two-hour window.
-- [ ] 7.7 Write PostgreSQL integration tests for the throttling migration, limits, digests, concurrency, cleanup, the first counted attempt after a successful sign-in, trusted proxy handling, and safe logging.
-- [ ] 7.8 Run each test file and record the expected failures, and the tests that pass because they characterize existing behavior.
+- [x] 7.1 Write environment tests for the two-hour default and for `TRUST_PROXY_HOPS`.
+- [x] 7.2 Write unit tests for the authentication middleware.
+- [x] 7.3 Write unit tests for sign-in throttling in the authentication service.
+- [x] 7.4 Write router tests for the `429` response and the `Retry-After` header.
+- [x] 7.5 Write application tests for default authentication under `/api/v1`, public operational routes, and cross-origin preflight.
+- [x] 7.6 Replace the hand-built role guard chain in the integration suite with the production chain, and cover role removal, renewal from a protected route, deleted users, unknown authenticated paths, and the two-hour window.
+- [x] 7.7 Write PostgreSQL integration tests for the throttling migration, limits, digests, concurrency, cleanup, the first counted attempt after a successful sign-in, trusted proxy handling, and safe logging.
+- [x] 7.8 Run each test file and record the expected failures, and the tests that pass because they characterize existing behavior.
+
+Red evidence from isolated runs on Node.js 22.23.5:
+
+- `pnpm exec vitest run --config vitest.integration.config.ts src/modules/auth/auth-migration.integration.test.ts` — `Tests  2 failed  /  16 passed (18)`.
+- `pnpm exec vitest run --config vitest.integration.config.ts src/modules/auth/auth-throttling.integration.test.ts` — `Tests  7 failed  /  1 passed (8)`.
+- `pnpm exec vitest run src/modules/auth/auth.middleware.test.ts` — `Tests  7 failed (7)`.
+- `pnpm exec vitest run src/modules/auth/auth.router.test.ts` — `Tests  2 failed (2)`.
+- `pnpm exec vitest run src/modules/auth/auth.service.test.ts` — `Tests  6 failed  /  1 passed (7)`.
+- `pnpm exec vitest run src/app/create-app.test.ts` — `Tests  2 failed  /  13 passed (15)`.
+- `pnpm exec vitest run src/shared/config/env.test.ts` — `Tests  6 failed  /  9 passed (15)`.
+
+The address-limit service test initially timed out during password verification. With a 30-second timeout it reached the throttling assertion. Public routes, preflight, the injected session lifetime, deleted-user rejection, and expired logout already passed. The one-hop proxy case also passed before throttling existed. Its zero-hop counterpart failed.
 
 ## 8. Green
 

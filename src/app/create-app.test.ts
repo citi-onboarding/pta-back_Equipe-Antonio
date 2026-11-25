@@ -14,7 +14,8 @@ const environment: Environment = {
   SERVER_PORT: 3001,
   LOG_LEVEL: "silent",
   CORS_ORIGINS: "http://localhost:5173",
-  SESSION_TTL_HOURS: 8,
+  SESSION_TTL_HOURS: 2,
+  TRUST_PROXY_HOPS: 0,
   DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/test",
   corsOrigins: ["http://localhost:5173"],
 };
@@ -177,5 +178,49 @@ describe("createApp", () => {
     expect(response.headers["x-content-type-options"]).toBe("nosniff");
     expect(response.headers["x-request-id"]).toBe("known-request-id");
     expect(response.headers["x-powered-by"]).toBeUndefined();
+  });
+});
+
+describe("API access policy", () => {
+  const app = createApp({ database: createDatabaseDouble(), environment });
+  it.each(["/api/v1/unknown", "/api/v1/auth/me"])(
+    "requires a session at %s",
+    async (path) => {
+      await request(app)
+        .get(path)
+        .expect(401)
+        .expect("Content-Type", /problem\+json/);
+    },
+  );
+  it("serves public documentation", async () => {
+    await request(app).get("/docs/").expect(200);
+  });
+  it.each(["http://localhost:5173", "https://evil.example"])(
+    "handles preflight from %s",
+    async (origin) => {
+      const result = await request(app)
+        .options("/api/v1/auth/me")
+        .set("Origin", origin)
+        .set("Access-Control-Request-Method", "GET")
+        .set("Access-Control-Request-Headers", "authorization");
+      if (origin === "http://localhost:5173") {
+        expect(result.status).toBe(204);
+        expect(result.headers["access-control-allow-headers"]).toMatch(
+          /authorization/i,
+        );
+      } else
+        expect(result.headers["access-control-allow-origin"]).toBeUndefined();
+    },
+  );
+  it("documents sign-in throttling", async () => {
+    const result = await request(app).get("/openapi.json");
+    const response =
+      result.body.paths["/api/v1/auth/login"].post.responses["429"];
+    expect(response).toBeDefined();
+    expect(response.content["application/problem+json"]).toBeDefined();
+    expect(response.headers["Retry-After"].schema).toMatchObject({
+      type: "integer",
+      minimum: 1,
+    });
   });
 });

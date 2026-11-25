@@ -19,12 +19,34 @@ describe("parseEnvironment", () => {
     ]);
   });
 
-  it("defaults the session idle timeout to eight hours", () => {
+  it("defaults the session idle timeout to two hours", () => {
     expect(parseEnvironment(validEnvironment)).toHaveProperty(
       "SESSION_TTL_HOURS",
-      8,
+      2,
     );
   });
+
+  it("defaults the trusted proxy hop count to zero", () => {
+    expect(parseEnvironment(validEnvironment)).toHaveProperty(
+      "TRUST_PROXY_HOPS",
+      0,
+    );
+  });
+
+  it("parses a trusted proxy hop count", () => {
+    expect(
+      parseEnvironment({ ...validEnvironment, TRUST_PROXY_HOPS: "1" }),
+    ).toHaveProperty("TRUST_PROXY_HOPS", 1);
+  });
+
+  it.each(["-1", "1.5", "invalid"])(
+    "rejects invalid trusted proxy hops %j",
+    (value) => {
+      expect(() =>
+        parseEnvironment({ ...validEnvironment, TRUST_PROXY_HOPS: value }),
+      ).toThrow(/TRUST_PROXY_HOPS/);
+    },
+  );
 
   it("parses a positive integer session idle timeout", () => {
     expect(

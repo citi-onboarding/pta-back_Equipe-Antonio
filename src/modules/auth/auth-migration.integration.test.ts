@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { createAuthService } from "./auth.service.js";
+import { createAuthRepository } from "./auth.repository.js";
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 
@@ -205,15 +208,15 @@ describe("authentication migration", () => {
 
     it("returns the current user and refreshes the idle deadline", async () => {
       const session = await createSession(new Date(Date.now() + 60_000));
-      const eightHours = 8 * 60 * 60 * 1000;
-      const earliestExpiry = Date.now() + eightHours;
+      const twoHours = 2 * 60 * 60 * 1000;
+      const earliestExpiry = Date.now() + twoHours;
 
       await request(app)
         .get("/api/v1/auth/me")
         .set("Authorization", `Bearer ${session.token}`)
         .expect(200, { id: userId, email, role: "SELLER" });
 
-      const latestExpiry = Date.now() + eightHours;
+      const latestExpiry = Date.now() + twoHours;
       const refreshed = await client.session.findUniqueOrThrow({
         where: { id: session.id },
       });
@@ -352,25 +355,56 @@ describe("authentication migration", () => {
         .expect(401);
     });
 
+    it("returns 404 for an authenticated unknown path", async () => {
+      const session = await createSession(new Date(Date.now() + 60000));
+      await request(app)
+        .get("/api/v1/unknown")
+        .set("Authorization", "Bearer " + session.token)
+        .expect(404);
+    });
+    it("rejects sign-out at an expired deadline", async () => {
+      const session = await createSession(new Date(Date.now() - 1));
+      await request(app)
+        .post("/api/v1/auth/logout")
+        .set("Authorization", "Bearer " + session.token)
+        .expect(401);
+    });
+    it("rejects the session of a deleted user", async () => {
+      const account = await client.user.create({
+        data: {
+          email: "deleted@example.com",
+          passwordHash: await hashPassword(password),
+          role: "SELLER",
+        },
+      });
+      const login = await request(app)
+        .post("/api/v1/auth/login")
+        .send({ email: account.email, password })
+        .expect(200);
+      await client.user.delete({ where: { id: account.id } });
+      await request(app)
+        .get("/api/v1/auth/me")
+        .set("Authorization", "Bearer " + login.body.token)
+        .expect(401);
+    });
+
     it("enforces the current role on a manager-only operation", async () => {
+      const path = "./auth.middleware.js";
+      const middleware = existsSync(
+        new URL("./auth.middleware.ts", import.meta.url),
+      )
+        ? await import(path)
+        : undefined;
+      expect(middleware?.createAuthenticate).toBeTypeOf("function");
+      let time = Date.now();
       const protectedApp = express();
 
       let executions = 0;
       protectedApp.get(
         "/manager-only",
-        async (incoming, response, next) => {
-          const token =
-            incoming.get("Authorization")?.slice("Bearer ".length) ?? "";
-          const session = await client.session.findUnique({
-            where: {
-              tokenDigest: createHash("sha256").update(token).digest("hex"),
-              expiresAt: { gt: new Date() },
-            },
-            select: { user: { select: { id: true, email: true, role: true } } },
-          });
-          response.locals.authenticatedUser = session?.user;
-          next();
-        },
+        middleware.createAuthenticate(
+          createAuthService(createAuthRepository(client), 2, () => time),
+        ),
         requireRole("MANAGER"),
         (_incoming, response) => {
           executions++;
@@ -379,7 +413,7 @@ describe("authentication migration", () => {
       );
       protectedApp.use(problemHandler);
 
-      const session = await createSession(new Date(Date.now() + 60_000));
+      const session = await createSession(new Date(time + 60_000));
       const managerRequest = () =>
         request(protectedApp)
           .get("/manager-only")
@@ -389,6 +423,10 @@ describe("authentication migration", () => {
         .expect(403)
         .expect("Content-Type", /application\/problem\+json/);
       expect(executions).toBe(0);
+      const stored = () =>
+        client.session.findUniqueOrThrow({ where: { id: session.id } });
+      expect((await stored()).expiresAt).toEqual(new Date(time + 7200000));
+      time += 60001;
 
       await client.user.update({
         where: { id: userId },
@@ -397,6 +435,16 @@ describe("authentication migration", () => {
       try {
         await managerRequest().expect(204);
         expect(executions).toBe(1);
+        await client.user.update({
+          where: { id: userId },
+          data: { role: "SELLER" },
+        });
+        await managerRequest().expect(403);
+        const deadline = (await stored()).expiresAt;
+        time = deadline.getTime();
+        await managerRequest().expect(401);
+        expect(executions).toBe(1);
+        expect((await stored()).expiresAt).toEqual(deadline);
       } finally {
         await client.user.update({
           where: { id: userId },
