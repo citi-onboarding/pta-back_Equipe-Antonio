@@ -235,6 +235,106 @@ it("reports a quota delay longer than the round instead of waiting", async () =>
   expect((error as Error).message).not.toContain("test-team-key");
 });
 
+it("cancels a stalled request when the round deadline expires", async () => {
+  vi.useFakeTimers();
+  let releaseRequest: (() => void) | undefined;
+  try {
+    const start = Date.parse("2026-11-25T12:00:00Z");
+    vi.setSystemTime(start);
+    const requests: Request[] = [];
+    const transport: typeof fetch = (input, init) => {
+      const request = new Request(input, init);
+      requests.push(request);
+      return new Promise<Response>((resolve, reject) => {
+        releaseRequest = () => {
+          resolve(Response.json(emptyPage));
+        };
+        request.signal.addEventListener(
+          "abort",
+          () => {
+            const reason: unknown = request.signal.reason;
+            reject(
+              reason instanceof Error ? reason : new Error("Request aborted."),
+            );
+          },
+          { once: true },
+        );
+      });
+    };
+    const client = createTestClient(transport);
+    let settled = false;
+    const outcome = captureRejection(
+      client.listCustomers({ ...firstPageQuery, deadlineMs: start + 10_000 }),
+    ).then((error) => {
+      settled = true;
+      return error;
+    });
+
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(settled).toBe(false);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.signal.aborted).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(requests[0]?.signal.aborted).toBe(true);
+    expect(settled).toBe(true);
+    expect(await outcome).toBeInstanceOf(Error);
+    expect(requests).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    releaseRequest?.();
+    vi.useRealTimers();
+  }
+});
+
+it("cancels a stalled response body at the round deadline", async () => {
+  vi.useFakeTimers();
+  try {
+    const start = Date.now();
+    const transport: typeof fetch = (input, init) => {
+      const request = new Request(input, init);
+      const body = new ReadableStream({
+        start(controller) {
+          request.signal.addEventListener(
+            "abort",
+            () => {
+              controller.error(request.signal.reason);
+            },
+            { once: true },
+          );
+        },
+      });
+      return Promise.resolve(new Response(body));
+    };
+    const outcome = captureRejection(
+      createTestClient(transport).listCustomers({
+        ...firstPageQuery,
+        deadlineMs: start + 1_000,
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await outcome).toMatchObject({ name: "TimeoutError" });
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("rejects an expired deadline before contacting the ERP", async () => {
+  let calls = 0;
+  const transport: typeof fetch = () => {
+    calls += 1;
+    return Promise.resolve(Response.json(emptyPage));
+  };
+  await expect(
+    createTestClient(transport).listCustomers({
+      ...firstPageQuery,
+      deadlineMs: Date.now() - 1,
+    }),
+  ).rejects.toMatchObject({ name: "TimeoutError" });
+  expect(calls).toBe(0);
+});
+
 it("reports a quota delay beyond the remaining round time without retrying", async () => {
   vi.useFakeTimers();
   try {

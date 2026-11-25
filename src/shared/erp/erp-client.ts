@@ -118,52 +118,71 @@ export function createErpClient(options: {
       url.searchParams.set("atualizadoDesde", query.updatedSince);
     }
 
-    const requestPage = () =>
-      options.fetch(url, {
-        headers: { "X-Api-Key": options.apiKey },
-        redirect: "error",
-      });
-    let response = await requestPage();
-    const delayMs = retryDelayMs(response);
-    if (
-      delayMs !== undefined &&
-      (query.deadlineMs === undefined ||
-        delayMs < query.deadlineMs - Date.now())
-    ) {
-      await response.body?.cancel();
-      await wait(delayMs);
-      response = await requestPage();
+    const controller = new AbortController();
+    const timeoutError = () =>
+      new DOMException("ERP listing deadline exceeded.", "TimeoutError");
+    let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+    if (query.deadlineMs !== undefined) {
+      const remainingMs = query.deadlineMs - Date.now();
+      if (remainingMs <= 0) throw timeoutError();
+      deadlineTimer = setTimeout(() => {
+        controller.abort(timeoutError());
+      }, remainingMs);
     }
-    if (!response.ok) {
-      const message = `ERP ${resourceLabel} listing failed with HTTP ${String(response.status)}.`;
-      const kind = failureKindForStatus(response.status);
-      if (kind !== undefined) {
-        throw new ErpRequestError(message, {
-          kind,
-          status: response.status,
-          retryAfterMs: advertisedDelayMs(response),
-        });
-      }
-      throw new Error(message);
-    }
-    const invalidPayload = () =>
-      new ErpRequestError(
-        `ERP ${resourceLabel} listing returned an invalid payload.`,
-        {
-          kind: "invalid_payload",
-          status: response.status,
-          retryAfterMs: undefined,
-        },
-      );
-    let body: unknown;
     try {
-      body = await response.json();
-    } catch {
-      throw invalidPayload();
+      const requestPage = () => {
+        controller.signal.throwIfAborted();
+        return options.fetch(url, {
+          headers: { "X-Api-Key": options.apiKey },
+          redirect: "error",
+          signal: controller.signal,
+        });
+      };
+      let response = await requestPage();
+      const delayMs = retryDelayMs(response);
+      if (
+        delayMs !== undefined &&
+        (query.deadlineMs === undefined ||
+          delayMs < query.deadlineMs - Date.now())
+      ) {
+        await response.body?.cancel();
+        await wait(delayMs);
+        response = await requestPage();
+      }
+      if (!response.ok) {
+        const message = `ERP ${resourceLabel} listing failed with HTTP ${String(response.status)}.`;
+        const kind = failureKindForStatus(response.status);
+        if (kind !== undefined) {
+          throw new ErpRequestError(message, {
+            kind,
+            status: response.status,
+            retryAfterMs: advertisedDelayMs(response),
+          });
+        }
+        throw new Error(message);
+      }
+      const invalidPayload = () =>
+        new ErpRequestError(
+          `ERP ${resourceLabel} listing returned an invalid payload.`,
+          {
+            kind: "invalid_payload",
+            status: response.status,
+            retryAfterMs: undefined,
+          },
+        );
+      let body: unknown;
+      try {
+        body = await response.json();
+      } catch {
+        controller.signal.throwIfAborted();
+        throw invalidPayload();
+      }
+      const page = pageSchema.safeParse(body);
+      if (!page.success) throw invalidPayload();
+      return page.data;
+    } finally {
+      clearTimeout(deadlineTimer);
     }
-    const page = pageSchema.safeParse(body);
-    if (!page.success) throw invalidPayload();
-    return page.data;
   }
 
   return {
