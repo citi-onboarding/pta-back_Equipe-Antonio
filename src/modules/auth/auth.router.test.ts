@@ -2,12 +2,9 @@ import express from "express";
 import request from "supertest";
 import { expect, it, vi } from "vitest";
 import { problemHandler } from "../../shared/http/problem.js";
-import * as routers from "./auth.router.js";
+import { createLoginRouter } from "./auth.router.js";
 const body = { email: "seller@example.com", password: "test password" };
 async function loginRequest(outcome: object) {
-  const path = "./auth.router.js";
-  const { createLoginRouter } = await import(path);
-  expect(routers).toHaveProperty("createLoginRouter");
   const login = vi.fn().mockResolvedValue(outcome);
   const app = express();
   let address: string | undefined;

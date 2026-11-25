@@ -1,19 +1,12 @@
-import { existsSync } from "node:fs";
 import express from "express";
 import request from "supertest";
 import { expect, it, vi } from "vitest";
 import { problemHandler } from "../../shared/http/problem.js";
+import { createAuthenticate } from "./auth.middleware.js";
 
 const token = "a".repeat(43);
 const user = { id: "user", email: "user@example.com", role: "SELLER" as const };
-async function setup() {
-  const path = "./auth.middleware.js";
-  const middleware = existsSync(
-    new URL("./auth.middleware.ts", import.meta.url),
-  )
-    ? await import(path)
-    : undefined;
-  expect(middleware?.createAuthenticate).toBeTypeOf("function");
+function setup() {
   const authenticate = vi.fn().mockResolvedValue(user);
   const executed = vi.fn();
   const app = express();
@@ -21,7 +14,7 @@ async function setup() {
     Object.assign(req, { log: { error: vi.fn() } });
     next();
   });
-  app.use(middleware.createAuthenticate({ authenticate }));
+  app.use(createAuthenticate({ authenticate }));
   app.get("/", (_req, res) => {
     executed();
     res.json(res.locals.authenticatedUser);
@@ -35,7 +28,7 @@ it.each([
   "Bearer " + token.slice(1),
   "Bearer " + token + " extra",
 ])("rejects invalid authorization %j", async (header) => {
-  const { app, authenticate, executed } = await setup();
+  const { app, authenticate, executed } = setup();
   const call = request(app).get("/");
   if (header) call.set("Authorization", header);
   await call.expect(401).expect("Content-Type", /problem\+json/);
@@ -43,7 +36,7 @@ it.each([
   expect(executed).not.toHaveBeenCalled();
 });
 it("rejects an unknown session", async () => {
-  const { app, authenticate } = await setup();
+  const { app, authenticate } = setup();
   authenticate.mockResolvedValue(null);
   await request(app)
     .get("/")
@@ -51,7 +44,7 @@ it("rejects an unknown session", async () => {
     .expect(401);
 });
 it("passes the authenticated user to the route", async () => {
-  const { app, authenticate } = await setup();
+  const { app, authenticate } = setup();
   await request(app)
     .get("/")
     .set("Authorization", "Bearer " + token)
@@ -59,7 +52,7 @@ it("passes the authenticated user to the route", async () => {
   expect(authenticate).toHaveBeenCalledWith(token);
 });
 it("hides authentication errors", async () => {
-  const { app, authenticate } = await setup();
+  const { app, authenticate } = setup();
   authenticate.mockRejectedValue(new Error("private diagnostic"));
   const response = await request(app)
     .get("/")

@@ -100,8 +100,15 @@ The final runs include the test logger, explicit Express handler types, a transa
 
 ## 9. Refactor
 
-- [ ] 9.1 Replace temporary module loaders with direct imports.
-- [ ] 9.2 Review the module boundaries, naming, and SQL, and rerun the affected tests.
+- [x] 9.1 Replace temporary module loaders with direct imports.
+- [x] 9.2 Review the module boundaries, naming, and SQL, and rerun the affected tests.
+
+Refactor evidence from Node.js 22.23.5:
+
+- `pnpm exec vitest run --config vitest.integration.config.ts src/modules/auth/auth-migration.integration.test.ts` — `Tests  18 passed (18)`.
+- `pnpm exec vitest run src/modules/auth/auth.middleware.test.ts` — `Tests  7 passed (7)`.
+- `pnpm exec vitest run src/modules/auth/auth.router.test.ts` — `Tests  2 passed (2)`.
+- `pnpm verify` passed typecheck, lint, 89 tests in 15 files, 3 architecture tests, both strict OpenSpec items, OpenAPI synchronization, and skill discovery.
 
 ## 10. Consolidation
 

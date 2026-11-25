@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { createAuthService } from "./auth.service.js";
 import { createAuthRepository } from "./auth.repository.js";
 import { execFileSync } from "node:child_process";
@@ -20,6 +19,7 @@ import { createDatabase } from "../../shared/database/create-database.js";
 import { problemHandler } from "../../shared/http/problem.js";
 import { requireRole } from "../../shared/http/require-role.js";
 import { hashPassword } from "../../shared/security/password.js";
+import { createAuthenticate } from "./auth.middleware.js";
 
 describe("authentication migration", () => {
   let container: StartedTestContainer | undefined;
@@ -389,20 +389,13 @@ describe("authentication migration", () => {
     });
 
     it("enforces the current role on a manager-only operation", async () => {
-      const path = "./auth.middleware.js";
-      const middleware = existsSync(
-        new URL("./auth.middleware.ts", import.meta.url),
-      )
-        ? await import(path)
-        : undefined;
-      expect(middleware?.createAuthenticate).toBeTypeOf("function");
       let time = Date.now();
       const protectedApp = express();
 
       let executions = 0;
       protectedApp.get(
         "/manager-only",
-        middleware.createAuthenticate(
+        createAuthenticate(
           createAuthService(createAuthRepository(client), 2, () => time),
         ),
         requireRole("MANAGER"),
