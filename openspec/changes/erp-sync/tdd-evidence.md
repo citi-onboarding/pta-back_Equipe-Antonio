@@ -304,3 +304,27 @@ Green:
 - `saveReceivables` upserts by `erp_number` in one transaction and keeps a `null` payment as `null`. `findReceivables` returns number, amount, payment date and status ordered by number.
 
 `pnpm test:integration` reported `5 passed (5)`. `pnpm typecheck`, `pnpm lint`, Prettier, `pnpm test` (`63 passed (63)`) and `pnpm test:architecture` (`3 passed (3)`) passed.
+
+## Persistence: characterization of every receivable field
+
+Scenario: an overdue synthetic title (`VENCIDO`, `pagamento: null`) belongs to customer `C9999`, which is not in the database. Read directly through Prisma, it must keep:
+
+- customer code, ERP order number and installment;
+- the amount in integer cents;
+- the issue and due dates;
+- a `null` payment date and the status;
+- `erp_updated_at` as the same instant, `23:59-03:00` → `02:59Z` on the next day.
+
+The test also confirms that customer `C9999` is still absent, which shows that the title was stored without a foreign key, as the design decided.
+
+Command: `pnpm test:integration`
+
+Not a Red: the first run reported `6 passed (6)`, because `0d94389` already maps every receivable field. `pnpm typecheck` and ESLint passed.
+
+Mutation checks were run on `src/modules/erp-sync/erp-sync.repository.ts`, which `git checkout` restored after each one. Each mutation failed only the new test (`1 failed | 5 passed (6)`):
+
+- swapping the issue and due dates;
+- storing a `null` payment as the due date;
+- reading the title time as UTC.
+
+After restoration, the suite reported `6 passed (6)`.

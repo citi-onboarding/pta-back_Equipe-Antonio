@@ -258,3 +258,41 @@ it("keeps one receivable per ERP number and records its payment on replay", asyn
     },
   ]);
 });
+
+it("stores every receivable field, including overdue titles of customers not yet copied", async () => {
+  const database = connectedDatabase();
+  const repository = createErpSyncRepository(database);
+
+  await repository.saveReceivables([
+    {
+      numero: 900201,
+      cliente: "C9999",
+      pedidoErp: 42001,
+      parcela: "3/3",
+      valorCentavos: 75_050,
+      emissao: "2026-10-31",
+      vencimento: "2026-11-30",
+      pagamento: null,
+      status: "VENCIDO",
+      atualizadoEm: "2026-11-30T23:59:00-03:00",
+    },
+  ]);
+
+  expect(
+    await database.customer.findUnique({ where: { erpCode: "C9999" } }),
+  ).toBeNull();
+  expect(
+    await database.receivable.findUnique({ where: { erpNumber: 900201 } }),
+  ).toEqual({
+    erpNumber: 900201,
+    customerCode: "C9999",
+    erpOrderNumber: 42001,
+    installment: "3/3",
+    amountCents: 75_050,
+    issuedOn: new Date("2026-10-31T00:00:00.000Z"),
+    dueOn: new Date("2026-11-30T00:00:00.000Z"),
+    paidOn: null,
+    status: "VENCIDO",
+    erpUpdatedAt: new Date("2026-12-01T02:59:00.000Z"),
+  });
+});
