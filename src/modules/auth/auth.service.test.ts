@@ -7,6 +7,9 @@ import {
 } from "../../shared/security/password.js";
 import { createAuthService } from "./auth.service.js";
 vi.mock("../../shared/security/password.js", { spy: true });
+const actualPassword = await vi.importActual<
+  typeof import("../../shared/security/password.js")
+>("../../shared/security/password.js");
 const email = "seller@example.com",
   password = "correct password",
   address = "203.0.113.7";
@@ -20,11 +23,16 @@ function setup() {
     string,
     { key: string; failures: number; windowStartedAt: Date }
   >();
+  const sessionWrites: boolean[] = [];
   const user = { id: "seller", role: "SELLER" as const, email, passwordHash };
+  const transaction = { active: false };
   const repository = {
     findUserByEmail: (value: string) =>
       Promise.resolve(value === email ? user : null),
-    createSession: vi.fn(),
+    createSession: vi.fn((_session: unknown) => {
+      sessionWrites.push(transaction.active);
+      return Promise.resolve();
+    }),
     renewSession: vi.fn(),
     revokeSession: vi.fn(),
     registerAttempts: vi.fn((keys: string[], at: Date, cutoff: Date) => {
@@ -55,8 +63,16 @@ function setup() {
   const service = createAuthService(
     {
       ...repository,
-      withLoginTransaction: <T>(run: (store: LoginRepository) => Promise<T>) =>
-        run(repository),
+      withLoginTransaction: async <T>(
+        run: (store: LoginRepository) => Promise<T>,
+      ) => {
+        transaction.active = true;
+        try {
+          return await run(repository);
+        } finally {
+          transaction.active = false;
+        }
+      },
     },
     2,
     () => time,
@@ -76,6 +92,8 @@ function setup() {
     fail,
     repository,
     attempts,
+    transaction,
+    sessionWrites,
     advance: (ms: number) => {
       time += ms;
     },
@@ -93,6 +111,33 @@ it("blocks the sixth attempt before password verification or session creation", 
   expect(verifyPassword).not.toHaveBeenCalled();
   expect(repository.createSession).not.toHaveBeenCalled();
 });
+it(
+  "verifies the password outside any repository transaction",
+  { timeout: 30_000 },
+  async () => {
+    const { login, transaction, sessionWrites } = setup();
+    const verifications: boolean[] = [];
+    vi.mocked(verifyPassword).mockImplementation((secret, hash) => {
+      verifications.push(transaction.active);
+      return actualPassword.verifyPassword(secret, hash);
+    });
+    try {
+      expect(await login(email, password)).toMatchObject({
+        outcome: "signed-in",
+      });
+      expect(await login(email, "wrong")).toMatchObject({
+        outcome: "invalid-credentials",
+      });
+      expect(await login("unknown@example.com")).toMatchObject({
+        outcome: "invalid-credentials",
+      });
+    } finally {
+      vi.mocked(verifyPassword).mockRestore();
+    }
+    expect(verifications).toEqual([false, false, false]);
+    expect(sessionWrites).toEqual([true]);
+  },
+);
 it(
   "throttles unknown emails identically and normalizes case",
   { timeout: 30_000 },

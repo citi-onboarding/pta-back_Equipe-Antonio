@@ -146,6 +146,34 @@ describe("sign-in throttling", () => {
     );
     expect(rows.rows).toEqual([{ failures: 10 }]);
   });
+  it("answers twenty simultaneous sign-ins from one address without a server error", async () => {
+    const passwordHash = await hashPassword(password);
+    const registered = Array.from(
+      { length: 10 },
+      (_, i) => `concurrent-${i}@example.com`,
+    );
+    await client.user.createMany({
+      data: registered.map((address) => ({
+        email: address,
+        passwordHash,
+        role: "SELLER" as const,
+      })),
+      skipDuplicates: true,
+    });
+    const login = build();
+    const responses = await Promise.all(
+      Array.from({ length: 20 }, (_, i) =>
+        i < 10
+          ? login(registered[i], i % 2 === 0 ? password : "wrong")
+          : login(`concurrent-unknown-${i}@example.com`),
+      ),
+    );
+    expect(
+      responses
+        .map((response) => response.status)
+        .filter((status) => ![200, 401, 429].includes(status)),
+    ).toEqual([]);
+  });
   it("clears the email count after success", async () => {
     const login = build();
     await login();
