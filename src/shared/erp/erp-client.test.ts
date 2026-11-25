@@ -173,3 +173,35 @@ it("stops after one backoff retry when the ERP stays unavailable", async () => {
   );
   expect(events).toEqual(["request", "wait", "request"]);
 });
+
+it("reports a quota delay longer than the round instead of waiting", async () => {
+  const events: string[] = [];
+  const transport: typeof fetch = () => {
+    events.push("request");
+    return Promise.resolve(
+      new Response(null, { status: 429, headers: { "Retry-After": "600" } }),
+    );
+  };
+  const wait = () => {
+    events.push("wait");
+    return Promise.resolve();
+  };
+  const client = createTestClient(transport, wait);
+
+  const error: unknown = await client
+    .listCustomers({ page: 1, pageSize: 20 })
+    .then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+
+  expect(events).toEqual(["request"]);
+  expect(error).toBeInstanceOf(Error);
+  expect(error).toMatchObject({
+    name: "ErpRequestError",
+    kind: "rate_limited",
+    status: 429,
+    retryAfterMs: 600_000,
+  });
+  expect((error as Error).message).not.toContain("test-team-key");
+});

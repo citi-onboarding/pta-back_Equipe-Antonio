@@ -51,3 +51,13 @@ Command: `pnpm test src/shared/erp/erp-client.test.ts -t "stays unavailable"`
 Not a Red: the first run reported `1 passed | 4 skipped (5)`. The single retry added in `80ff9bc` already enforces this bound, so the test characterizes existing behavior instead of driving new code.
 
 Mutation check: the retry block in `src/shared/erp/erp-client.ts` was temporarily changed to allow two retries. The full file then reported `1 failed | 4 passed (5)` with `expected [ 'request', 'wait', 'request', …(2) ] to deeply equal [ 'request', 'wait', 'request' ]`. No other test detected the change. After `git checkout -- src/shared/erp/erp-client.ts` restored the committed file, `pnpm test src/shared/erp/erp-client.test.ts` reported `5 passed (5)`. `pnpm typecheck` and the scoped ESLint check passed.
+
+## Customer listing: typed error for a quota delay beyond the round
+
+Scenario: "Quota wait exceeds remaining time", at the client boundary. The ERP replies 429 with `Retry-After: 600`. The client must not wait. It must hand the advertised delay to the service.
+
+Command: `pnpm test src/shared/erp/erp-client.test.ts -t "quota delay longer"`
+
+Red: the event assertion passed, with one request and no wait. Vitest then reported `expected Error: ERP customer listing failed with H… to match object { name: 'ErpRequestError', …(3) }` (`1 failed | 5 skipped (6)`). The rejection was a plain `Error` with only a message. The test checks the fields on the rejection without importing a class that did not yet exist, so the failure was behavioral. The full file reported `1 failed | 5 passed (6)`. ESLint flagged an unnecessary `String()` in the new test, which was removed before Green.
+
+Green: `src/shared/erp/erp-client.ts` exports `ErpRequestError` with `kind`, `status` and `retryAfterMs`. `advertisedDelayMs` reads `Retry-After` in whole seconds without the five-minute cap. `retryDelayMs` still retries only below five minutes. A 429 that is not retried raises `ErpRequestError` with kind `rate_limited`, and the message is unchanged and contains no key. Other statuses still raise a plain `Error` until their own scenarios. The focused command reported `1 passed | 5 skipped (6)`. `pnpm test src/shared/erp/erp-client.test.ts` reported `6 passed (6)`. `pnpm typecheck`, the scoped ESLint check and Prettier passed.

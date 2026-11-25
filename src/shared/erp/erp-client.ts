@@ -22,19 +22,48 @@ const customerPageSchema = z.object({
   totalPaginas: z.int(),
 });
 
+export class ErpRequestError extends Error {
+  override readonly name = "ErpRequestError";
+  readonly kind: "rate_limited";
+  readonly status: number;
+  readonly retryAfterMs: number | undefined;
+
+  constructor(
+    message: string,
+    details: {
+      kind: "rate_limited";
+      status: number;
+      retryAfterMs: number | undefined;
+    },
+  ) {
+    super(message);
+    this.kind = details.kind;
+    this.status = details.status;
+    this.retryAfterMs = details.retryAfterMs;
+  }
+}
+
 const unadvertisedOutageDelayMs = 1000;
+const maxClientRetryDelayMs = 5 * 60 * 1000;
+
+function advertisedDelayMs(response: Response): number | undefined {
+  const retryAfter = response.headers.get("Retry-After");
+  if (retryAfter === null || !/^\d+$/.test(retryAfter)) return undefined;
+
+  return Number(retryAfter) * 1000;
+}
 
 function retryDelayMs(response: Response): number | undefined {
   if (response.status !== 429 && response.status !== 503) return undefined;
 
-  const retryAfter = response.headers.get("Retry-After");
-  if (retryAfter === null && response.status === 503) {
+  if (response.headers.get("Retry-After") === null && response.status === 503) {
     return unadvertisedOutageDelayMs;
   }
-  if (retryAfter === null || !/^\d+$/.test(retryAfter)) return undefined;
 
-  const seconds = Number(retryAfter);
-  return seconds < 5 * 60 ? seconds * 1000 : undefined;
+  const delayMs = advertisedDelayMs(response);
+  return delayMs !== undefined && delayMs < maxClientRetryDelayMs
+    ? delayMs
+    : undefined;
 }
 
 export function createErpClient(options: {
@@ -76,9 +105,15 @@ export function createErpClient(options: {
         response = await requestPage();
       }
       if (!response.ok) {
-        throw new Error(
-          `ERP customer listing failed with HTTP ${String(response.status)}.`,
-        );
+        const message = `ERP customer listing failed with HTTP ${String(response.status)}.`;
+        if (response.status === 429) {
+          throw new ErpRequestError(message, {
+            kind: "rate_limited",
+            status: response.status,
+            retryAfterMs: advertisedDelayMs(response),
+          });
+        }
+        throw new Error(message);
       }
       return customerPageSchema.parse(await response.json());
     },
