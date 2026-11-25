@@ -221,3 +221,35 @@ Green:
 - `saveCustomers` upserts every customer by `erp_code` in one transaction. `findCustomers` returns the ERP code and credit limit ordered by code.
 
 `pnpm test:integration` reported `1 passed (1)`. `pnpm typecheck`, `pnpm lint`, Prettier, `pnpm test` (`63 passed (63)`) and `pnpm test:architecture` (`3 passed (3)`) passed. `pnpm test:container` is deferred to the closing gates.
+
+Commit `0f0e8d4` was made by the task owner with `--no-verify`. The pre-commit hook runs `lint-staged`, which stalled on Windows at `prettier --write` for the 15 staged files. With `--concurrent false` it also stalled before ESLint started, while `prettier --check` on each file finished in under a second. The cause is still under investigation and should become a separate tooling task. Before the commit, the staged content was backed up and later compared byte for byte with the commit diff. On the commit, the following passed:
+
+- the hook-equivalent `prettier --check` and `eslint` on the committed files;
+- `pnpm format:check`, `pnpm lint` and `pnpm typecheck`;
+- `pnpm test` (`63 passed (63)`) and `pnpm test:architecture` (`3 passed (3)`);
+- `pnpm spec:validate` (`2 passed, 0 failed`), `pnpm openapi:check` and `pnpm skills:check`;
+- `pnpm test:integration` (`1 passed (1)`).
+
+## Persistence: characterization of every customer field
+
+Scenario: one page with two synthetic customers is saved, one `BLOQUEADO` and one `INATIVO`, given in reverse code order. The test reads the persisted rows directly through Prisma and expects:
+
+- every column to match the ERP field it comes from;
+- `registered_on` to be the same calendar date at UTC midnight;
+- `erp_updated_at` to be the same instant, including `23:30-03:00` → `02:30Z` on the next day;
+- cents to be preserved up to 60,000,000;
+- `findCustomers` to return codes in ascending order.
+
+The expected values are absolute instants. This matters because the development machine runs in `America/Fortaleza` (−03:00), the same offset as the ERP, so a mapping that dropped the offset would pass locally and fail in UTC CI.
+
+Command: `pnpm test:integration`
+
+Not a Red: the first run reported `2 passed (2)`, because `0f0e8d4` already maps every field. `pnpm typecheck`, ESLint and Prettier passed.
+
+Mutation checks were run on `src/modules/erp-sync/erp-sync.repository.ts`, which `git checkout` restored after each one. Each mutation made only the new test fail (`1 failed | 1 passed (2)`):
+
+- Swapping `city` and `state` made the deep row comparison fail.
+- Reading `atualizadoEm` as UTC (offset dropped, `Z` appended) made the deep row comparison fail.
+- Reversing the read order produced `expected [ 'C0010', 'C0003' ] to deeply equal [ 'C0003', 'C0010' ]`.
+
+After restoration, `pnpm test:integration` reported `2 passed (2)`.
