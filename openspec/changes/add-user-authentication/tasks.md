@@ -137,8 +137,14 @@ Red evidence from isolated runs on Node.js 22.23.5 and PostgreSQL 17:
 ## 13. Green
 
 - [x] 13.1 Split sign-in into a short transaction that reserves both attempts, password verification outside any transaction, and a short transaction that records a successful sign-in.
-- [ ] 13.2 Reject a production environment without `TRUST_PROXY_HOPS`, and declare `TRUST_PROXY_HOPS=0` in `docker-compose.yml` and the container smoke test.
-- [ ] 13.3 Run the narrow tests and record the passing results.
+- [x] 13.2 Reject a production environment without `TRUST_PROXY_HOPS`, and declare `TRUST_PROXY_HOPS=0` in `docker-compose.yml` and the container smoke test.
+- [x] 13.3 Run the narrow tests and record the passing results.
+
+Green evidence from isolated runs on Node.js 22.23.5 and PostgreSQL 17:
+
+- `pnpm exec vitest run src/modules/auth` — `Tests  46 passed (46)`.
+- `pnpm exec vitest run --config vitest.integration.config.ts src/modules/auth` — `Tests  27 passed (27)`. Three further runs of `auth-throttling.integration.test.ts` each reported `Tests  9 passed (9)`, including the ten simultaneous attempts for one email and the twenty simultaneous sign-ins from one address.
+- `pnpm exec vitest run src/shared/config/env.test.ts` — `Tests  20 passed (20)`.
 
 ## 14. Refactor
 

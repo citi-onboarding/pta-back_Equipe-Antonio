@@ -19,6 +19,11 @@ export type Environment = z.infer<typeof envSchema> & { corsOrigins: string[] };
 
 export function parseEnvironment(input: NodeJS.ProcessEnv): Environment {
   const parsed = envSchema.parse(input);
+  if (parsed.NODE_ENV === "production" && !input.TRUST_PROXY_HOPS?.trim()) {
+    throw new Error(
+      "TRUST_PROXY_HOPS is required in production. Set it to the number of trusted proxies, such as 1 on Vercel or 0 for direct connections.",
+    );
+  }
   const corsOrigins = parsed.CORS_ORIGINS.split(",")
     .map((origin) => origin.trim())
     .filter(Boolean);
