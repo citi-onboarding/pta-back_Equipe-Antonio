@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { LoginRepository } from "./auth.repository.js";
 import { beforeAll, expect, it, vi } from "vitest";
 import {
@@ -70,6 +71,7 @@ function setup() {
     for (let i = 0; i < count; i++) await login(identifier);
   }
   return {
+    service,
     login,
     fail,
     repository,
@@ -167,5 +169,28 @@ it("uses the injected lifetime when creating a session", async () => {
     expect.objectContaining({
       expiresAt: new Date(now() + 2 * 60 * 60 * 1000),
     }),
+  );
+});
+
+it("renews the live session by digest using the configured idle window", async () => {
+  const { service, repository, now } = setup();
+  const token = "a".repeat(43);
+  const user = { id: "seller", email, role: "SELLER" };
+  repository.renewSession.mockResolvedValue(user);
+  expect(await service.authenticate(token)).toEqual(user);
+  expect(repository.renewSession).toHaveBeenCalledWith(
+    createHash("sha256").update(token).digest("hex"),
+    new Date(now()),
+    new Date(now() + 2 * 60 * 60 * 1000),
+  );
+});
+it("reports an unsuccessful revocation of an expired session", async () => {
+  const { service, repository, now } = setup();
+  const token = "b".repeat(43);
+  repository.revokeSession.mockResolvedValue(false);
+  expect(await service.logout(token)).toBe(false);
+  expect(repository.revokeSession).toHaveBeenCalledWith(
+    createHash("sha256").update(token).digest("hex"),
+    new Date(now()),
   );
 });

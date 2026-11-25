@@ -1,8 +1,9 @@
 name: CI
 
-# Basic checks only, to keep GitHub Actions minutes low: pull requests and
-# manual runs. PostgreSQL integration and container tests run locally
-# (`pnpm test:integration`, `pnpm test:container`).
+# Fast checks on every pull request. PostgreSQL integration tests run in
+# integration.yml only when code changes, to keep GitHub Actions minutes low.
+# The container smoke test stays local (`pnpm test:container`); the API is
+# deployed to Vercel and does not use the Docker image.
 on:
   pull_request:
   workflow_dispatch:
@@ -38,4 +39,5 @@ jobs:
       - run: pnpm format:check
       # typecheck, lint, unit tests, architecture, OpenSpec, OpenAPI, skills.
       - run: pnpm verify
+      - run: pnpm test:coverage
       - run: pnpm build

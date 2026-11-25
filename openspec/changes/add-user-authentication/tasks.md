@@ -112,7 +112,7 @@ Refactor evidence from Node.js 22.23.5:
 
 ## 10. Consolidation
 
-- [ ] 10.1 Run the integration suite and coverage in CI, and include `src/modules` in the coverage scope.
+- [x] 10.1 Run the integration suite and coverage in CI, and include `src/modules` in the coverage scope. `ci.yml` runs `pnpm test:coverage`, and `integration.yml` runs `pnpm test:integration` when code changes. On Node.js 22.23.5, `pnpm test:coverage` passed 91 tests in 15 files with 95.8% statements, 90% branches, 94.28% functions, and 96.32% lines.
 - [ ] 10.2 Update ADR-0001, add ADR-0002, update the change summary and the architecture guide, and accept both ADRs.
 - [ ] 10.3 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, `pnpm build`, `pnpm test:integration`, `pnpm test:container`, and strict OpenSpec validation.
 - [ ] 10.4 Update the pull request description.
