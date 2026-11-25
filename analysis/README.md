@@ -30,3 +30,31 @@ Scripts that call the ERP read `ERP_API_URL` and `ERP_API_KEY` from the API's
 
 Run `pnpm format` from the repository root before committing, so Prettier
 formats the Markdown reports.
+
+## Receivables diagnosis
+
+Place `titulos.csv` in `analysis/data/` and set `ERP_API_URL` (the API address
+without a path, such as `https://host`) and `ERP_API_KEY` in the repository's
+`.env`. From the repository root, run:
+
+```bash
+analysis/.venv/bin/python -I analysis/profile-receivables.py
+# Windows: analysis\.venv\Scripts\python.exe -I analysis\profile-receivables.py
+pnpm exec prettier --write analysis/reports/receivables-profile.md
+```
+
+The script downloads every title from `GET /v1/titulos` into
+`analysis/data/erp-receivables.json` and writes
+`analysis/reports/receivables-profile.md`. The report counts the file's
+problems by type with example lines, compares the October 2026 titles with the
+ERP by number and value, and sums the installments emitted before 2026-10-01
+that have no payment date. A run that fails while reading the file, the
+settings, or the ERP leaves the previous outputs untouched and never prints the
+key.
+
+Run the tests with the same interpreter:
+
+```bash
+analysis/.venv/bin/python -I analysis/test-profile-receivables.py
+analysis/.venv/bin/python -I analysis/test-profile-receivables-cli.py
+```
