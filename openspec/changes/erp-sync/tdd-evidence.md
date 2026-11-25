@@ -61,3 +61,20 @@ Command: `pnpm test src/shared/erp/erp-client.test.ts -t "quota delay longer"`
 Red: the event assertion passed, with one request and no wait. Vitest then reported `expected Error: ERP customer listing failed with H… to match object { name: 'ErpRequestError', …(3) }` (`1 failed | 5 skipped (6)`). The rejection was a plain `Error` with only a message. The test checks the fields on the rejection without importing a class that did not yet exist, so the failure was behavioral. The full file reported `1 failed | 5 passed (6)`. ESLint flagged an unnecessary `String()` in the new test, which was removed before Green.
 
 Green: `src/shared/erp/erp-client.ts` exports `ErpRequestError` with `kind`, `status` and `retryAfterMs`. `advertisedDelayMs` reads `Retry-After` in whole seconds without the five-minute cap. `retryDelayMs` still retries only below five minutes. A 429 that is not retried raises `ErpRequestError` with kind `rate_limited`, and the message is unchanged and contains no key. Other statuses still raise a plain `Error` until their own scenarios. The focused command reported `1 passed | 5 skipped (6)`. `pnpm test src/shared/erp/erp-client.test.ts` reported `6 passed (6)`. `pnpm typecheck`, the scoped ESLint check and Prettier passed.
+
+Refactor review: skipped by agreement. `ErpRequestError` has a single caller and one kind. The scenarios for `unavailable`, `rejected_credentials`, `invalid_request` and `invalid_payload` will show whether it should move to its own module for reuse by orders. No code changed after Green.
+
+## Customer listing: five-minute retry boundary
+
+Scenarios: a 429 with `Retry-After: 299` waits 299,000 ms, retries once and returns the page. A 429 with `Retry-After: 300` performs one request, does not wait and rejects with `ErpRequestError` (`rate_limited`, status 429, `retryAfterMs` 300,000).
+
+Command: `pnpm test src/shared/erp/erp-client.test.ts -t "five minutes"`
+
+Not a Red: the first run reported `2 passed | 6 skipped (8)`. The boundary already existed in `451427a`, so these tests characterize it.
+
+Mutation checks were run on `src/shared/erp/erp-client.ts`, and the committed file was restored with `git checkout` after each one:
+
+- Changing `delayMs < maxClientRetryDelayMs` to `<=` made only the 300-second test fail. The result was `1 failed | 7 passed (8)`, with `expected [ 'request', 'wait', 'request' ] to deeply equal [ 'request' ]`.
+- Lowering `maxClientRetryDelayMs` to 299 seconds made only the 299-second test fail. The result was `1 failed | 7 passed (8)`, rejecting with `ERP customer listing failed with HTTP 429.`
+
+After restoration, `pnpm test src/shared/erp/erp-client.test.ts` reported `8 passed (8)`. `pnpm typecheck`, the scoped ESLint check and Prettier passed.

@@ -205,3 +205,55 @@ it("reports a quota delay longer than the round instead of waiting", async () =>
   });
   expect((error as Error).message).not.toContain("test-team-key");
 });
+
+it("retries a quota delay just below five minutes", async () => {
+  const events: string[] = [];
+  const waits: number[] = [];
+  let calls = 0;
+  const transport: typeof fetch = () => {
+    events.push("request");
+    calls += 1;
+    return Promise.resolve(
+      calls === 1
+        ? new Response(null, { status: 429, headers: { "Retry-After": "299" } })
+        : Response.json(emptyPage),
+    );
+  };
+  const wait = (ms: number) => {
+    events.push("wait");
+    waits.push(ms);
+    return Promise.resolve();
+  };
+  const client = createTestClient(transport, wait);
+
+  const result = await client.listCustomers({ page: 1, pageSize: 20 });
+
+  expect(events).toEqual(["request", "wait", "request"]);
+  expect(waits).toEqual([299_000]);
+  expect(result).toEqual(emptyPage);
+});
+
+it("reports a quota delay of exactly five minutes without waiting", async () => {
+  const events: string[] = [];
+  const transport: typeof fetch = () => {
+    events.push("request");
+    return Promise.resolve(
+      new Response(null, { status: 429, headers: { "Retry-After": "300" } }),
+    );
+  };
+  const wait = () => {
+    events.push("wait");
+    return Promise.resolve();
+  };
+  const client = createTestClient(transport, wait);
+
+  await expect(
+    client.listCustomers({ page: 1, pageSize: 20 }),
+  ).rejects.toMatchObject({
+    name: "ErpRequestError",
+    kind: "rate_limited",
+    status: 429,
+    retryAfterMs: 300_000,
+  });
+  expect(events).toEqual(["request"]);
+});
