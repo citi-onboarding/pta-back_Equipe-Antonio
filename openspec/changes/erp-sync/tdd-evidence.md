@@ -352,3 +352,11 @@ Red: `pnpm test:integration src/modules/erp-sync/erp-sync.repository.integration
 Green: the same filtered command reported `1 passed | 8 skipped (9)`. The product upserts and optional product checkpoint now share a transaction. The second connection read page 2 with the original filter for products and page 5 for customers. The full `pnpm test:integration` run reported `9 passed (9)`, and `pnpm typecheck` exited with code 0.
 
 Refactor: customer and product writes share a private page transaction that appends the optional checkpoint for the specified resource. The first filtered run stopped during Prisma migration setup before any test executed. Retrying `pnpm test:integration src/modules/erp-sync/erp-sync.repository.integration.test.ts -t "resumes the next|rolls back the customer page"` reported `3 passed | 6 skipped (9)`. The full `pnpm test:integration` run reported `9 passed (9)`.
+
+## Persistence: resume receivables independently of customers and products
+
+Red: `pnpm test:integration src/modules/erp-sync/erp-sync.repository.integration.test.ts -t "resumes the next receivable page"` reported `1 failed | 9 skipped (10)`. A second connection read the saved receivable and the original customer and product checkpoints (pages 5 and 3). The receivable checkpoint returned `null` instead of page 2 with the incremental filter `2026-11-23T12:00:00.000Z`.
+
+Green: the same command reported `1 passed | 9 skipped (10)`. The second connection read the receivable checkpoint at page 2 with the original filter, and the customer and product checkpoints at pages 5 and 3. All three resources now use the same page transaction. The full `pnpm test:integration` run reported `10 passed (10)`, and `pnpm typecheck` exited with code 0.
+
+Refactor review: each resource maps its own ERP records and passes the writes and optional checkpoint to the existing `savePage` transaction. This already covers receivables without another structural change. Running `pnpm test:integration src/modules/erp-sync/erp-sync.repository.integration.test.ts -t "resumes the next|rolls back the customer page"` reported `4 passed | 6 skipped (10)`. The full integration suite reported `10 passed (10)`. Verification, coverage and build passed.

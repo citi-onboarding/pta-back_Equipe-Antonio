@@ -333,6 +333,65 @@ it("stores every product field", async () => {
   });
 });
 
+it("resumes the next receivable page independently of customers and products", async () => {
+  if (!postgres) throw new Error("Database was not started.");
+  const db = connectedDatabase();
+  const writer = createErpSyncRepository(db);
+  const customers = { updatedSince: null, nextPage: 5 };
+  const products = {
+    updatedSince: new Date("2026-11-20T12:00:00Z"),
+    nextPage: 3,
+  };
+  const receivables = {
+    updatedSince: new Date("2026-11-23T12:00:00Z"),
+    nextPage: 2,
+  };
+  const title = {
+    numero: 900291,
+    cliente: "C0002",
+    pedidoErp: 42091,
+    parcela: "1/1",
+    valorCentavos: 15_250,
+    emissao: "2026-11-23",
+    vencimento: "2026-12-23",
+    pagamento: null,
+    status: "EM_ABERTO",
+    atualizadoEm: "2026-11-24T09:30:00Z",
+  } as const;
+  const readDatabase = createDatabase(postgres.url);
+  try {
+    await db.syncState.createMany({
+      data: [
+        { resource: "customers", ...customers },
+        { resource: "products", ...products },
+      ],
+    });
+    await writer.saveReceivables([title], receivables);
+
+    const reader = createErpSyncRepository(readDatabase);
+    expect(await reader.findReceivables()).toContainEqual({
+      erpNumber: title.numero,
+      amountCents: title.valorCentavos,
+      paidOn: null,
+      status: title.status,
+    });
+    expect(await reader.findCheckpoint("customers")).toEqual(customers);
+    expect(await reader.findCheckpoint("products")).toEqual(products);
+    expect(await reader.findCheckpoint("receivables")).toEqual(receivables);
+  } finally {
+    try {
+      await db.$transaction([
+        db.receivable.deleteMany({ where: { erpNumber: title.numero } }),
+        db.syncState.deleteMany({
+          where: { resource: { in: ["customers", "products", "receivables"] } },
+        }),
+      ]);
+    } finally {
+      await readDatabase.$disconnect();
+    }
+  }
+});
+
 it("keeps one receivable per ERP number and records its payment on replay", async () => {
   const repository = createErpSyncRepository(connectedDatabase());
   const open = {

@@ -15,7 +15,7 @@
 
 - [x] 3.1 Read server settings and add blank variable entries to .env.example.
 - [ ] 3.2 Implement the validated shared ERP client and bounded retries against the Red fixtures.
-- [ ] 3.3 Add migrations for customers, products, receivables and sync_state. Commit validated pages atomically with their checkpoints.
+- [x] 3.3 Add migrations for customers, products, receivables and sync_state. Commit validated pages atomically with their checkpoints.
 - [ ] 3.4 Implement incremental rounds and deadline-aware recovery. Verify retries and concurrency preserve committed data.
 - [ ] 3.5 Wire the scheduler and local command to the service, integrate S1-01 guards when available, and regenerate openapi.json.
 

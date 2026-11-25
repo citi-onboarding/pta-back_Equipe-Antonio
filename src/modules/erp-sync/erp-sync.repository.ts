@@ -140,17 +140,17 @@ export function createErpSyncRepository(database: Database) {
     },
     async saveReceivables(
       receivables: readonly ErpReceivable[],
+      checkpoint?: PageCheckpoint,
     ): Promise<void> {
-      await database.$transaction(
-        receivables.map((receivable) => {
-          const data = receivableData(receivable);
-          return database.receivable.upsert({
-            where: { erpNumber: receivable.numero },
-            create: { erpNumber: receivable.numero, ...data },
-            update: data,
-          });
-        }),
-      );
+      const writes = receivables.map((receivable) => {
+        const data = receivableData(receivable);
+        return database.receivable.upsert({
+          where: { erpNumber: receivable.numero },
+          create: { erpNumber: receivable.numero, ...data },
+          update: data,
+        });
+      });
+      await savePage("receivables", writes, checkpoint);
     },
     async findReceivables(): Promise<StoredReceivable[]> {
       return database.receivable.findMany({
