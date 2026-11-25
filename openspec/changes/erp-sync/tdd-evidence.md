@@ -253,3 +253,21 @@ Mutation checks were run on `src/modules/erp-sync/erp-sync.repository.ts`, which
 - Reversing the read order produced `expected [ 'C0010', 'C0003' ] to deeply equal [ 'C0003', 'C0010' ]`.
 
 After restoration, `pnpm test:integration` reported `2 passed (2)`.
+
+## Persistence: idempotent product upsert in PostgreSQL
+
+Scenario: a page with an active and an inactive synthetic product is saved twice, then a repriced version of the active product is saved twice. `findProducts` must return one row per ERP code, ordered by code, with the new price in integer cents and the inactive product kept.
+
+Command: `pnpm test:integration`
+
+Red: `TypeError: repository.saveProducts is not a function` (`1 failed | 2 passed (3)`). The file was collected, PostgreSQL started and the customer tests ran, so no placeholder was needed. `pnpm typecheck` reported TS2339 for `saveProducts` and `findProducts`.
+
+Green:
+
+- `prisma/schema.prisma` gained a `Product` model mapped to `products`, with `erp_code` as the primary key.
+- The additive migration `20261125000100_add_erp_products` contains only `CREATE TABLE "products"`. `prisma migrate diff --from-migrations` requires a shadow database URL in `prisma.config.ts`, which was left unchanged. The SQL was therefore generated with `prisma migrate diff --from-schema <schema at HEAD> --to-schema prisma/schema.prisma --script`. The customer migration was not touched.
+- `pnpm db:generate` added `Product` to the committed client.
+- `ErpProduct` is exported from the client.
+- `saveProducts` upserts by `erp_code` in one transaction, and `findProducts` returns code, price and active flag ordered by code.
+
+`pnpm test:integration` reported `3 passed (3)`. `pnpm typecheck`, `pnpm lint`, Prettier, `pnpm test` (`63 passed (63)`) and `pnpm test:architecture` (`3 passed (3)`) passed.

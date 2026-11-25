@@ -42,6 +42,8 @@ const productSchema = z.object({
 
 const productPageSchema = pageOf(productSchema);
 
+export type ErpProduct = z.output<typeof productSchema>;
+
 const receivableSchema = z.object({
   numero: z.int(),
   cliente: z.string(),

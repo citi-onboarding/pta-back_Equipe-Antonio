@@ -22,3 +22,8 @@ export * from './enums.js';
  * 
  */
 export type Customer = Prisma.CustomerModel
+/**
+ * Model Product
+ * 
+ */
+export type Product = Prisma.ProductModel

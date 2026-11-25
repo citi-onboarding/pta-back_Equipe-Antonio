@@ -1,9 +1,26 @@
 import type { Database } from "../../shared/database/create-database.js";
-import type { ErpCustomer } from "../../shared/erp/erp-client.js";
+import type { ErpCustomer, ErpProduct } from "../../shared/erp/erp-client.js";
 
 export interface StoredCustomer {
   erpCode: string;
   creditLimitCents: number;
+}
+
+export interface StoredProduct {
+  erpCode: string;
+  listPriceCents: number;
+  active: boolean;
+}
+
+function productData(product: ErpProduct) {
+  return {
+    description: product.descricao,
+    category: product.categoria,
+    unit: product.unidade,
+    listPriceCents: product.precoTabelaCentavos,
+    active: product.ativo,
+    erpUpdatedAt: new Date(product.atualizadoEm),
+  };
 }
 
 function customerData(customer: ErpCustomer) {
@@ -38,6 +55,24 @@ export function createErpSyncRepository(database: Database) {
     async findCustomers(): Promise<StoredCustomer[]> {
       return database.customer.findMany({
         select: { erpCode: true, creditLimitCents: true },
+        orderBy: { erpCode: "asc" },
+      });
+    },
+    async saveProducts(products: readonly ErpProduct[]): Promise<void> {
+      await database.$transaction(
+        products.map((product) => {
+          const data = productData(product);
+          return database.product.upsert({
+            where: { erpCode: product.codigo },
+            create: { erpCode: product.codigo, ...data },
+            update: data,
+          });
+        }),
+      );
+    },
+    async findProducts(): Promise<StoredProduct[]> {
+      return database.product.findMany({
+        select: { erpCode: true, listPriceCents: true, active: true },
         orderBy: { erpCode: "asc" },
       });
     },

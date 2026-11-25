@@ -28,3 +28,15 @@ model Customer {
 
   @@map("customers")
 }
+
+model Product {
+  erpCode        String   @id @map("erp_code")
+  description    String
+  category       String
+  unit           String
+  listPriceCents Int      @map("list_price_cents")
+  active         Boolean
+  erpUpdatedAt   DateTime @map("erp_updated_at") @db.Timestamptz(3)
+
+  @@map("products")
+}

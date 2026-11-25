@@ -138,3 +138,40 @@ it("stores every customer field from one page and reads them in code order", asy
   ]);
   expect(codes).toEqual([...codes].sort());
 });
+
+it("keeps one product per ERP code and replaces its price on replay", async () => {
+  const repository = createErpSyncRepository(connectedDatabase());
+  const activeProduct = {
+    codigo: "P00001",
+    descricao: "Synthetic cable 2.5 mm",
+    categoria: "Cabos",
+    unidade: "RL",
+    precoTabelaCentavos: 18_990,
+    ativo: true,
+    atualizadoEm: "2026-11-24T09:00:00-03:00",
+  };
+  const inactiveProduct = {
+    codigo: "P00002",
+    descricao: "Synthetic breaker 20 A",
+    categoria: "Disjuntores",
+    unidade: "UN",
+    precoTabelaCentavos: 2_450,
+    ativo: false,
+    atualizadoEm: "2026-11-24T09:05:00-03:00",
+  };
+  const repriced = {
+    ...activeProduct,
+    precoTabelaCentavos: 19_990,
+    atualizadoEm: "2026-11-24T10:00:00-03:00",
+  };
+
+  await repository.saveProducts([activeProduct, inactiveProduct]);
+  await repository.saveProducts([activeProduct, inactiveProduct]);
+  await repository.saveProducts([repriced]);
+  await repository.saveProducts([repriced]);
+
+  expect(await repository.findProducts()).toEqual([
+    { erpCode: "P00001", listPriceCents: 19_990, active: true },
+    { erpCode: "P00002", listPriceCents: 2_450, active: false },
+  ]);
+});
