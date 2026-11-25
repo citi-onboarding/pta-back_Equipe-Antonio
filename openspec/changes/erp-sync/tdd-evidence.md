@@ -176,3 +176,9 @@ Red: `TypeError: client.listReceivables is not a function` (`1 failed | 18 skipp
 Green: added `receivableSchema`, `receivablePageSchema` and `listReceivables` as a single call to the shared `listPage` with `/v1/titulos`. The test checks one GET to `/v1/titulos` with `pagina`, `tamanho` and `atualizadoDesde`, and the team key. It also checks the validated page, which holds an open synthetic installment with `pagamento: null` and integer identifiers and cents. The focused command reported `1 passed | 18 skipped (19)`, and the full file reported `19 passed (19)`. `pnpm typecheck`, the scoped ESLint check and Prettier passed.
 
 The listing copies what the ERP publishes (titles issued since 2026-10-01). Whether earlier unpaid installments count toward credit remains Sérgio's open decision.
+
+Refactor after `553e487`: the page envelope repeated by the three resources (`dados`, `pagina`, `tamanho`, `total`, `totalPaginas`) became `pageOf(itemSchema)`. The three page schemas now call it. `src/shared/erp/erp-client.ts` changed by +13/−21 lines, and the tests were untouched.
+
+`pnpm test src/shared/erp/erp-client.test.ts` reported `19 passed (19)`. `pnpm typecheck`, the scoped ESLint check, Prettier and `pnpm test:architecture` (`3 passed (3)`) passed.
+
+The runtime tests cannot see static types. A temporary probe file therefore assigned results of all three listings to their expected types: credit cents as a number, receivable status as the enum, `pagamento` as a string or null, and product `ativo` as a boolean. It also included a `@ts-expect-error` assigning cents to a string. `tsc --noEmit` exited 0, so the inferred types were preserved and the wrong assignment was still rejected. The probe was deleted afterwards.

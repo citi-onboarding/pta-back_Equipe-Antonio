@@ -2,6 +2,16 @@ import { z } from "zod";
 
 import { ErpRequestError, failureKindForStatus } from "./erp-request-error.js";
 
+function pageOf<ItemSchema extends z.ZodType>(itemSchema: ItemSchema) {
+  return z.object({
+    dados: z.array(itemSchema),
+    pagina: z.int(),
+    tamanho: z.int(),
+    total: z.int(),
+    totalPaginas: z.int(),
+  });
+}
+
 const customerSchema = z.object({
   codigo: z.string(),
   razaoSocial: z.string(),
@@ -16,13 +26,7 @@ const customerSchema = z.object({
   atualizadoEm: z.string(),
 });
 
-const customerPageSchema = z.object({
-  dados: z.array(customerSchema),
-  pagina: z.int(),
-  tamanho: z.int(),
-  total: z.int(),
-  totalPaginas: z.int(),
-});
+const customerPageSchema = pageOf(customerSchema);
 
 const productSchema = z.object({
   codigo: z.string(),
@@ -34,13 +38,7 @@ const productSchema = z.object({
   atualizadoEm: z.string(),
 });
 
-const productPageSchema = z.object({
-  dados: z.array(productSchema),
-  pagina: z.int(),
-  tamanho: z.int(),
-  total: z.int(),
-  totalPaginas: z.int(),
-});
+const productPageSchema = pageOf(productSchema);
 
 const receivableSchema = z.object({
   numero: z.int(),
@@ -55,13 +53,7 @@ const receivableSchema = z.object({
   atualizadoEm: z.string(),
 });
 
-const receivablePageSchema = z.object({
-  dados: z.array(receivableSchema),
-  pagina: z.int(),
-  tamanho: z.int(),
-  total: z.int(),
-  totalPaginas: z.int(),
-});
+const receivablePageSchema = pageOf(receivableSchema);
 
 const unadvertisedOutageDelayMs = 1000;
 const maxClientRetryDelayMs = 5 * 60 * 1000;
