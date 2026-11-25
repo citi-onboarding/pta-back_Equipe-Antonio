@@ -543,3 +543,21 @@ Refactor: ESLint flagged a void-returning arrow in the test's server shutdown, w
 `pnpm verify` passed (`83 passed (83)` unit, `3 passed (3)` architecture, OpenSpec `2 passed, 0 failed`). `pnpm format:check` and `pnpm build` passed. `pnpm test:integration` reported `24 passed (24)` across three files, and coverage stayed at 97.52% lines.
 
 Tasks 2.5 and 3.5 are now complete. The administrator and session paths are verified through injected guards, because S1-01 is not on `develop`. Wiring its real middleware is a merge-time step recorded in the design.
+
+## Closing gates (block 6)
+
+The base is `develop`, as declared in `CONTRIBUTING.md`; 43 non-generated files changed. The gates ran in CI order on Node v24.21.0 locally, while CI uses Node 22.
+
+| Gate                    | Result                                                                                                                     |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm db:generate`      | exit 0, no drift in the committed client                                                                                   |
+| `pnpm format:check`     | `All matched files use Prettier code style!`                                                                               |
+| `pnpm verify`           | exit 0: `83 passed (83)` unit, `3 passed (3)` architecture, OpenSpec `2 passed, 0 failed`, `openapi:check`, `skills:check` |
+| `pnpm test:coverage`    | `83 passed (83)`, 97.52% lines, 89.83% branches                                                                            |
+| `pnpm build`            | exit 0                                                                                                                     |
+| `pnpm test:integration` | `3 passed (3)` files, `24 passed (24)` tests, 29.7 s                                                                       |
+| `pnpm test:container`   | exit 1 after 410 s (environment)                                                                                           |
+
+`pnpm test:container` built both images and started PostgreSQL. `prisma migrate deploy` then applied all seven migrations, from `20261125000000_add_erp_customers` to `20261125000600_add_erp_sync_lease`, and reported `All migrations have been successfully applied.` The API container then failed to start with `Bind for 0.0.0.0:3001 failed: port is already allocated`. Port 3001 belongs to an unrelated local container, `treinamento-crud-server`, which had been up for 17 hours. The script cleaned up its own smoke containers and network. The health check therefore did not run, and the gate must be repeated once port 3001 is free.
+
+`pnpm test:container` was repeated with the owner's approval. The unrelated `treinamento-crud-server` container was stopped to free port 3001 and restarted immediately afterwards, in the same command. The gate exited 0 in 66 s, using the build cache. `prisma migrate deploy` applied the seven migrations and reported `All migrations have been successfully applied.`, and the script reported `Production container smoke test passed.` No smoke containers remained, and `treinamento-crud-server` was running again.
