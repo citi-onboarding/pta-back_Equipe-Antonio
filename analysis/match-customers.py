@@ -21,14 +21,16 @@ def normalize_name(value):
 
 def classify_match(digits, codes, candidates):
     if len(codes) == 1:
-        return "cnpj_match", next(iter(codes))
-    if codes or len(candidates) != 1:
-        return "unmatched", None
+        return "cnpj_match", next(iter(codes)), ""
+    if len(codes) > 1 or len(candidates) > 1:
+        return "unmatched", None, "Multiple ERP candidates"
+    if not candidates:
+        return "unmatched", None, "No ERP candidate"
 
     candidate_code, candidate_cnpj = next(iter(candidates))
     if digits and candidate_cnpj:
-        return "unmatched", None
-    return "name_review", candidate_code
+        return "unmatched", None, "Conflicting CNPJ"
+    return "name_review", candidate_code, "Name requires confirmation"
 
 
 def analyze_rows(rows, customers):
@@ -59,17 +61,7 @@ def analyze_rows(rows, customers):
 
         codes = by_cnpj.get(digits, ())
         candidates = by_name.get(normalized_name, ())
-        status, code = classify_match(digits, codes, candidates)
-        reason = ""
-        if status == "name_review":
-            reason = "Name requires confirmation"
-        elif status == "unmatched":
-            if len(codes) > 1 or len(candidates) > 1:
-                reason = "Multiple ERP candidates"
-            elif candidates:
-                reason = "Conflicting CNPJ"
-            else:
-                reason = "No ERP candidate"
+        status, code, reason = classify_match(digits, codes, candidates)
         mapping.append((line, status, code, reason))
 
     duplicates = [
