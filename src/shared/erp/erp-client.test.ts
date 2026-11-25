@@ -2,6 +2,26 @@ import { assert, expect, it, vi } from "vitest";
 
 import { createErpClient } from "./erp-client.js";
 
+const emptyPage = {
+  dados: [],
+  pagina: 1,
+  tamanho: 20,
+  total: 0,
+  totalPaginas: 0,
+};
+
+function createTestClient(
+  transport: typeof fetch,
+  wait?: (ms: number) => Promise<void>,
+) {
+  return createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "test-team-key",
+    fetch: transport,
+    ...(wait === undefined ? {} : { wait }),
+  });
+}
+
 it("reads an incremental customer page using the team key", async () => {
   const updatedSince = "2026-11-05T09:00:00-03:00";
   const page = {
@@ -30,11 +50,7 @@ it("reads an incremental customer page using the team key", async () => {
     requests.push(new Request(input, init));
     return Promise.resolve(Response.json(page));
   };
-  const client = createErpClient({
-    baseUrl: "https://erp.example.test",
-    apiKey: "test-team-key",
-    fetch: transport,
-  });
+  const client = createTestClient(transport);
 
   const result = await client.listCustomers({
     page: 2,
@@ -64,26 +80,15 @@ it.each([503, 429])(
     vi.useFakeTimers();
     try {
       const requests: Request[] = [];
-      const page = {
-        dados: [],
-        pagina: 1,
-        tamanho: 20,
-        total: 0,
-        totalPaginas: 0,
-      };
       const transport: typeof fetch = (input, init) => {
         requests.push(new Request(input, init));
         return Promise.resolve(
           requests.length === 1
             ? new Response(null, { status, headers: { "Retry-After": "2" } })
-            : Response.json(page),
+            : Response.json(emptyPage),
         );
       };
-      const client = createErpClient({
-        baseUrl: "https://erp.example.test",
-        apiKey: "test-team-key",
-        fetch: transport,
-      });
+      const client = createTestClient(transport);
       const outcome = Promise.allSettled([
         client.listCustomers({
           page: 1,
@@ -103,7 +108,9 @@ it.each([503, 429])(
       expect(retry.method).toBe(first.method);
       expect(retry.url).toBe(first.url);
       expect(retry.headers.get("X-Api-Key")).toBe("test-team-key");
-      expect(await outcome).toEqual([{ status: "fulfilled", value: page }]);
+      expect(await outcome).toEqual([
+        { status: "fulfilled", value: emptyPage },
+      ]);
     } finally {
       vi.useRealTimers();
     }
@@ -111,13 +118,6 @@ it.each([503, 429])(
 );
 
 it("backs off and retries a customer page when 503 has no Retry-After", async () => {
-  const page = {
-    dados: [],
-    pagina: 1,
-    tamanho: 20,
-    total: 0,
-    totalPaginas: 0,
-  };
   const events: string[] = [];
   const requests: Request[] = [];
   const waits: number[] = [];
@@ -127,7 +127,7 @@ it("backs off and retries a customer page when 503 has no Retry-After", async ()
     return Promise.resolve(
       requests.length === 1
         ? new Response(null, { status: 503 })
-        : Response.json(page),
+        : Response.json(emptyPage),
     );
   };
   const wait = (ms: number) => {
@@ -135,12 +135,7 @@ it("backs off and retries a customer page when 503 has no Retry-After", async ()
     waits.push(ms);
     return Promise.resolve();
   };
-  const client = createErpClient({
-    baseUrl: "https://erp.example.test",
-    apiKey: "test-team-key",
-    fetch: transport,
-    wait,
-  });
+  const client = createTestClient(transport, wait);
 
   const outcome = await Promise.allSettled([
     client.listCustomers({ page: 1, pageSize: 20 }),
@@ -158,5 +153,5 @@ it("backs off and retries a customer page when 503 has no Retry-After", async ()
   expect(retry.method).toBe(first.method);
   expect(retry.url).toBe(first.url);
   expect(retry.headers.get("X-Api-Key")).toBe("test-team-key");
-  expect(outcome).toEqual([{ status: "fulfilled", value: page }]);
+  expect(outcome).toEqual([{ status: "fulfilled", value: emptyPage }]);
 });
