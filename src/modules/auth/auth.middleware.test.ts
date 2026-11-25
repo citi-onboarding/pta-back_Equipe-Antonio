@@ -17,6 +17,10 @@ async function setup() {
   const authenticate = vi.fn().mockResolvedValue(user);
   const executed = vi.fn();
   const app = express();
+  app.use((req, _res, next) => {
+    Object.assign(req, { log: { error: vi.fn() } });
+    next();
+  });
   app.use(middleware.createAuthenticate({ authenticate }));
   app.get("/", (_req, res) => {
     executed();

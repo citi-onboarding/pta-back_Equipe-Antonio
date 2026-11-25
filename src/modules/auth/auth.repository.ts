@@ -17,9 +17,28 @@ interface NewSession {
   expiresAt: Date;
 }
 
-export interface AuthRepository {
+interface Attempt {
+  key: string;
+  failures: number;
+  windowStartedAt: Date;
+}
+
+export interface LoginRepository {
+  registerAttempts(
+    keys: string[],
+    at: Date,
+    windowStartedAfter: Date,
+  ): Promise<Attempt[]>;
+  clearAttempts(key: string): Promise<void>;
+  forgiveAttempt(key: string): Promise<void>;
   findUserByEmail(email: string): Promise<LoginUser | null>;
   createSession(session: NewSession): Promise<void>;
+}
+
+export interface AuthRepository {
+  withLoginTransaction<T>(
+    run: (repository: LoginRepository) => Promise<T>,
+  ): Promise<T>;
   renewSession(
     tokenDigest: string,
     at: Date,
@@ -30,14 +49,42 @@ export interface AuthRepository {
 
 export function createAuthRepository(database: Database): AuthRepository {
   return {
-    findUserByEmail(email) {
-      return database.user.findUnique({
-        where: { email },
-        select: { id: true, email: true, passwordHash: true, role: true },
-      });
-    },
-    async createSession(session) {
-      await database.session.create({ data: session });
+    withLoginTransaction(run) {
+      return database.$transaction((tx) =>
+        run({
+          findUserByEmail(email) {
+            return tx.user.findUnique({
+              where: { email },
+              select: { id: true, email: true, passwordHash: true, role: true },
+            });
+          },
+          async createSession(session) {
+            await tx.session.create({ data: session });
+          },
+          async registerAttempts(keys, at, cutoff) {
+            await tx.$executeRaw`DELETE FROM "login_attempts" WHERE "window_started_at" <= ${cutoff}::timestamptz`;
+            const attempts: Attempt[] = [];
+            for (const key of keys) {
+              const rows = await tx.$queryRaw<Attempt[]>`
+              INSERT INTO "login_attempts" ("key", "failures", "window_started_at")
+              VALUES (${key}, 1, ${at}::timestamptz)
+              ON CONFLICT ("key") DO UPDATE SET
+                "failures" = CASE WHEN "login_attempts"."window_started_at" <= ${cutoff}::timestamptz THEN 1 ELSE "login_attempts"."failures" + 1 END,
+                "window_started_at" = CASE WHEN "login_attempts"."window_started_at" <= ${cutoff}::timestamptz THEN ${at}::timestamptz ELSE "login_attempts"."window_started_at" END
+              RETURNING "key", "failures", "window_started_at" AS "windowStartedAt"`;
+              attempts.push(...rows);
+            }
+            return attempts;
+          },
+          async clearAttempts(key) {
+            await tx.loginAttempt.deleteMany({ where: { key } });
+          },
+          async forgiveAttempt(key) {
+            await tx.$executeRaw`UPDATE "login_attempts" SET "failures" = GREATEST("failures" - 1, 0) WHERE "key" = ${key}`;
+            await tx.loginAttempt.deleteMany({ where: { key, failures: 0 } });
+          },
+        }),
+      );
     },
     renewSession(tokenDigest, at, expiresAt) {
       return database.$transaction(async (transaction) => {

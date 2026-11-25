@@ -10,7 +10,7 @@ declare global {
     }
 
     interface Locals {
-      authenticatedUser?: { role: Role } | undefined;
+      authenticatedUser?: { id: string; email: string; role: Role } | undefined;
     }
   }
 }

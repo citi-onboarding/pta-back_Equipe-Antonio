@@ -10,7 +10,11 @@ import { pinoHttp } from "pino-http";
 import swaggerUi from "swagger-ui-express";
 
 import { createAuthRepository } from "../modules/auth/auth.repository.js";
-import { createAuthRouter } from "../modules/auth/auth.router.js";
+import { createAuthenticate } from "../modules/auth/auth.middleware.js";
+import {
+  createLoginRouter,
+  createSessionRouter,
+} from "../modules/auth/auth.router.js";
 import { createAuthService } from "../modules/auth/auth.service.js";
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
@@ -32,6 +36,8 @@ export function createApp({
   const openApiDocument = createApiContract();
 
   app.disable("x-powered-by");
+  if (environment.TRUST_PROXY_HOPS > 0)
+    app.set("trust proxy", environment.TRUST_PROXY_HOPS);
   app.use(helmet());
   app.use(
     pinoHttp({
@@ -95,7 +101,9 @@ export function createApp({
     environment.SESSION_TTL_HOURS,
     Date.now,
   );
-  app.use("/api/v1/auth", createAuthRouter(authService));
+  app.use("/api/v1/auth", createLoginRouter(authService));
+  app.use("/api/v1", createAuthenticate(authService));
+  app.use("/api/v1/auth", createSessionRouter(authService));
   app.use(notFoundHandler);
   app.use(problemHandler);
 

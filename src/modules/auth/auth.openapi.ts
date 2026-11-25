@@ -36,6 +36,16 @@ export function registerAuthOpenApi(registry: OpenAPIRegistry): void {
         description: "Session and current user.",
         content: { "application/json": { schema: loginResponseSchema } },
       },
+      429: {
+        ...unauthorized,
+        description: "Too many sign-in attempts.",
+        headers: {
+          "Retry-After": {
+            description: "Seconds until a new sign-in attempt is evaluated.",
+            schema: { type: "integer", minimum: 1 },
+          },
+        },
+      },
       400: {
         description: "Invalid login request.",
         content: {
@@ -65,7 +75,11 @@ export function registerAuthOpenApi(registry: OpenAPIRegistry): void {
     security,
     responses: {
       204: { description: "The current session was revoked." },
-      401: unauthorized,
+      401: {
+        ...unauthorized,
+        description:
+          "A valid session is required. Also returned when the session has already expired; clients should discard the stored token.",
+      },
     },
   });
 }

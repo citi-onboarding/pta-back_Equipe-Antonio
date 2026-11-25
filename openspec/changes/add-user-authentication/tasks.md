@@ -80,11 +80,23 @@ The address-limit service test initially timed out during password verification.
 
 ## 8. Green
 
-- [ ] 8.1 Default `SESSION_TTL_HOURS` to two hours and add `TRUST_PROXY_HOPS`.
-- [ ] 8.2 Add the authentication middleware and require it for every `/api/v1` route except sign-in.
-- [ ] 8.3 Add the `login_attempts` migration, the repository operations, and the throttling policy.
-- [ ] 8.4 Map throttling to `429` with `Retry-After`, log it safely, and regenerate OpenAPI.
-- [ ] 8.5 Run the narrow tests for each slice and record the passing results.
+- [x] 8.1 Default `SESSION_TTL_HOURS` to two hours and add `TRUST_PROXY_HOPS`.
+- [x] 8.2 Add the authentication middleware and require it for every `/api/v1` route except sign-in.
+- [x] 8.3 Add the `login_attempts` migration, the repository operations, and the throttling policy.
+- [x] 8.4 Map throttling to `429` with `Retry-After`, log it safely, and regenerate OpenAPI.
+- [x] 8.5 Run the narrow tests for each slice and record the passing results.
+
+Green evidence from isolated runs on Node.js 22.23.5:
+
+- `pnpm exec vitest run --config vitest.integration.config.ts src/modules/auth/auth-migration.integration.test.ts` — `18 passed (18)`.
+- `pnpm exec vitest run --config vitest.integration.config.ts src/modules/auth/auth-throttling.integration.test.ts` — `8 passed (8)`.
+- `pnpm exec vitest run src/modules/auth/auth.middleware.test.ts` — `7 passed (7)`.
+- `pnpm exec vitest run src/modules/auth/auth.router.test.ts` — `2 passed (2)`.
+- `pnpm exec vitest run src/modules/auth/auth.service.test.ts` — `7 passed (7)`.
+- `pnpm exec vitest run src/app/create-app.test.ts` — `15 passed (15)`.
+- `pnpm exec vitest run src/shared/config/env.test.ts` — `15 passed (15)`.
+
+The final runs include the test logger, explicit Express handler types, a transaction-aware repository double, longer timeouts for real password verification, and a cleanup fixture whose email and address windows expire together. Typecheck, lint, formatting, and the generated OpenAPI check passed. The additive SQL matches the Prisma schema diff with the additional nonnegative count constraint.
 
 ## 9. Refactor
 

@@ -1,3 +1,4 @@
+import type { LoginRepository } from "./auth.repository.js";
 import { beforeAll, expect, it, vi } from "vitest";
 import {
   hashPassword,
@@ -50,7 +51,15 @@ function setup() {
       return Promise.resolve();
     },
   };
-  const service = createAuthService(repository, 2, () => time);
+  const service = createAuthService(
+    {
+      ...repository,
+      withLoginTransaction: <T>(run: (store: LoginRepository) => Promise<T>) =>
+        run(repository),
+    },
+    2,
+    () => time,
+  );
   const login = (
     identifier = email,
     secret = "wrong",
@@ -82,32 +91,40 @@ it("blocks the sixth attempt before password verification or session creation", 
   expect(verifyPassword).not.toHaveBeenCalled();
   expect(repository.createSession).not.toHaveBeenCalled();
 });
-it("throttles unknown emails identically and normalizes case", async () => {
-  const { login, fail } = setup();
-  await fail(5, email.toUpperCase());
-  await fail(5, "unknown@example.com");
-  const blocked = await login();
-  expect(blocked).toMatchObject({ outcome: "throttled" });
-  expect(await login("unknown@example.com")).toEqual(blocked);
-});
-it("clears the email count and creates a session with the configured deadline", async () => {
-  const { login, fail, repository, attempts, now } = setup();
-  await fail(4);
-  expect(await login(email, password)).toMatchObject({
-    outcome: "signed-in",
-    token: expect.any(String),
-    user: { email },
-  });
-  expect(repository.createSession).toHaveBeenCalledWith(
-    expect.objectContaining({ expiresAt: new Date(now() + 7200000) }),
-  );
-  expect([...attempts.keys()].some((key) => key.startsWith("email:"))).toBe(
-    false,
-  );
-  for (let i = 0; i < 4; i++) {
-    expect(await login()).toMatchObject({ outcome: "invalid-credentials" });
-  }
-});
+it(
+  "throttles unknown emails identically and normalizes case",
+  { timeout: 30_000 },
+  async () => {
+    const { login, fail } = setup();
+    await fail(5, email.toUpperCase());
+    await fail(5, "unknown@example.com");
+    const blocked = await login();
+    expect(blocked).toMatchObject({ outcome: "throttled" });
+    expect(await login("unknown@example.com")).toEqual(blocked);
+  },
+);
+it(
+  "clears the email count and creates a session with the configured deadline",
+  { timeout: 30_000 },
+  async () => {
+    const { login, fail, repository, attempts, now } = setup();
+    await fail(4);
+    expect(await login(email, password)).toMatchObject({
+      outcome: "signed-in",
+      token: expect.any(String),
+      user: { email },
+    });
+    expect(repository.createSession).toHaveBeenCalledWith(
+      expect.objectContaining({ expiresAt: new Date(now() + 7200000) }),
+    );
+    expect([...attempts.keys()].some((key) => key.startsWith("email:"))).toBe(
+      false,
+    );
+    for (let i = 0; i < 4; i++) {
+      expect(await login()).toMatchObject({ outcome: "invalid-credentials" });
+    }
+  },
+);
 it("limits each address independently", { timeout: 30_000 }, async () => {
   const { login } = setup();
   for (let i = 0; i < 20; i++) await login(i + "@example.com");

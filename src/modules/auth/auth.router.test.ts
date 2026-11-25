@@ -13,7 +13,11 @@ async function loginRequest(outcome: object) {
   let address: string | undefined;
   app.use(
     express.json(),
-    (req, _res, next) => {
+    (
+      req: express.Request,
+      _res: express.Response,
+      next: express.NextFunction,
+    ) => {
       address = req.ip;
       Object.assign(req, { log: { warn: vi.fn() } });
       next();

@@ -34,3 +34,12 @@ model Session {
   @@index([userId])
   @@map("sessions")
 }
+
+model LoginAttempt {
+  key             String   @id
+  failures        Int
+  windowStartedAt DateTime @map("window_started_at") @db.Timestamptz(3)
+
+  @@index([windowStartedAt])
+  @@map("login_attempts")
+}

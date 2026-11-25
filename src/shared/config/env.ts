@@ -10,7 +10,8 @@ const envSchema = z.object({
     .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
     .default("info"),
   CORS_ORIGINS: z.string().default("http://localhost:5173"),
-  SESSION_TTL_HOURS: z.coerce.number().int().positive().default(8),
+  SESSION_TTL_HOURS: z.coerce.number().int().positive().default(2),
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
   DATABASE_URL: z.url().startsWith("postgresql://"),
 });
 

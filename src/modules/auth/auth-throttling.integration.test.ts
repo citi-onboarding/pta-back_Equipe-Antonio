@@ -172,10 +172,10 @@ describe("sign-in throttling", () => {
       time += 60000;
       for (let i = 0; i < 20; i++) await login(i + "@example.com").expect(401);
       time += 840000;
-      const blocked = await login().expect(429);
+      const blocked = await login("0@example.com").expect(429);
       expect(blocked.headers["retry-after"]).toBe("60");
       time += 60000;
-      await login().expect(401);
+      await login("0@example.com").expect(401);
       const rows = await database.query(
         "SELECT failures FROM login_attempts ORDER BY key",
       );

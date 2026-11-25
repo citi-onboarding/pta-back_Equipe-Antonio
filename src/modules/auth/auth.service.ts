@@ -7,8 +7,12 @@ import type { LoginRequest } from "./auth.schemas.js";
 const dummyPasswordHash = `scrypt-v1$${"0".repeat(32)}$${"0".repeat(128)}`;
 const millisecondsPerHour = 60 * 60 * 1000;
 
-function digestToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
+const emailAttemptLimit = 5;
+const addressAttemptLimit = 20;
+const attemptWindowMs = 15 * 60_000;
+
+function digest(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
 }
 
 export function createAuthService(
@@ -18,36 +22,80 @@ export function createAuthService(
 ) {
   const sessionTtlMs = sessionTtlHours * millisecondsPerHour;
   return {
-    async login({ email, password }: LoginRequest) {
-      const user = await repository.findUserByEmail(email.toLowerCase());
-      const validPassword = await verifyPassword(
-        password,
-        user?.passwordHash ?? dummyPasswordHash,
-      );
-      if (!user || !validPassword) return null;
+    login(
+      { email, password }: LoginRequest,
+      { clientAddress }: { clientAddress: string },
+    ) {
+      return repository.withLoginTransaction(async (store) => {
+        const at = now();
+        const normalizedEmail = email.toLowerCase();
+        const emailKey = "email:" + digest(normalizedEmail);
+        const addressKey = "address:" + digest(clientAddress);
+        const attempts = await store.registerAttempts(
+          [emailKey, addressKey],
+          new Date(at),
+          new Date(at - attemptWindowMs),
+        );
+        let blocked:
+          | {
+              outcome: "throttled";
+              limit: "email" | "address";
+              retryAfterSeconds: number;
+            }
+          | undefined;
+        for (const attempt of attempts) {
+          const limit = attempt.key === emailKey ? "email" : "address";
+          if (
+            attempt.failures <=
+            (limit === "email" ? emailAttemptLimit : addressAttemptLimit)
+          )
+            continue;
+          const retryAfterSeconds = Math.max(
+            1,
+            Math.ceil(
+              (attempt.windowStartedAt.getTime() + attemptWindowMs - at) / 1000,
+            ),
+          );
+          if (!blocked || retryAfterSeconds > blocked.retryAfterSeconds)
+            blocked = { outcome: "throttled", limit, retryAfterSeconds };
+        }
+        if (blocked) return blocked;
+        const user = await store.findUserByEmail(normalizedEmail);
+        const validPassword = await verifyPassword(
+          password,
+          user?.passwordHash ?? dummyPasswordHash,
+        );
+        if (!user || !validPassword)
+          return { outcome: "invalid-credentials" } as const;
 
-      const token = randomBytes(32).toString("base64url");
-      await repository.createSession({
-        userId: user.id,
-        tokenDigest: digestToken(token),
-        expiresAt: new Date(now() + sessionTtlMs),
+        const token = randomBytes(32).toString("base64url");
+        await store.clearAttempts(emailKey);
+        await store.forgiveAttempt(addressKey);
+        await store.createSession({
+          userId: user.id,
+          tokenDigest: digest(token),
+          expiresAt: new Date(at + sessionTtlMs),
+        });
+
+        return {
+          outcome: "signed-in" as const,
+          token,
+          user: { id: user.id, email: user.email, role: user.role },
+        };
       });
-
-      return {
-        token,
-        user: { id: user.id, email: user.email, role: user.role },
-      };
     },
-    currentUser(token: string) {
+    authenticate(token: string) {
       const at = now();
       return repository.renewSession(
-        digestToken(token),
+        digest(token),
         new Date(at),
         new Date(at + sessionTtlMs),
       );
     },
     logout(token: string) {
-      return repository.revokeSession(digestToken(token), new Date(now()));
+      return repository.revokeSession(digest(token), new Date(now()));
     },
   };
 }
+
+export type AuthService = ReturnType<typeof createAuthService>;

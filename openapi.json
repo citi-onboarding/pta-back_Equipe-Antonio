@@ -191,6 +191,53 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too many sign-in attempts.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until a new sign-in attempt is evaluated.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
           }
         }
       }
@@ -292,7 +339,7 @@
             "description": "The current session was revoked."
           },
           "401": {
-            "description": "A valid session is required.",
+            "description": "A valid session is required. Also returned when the session has already expired; clients should discard the stored token.",
             "content": {
               "application/problem+json": {
                 "schema": {
