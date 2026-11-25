@@ -27,8 +27,11 @@ current user and renews the session in one conditional write and exposes the
 user through `response.locals.authenticatedUser`. Other modules restrict roles
 with the shared `require-role` guard.
 
-Sign-in reserves an email counter and an address counter in one transaction
-before verifying the password. Both keys are SHA-256 digests. `TRUST_PROXY_HOPS`
+Sign-in reserves an email counter and an address counter in one short
+transaction before verifying the password. Password verification runs with no
+transaction open, and a successful sign-in is recorded in a second short
+transaction, so simultaneous sign-ins from one address do not queue behind each
+other's scrypt. Both keys are SHA-256 digests. `TRUST_PROXY_HOPS`
 maps to Express `trust proxy`, so the address comes from forwarding headers only
 behind a configured proxy. The application generates the OpenAPI contract from
 its Zod schemas. Pull request CI now enforces coverage across `src/shared` and
@@ -73,8 +76,9 @@ workflow.
   rollback, redeploy the previous API and retain the tables and migration
   history.
 - **Configuration** — `SESSION_TTL_HOURS` defaults to `2`. Set
-  `TRUST_PROXY_HOPS=1` on Vercel. Without it, all clients share one address
-  counter.
+  `TRUST_PROXY_HOPS=1` on Vercel. Production startup fails when
+  `TRUST_PROXY_HOPS` is absent or empty, so a deployment cannot silently share
+  one address counter. Development and test default to `0`.
 - **CI** — Pull requests run `pnpm test:coverage`. `integration.yml` runs
   `pnpm test:integration` when source, Prisma, dependency, or integration
   configuration files change.

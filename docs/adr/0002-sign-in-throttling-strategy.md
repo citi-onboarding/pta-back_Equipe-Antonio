@@ -30,14 +30,22 @@ per client address in a fifteen-minute window. Keys are
 Both attempts are reserved in one transaction with atomic
 `INSERT … ON CONFLICT … DO UPDATE … RETURNING` operations before password
 verification. An attempt above either limit returns `429` Problem Details with
-`Retry-After` and skips password verification. A successful sign-in clears the
+`Retry-After` and skips password verification. Password verification and the
+recording of a successful sign-in happen outside that transaction, so the
+counter row lock is not held during scrypt. A successful sign-in is recorded in
+a second short transaction that processes the email key before the address key,
+the same order as the reservation. A successful sign-in clears the
 email count and decrements the address count. When the address count reaches
 zero, its window is discarded. Later sign-in attempts purge expired windows.
 Warnings record only which limit applied.
 
 The client address comes from Express `trust proxy`, configured by
-`TRUST_PROXY_HOPS`. It defaults to `0`, so forwarding headers are ignored for
-direct connections. The Vercel deployment sets it to `1`.
+`TRUST_PROXY_HOPS`. In development and test it defaults to `0`, so forwarding
+headers are ignored for direct connections. In production, startup fails when it
+is absent or empty, so the deployment must declare it: `1` on Vercel and `0` for
+a direct connection such as a local container. The container image does not set
+it. A silent production default of `0` would make every Vercel client share the
+proxy address and its counter.
 
 The table is added in its own additive migration. Future changes must keep the
 counters shared across instances and keep raw emails and addresses out of the
@@ -65,7 +73,10 @@ table and logs.
   are purged on later attempts. Keyed HMAC digests remain a possible future
   change.
 - Deployments behind a different proxy chain must set `TRUST_PROXY_HOPS`
-  correctly, or every client shares one address counter.
+  correctly, or every client shares one address counter. A missing value fails
+  production startup, but a wrong value is still accepted.
+- An attempt is counted even when the request fails after the reservation
+  commits, because the reservation and the password check are no longer atomic.
 
 ## Alternatives considered
 
