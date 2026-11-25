@@ -175,3 +175,32 @@ it("keeps one product per ERP code and replaces its price on replay", async () =
     { erpCode: "P00002", listPriceCents: 2_450, active: false },
   ]);
 });
+
+it("stores every product field", async () => {
+  const database = connectedDatabase();
+  const repository = createErpSyncRepository(database);
+
+  await repository.saveProducts([
+    {
+      codigo: "P00010",
+      descricao: "Synthetic LED panel 24 W",
+      categoria: "Iluminacao",
+      unidade: "CX",
+      precoTabelaCentavos: 7_450,
+      ativo: true,
+      atualizadoEm: "2026-11-24T23:45:00-03:00",
+    },
+  ]);
+
+  expect(
+    await database.product.findUnique({ where: { erpCode: "P00010" } }),
+  ).toEqual({
+    erpCode: "P00010",
+    description: "Synthetic LED panel 24 W",
+    category: "Iluminacao",
+    unit: "CX",
+    listPriceCents: 7_450,
+    active: true,
+    erpUpdatedAt: new Date("2026-11-25T02:45:00.000Z"),
+  });
+});

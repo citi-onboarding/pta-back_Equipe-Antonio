@@ -271,3 +271,18 @@ Green:
 - `saveProducts` upserts by `erp_code` in one transaction, and `findProducts` returns code, price and active flag ordered by code.
 
 `pnpm test:integration` reported `3 passed (3)`. `pnpm typecheck`, `pnpm lint`, Prettier, `pnpm test` (`63 passed (63)`) and `pnpm test:architecture` (`3 passed (3)`) passed.
+
+## Persistence: characterization of every product field
+
+Scenario: a synthetic product updated at `23:45-03:00` is saved. Read directly through Prisma, it must keep description, category, unit, price in integer cents and the active flag. `erp_updated_at` must be the same instant, `02:45Z` on the next day.
+
+Command: `pnpm test:integration`
+
+Not a Red: the first run reported `4 passed (4)`, because `75f4fb2` already maps every product field. `pnpm typecheck` and ESLint passed.
+
+Mutation checks were run on `src/modules/erp-sync/erp-sync.repository.ts`, which `git checkout` restored after each one:
+
+- Swapping description and category failed only the new test (`1 failed | 3 passed (4)`).
+- Reading the product time as UTC failed only the new test (`1 failed | 3 passed (4)`).
+
+After restoration, the suite reported `4 passed (4)`.
