@@ -94,3 +94,11 @@ model ErpSyncStatus {
 
   @@map("erp_sync_status")
 }
+
+model ErpSyncLease {
+  id        Int      @id @default(1)
+  owner     String
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@map("erp_sync_lease")
+}

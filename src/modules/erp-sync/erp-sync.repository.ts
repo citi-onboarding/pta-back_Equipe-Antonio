@@ -17,6 +17,19 @@ export interface PageCheckpoint {
   activeStartedAt?: Date | null;
 }
 
+export interface Lease {
+  owner: string;
+  at: Date;
+}
+
+export class LeaseLostError extends Error {
+  override readonly name = "LeaseLostError";
+
+  constructor() {
+    super("The ERP synchronization lease is no longer held.");
+  }
+}
+
 export interface RoundOutcome {
   outcome: SyncOutcome;
   at: Date;
@@ -84,28 +97,55 @@ function customerData(customer: ErpCustomer) {
 }
 
 export function createErpSyncRepository(database: Database) {
+  async function assertLease(
+    client: Prisma.TransactionClient,
+    lease: Lease,
+  ): Promise<void> {
+    const held = await client.$executeRaw`
+      UPDATE erp_sync_lease SET owner = owner
+      WHERE id = 1 AND owner = ${lease.owner} AND expires_at > ${lease.at}
+    `;
+    if (held === 0) throw new LeaseLostError();
+  }
+
   async function savePage(
     resource: SyncResource,
-    writes: Prisma.PrismaPromise<unknown>[],
+    write: (client: Prisma.TransactionClient) => Promise<void>,
     checkpoint?: PageCheckpoint,
+    lease?: Lease,
   ): Promise<void> {
-    if (checkpoint) {
-      writes.push(
-        database.syncState.upsert({
+    await database.$transaction(async (client) => {
+      if (lease) await assertLease(client, lease);
+      await write(client);
+      if (checkpoint) {
+        await client.syncState.upsert({
           where: { resource },
           create: { resource, ...checkpoint },
           update: checkpoint,
-        }),
-      );
-    }
-    await database.$transaction(writes);
+        });
+      }
+    });
   }
 
   return {
+    async acquireLease(owner: string, at: Date, until: Date): Promise<boolean> {
+      const taken = await database.$queryRaw<{ owner: string }[]>`
+        INSERT INTO erp_sync_lease (id, owner, expires_at)
+        VALUES (1, ${owner}, ${until})
+        ON CONFLICT (id) DO UPDATE
+          SET owner = EXCLUDED.owner, expires_at = EXCLUDED.expires_at
+          WHERE erp_sync_lease.expires_at <= ${at}
+        RETURNING owner
+      `;
+      return taken.length === 1;
+    },
+    async releaseLease(owner: string): Promise<void> {
+      await database.erpSyncLease.deleteMany({ where: { owner } });
+    },
     async findStatus() {
       return database.erpSyncStatus.findUnique({ where: { id: 1 } });
     },
-    async recordOutcome(round: RoundOutcome): Promise<void> {
+    async recordOutcome(round: RoundOutcome, lease?: Lease): Promise<void> {
       const data = {
         lastAttemptAt: round.at,
         lastOutcome: round.outcome,
@@ -113,10 +153,13 @@ export function createErpSyncRepository(database: Database) {
         cooldownUntil: round.cooldownUntil ?? null,
         ...(round.outcome === "completed" ? { lastSucceededAt: round.at } : {}),
       };
-      await database.erpSyncStatus.upsert({
-        where: { id: 1 },
-        create: { id: 1, ...data },
-        update: data,
+      await database.$transaction(async (client) => {
+        if (lease) await assertLease(client, lease);
+        await client.erpSyncStatus.upsert({
+          where: { id: 1 },
+          create: { id: 1, ...data },
+          update: data,
+        });
       });
     },
     async findSyncState(resource: SyncResource) {
@@ -133,16 +176,23 @@ export function createErpSyncRepository(database: Database) {
     async saveCustomers(
       customers: readonly ErpCustomer[],
       checkpoint?: PageCheckpoint,
+      lease?: Lease,
     ): Promise<void> {
-      const writes = customers.map((customer) => {
-        const data = customerData(customer);
-        return database.customer.upsert({
-          where: { erpCode: customer.codigo },
-          create: { erpCode: customer.codigo, ...data },
-          update: data,
-        });
-      });
-      await savePage("customers", writes, checkpoint);
+      await savePage(
+        "customers",
+        async (client) => {
+          for (const customer of customers) {
+            const data = customerData(customer);
+            await client.customer.upsert({
+              where: { erpCode: customer.codigo },
+              create: { erpCode: customer.codigo, ...data },
+              update: data,
+            });
+          }
+        },
+        checkpoint,
+        lease,
+      );
     },
     async findCustomers(): Promise<StoredCustomer[]> {
       return database.customer.findMany({
@@ -153,16 +203,23 @@ export function createErpSyncRepository(database: Database) {
     async saveProducts(
       products: readonly ErpProduct[],
       checkpoint?: PageCheckpoint,
+      lease?: Lease,
     ): Promise<void> {
-      const writes = products.map((product) => {
-        const data = productData(product);
-        return database.product.upsert({
-          where: { erpCode: product.codigo },
-          create: { erpCode: product.codigo, ...data },
-          update: data,
-        });
-      });
-      await savePage("products", writes, checkpoint);
+      await savePage(
+        "products",
+        async (client) => {
+          for (const product of products) {
+            const data = productData(product);
+            await client.product.upsert({
+              where: { erpCode: product.codigo },
+              create: { erpCode: product.codigo, ...data },
+              update: data,
+            });
+          }
+        },
+        checkpoint,
+        lease,
+      );
     },
     async findProducts(): Promise<StoredProduct[]> {
       return database.product.findMany({
@@ -173,16 +230,23 @@ export function createErpSyncRepository(database: Database) {
     async saveReceivables(
       receivables: readonly ErpReceivable[],
       checkpoint?: PageCheckpoint,
+      lease?: Lease,
     ): Promise<void> {
-      const writes = receivables.map((receivable) => {
-        const data = receivableData(receivable);
-        return database.receivable.upsert({
-          where: { erpNumber: receivable.numero },
-          create: { erpNumber: receivable.numero, ...data },
-          update: data,
-        });
-      });
-      await savePage("receivables", writes, checkpoint);
+      await savePage(
+        "receivables",
+        async (client) => {
+          for (const receivable of receivables) {
+            const data = receivableData(receivable);
+            await client.receivable.upsert({
+              where: { erpNumber: receivable.numero },
+              create: { erpNumber: receivable.numero, ...data },
+              update: data,
+            });
+          }
+        },
+        checkpoint,
+        lease,
+      );
     },
     async findReceivables(): Promise<StoredReceivable[]> {
       return database.receivable.findMany({

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import {
   startMigratedPostgres,
@@ -27,6 +27,7 @@ beforeEach(async () => {
     database.receivable.deleteMany(),
     database.syncState.deleteMany(),
     database.erpSyncStatus.deleteMany(),
+    database.erpSyncLease.deleteMany(),
   ]);
 });
 
@@ -343,3 +344,86 @@ it.each([
     });
   },
 );
+
+function gate() {
+  let open = (): void => undefined;
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return {
+    opened,
+    open: () => {
+      open();
+    },
+  };
+}
+
+it("lets only one of two overlapping rounds contact the ERP", async () => {
+  const hold = gate();
+  let requests = 0;
+  const transport: typeof fetch = async () => {
+    requests += 1;
+    if (requests === 1) await hold.opened;
+    return page([]);
+  };
+
+  const first = (await service(transport, Date.now)).run();
+  await vi.waitFor(() => {
+    expect(requests).toBe(1);
+  });
+
+  expect(await (await service(transport, Date.now)).run()).toEqual({
+    status: "already_running",
+  });
+  expect(requests).toBe(1);
+
+  hold.open();
+  expect(await first).toEqual({ status: "completed" });
+  expect(await database.erpSyncLease.count()).toBe(0);
+});
+
+it("lets a round take over an expired lease and stops the abandoned round from writing", async () => {
+  const start = Date.now();
+  const hold = gate();
+  let abandonedRequests = 0;
+  const abandonedTransport: typeof fetch = async (input) => {
+    const url = new URL(new Request(input).url);
+    if (url.pathname === "/v1/clientes") {
+      abandonedRequests += 1;
+      await hold.opened;
+      return page([{ ...customer, codigo: "C0081" }]);
+    }
+    return page([]);
+  };
+  const takeoverTransport: typeof fetch = (input) => {
+    const url = new URL(new Request(input).url);
+    return Promise.resolve(
+      url.pathname === "/v1/clientes"
+        ? page([{ ...customer, codigo: "C0082" }])
+        : page([]),
+    );
+  };
+
+  const abandoned = (await service(abandonedTransport, () => start)).run();
+  await vi.waitFor(() => {
+    expect(abandonedRequests).toBe(1);
+  });
+
+  const takeoverAt = start + 400_000;
+  expect(
+    await (await service(takeoverTransport, () => takeoverAt)).run(),
+  ).toEqual({ status: "completed" });
+
+  hold.open();
+  expect(await abandoned).toEqual({ status: "failed", kind: "lease_lost" });
+
+  const codes = (await database.customer.findMany()).map((row) => row.erpCode);
+  expect(codes).toEqual(["C0082"]);
+  expect(await createErpSyncRepository(database).findStatus()).toMatchObject({
+    lastSucceededAt: new Date(takeoverAt),
+    lastOutcome: "completed",
+  });
+  expect(
+    await createErpSyncRepository(database).findCheckpoint("customers"),
+  ).toMatchObject({ nextPage: 1 });
+});

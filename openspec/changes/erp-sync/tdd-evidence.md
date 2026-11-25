@@ -443,3 +443,35 @@ Refactor:
 - ESLint flagged two unnecessary `as typeof fetch` casts in the new test, which `eslint --fix` removed.
 
 `pnpm verify` passed (`68 passed (68)` unit, `3 passed (3)` architecture, OpenSpec `2 passed, 0 failed`). `pnpm format:check`, `prisma format --check` and `pnpm build` passed. `pnpm test:integration` reported `20 passed (20)`. `pnpm test:coverage` reported 96.63% lines and 89.65% branches.
+
+## One round at a time: database lease
+
+Specification first:
+
+- `spec.md` gained "One round at a time" with three scenarios: overlapping trigger, abandoned round expires, and round loses its turn.
+- `design.md` records a single-row `erp_sync_lease` table taken by a conditional upsert, a lifetime of the round budget plus a margin, and an ownership check that locks the lease row inside every page and outcome transaction.
+- The alternatives rejected are a lease column in `erp_sync_status`, because the first round would invent an outcome, and advisory locks, because pooled serverless connections do not follow the round.
+
+`openspec validate erp-sync --strict` reported `Change 'erp-sync' is valid`.
+
+Red: `pnpm test:integration src/modules/erp-sync/erp-sync.service.integration.test.ts` reported `2 failed | 10 passed (12)`.
+
+- In the overlap scenario, a second round started while the first waited on its first request, and it returned `expected { status: 'completed' } to deeply equal { status: 'already_running' }`.
+- In the takeover scenario, a round waiting on its customer page was overtaken by a round triggered 400 seconds later. When released, it still saved and returned `completed` instead of `{ status: "failed", kind: "lease_lost" }`.
+
+Green:
+
+- **Database.** The additive migration `20261125000600_add_erp_sync_lease` creates `erp_sync_lease` with `CHECK ("id" = 1)`. It was generated from the schema at HEAD, and `pnpm db:generate` followed.
+- **Repository.**
+  - `acquireLease` runs `INSERT … ON CONFLICT (id) DO UPDATE … WHERE expires_at <= now RETURNING owner`, and `releaseLease` deletes only the caller's lease.
+  - The page writes moved to interactive transactions. When a lease is given, each one first runs `UPDATE erp_sync_lease SET owner = owner WHERE owner = $owner AND expires_at > $now`, which locks the row, and throws `LeaseLostError` on zero rows.
+  - `recordOutcome` uses the same check.
+- **Service.** Each round uses a random owner and a lease lifetime that defaults to the budget plus 30 seconds. A live lease returns `already_running` before any ERP request. A lost lease returns `lease_lost` without writing the status. The lease is released in `finally`.
+
+`pnpm test:integration` reported `22 passed (22)`, and the ten repository tests passed unchanged through the new write path.
+
+Refactor: `run` passes a `Round` context (start, deadline, lease factory) to `copyAll`, `recordFailure` and `runWithLease`. This replaced a helper declared after `return` and two duplicate lease factories. A lease lost while recording a failure also returns `lease_lost`. ESLint flagged a void-returning arrow in the test gate helper, which `eslint --fix` braced.
+
+Mutation check: with the uncommitted repository copied to a scratch backup, the ownership check was disabled (`void held`). The takeover test failed (`1 failed | 21 passed (22)`), with the abandoned round returning `completed`. The file was restored from the backup and confirmed identical with `cmp`.
+
+`pnpm verify` passed (`68 passed (68)` unit, `3 passed (3)` architecture, OpenSpec `2 passed, 0 failed`). `pnpm format:check`, `prisma format --check` and `pnpm build` passed. `pnpm test:integration` reported `22 passed (22)`, and coverage stayed at 96.63% lines.

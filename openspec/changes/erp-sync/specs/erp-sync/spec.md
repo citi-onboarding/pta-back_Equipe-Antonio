@@ -85,6 +85,25 @@ Every round SHALL report whether it completed, was interrupted, failed or was sk
 - **WHEN** an ERP request does not answer before the round deadline
 - **THEN** the request is cancelled and reported as a timeout without the team key
 
+### Requirement: One round at a time
+
+The service SHALL let only one round write synchronized data at a time, including across separate invocations, and SHALL let a new round start after an abandoned one expires.
+
+#### Scenario: Overlapping trigger
+
+- **WHEN** a round is triggered while another round is still running
+- **THEN** the new trigger makes no ERP request, changes no data and reports that a round is already running
+
+#### Scenario: Abandoned round expires
+
+- **WHEN** a round is triggered after a previous round stopped without finishing and its time allowance has passed
+- **THEN** the new round runs and can complete
+
+#### Scenario: Round loses its turn
+
+- **WHEN** a round tries to save a page after another round has taken over
+- **THEN** that page and its progress are not saved, the round reports failed with the lease-lost kind, and the newer round keeps its progress
+
 ### Requirement: Protected operations and freshness
 
 The service SHALL accept an hourly scheduler trigger, provide an equivalent local command and report the last successful round to signed-in users.

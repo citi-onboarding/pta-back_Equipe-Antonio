@@ -55,7 +55,8 @@ export const ModelName = {
   Product: 'Product',
   Receivable: 'Receivable',
   SyncState: 'SyncState',
-  ErpSyncStatus: 'ErpSyncStatus'
+  ErpSyncStatus: 'ErpSyncStatus',
+  ErpSyncLease: 'ErpSyncLease'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -141,6 +142,15 @@ export const ErpSyncStatusScalarFieldEnum = {
 } as const
 
 export type ErpSyncStatusScalarFieldEnum = (typeof ErpSyncStatusScalarFieldEnum)[keyof typeof ErpSyncStatusScalarFieldEnum]
+
+
+export const ErpSyncLeaseScalarFieldEnum = {
+  id: 'id',
+  owner: 'owner',
+  expiresAt: 'expiresAt'
+} as const
+
+export type ErpSyncLeaseScalarFieldEnum = (typeof ErpSyncLeaseScalarFieldEnum)[keyof typeof ErpSyncLeaseScalarFieldEnum]
 
 
 export const SortOrder = {

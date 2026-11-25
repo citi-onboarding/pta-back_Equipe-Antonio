@@ -1,25 +1,32 @@
+import { randomUUID } from "node:crypto";
+
 import type { createErpClient } from "../../shared/erp/erp-client.js";
 import {
   ErpRequestError,
   type ErpFailureKind,
 } from "../../shared/erp/erp-request-error.js";
 import type { SyncResource } from "../../shared/database/generated/enums.js";
-import type {
-  createErpSyncRepository,
-  PageCheckpoint,
+import {
+  LeaseLostError,
+  type createErpSyncRepository,
+  type Lease,
+  type PageCheckpoint,
 } from "./erp-sync.repository.js";
 
 export type RoundResult =
   | { status: "completed" }
   | { status: "interrupted" }
-  | { status: "failed"; kind: ErpFailureKind | "unexpected" }
-  | { status: "cooling_down"; until: Date };
+  | { status: "failed"; kind: ErpFailureKind | "unexpected" | "lease_lost" }
+  | { status: "cooling_down"; until: Date }
+  | { status: "already_running" };
 
 export interface ErpSyncServiceOptions {
   client: ReturnType<typeof createErpClient>;
   repository: ReturnType<typeof createErpSyncRepository>;
   now: () => number;
   maxDurationMs: number;
+  /** Lease lifetime; defaults to the round budget plus 30 seconds. */
+  leaseMs?: number;
   overlapMs: number;
   pageSize: number;
 }
@@ -79,34 +86,85 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
     return false;
   }
 
-  async function copyAll(
-    startedAt: number,
-    deadlineMs: number,
-  ): Promise<boolean> {
+  interface Round {
+    startedAt: number;
+    deadlineMs: number;
+    lease: () => Lease;
+  }
+
+  async function copyAll(round: Round): Promise<boolean> {
+    const { startedAt, deadlineMs, lease } = round;
     if (now() >= deadlineMs) return false;
     return (
       (await copyResource(
         "customers",
         client.listCustomers,
-        (items, checkpoint) => repository.saveCustomers(items, checkpoint),
+        (items, checkpoint) =>
+          repository.saveCustomers(items, checkpoint, lease()),
         startedAt,
         deadlineMs,
       )) &&
       (await copyResource(
         "products",
         client.listProducts,
-        (items, checkpoint) => repository.saveProducts(items, checkpoint),
+        (items, checkpoint) =>
+          repository.saveProducts(items, checkpoint, lease()),
         startedAt,
         deadlineMs,
       )) &&
       (await copyResource(
         "receivables",
         client.listReceivables,
-        (items, checkpoint) => repository.saveReceivables(items, checkpoint),
+        (items, checkpoint) =>
+          repository.saveReceivables(items, checkpoint, lease()),
         startedAt,
         deadlineMs,
       ))
     );
+  }
+
+  async function recordFailure(
+    round: Round,
+    error: unknown,
+  ): Promise<RoundResult> {
+    const kind = error instanceof ErpRequestError ? error.kind : "unexpected";
+    const retryAfterMs =
+      error instanceof ErpRequestError && error.kind === "rate_limited"
+        ? error.retryAfterMs
+        : undefined;
+    await repository.recordOutcome(
+      {
+        outcome: "failed",
+        at: new Date(now()),
+        failureKind: kind,
+        ...(retryAfterMs === undefined
+          ? {}
+          : { cooldownUntil: new Date(now() + retryAfterMs) }),
+      },
+      round.lease(),
+    );
+    return { status: "failed", kind };
+  }
+
+  const leaseLost: RoundResult = { status: "failed", kind: "lease_lost" };
+
+  async function runWithLease(round: Round): Promise<RoundResult> {
+    try {
+      const outcome = (await copyAll(round)) ? "completed" : "interrupted";
+      await repository.recordOutcome(
+        { outcome, at: new Date(now()) },
+        round.lease(),
+      );
+      return { status: outcome };
+    } catch (error) {
+      if (error instanceof LeaseLostError) return leaseLost;
+      try {
+        return await recordFailure(round, error);
+      } catch (recordError) {
+        if (recordError instanceof LeaseLostError) return leaseLost;
+        throw recordError;
+      }
+    }
   }
 
   return {
@@ -116,30 +174,23 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
       if (status?.cooldownUntil && status.cooldownUntil.getTime() > startedAt) {
         return { status: "cooling_down", until: status.cooldownUntil };
       }
-      const deadlineMs = startedAt + options.maxDurationMs;
-      let completed: boolean;
+      const owner = randomUUID();
+      const leaseMs = options.leaseMs ?? options.maxDurationMs + 30_000;
+      const acquired = await repository.acquireLease(
+        owner,
+        new Date(startedAt),
+        new Date(startedAt + leaseMs),
+      );
+      if (!acquired) return { status: "already_running" };
       try {
-        completed = await copyAll(startedAt, deadlineMs);
-      } catch (error) {
-        const kind =
-          error instanceof ErpRequestError ? error.kind : "unexpected";
-        const retryAfterMs =
-          error instanceof ErpRequestError && error.kind === "rate_limited"
-            ? error.retryAfterMs
-            : undefined;
-        await repository.recordOutcome({
-          outcome: "failed",
-          at: new Date(now()),
-          failureKind: kind,
-          ...(retryAfterMs === undefined
-            ? {}
-            : { cooldownUntil: new Date(now() + retryAfterMs) }),
+        return await runWithLease({
+          startedAt,
+          deadlineMs: startedAt + options.maxDurationMs,
+          lease: () => ({ owner, at: new Date(now()) }),
         });
-        return { status: "failed", kind };
+      } finally {
+        await repository.releaseLease(owner);
       }
-      const outcome = completed ? "completed" : "interrupted";
-      await repository.recordOutcome({ outcome, at: new Date(now()) });
-      return { status: outcome };
     },
   };
 }

@@ -401,7 +401,8 @@ export const ModelName = {
   Product: 'Product',
   Receivable: 'Receivable',
   SyncState: 'SyncState',
-  ErpSyncStatus: 'ErpSyncStatus'
+  ErpSyncStatus: 'ErpSyncStatus',
+  ErpSyncLease: 'ErpSyncLease'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -417,7 +418,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "customer" | "product" | "receivable" | "syncState" | "erpSyncStatus"
+    modelProps: "customer" | "product" | "receivable" | "syncState" | "erpSyncStatus" | "erpSyncLease"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -791,6 +792,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    ErpSyncLease: {
+      payload: Prisma.$ErpSyncLeasePayload<ExtArgs>
+      fields: Prisma.ErpSyncLeaseFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.ErpSyncLeaseFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpSyncLeasePayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.ErpSyncLeaseFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpSyncLeasePayload>
+        }
+        findFirst: {
+          args: Prisma.ErpSyncLeaseFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpSyncLeasePayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.ErpSyncLeaseFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpSyncLeasePayload>
+        }
+        findMany: {
+          args: Prisma.ErpSyncLeaseFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpSyncLeasePayload>[]
+        }
+        create: {
+          args: Prisma.ErpSyncLeaseCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpSyncLeasePayload>
+        }
+        createMany: {
+          args: Prisma.ErpSyncLeaseCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.ErpSyncLeaseCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpSyncLeasePayload>[]
+        }
+        delete: {
+          args: Prisma.ErpSyncLeaseDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpSyncLeasePayload>
+        }
+        update: {
+          args: Prisma.ErpSyncLeaseUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpSyncLeasePayload>
+        }
+        deleteMany: {
+          args: Prisma.ErpSyncLeaseDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.ErpSyncLeaseUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.ErpSyncLeaseUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpSyncLeasePayload>[]
+        }
+        upsert: {
+          args: Prisma.ErpSyncLeaseUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpSyncLeasePayload>
+        }
+        aggregate: {
+          args: Prisma.ErpSyncLeaseAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateErpSyncLease>
+        }
+        groupBy: {
+          args: Prisma.ErpSyncLeaseGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ErpSyncLeaseGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.ErpSyncLeaseCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ErpSyncLeaseCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -897,6 +972,15 @@ export const ErpSyncStatusScalarFieldEnum = {
 } as const
 
 export type ErpSyncStatusScalarFieldEnum = (typeof ErpSyncStatusScalarFieldEnum)[keyof typeof ErpSyncStatusScalarFieldEnum]
+
+
+export const ErpSyncLeaseScalarFieldEnum = {
+  id: 'id',
+  owner: 'owner',
+  expiresAt: 'expiresAt'
+} as const
+
+export type ErpSyncLeaseScalarFieldEnum = (typeof ErpSyncLeaseScalarFieldEnum)[keyof typeof ErpSyncLeaseScalarFieldEnum]
 
 
 export const SortOrder = {
@@ -1203,6 +1287,7 @@ export type GlobalOmitConfig = {
   receivable?: Prisma.ReceivableOmit
   syncState?: Prisma.SyncStateOmit
   erpSyncStatus?: Prisma.ErpSyncStatusOmit
+  erpSyncLease?: Prisma.ErpSyncLeaseOmit
 }
 
 /* Types for Logging */

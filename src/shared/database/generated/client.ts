@@ -66,3 +66,8 @@ export type SyncState = Prisma.SyncStateModel
  * 
  */
 export type ErpSyncStatus = Prisma.ErpSyncStatusModel
+/**
+ * Model ErpSyncLease
+ * 
+ */
+export type ErpSyncLease = Prisma.ErpSyncLeaseModel
