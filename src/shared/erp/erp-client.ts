@@ -88,6 +88,8 @@ interface ListQuery {
   page: number;
   pageSize: number;
   updatedSince?: string;
+  /** Absolute round deadline in milliseconds since the Unix epoch. */
+  deadlineMs?: number;
 }
 
 export function createErpClient(options: {
@@ -123,7 +125,11 @@ export function createErpClient(options: {
       });
     let response = await requestPage();
     const delayMs = retryDelayMs(response);
-    if (delayMs !== undefined) {
+    if (
+      delayMs !== undefined &&
+      (query.deadlineMs === undefined ||
+        delayMs < query.deadlineMs - Date.now())
+    ) {
       await response.body?.cancel();
       await wait(delayMs);
       response = await requestPage();

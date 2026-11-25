@@ -235,6 +235,35 @@ it("reports a quota delay longer than the round instead of waiting", async () =>
   expect((error as Error).message).not.toContain("test-team-key");
 });
 
+it("reports a quota delay beyond the remaining round time without retrying", async () => {
+  vi.useFakeTimers();
+  try {
+    const start = Date.parse("2026-11-25T12:00:00Z");
+    const deadlineMs = start + 300_000;
+    vi.setSystemTime(start);
+    const events: string[] = [];
+    const transport: typeof fetch = () => {
+      events.push("request");
+      vi.setSystemTime(deadlineMs - 10_000);
+      return Promise.resolve(
+        new Response(null, { status: 429, headers: { "Retry-After": "30" } }),
+      );
+    };
+    const client = createTestClient(transport, recordingWait(events));
+    const query = { ...firstPageQuery, deadlineMs };
+    const error = await captureRejection(client.listCustomers(query));
+
+    expect(events).toEqual(["request"]);
+    expect(error).toMatchObject({
+      kind: "rate_limited",
+      status: 429,
+      retryAfterMs: 30_000,
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("retries a quota delay just below five minutes", async () => {
   const events: string[] = [];
   const waits: number[] = [];

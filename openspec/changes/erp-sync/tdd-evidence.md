@@ -360,3 +360,11 @@ Red: `pnpm test:integration src/modules/erp-sync/erp-sync.repository.integration
 Green: the same command reported `1 passed | 9 skipped (10)`. The second connection read the receivable checkpoint at page 2 with the original filter, and the customer and product checkpoints at pages 5 and 3. All three resources now use the same page transaction. The full `pnpm test:integration` run reported `10 passed (10)`, and `pnpm typecheck` exited with code 0.
 
 Refactor review: each resource maps its own ERP records and passes the writes and optional checkpoint to the existing `savePage` transaction. This already covers receivables without another structural change. Running `pnpm test:integration src/modules/erp-sync/erp-sync.repository.integration.test.ts -t "resumes the next|rolls back the customer page"` reported `4 passed | 6 skipped (10)`. The full integration suite reported `10 passed (10)`. Verification, coverage and build passed.
+
+## Recovery: a quota delay exceeds the remaining round time
+
+Red: `pnpm test src/shared/erp/erp-client.test.ts -t "beyond the remaining round time"` reported `1 failed | 23 skipped (24)`. With 10 seconds remaining when the ERP advertises a 30-second delay, the client recorded `["request", "wait", "request"]` instead of `["request"]`. The test uses a controlled clock and a simulated transport and wait.
+
+Green: the same command reported `1 passed | 23 skipped (24)`. The client made one request, skipped the wait and returned the rate-limit error with the advertised 30,000 ms delay. The complete ERP client test file reported `24 passed (24)`, and `pnpm typecheck` exited with code 0.
+
+Refactor review: retained the response-based retry policy in `retryDelayMs` and the remaining-time check immediately before scheduling a wait. The caller's deadline is local to the round. It never enters the ERP request URL. `pnpm test src/shared/erp/erp-client.test.ts` reported `24 passed (24)`. Verification, coverage and build passed.
