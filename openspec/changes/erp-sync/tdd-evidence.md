@@ -78,3 +78,13 @@ Mutation checks were run on `src/shared/erp/erp-client.ts`, and the committed fi
 - Lowering `maxClientRetryDelayMs` to 299 seconds made only the 299-second test fail. The result was `1 failed | 7 passed (8)`, rejecting with `ERP customer listing failed with HTTP 429.`
 
 After restoration, `pnpm test src/shared/erp/erp-client.test.ts` reported `8 passed (8)`. `pnpm typecheck`, the scoped ESLint check and Prettier passed.
+
+## Customer listing: typed error for an unavailable ERP
+
+Scenarios: the ERP keeps answering 503 without `Retry-After` (expected events: request, wait, request), or answers 503 with `Retry-After: 600` (expected event: request). Both must reject with `ErpRequestError` of kind `unavailable`, status 503 and the advertised delay, which is undefined in the first case and 600,000 ms in the second. The message must not contain the team key.
+
+Command: `pnpm test src/shared/erp/erp-client.test.ts -t "unavailable ERP"`
+
+Red: in both cases the event assertion passed. Vitest then reported `expected Error: ERP customer listing failed with H… to match object { name: 'ErpRequestError', …(3) }` (`2 failed | 8 skipped (10)`). The full file reported `2 failed | 8 passed (10)`.
+
+Green: `ErpFailureKind` now accepts `rate_limited` and `unavailable`. A status-to-kind map raises `ErpRequestError` for both 429 and 503. Other statuses still raise a plain `Error` until their own scenarios. The focused command reported `2 passed | 8 skipped (10)`. `pnpm test src/shared/erp/erp-client.test.ts` reported `10 passed (10)`, including the earlier persistent-503 test that checks the message. `pnpm typecheck`, the scoped ESLint check and Prettier passed.

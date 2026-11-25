@@ -22,16 +22,23 @@ const customerPageSchema = z.object({
   totalPaginas: z.int(),
 });
 
+export type ErpFailureKind = "rate_limited" | "unavailable";
+
+const failureKindByStatus: Partial<Record<number, ErpFailureKind>> = {
+  429: "rate_limited",
+  503: "unavailable",
+};
+
 export class ErpRequestError extends Error {
   override readonly name = "ErpRequestError";
-  readonly kind: "rate_limited";
+  readonly kind: ErpFailureKind;
   readonly status: number;
   readonly retryAfterMs: number | undefined;
 
   constructor(
     message: string,
     details: {
-      kind: "rate_limited";
+      kind: ErpFailureKind;
       status: number;
       retryAfterMs: number | undefined;
     },
@@ -106,9 +113,10 @@ export function createErpClient(options: {
       }
       if (!response.ok) {
         const message = `ERP customer listing failed with HTTP ${String(response.status)}.`;
-        if (response.status === 429) {
+        const kind = failureKindByStatus[response.status];
+        if (kind !== undefined) {
           throw new ErpRequestError(message, {
-            kind: "rate_limited",
+            kind,
             status: response.status,
             retryAfterMs: advertisedDelayMs(response),
           });

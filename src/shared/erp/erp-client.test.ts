@@ -257,3 +257,49 @@ it("reports a quota delay of exactly five minutes without waiting", async () => 
   });
   expect(events).toEqual(["request"]);
 });
+
+it.each([
+  {
+    scenario: "a sustained outage without Retry-After",
+    headers: {},
+    expectedEvents: ["request", "wait", "request"],
+    retryAfterMs: undefined,
+  },
+  {
+    scenario: "an outage longer than the round",
+    headers: { "Retry-After": "600" },
+    expectedEvents: ["request"],
+    retryAfterMs: 600_000,
+  },
+])(
+  "reports $scenario as an unavailable ERP",
+  async ({ headers, expectedEvents, retryAfterMs }) => {
+    const events: string[] = [];
+    const transport: typeof fetch = () => {
+      events.push("request");
+      return Promise.resolve(new Response(null, { status: 503, headers }));
+    };
+    const wait = () => {
+      events.push("wait");
+      return Promise.resolve();
+    };
+    const client = createTestClient(transport, wait);
+
+    const error: unknown = await client
+      .listCustomers({ page: 1, pageSize: 20 })
+      .then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+
+    expect(events).toEqual(expectedEvents);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).toMatchObject({
+      name: "ErpRequestError",
+      kind: "unavailable",
+      status: 503,
+      retryAfterMs,
+    });
+    expect((error as Error).message).not.toContain("test-team-key");
+  },
+);
