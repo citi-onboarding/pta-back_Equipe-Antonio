@@ -10,3 +10,12 @@ Command: `pnpm test src/shared/erp/erp-client.test.ts -t "reads an incremental c
 2. The task owner explicitly approved a temporary exception to the Red-phase rule. We added the factory and method signatures to the new ERP module so Vitest could call it. The placeholder resolves to `undefined` and performs no I/O.
 3. With the same test and command, Vitest reported `Tests  1 failed (1)` at `expect(requests).toHaveLength(1)`: `expected [] to have a length of 1 but got +0`. This is the Red evidence. The later assertions about request contents and response data still await Green.
 4. After implementing the customer listing, the same command and unchanged test reported `Tests  1 passed (1)`. The injected transport saw one GET to the configured origin, the expected query parameters and the team key header. The decoded page preserved the customer and its credit limit in integer cents. The Zod schema follows the required properties and types of Cliente in the ERP Swagger. This scenario covers a successful response.
+5. Refactor review at `a918e83`: the customer listing is currently the only operation. Keeping request construction and response validation together makes the complete exchange readable in one place. The same command reported `Tests  1 passed (1)` after review.
+
+## Customer listing: recovery after HTTP 503
+
+Command: `pnpm test src/shared/erp/erp-client.test.ts -t "retries the same customer page"`
+
+Red: the simulated ERP replies with 503 and `Retry-After: 2` on the first call and has a valid page ready for the second. At 1,999 ms the fake transport had received one request. At 2,000 ms the assertion failed: `expected [ …(1) ] to have a length of 2 but got 1`. Vitest reported `1 failed | 1 skipped (2)`. The filter excluded the existing success scenario. The retry request and recovered response assertions follow this failure.
+
+Green: the same command reported `1 passed | 1 skipped (2)`. With the fake clock at 2,000 ms, the transport received a second GET with the original URL and team key, and the caller received the validated page. A successful first response still required only one call (`pnpm test src/shared/erp/erp-client.test.ts`: `2 passed (2)`). TypeScript and the scoped ESLint check passed. This slice handles one retry for a 503 with a delay in whole seconds below five minutes. The remaining round budget and quota cooldown are tracked in the recovery slice.

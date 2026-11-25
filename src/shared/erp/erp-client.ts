@@ -40,10 +40,25 @@ export function createErpClient(options: {
         url.searchParams.set("atualizadoDesde", query.updatedSince);
       }
 
-      const response = await options.fetch(url, {
-        headers: { "X-Api-Key": options.apiKey },
-        redirect: "error",
-      });
+      const requestPage = () =>
+        options.fetch(url, {
+          headers: { "X-Api-Key": options.apiKey },
+          redirect: "error",
+        });
+      let response = await requestPage();
+      if (response.status === 503) {
+        const retryAfter = response.headers.get("Retry-After");
+        if (retryAfter !== null && /^\d+$/.test(retryAfter)) {
+          const seconds = Number(retryAfter);
+          if (seconds < 5 * 60) {
+            await response.body?.cancel();
+            await new Promise<void>((resolve) =>
+              setTimeout(resolve, seconds * 1000),
+            );
+            response = await requestPage();
+          }
+        }
+      }
       if (!response.ok) {
         throw new Error(
           `ERP customer listing failed with HTTP ${String(response.status)}.`,

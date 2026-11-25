@@ -1,4 +1,4 @@
-import { assert, expect, it } from "vitest";
+import { assert, expect, it, vi } from "vitest";
 
 import { createErpClient } from "./erp-client.js";
 
@@ -56,4 +56,53 @@ it("reads an incremental customer page using the team key", async () => {
   });
   expect(request.headers.get("X-Api-Key")).toBe("test-team-key");
   expect(result).toEqual(page);
+});
+
+it("retries the same customer page after the 503 Retry-After delay", async () => {
+  vi.useFakeTimers();
+  try {
+    const requests: Request[] = [];
+    const page = {
+      dados: [],
+      pagina: 1,
+      tamanho: 20,
+      total: 0,
+      totalPaginas: 0,
+    };
+    const transport: typeof fetch = (input, init) => {
+      requests.push(new Request(input, init));
+      return Promise.resolve(
+        requests.length === 1
+          ? new Response(null, { status: 503, headers: { "Retry-After": "2" } })
+          : Response.json(page),
+      );
+    };
+    const client = createErpClient({
+      baseUrl: "https://erp.example.test",
+      apiKey: "test-team-key",
+      fetch: transport,
+    });
+    const outcome = Promise.allSettled([
+      client.listCustomers({
+        page: 1,
+        pageSize: 20,
+        updatedSince: "2026-11-05T09:00:00-03:00",
+      }),
+    ]);
+
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(requests).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(requests).toHaveLength(2);
+
+    const [first, retry] = requests;
+    assert.isDefined(first);
+    assert.isDefined(retry);
+    expect(retry.method).toBe(first.method);
+    expect(retry.url).toBe(first.url);
+    expect(retry.headers.get("X-Api-Key")).toBe("test-team-key");
+    expect(await outcome).toEqual([{ status: "fulfilled", value: page }]);
+  } finally {
+    vi.useRealTimers();
+  }
 });
