@@ -1,6 +1,6 @@
 """Profile the legacy receivables file and reconcile it with the ERP (S1-11)."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 import re
@@ -339,4 +339,57 @@ def compare_october(records, items, reference):
                 result["differences"].append(
                     (field, number, line, file_value, theirs[field], reason)
                 )
+    return result
+
+
+def open_before_october(records, reference, erp_numbers):
+    """Summarize titles emitted before October 2026 that have no payment date."""
+    result = {
+        "rows": 0,
+        "titles": 0,
+        "total_cents": 0,
+        "by_status": Counter(),
+        "status_claims": 0,
+        "overdue_at_reference": (0, 0),
+        "not_due_at_reference": (0, 0),
+        "ambiguous": [],
+        "unreadable": [],
+        "reversals": [],
+        "in_erp": [],
+    }
+    titles = file_titles(records)
+    for record in records:
+        values = normalized(record)
+        number, line = record["number"].strip(), record["line"]
+        if not isinstance(values["emission"], date):
+            if not isinstance(values["payment"], date) and values["status"] != "ESTORNADO":
+                result["unreadable"].append(line)
+        elif values["status"] == "ESTORNADO" and values["emission"] < CUTOFF:
+            originals = titles[number]["lines"] if number in titles else ()
+            result["reversals"].append((number, line, values["value"], originals))
+    for number, title in titles.items():
+        values = title["values"]
+        if values["emission"] >= CUTOFF:
+            continue
+        if values["status"] in ("EM_ABERTO", "VENCIDO"):
+            result["status_claims"] += 1
+        if all(isinstance(copy["payment"], date) for copy in title["copies"]):
+            continue
+        if title["conflicting"]:
+            result["ambiguous"].append((number, title["lines"]))
+            continue
+        if (not isinstance(values["value"], int) or not isinstance(values["due"], date)
+                or values["payment"] is not None):
+            result["unreadable"].extend(title["lines"])
+            continue
+        result["rows"] += len(title["lines"])
+        result["titles"] += 1
+        result["total_cents"] += values["value"]
+        result["by_status"][values["status"]] += 1
+        bucket = "overdue_at_reference" if values["due"] < reference else "not_due_at_reference"
+        count, cents = result[bucket]
+        result[bucket] = (count + 1, cents + values["value"])
+        if number in erp_numbers:
+            result["in_erp"].append(number)
+    result["unreadable"].sort()
     return result

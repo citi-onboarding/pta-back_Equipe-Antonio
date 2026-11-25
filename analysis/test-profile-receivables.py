@@ -370,5 +370,85 @@ class OctoberComparisonTests(unittest.TestCase):
         self.assertEqual(result["value_mismatches"], [])
 
 
+class OldOpenReceivablesTests(unittest.TestCase):
+    REFERENCE = date(2026, 11, 5)
+
+    def summarize(self, records, erp_numbers=()):
+        return load("open_before_october")(records, self.REFERENCE, set(erp_numbers))
+
+    def test_unpaid_titles_emitted_before_october_are_counted_once_and_summed(self):
+        result = self.summarize([
+            row(2, number="1", value="100,00", payment="", status="Em aberto"),
+            row(3, number="1", value="100,00", payment="", status="Em aberto"),
+            row(4, number="2", value="R$ 50,50", emission="15/08/2026", payment="", status="Vencido"),
+            row(5, number="3", value="70,00"),
+            row(6, number="4", value="80,00", emission="01/10/2026", payment="", status="Em aberto"),
+            row(7, number="5", value="90,00", status="Em aberto"),
+        ])
+        self.assertEqual(result["rows"], 3)
+        self.assertEqual(result["titles"], 2)
+        self.assertEqual(result["total_cents"], 15050)
+        self.assertEqual(result["by_status"], {"EM_ABERTO": 1, "VENCIDO": 1})
+
+    def test_status_alone_would_claim_more_unpaid_titles(self):
+        result = self.summarize([
+            row(2, number="1", payment="", status="Em aberto"),
+            row(3, number="2", status="Em aberto"),
+            row(4, number="3", status="Vencido"),
+            row(5, number="4", status="Pago"),
+        ])
+        self.assertEqual(result["titles"], 1)
+        self.assertEqual(result["status_claims"], 3)
+
+    def test_reversals_are_listed_apart_and_left_out_of_the_sum(self):
+        result = self.summarize([
+            row(2, number="893993", value="5.542,18", payment="08/03/2025", status="pago"),
+            row(3, number="893993", value="-5542,18", payment="", status="Estornado"),
+        ])
+        self.assertEqual(result["titles"], 0)
+        self.assertEqual(result["total_cents"], 0)
+        self.assertEqual(result["reversals"], [("893993", 3, -554218, (2,))])
+
+    def test_conflicting_copies_and_unreadable_rows_are_left_out_of_the_sum(self):
+        result = self.summarize([
+            row(2, number="1", value="1.669,84", payment="", status="Em aberto"),
+            row(3, number="1", value="1518,04", payment="", status="Em aberto"),
+            row(4, number="2", value="12,3", payment="", status="Em aberto"),
+            row(5, number="3", due="31/02/2026", payment="", status="Em aberto"),
+            row(6, number="4", value="10,00", payment="", status="Em aberto"),
+            row(7, number="5", emission="2026", payment="", status="Em aberto"),
+        ])
+        self.assertEqual(result["titles"], 1)
+        self.assertEqual(result["total_cents"], 1000)
+        self.assertEqual(result["ambiguous"], [("1", (2, 3))])
+        self.assertEqual(result["unreadable"], [4, 5, 7])
+
+    def test_an_unreadable_payment_date_is_unreadable_not_paid(self):
+        result = self.summarize([
+            row(2, number="1", payment="31/09/2026", status="Em aberto"),
+            row(3, number="2", emission="2026", payment="soon", status="Em aberto"),
+            row(4, number="3", value="10,00", payment="", status="Em aberto"),
+        ])
+        self.assertEqual(result["titles"], 1)
+        self.assertEqual(result["total_cents"], 1000)
+        self.assertEqual(result["unreadable"], [2, 3])
+
+    def test_titles_are_split_by_due_date_against_the_file_reference_date(self):
+        result = self.summarize([
+            row(2, number="1", value="10,00", due="04/11/2026", payment="", status="Em aberto"),
+            row(3, number="2", value="20,00", due="05/11/2026", payment="", status="Em aberto"),
+            row(4, number="3", value="30,00", due="20/12/2026", payment="", status="Em aberto"),
+        ])
+        self.assertEqual(result["overdue_at_reference"], (1, 1000))
+        self.assertEqual(result["not_due_at_reference"], (2, 5000))
+
+    def test_titles_that_also_exist_in_the_erp_are_flagged(self):
+        result = self.summarize(
+            [row(2, number="1", payment="", status="Em aberto")],
+            erp_numbers={"1"},
+        )
+        self.assertEqual(result["in_erp"], ["1"])
+
+
 if __name__ == "__main__":
     unittest.main()
