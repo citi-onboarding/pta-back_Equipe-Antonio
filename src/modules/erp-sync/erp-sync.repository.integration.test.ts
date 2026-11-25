@@ -204,3 +204,57 @@ it("stores every product field", async () => {
     erpUpdatedAt: new Date("2026-11-25T02:45:00.000Z"),
   });
 });
+
+it("keeps one receivable per ERP number and records its payment on replay", async () => {
+  const repository = createErpSyncRepository(connectedDatabase());
+  const open = {
+    numero: 900101,
+    cliente: "C0002",
+    pedidoErp: 41001,
+    parcela: "1/2",
+    valorCentavos: 250_000,
+    emissao: "2026-10-05",
+    vencimento: "2026-11-04",
+    pagamento: null,
+    status: "EM_ABERTO",
+    atualizadoEm: "2026-11-01T08:00:00-03:00",
+  } as const;
+  const paid = {
+    numero: 900102,
+    cliente: "C0002",
+    pedidoErp: 41001,
+    parcela: "2/2",
+    valorCentavos: 250_000,
+    emissao: "2026-10-05",
+    vencimento: "2026-12-04",
+    pagamento: "2026-11-20",
+    status: "PAGO",
+    atualizadoEm: "2026-11-20T16:00:00-03:00",
+  } as const;
+  const nowPaid = {
+    ...open,
+    pagamento: "2026-11-24",
+    status: "PAGO",
+    atualizadoEm: "2026-11-24T10:00:00-03:00",
+  } as const;
+
+  await repository.saveReceivables([open, paid]);
+  await repository.saveReceivables([open, paid]);
+  await repository.saveReceivables([nowPaid]);
+  await repository.saveReceivables([nowPaid]);
+
+  expect(await repository.findReceivables()).toEqual([
+    {
+      erpNumber: 900101,
+      amountCents: 250_000,
+      paidOn: new Date("2026-11-24T00:00:00.000Z"),
+      status: "PAGO",
+    },
+    {
+      erpNumber: 900102,
+      amountCents: 250_000,
+      paidOn: new Date("2026-11-20T00:00:00.000Z"),
+      status: "PAGO",
+    },
+  ]);
+});

@@ -16,3 +16,12 @@ export const CustomerStatus = {
 } as const
 
 export type CustomerStatus = (typeof CustomerStatus)[keyof typeof CustomerStatus]
+
+
+export const ReceivableStatus = {
+  PAGO: 'PAGO',
+  EM_ABERTO: 'EM_ABERTO',
+  VENCIDO: 'VENCIDO'
+} as const
+
+export type ReceivableStatus = (typeof ReceivableStatus)[keyof typeof ReceivableStatus]

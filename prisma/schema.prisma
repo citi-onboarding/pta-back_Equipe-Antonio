@@ -40,3 +40,24 @@ model Product {
 
   @@map("products")
 }
+
+enum ReceivableStatus {
+  PAGO
+  EM_ABERTO
+  VENCIDO
+}
+
+model Receivable {
+  erpNumber      Int              @id @map("erp_number")
+  customerCode   String           @map("customer_code")
+  erpOrderNumber Int              @map("erp_order_number")
+  installment    String
+  amountCents    Int              @map("amount_cents")
+  issuedOn       DateTime         @map("issued_on") @db.Date
+  dueOn          DateTime         @map("due_on") @db.Date
+  paidOn         DateTime?        @map("paid_on") @db.Date
+  status         ReceivableStatus
+  erpUpdatedAt   DateTime         @map("erp_updated_at") @db.Timestamptz(3)
+
+  @@map("receivables")
+}

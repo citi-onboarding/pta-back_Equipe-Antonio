@@ -51,3 +51,8 @@ export type Customer = Prisma.CustomerModel
  * 
  */
 export type Product = Prisma.ProductModel
+/**
+ * Model Receivable
+ * 
+ */
+export type Receivable = Prisma.ReceivableModel

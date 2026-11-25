@@ -59,6 +59,8 @@ const receivableSchema = z.object({
 
 const receivablePageSchema = pageOf(receivableSchema);
 
+export type ErpReceivable = z.output<typeof receivableSchema>;
+
 const unadvertisedOutageDelayMs = 1000;
 const maxClientRetryDelayMs = 5 * 60 * 1000;
 

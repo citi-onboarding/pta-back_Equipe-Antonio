@@ -10,4 +10,5 @@
  */
 export type * from './models/Customer.js'
 export type * from './models/Product.js'
+export type * from './models/Receivable.js'
 export type * from './commonInputTypes.js'
