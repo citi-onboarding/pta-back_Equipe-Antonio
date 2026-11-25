@@ -77,6 +77,50 @@ it("resumes the next customer page from a durable per-resource checkpoint", asyn
   }
 });
 
+it("rolls back the customer page when its checkpoint cannot be saved", async () => {
+  if (!postgres) throw new Error("Database was not started.");
+  const db = connectedDatabase();
+  const writer = createErpSyncRepository(db);
+  const existing = { ...customer, codigo: "C0092" };
+  const added = { ...customer, codigo: "C0093" };
+  const checkpoint = { updatedSince: null, nextPage: 2 };
+  const readDatabase = createDatabase(postgres.url);
+  try {
+    await writer.saveCustomers([existing], checkpoint);
+    await db.$executeRaw`
+      ALTER TABLE sync_state ADD CONSTRAINT test_reject_customer_page_three
+      CHECK (resource <> 'customers' OR next_page <> 3)
+    `;
+    await expect(
+      writer.saveCustomers(
+        [{ ...existing, limiteCreditoCentavos: 100 }, added],
+        { ...checkpoint, nextPage: 3 },
+      ),
+    ).rejects.toThrow(/test_reject_customer_page_three/);
+
+    const reader = createErpSyncRepository(readDatabase);
+    expect(await reader.findCheckpoint("customers")).toEqual(checkpoint);
+    const customers = await reader.findCustomers();
+    expect(customers).toContainEqual({
+      erpCode: existing.codigo,
+      creditLimitCents: existing.limiteCreditoCentavos,
+    });
+    expect(customers.map((row) => row.erpCode)).not.toContain(added.codigo);
+  } finally {
+    try {
+      await db.$transaction([
+        db.$executeRaw`ALTER TABLE sync_state DROP CONSTRAINT IF EXISTS test_reject_customer_page_three`,
+        db.customer.deleteMany({
+          where: { erpCode: { in: [existing.codigo, added.codigo] } },
+        }),
+        db.syncState.deleteMany({ where: { resource: "customers" } }),
+      ]);
+    } finally {
+      await readDatabase.$disconnect();
+    }
+  }
+});
+
 it("keeps one customer per ERP code and replaces its credit limit on replay", async () => {
   const repository = createErpSyncRepository(connectedDatabase());
   const updated = {

@@ -338,3 +338,9 @@ Red: a fresh connection read the synthetic customer saved by the writer. The mig
 Green: the same command reported `1 passed | 6 skipped (7)` after the additive migration and the transactional checkpoint write. The second connection read the saved customer, the original incremental filter and next page 2. The product checkpoint was absent. The full `pnpm test:integration` run reported `7 passed (7)`, and `pnpm typecheck` exited with code 0.
 
 Refactor: the test now removes the synthetic customer and its checkpoint in one cleanup transaction and disconnects the reader even if cleanup fails. The same filtered command reported `1 passed | 6 skipped (7)`. The full `pnpm test:integration` run reported `7 passed (7)`.
+
+## Persistence: rollback when a customer checkpoint write fails
+
+`pnpm test:integration src/modules/erp-sync/erp-sync.repository.integration.test.ts -t "rolls back the customer page"` reported `1 passed | 7 skipped (8)` against the existing transaction. A test-only PostgreSQL constraint rejects checkpoint page 3 after the customer writes. An independent connection confirms page 2, the original credit limit and the absence of the new customer.
+
+Mutation check: executing the writes individually yielded `1 failed | 7 skipped (8)`. The reader saw a credit limit of 100 instead of 5,000,000 cents and the extra customer. After restoring the transaction, `pnpm test:integration` reported `8 passed (8)`.
