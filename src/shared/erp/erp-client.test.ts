@@ -616,6 +616,26 @@ it("reports a quota delay of exactly five minutes without waiting", async () => 
 });
 
 it.each([
+  { caseName: "an overflowing decimal", header: "9".repeat(400) },
+  { caseName: "a delay beyond the Date range", header: "9007199254740991" },
+])("does not use $caseName as a Retry-After delay", async ({ header }) => {
+  const events: string[] = [];
+  const transport: typeof fetch = () => {
+    events.push("request");
+    return Promise.resolve(
+      new Response(null, { status: 429, headers: { "Retry-After": header } }),
+    );
+  };
+  const client = createTestClient(transport, recordingWait(events));
+
+  await expect(client.listCustomers(firstPageQuery)).rejects.toMatchObject({
+    kind: "rate_limited",
+    retryAfterMs: undefined,
+  });
+  expect(events).toEqual(["request"]);
+});
+
+it.each([
   {
     scenario: "a sustained outage without Retry-After",
     headers: {},

@@ -400,3 +400,36 @@ it("retains an HTTP-date cooldown across service invocations", async () => {
   expect(await service.run()).toEqual({ status: "completed" });
   expect(requests).toBe(4);
 });
+
+it("records a rate limit without an invalid cooldown for an excessive delay", async () => {
+  const start = Date.parse("2026-11-25T12:00:00Z");
+  let recordedOutcome: unknown;
+  const client = createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "test-team-key",
+    now: () => start,
+    fetch: () =>
+      Promise.resolve(
+        new Response(null, {
+          status: 429,
+          headers: { "Retry-After": "9".repeat(400) },
+        }),
+      ),
+  });
+  const repository = store({
+    recordOutcome: (outcome: unknown) => {
+      recordedOutcome = outcome;
+      return Promise.resolve();
+    },
+  });
+
+  expect(await round(client, repository, () => start).run()).toEqual({
+    status: "failed",
+    kind: "rate_limited",
+  });
+  expect(recordedOutcome).toMatchObject({
+    outcome: "failed",
+    failureKind: "rate_limited",
+  });
+  expect(recordedOutcome).not.toHaveProperty("cooldownUntil");
+});

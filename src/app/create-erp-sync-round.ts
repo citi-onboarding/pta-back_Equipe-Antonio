@@ -35,7 +35,7 @@ export function createErpSyncRound(
         fetch: globalThis.fetch,
         now,
       }),
-      repository: createErpSyncRepository(database),
+      repository: createErpSyncRepository(database, now),
       now,
       maxDurationMs: ROUND_BUDGET_MS,
       overlapMs: FILTER_OVERLAP_MS,

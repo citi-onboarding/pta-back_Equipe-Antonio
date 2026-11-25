@@ -76,6 +76,11 @@ A round SHALL finish in less than five minutes, retain its committed progress, r
 - **WHEN** the ERP supplies a Retry-After value that is neither nonnegative delay seconds nor a valid HTTP date
 - **THEN** the value creates no invented retry delay or cooldown, and the failed request retains its failure kind
 
+#### Scenario: Retry-After delay cannot be represented safely
+
+- **WHEN** the ERP supplies nonnegative delay seconds too large to represent as a valid future cooldown time
+- **THEN** the round reports a rate-limited failure without attempting an invalid wait or storing an invalid cooldown time
+
 #### Scenario: Quota wait exceeds remaining time
 
 - **WHEN** the ERP returns 429 with a Retry-After extending beyond the round's deadline after a page has been saved

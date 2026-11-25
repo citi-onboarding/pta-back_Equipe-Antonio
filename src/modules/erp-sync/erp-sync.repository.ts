@@ -10,6 +10,9 @@ import type {
   ErpReceivable,
 } from "../../shared/erp/erp-client.js";
 
+const MAX_DATABASE_OPERATION_MS = 5_000;
+const MAX_LOCK_WAIT_MS = 1_000;
+
 export interface PageCheckpoint {
   updatedSince: Date | null;
   nextPage: number;
@@ -97,7 +100,37 @@ function customerData(customer: ErpCustomer) {
   };
 }
 
-export function createErpSyncRepository(database: Database) {
+export function createErpSyncRepository(
+  database: Database,
+  now: () => number = Date.now,
+) {
+  async function bounded<T>(
+    deadlineMs: number | undefined,
+    work: (client: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    if (deadlineMs === undefined) return database.$transaction(work);
+    const remainingMs = Math.floor(deadlineMs - now());
+    if (remainingMs <= 0) {
+      throw new Error("ERP sync database deadline exceeded.");
+    }
+    const operationMs = Math.min(MAX_DATABASE_OPERATION_MS, remainingMs);
+    const lockWaitMs = Math.max(
+      1,
+      Math.min(MAX_LOCK_WAIT_MS, Math.floor(operationMs / 2)),
+    );
+    return database.$transaction(
+      async (client) => {
+        await client.$queryRaw`
+          SELECT
+            set_config('statement_timeout', ${String(operationMs)}, true),
+            set_config('lock_timeout', ${String(lockWaitMs)}, true)
+        `;
+        return work(client);
+      },
+      { maxWait: operationMs, timeout: operationMs },
+    );
+  }
+
   async function assertLease(
     client: Prisma.TransactionClient,
     lease: Lease,
@@ -114,8 +147,9 @@ export function createErpSyncRepository(database: Database) {
     write: (client: Prisma.TransactionClient) => Promise<void>,
     checkpoint?: PageCheckpoint,
     lease?: Lease,
+    deadlineMs?: number,
   ): Promise<void> {
-    await database.$transaction(async (client) => {
+    await bounded(deadlineMs, async (client) => {
       if (lease) await assertLease(client, lease);
       await write(client);
       if (checkpoint) {
@@ -129,24 +163,48 @@ export function createErpSyncRepository(database: Database) {
   }
 
   return {
-    async acquireLease(owner: string, at: Date, until: Date): Promise<boolean> {
-      const taken = await database.$queryRaw<{ owner: string }[]>`
-        INSERT INTO erp_sync_lease (id, owner, expires_at)
-        VALUES (1, ${owner}, ${until})
-        ON CONFLICT (id) DO UPDATE
-          SET owner = EXCLUDED.owner, expires_at = EXCLUDED.expires_at
-          WHERE erp_sync_lease.expires_at <= ${at}
-        RETURNING owner
-      `;
+    async acquireLease(
+      owner: string,
+      at: Date,
+      until: Date,
+      deadlineMs?: number,
+    ): Promise<boolean> {
+      const taken = await bounded(
+        deadlineMs,
+        (client) =>
+          client.$queryRaw<{ owner: string }[]>`
+          INSERT INTO erp_sync_lease (id, owner, expires_at)
+          VALUES (1, ${owner}, ${until})
+          ON CONFLICT (id) DO UPDATE
+            SET owner = EXCLUDED.owner, expires_at = EXCLUDED.expires_at
+            WHERE erp_sync_lease.expires_at <= ${at}
+          RETURNING owner
+        `,
+      );
       return taken.length === 1;
     },
-    async releaseLease(owner: string): Promise<void> {
-      await database.erpSyncLease.deleteMany({ where: { owner } });
+    async releaseLease(owner: string, deadlineMs?: number): Promise<void> {
+      if (deadlineMs === undefined) {
+        await database.erpSyncLease.deleteMany({ where: { owner } });
+        return;
+      }
+      await bounded(deadlineMs, (client) =>
+        client.erpSyncLease.deleteMany({ where: { owner } }),
+      );
     },
-    async findStatus() {
-      return database.erpSyncStatus.findUnique({ where: { id: 1 } });
+    async findStatus(deadlineMs?: number) {
+      if (deadlineMs === undefined) {
+        return database.erpSyncStatus.findUnique({ where: { id: 1 } });
+      }
+      return bounded(deadlineMs, (client) =>
+        client.erpSyncStatus.findUnique({ where: { id: 1 } }),
+      );
     },
-    async recordOutcome(round: RoundOutcome, lease?: Lease): Promise<void> {
+    async recordOutcome(
+      round: RoundOutcome,
+      lease?: Lease,
+      deadlineMs?: number,
+    ): Promise<void> {
       const data = {
         lastAttemptAt: round.at,
         lastOutcome: round.outcome,
@@ -154,7 +212,7 @@ export function createErpSyncRepository(database: Database) {
         cooldownUntil: round.cooldownUntil ?? null,
         ...(round.outcome === "completed" ? { lastSucceededAt: round.at } : {}),
       };
-      await database.$transaction(async (client) => {
+      await bounded(deadlineMs, async (client) => {
         if (lease) await assertLease(client, lease);
         await client.erpSyncStatus.upsert({
           where: { id: 1 },
@@ -163,8 +221,13 @@ export function createErpSyncRepository(database: Database) {
         });
       });
     },
-    async findSyncState(resource: SyncResource) {
-      return database.syncState.findUnique({ where: { resource } });
+    async findSyncState(resource: SyncResource, deadlineMs?: number) {
+      if (deadlineMs === undefined) {
+        return database.syncState.findUnique({ where: { resource } });
+      }
+      return bounded(deadlineMs, (client) =>
+        client.syncState.findUnique({ where: { resource } }),
+      );
     },
     async findCheckpoint(
       resource: SyncResource,
@@ -178,6 +241,7 @@ export function createErpSyncRepository(database: Database) {
       customers: readonly ErpCustomer[],
       checkpoint?: PageCheckpoint,
       lease?: Lease,
+      deadlineMs?: number,
     ): Promise<void> {
       await savePage(
         "customers",
@@ -193,6 +257,7 @@ export function createErpSyncRepository(database: Database) {
         },
         checkpoint,
         lease,
+        deadlineMs,
       );
     },
     async findCustomers(): Promise<StoredCustomer[]> {
@@ -205,6 +270,7 @@ export function createErpSyncRepository(database: Database) {
       products: readonly ErpProduct[],
       checkpoint?: PageCheckpoint,
       lease?: Lease,
+      deadlineMs?: number,
     ): Promise<void> {
       await savePage(
         "products",
@@ -220,6 +286,7 @@ export function createErpSyncRepository(database: Database) {
         },
         checkpoint,
         lease,
+        deadlineMs,
       );
     },
     async findProducts(): Promise<StoredProduct[]> {
@@ -232,6 +299,7 @@ export function createErpSyncRepository(database: Database) {
       receivables: readonly ErpReceivable[],
       checkpoint?: PageCheckpoint,
       lease?: Lease,
+      deadlineMs?: number,
     ): Promise<void> {
       await savePage(
         "receivables",
@@ -247,6 +315,7 @@ export function createErpSyncRepository(database: Database) {
         },
         checkpoint,
         lease,
+        deadlineMs,
       );
     },
     async findReceivables(): Promise<StoredReceivable[]> {

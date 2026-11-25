@@ -40,6 +40,7 @@ export type ErpSyncStore = Pick<
 
 type SyncResource = "customers" | "products" | "receivables";
 type SyncState = Awaited<ReturnType<ErpSyncStore["findSyncState"]>>;
+const CLEANUP_GRACE_MS = 5_000;
 
 export interface ErpSyncServiceOptions {
   client: ErpListingClient;
@@ -185,7 +186,7 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
           state,
           client.listCustomers,
           (items, checkpoint) =>
-            repository.saveCustomers(items, checkpoint, lease()),
+            repository.saveCustomers(items, checkpoint, lease(), deadlineMs),
           (item) => item.codigo,
           startedAt,
           deadlineMs,
@@ -195,7 +196,7 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
           state,
           client.listProducts,
           (items, checkpoint) =>
-            repository.saveProducts(items, checkpoint, lease()),
+            repository.saveProducts(items, checkpoint, lease(), deadlineMs),
           (item) => item.codigo,
           startedAt,
           deadlineMs,
@@ -205,7 +206,7 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
           state,
           client.listReceivables,
           (items, checkpoint) =>
-            repository.saveReceivables(items, checkpoint, lease()),
+            repository.saveReceivables(items, checkpoint, lease(), deadlineMs),
           (item) => String(item.numero),
           startedAt,
           deadlineMs,
@@ -218,9 +219,9 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
     if (now() >= deadlineMs) return false;
     const resources: SyncResource[] = ["customers", "products", "receivables"];
     const [customers, products, receivables] = await Promise.all([
-      repository.findSyncState("customers"),
-      repository.findSyncState("products"),
-      repository.findSyncState("receivables"),
+      repository.findSyncState("customers", deadlineMs),
+      repository.findSyncState("products", deadlineMs),
+      repository.findSyncState("receivables", deadlineMs),
     ]);
     const states = { customers, products, receivables };
     const pending = resources.filter((resource) => {
@@ -250,16 +251,20 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
       error instanceof ErpRequestError && error.kind === "rate_limited"
         ? error.retryAfterMs
         : undefined;
+    const cooldownMs =
+      retryAfterMs === undefined ? undefined : now() + retryAfterMs;
     await repository.recordOutcome(
       {
         outcome: "failed",
         at: new Date(now()),
         failureKind: kind,
-        ...(retryAfterMs === undefined
+        ...(cooldownMs === undefined ||
+        !Number.isFinite(new Date(cooldownMs).getTime())
           ? {}
-          : { cooldownUntil: new Date(now() + retryAfterMs) }),
+          : { cooldownUntil: new Date(cooldownMs) }),
       },
       round.lease(),
+      Math.max(round.deadlineMs, now() + CLEANUP_GRACE_MS),
     );
     return { status: "failed", kind };
   }
@@ -268,10 +273,14 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
 
   async function runWithLease(round: Round): Promise<RoundResult> {
     try {
-      const outcome = (await copyAll(round)) ? "completed" : "interrupted";
+      const outcome =
+        (await copyAll(round)) && now() < round.deadlineMs
+          ? "completed"
+          : "interrupted";
       await repository.recordOutcome(
         { outcome, at: new Date(now()) },
         round.lease(),
+        Math.max(round.deadlineMs, now() + CLEANUP_GRACE_MS),
       );
       return { status: outcome };
     } catch (error) {
@@ -288,7 +297,8 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
   return {
     async run(): Promise<RoundResult> {
       const startedAt = now();
-      const status = await repository.findStatus();
+      const deadlineMs = startedAt + options.maxDurationMs;
+      const status = await repository.findStatus(deadlineMs);
       if (status?.cooldownUntil && status.cooldownUntil.getTime() > startedAt) {
         return { status: "cooling_down", until: status.cooldownUntil };
       }
@@ -298,10 +308,11 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
         owner,
         new Date(startedAt),
         new Date(startedAt + leaseMs),
+        deadlineMs,
       );
       if (!acquired) return { status: "already_running" };
       try {
-        const lockedStatus = await repository.findStatus();
+        const lockedStatus = await repository.findStatus(deadlineMs);
         if (
           lockedStatus?.cooldownUntil &&
           lockedStatus.cooldownUntil.getTime() > now()
@@ -310,11 +321,11 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
         }
         return await runWithLease({
           startedAt,
-          deadlineMs: startedAt + options.maxDurationMs,
+          deadlineMs,
           lease: () => ({ owner, at: new Date(now()) }),
         });
       } finally {
-        await repository.releaseLease(owner);
+        await repository.releaseLease(owner, now() + CLEANUP_GRACE_MS);
       }
     },
   };

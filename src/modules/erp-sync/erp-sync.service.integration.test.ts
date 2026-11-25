@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { Client } from "pg";
 
 import {
   startMigratedPostgres,
@@ -81,7 +82,11 @@ function page(data: unknown[], number = 1, pages = 1) {
   });
 }
 
-function service(transport: typeof fetch, now: () => number) {
+function service(
+  transport: typeof fetch,
+  now: () => number,
+  repository = createErpSyncRepository(database, now),
+) {
   return Promise.resolve(
     createErpSyncService({
       client: createErpClient({
@@ -89,13 +94,32 @@ function service(transport: typeof fetch, now: () => number) {
         apiKey: "synthetic-key",
         fetch: transport,
       }),
-      repository: createErpSyncRepository(database),
+      repository,
       now,
       maxDurationMs: 290_000,
       overlapMs: 1_000,
       pageSize: 1,
     }),
   );
+}
+
+function expireBeforeScanning(start: number) {
+  let clock = start;
+  const now = () => clock;
+  const repository = createErpSyncRepository(database, now);
+  let statusReads = 0;
+  return {
+    now,
+    repository: {
+      ...repository,
+      async findStatus(deadlineMs?: number) {
+        const status = await repository.findStatus(deadlineMs);
+        statusReads += 1;
+        if (statusReads === 2) clock = start + 290_000;
+        return status;
+      },
+    },
+  };
 }
 
 it("does not complete a scan whose changing pages omit a customer", async () => {
@@ -160,6 +184,73 @@ it("copies every page of all resources in the initial round", async () => {
   expect(await database.customer.count()).toBe(2);
   expect(await database.product.count()).toBe(2);
   expect(await database.receivable.count()).toBe(2);
+});
+
+it("ends a round while a later customer page waits on a PostgreSQL lock", async () => {
+  await createErpSyncRepository(database).saveCustomers([
+    { ...customer, codigo: "C0099", status: "ATIVO" },
+  ]);
+  const blocker = new Client({ connectionString: postgres.url });
+  await blocker.connect();
+  await blocker.query("BEGIN");
+  await blocker.query(
+    "SELECT erp_code FROM customers WHERE erp_code = $1 FOR UPDATE",
+    ["C0099"],
+  );
+
+  const requests: number[] = [];
+  const transport: typeof fetch = (input) => {
+    const url = new URL(new Request(input).url);
+    if (url.pathname !== "/v1/clientes") return Promise.resolve(page([]));
+    const number = Number(url.searchParams.get("pagina"));
+    requests.push(number);
+    const item =
+      number === 1
+        ? customer
+        : { ...customer, codigo: "C0099", limiteCreditoCentavos: 999_999 };
+    return Promise.resolve(page([item], number, 2));
+  };
+  const round = createErpSyncService({
+    client: createErpClient({
+      baseUrl: "https://erp.example.test",
+      apiKey: "synthetic-key",
+      fetch: transport,
+    }),
+    repository: createErpSyncRepository(database),
+    now: Date.now,
+    maxDurationMs: 1_000,
+    overlapMs: 1_000,
+    pageSize: 1,
+  });
+  const run = round.run();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const result = await Promise.race([
+      run,
+      new Promise<"late">((resolve) => {
+        timer = setTimeout(() => {
+          resolve("late");
+        }, 2_500);
+      }),
+    ]);
+    expect(result).not.toBe("late");
+    expect(result).not.toEqual({ status: "completed" });
+    expect(requests).toEqual([1, 2]);
+    expect(await database.customer.count()).toBe(2);
+    expect(
+      await database.syncState.findUnique({ where: { resource: "customers" } }),
+    ).toMatchObject({
+      nextPage: 2,
+    });
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    await blocker.query("ROLLBACK");
+    await blocker.end();
+    await run.catch(() => undefined);
+  }
+  expect(
+    await database.customer.findUnique({ where: { erpCode: "C0099" } }),
+  ).toMatchObject({ creditLimitCents: customer.limiteCreditoCentavos });
 });
 
 it("uses the prior round boundary with overlap and replays an incremental update", async () => {
@@ -235,11 +326,8 @@ it("stops before requesting a page when the round budget is exhausted", async ()
     requests += 1;
     return Promise.resolve(page([customer], 1, 2));
   };
-  let clockReads = 0;
-  const timedRound = await service(transport, () => {
-    clockReads += 1;
-    return clockReads === 1 ? start : start + 290_000;
-  });
+  const timed = expireBeforeScanning(start);
+  const timedRound = await service(transport, timed.now, timed.repository);
   expect(await timedRound.run()).toMatchObject({ status: "interrupted" });
   expect(await database.customer.count()).toBe(0);
   expect(requests).toBe(0);
@@ -270,11 +358,8 @@ it("keeps the last success when a later round runs out of time", async () => {
   await (await service(emptyRound(), () => firstFinish)).run();
 
   const secondStart = firstFinish + 3_600_000;
-  let clockReads = 0;
-  const timedRound = await service(emptyRound(), () => {
-    clockReads += 1;
-    return clockReads === 1 ? secondStart : secondStart + 290_000;
-  });
+  const timed = expireBeforeScanning(secondStart);
+  const timedRound = await service(emptyRound(), timed.now, timed.repository);
 
   expect(await timedRound.run()).toEqual({ status: "interrupted" });
   expect(await createErpSyncRepository(database).findStatus()).toMatchObject({

@@ -167,7 +167,13 @@ function advertisedDelayMs(
 ): number | undefined {
   const retryAfter = response.headers.get("Retry-After");
   if (retryAfter === null) return undefined;
-  if (/^\d+$/.test(retryAfter)) return Number(retryAfter) * 1000;
+  if (/^\d+$/.test(retryAfter)) {
+    const delayMs = Number(retryAfter) * 1000;
+    return Number.isSafeInteger(delayMs) &&
+      Number.isFinite(new Date(nowMs + delayMs).getTime())
+      ? delayMs
+      : undefined;
+  }
 
   const dateMs = httpDateMs(retryAfter, nowMs);
   return dateMs === undefined ? undefined : Math.max(0, dateMs - nowMs);
