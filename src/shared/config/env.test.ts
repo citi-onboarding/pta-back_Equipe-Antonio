@@ -33,6 +33,41 @@ describe("parseEnvironment", () => {
     );
   });
 
+  it("defaults the trusted proxy hop count to zero in development", () => {
+    expect(
+      parseEnvironment({ ...validEnvironment, NODE_ENV: "development" }),
+    ).toHaveProperty("TRUST_PROXY_HOPS", 0);
+  });
+
+  it.each([
+    ["absent", {}],
+    ["empty", { TRUST_PROXY_HOPS: "" }],
+  ])("requires trusted proxy hops in production when %s", (_case, value) => {
+    expect(() =>
+      parseEnvironment({
+        ...validEnvironment,
+        NODE_ENV: "production",
+        ...value,
+      }),
+    ).toThrow(/TRUST_PROXY_HOPS/);
+  });
+
+  it.each([
+    ["0", 0],
+    ["1", 1],
+  ])(
+    "accepts an explicit trusted proxy hop count of %s in production",
+    (value, expected) => {
+      expect(
+        parseEnvironment({
+          ...validEnvironment,
+          NODE_ENV: "production",
+          TRUST_PROXY_HOPS: value,
+        }),
+      ).toHaveProperty("TRUST_PROXY_HOPS", expected);
+    },
+  );
+
   it("parses a trusted proxy hop count", () => {
     expect(
       parseEnvironment({ ...validEnvironment, TRUST_PROXY_HOPS: "1" }),
