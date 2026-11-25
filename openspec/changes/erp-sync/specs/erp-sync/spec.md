@@ -131,7 +131,12 @@ The service SHALL accept an hourly scheduler trigger, provide an equivalent loca
 #### Scenario: Local operator runs synchronization
 
 - **WHEN** an operator invokes `pnpm sync:erp` with the server environment configured
-- **THEN** the same synchronization and recovery rules apply as for a scheduled round
+- **THEN** the same synchronization and recovery rules apply as for a scheduled round, the command prints the round result without credentials, and it exits successfully unless the round failed or another round was running
+
+#### Scenario: Local command without ERP configuration
+
+- **WHEN** an operator invokes `pnpm sync:erp` while the ERP address or team key is missing
+- **THEN** the command explains which settings are missing, makes no ERP request and exits with a failure code
 
 #### Scenario: Signed-in user checks freshness
 

@@ -518,3 +518,28 @@ Refactor:
 Mutation check: with the router copied to a scratch backup, the run route was opened when no administrator guard exists. The four refusal cases failed (`4 failed | 15 passed (19)`). The router was restored from the backup and confirmed identical with `cmp`.
 
 `pnpm verify` passed (`83 passed (83)` unit, `3 passed (3)` architecture, OpenSpec `2 passed, 0 failed`, `openapi:check`). `pnpm format:check` and `pnpm build` passed. `pnpm test:integration` reported `22 passed (22)`, and `pnpm test:coverage` reported 97.52% lines.
+
+## Local command `pnpm sync:erp`
+
+Specification first: the "Local operator runs synchronization" scenario now states the printed result, the absence of credentials and the exit codes. The new "Local command without ERP configuration" scenario covers missing settings. `design.md` records the script, the shared composition, the exit codes and the fact that the command needs `tsx` and is not meant for the production image. `openspec validate erp-sync --strict` reported `Change 'erp-sync' is valid`.
+
+Red: `src/app/sync-erp-command.integration.test.ts` spawns the real `pnpm sync:erp` against two local stand-ins: a disposable PostgreSQL container and a local HTTP server that mimics the ERP listings and records each request path and `X-Api-Key`. The live ERP is never called. `pnpm test:integration src/app/sync-erp-command.integration.test.ts` reported `2 failed (2)`. Both cases got pnpm's own error instead of the expected output: `expected 'Error: ERR_PNPM_RECURSIVE_EXEC_FIRST_…' to contain 'ERP synchronization completed'` (or `'ERP_API_URL'`), with `Command "sync:erp" not found`.
+
+Green:
+
+- `src/app/run-erp-sync-command.ts` checks `ERP_API_URL` and `ERP_API_KEY`, runs the same `createErpSyncRound` as the HTTP route and prints one line per result. It returns exit code 1 for failed, already running or not configured, and 0 otherwise.
+- `scripts/sync-erp.ts` loads `.env`, opens the database and always disconnects.
+- `package.json` gained `"sync:erp": "node --import tsx scripts/sync-erp.ts"`.
+
+The command suite reported `2 passed (2)` in 14 s:
+
+- The configured run exited 0 and printed `ERP synchronization completed`. It requested `/v1/clientes`, `/v1/produtos` and `/v1/titulos` with the synthetic key, stored one row of each and recorded a `completed` status.
+- The run without `ERP_API_URL` exited 1 after naming the missing setting, made no ERP request and never printed the key.
+
+Environment note: the first Green attempt chained `pnpm exec prettier --write src/app scripts package.json` before the test and stalled past the 10-minute tool limit. The `package.json` edit had not been written, and no process remained. Repeated step by step with timeouts, the command itself finished in 2 s and the suite in 14 s. The stall resembles the pre-commit hook issue with `prettier --write` through pnpm; it is recorded as an observation, not a diagnosis.
+
+Refactor: ESLint flagged a void-returning arrow in the test's server shutdown, which `eslint --fix` braced. No production structure changed.
+
+`pnpm verify` passed (`83 passed (83)` unit, `3 passed (3)` architecture, OpenSpec `2 passed, 0 failed`). `pnpm format:check` and `pnpm build` passed. `pnpm test:integration` reported `24 passed (24)` across three files, and coverage stayed at 97.52% lines.
+
+Tasks 2.5 and 3.5 are now complete. The administrator and session paths are verified through injected guards, because S1-01 is not on `develop`. Wiring its real middleware is a merge-time step recorded in the design.
