@@ -155,3 +155,21 @@ it("backs off and retries a customer page when 503 has no Retry-After", async ()
   expect(retry.headers.get("X-Api-Key")).toBe("test-team-key");
   expect(outcome).toEqual([{ status: "fulfilled", value: emptyPage }]);
 });
+
+it("stops after one backoff retry when the ERP stays unavailable", async () => {
+  const events: string[] = [];
+  const transport: typeof fetch = () => {
+    events.push("request");
+    return Promise.resolve(new Response(null, { status: 503 }));
+  };
+  const wait = () => {
+    events.push("wait");
+    return Promise.resolve();
+  };
+  const client = createTestClient(transport, wait);
+
+  await expect(client.listCustomers({ page: 1, pageSize: 20 })).rejects.toThrow(
+    "HTTP 503",
+  );
+  expect(events).toEqual(["request", "wait", "request"]);
+});

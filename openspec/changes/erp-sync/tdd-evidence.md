@@ -41,3 +41,13 @@ Red: Vitest reported `expected [ 'request' ] to deeply equal [ 'request', 'wait'
 Green: the client accepts an optional `wait` function and defaults to a timer. A 503 without `Retry-After` now waits a fixed internal delay of 1,000 ms and retries once. This is a provisional technical choice, not a business requirement, and the round deadline still has to bound it. The same focused command reported `1 passed | 3 skipped (4)`. The test checks the order request, wait, request; one positive finite delay; the same URL, method and team key on the retry; and the recovered page for the caller. `pnpm test src/shared/erp/erp-client.test.ts` reported `4 passed (4)`. `pnpm typecheck` and the scoped ESLint and Prettier checks passed.
 
 Refactor after `80ff9bc` (tests only): extracted a shared `emptyPage` fixture and a `createTestClient(transport, wait?)` helper. The helper omits `wait` when it is not supplied because `exactOptionalPropertyTypes` is enabled. Every assertion is unchanged. The fake-timer tests still call the client without `wait`, so they continue to cover the default timer. Production code was left as is because `retryDelayMs` remains short and readable. `pnpm test src/shared/erp/erp-client.test.ts` reported `4 passed (4)`. `pnpm typecheck` and the scoped ESLint and Prettier checks passed.
+
+## Customer listing: bounded retry while the ERP stays unavailable
+
+Scenario: the ERP keeps answering 503 without `Retry-After`. The test records requests and injected waits and expects the call to reject with the HTTP status after `request, wait, request`.
+
+Command: `pnpm test src/shared/erp/erp-client.test.ts -t "stays unavailable"`
+
+Not a Red: the first run reported `1 passed | 4 skipped (5)`. The single retry added in `80ff9bc` already enforces this bound, so the test characterizes existing behavior instead of driving new code.
+
+Mutation check: the retry block in `src/shared/erp/erp-client.ts` was temporarily changed to allow two retries. The full file then reported `1 failed | 4 passed (5)` with `expected [ 'request', 'wait', 'request', …(2) ] to deeply equal [ 'request', 'wait', 'request' ]`. No other test detected the change. After `git checkout -- src/shared/erp/erp-client.ts` restored the committed file, `pnpm test src/shared/erp/erp-client.test.ts` reported `5 passed (5)`. `pnpm typecheck` and the scoped ESLint check passed.
