@@ -113,6 +113,6 @@ Refactor evidence from Node.js 22.23.5:
 ## 10. Consolidation
 
 - [x] 10.1 Run the integration suite and coverage in CI, and include `src/modules` in the coverage scope. `ci.yml` runs `pnpm test:coverage`, and `integration.yml` runs `pnpm test:integration` when code changes. On Node.js 22.23.5, `pnpm test:coverage` passed 91 tests in 15 files with 95.8% statements, 90% branches, 94.28% functions, and 96.32% lines.
-- [ ] 10.2 Update ADR-0001, add ADR-0002, update the change summary and the architecture guide, and accept both ADRs.
-- [ ] 10.3 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, `pnpm build`, `pnpm test:integration`, `pnpm test:container`, and strict OpenSpec validation.
+- [x] 10.2 Update ADR-0001, add ADR-0002, update the change summary and the architecture guide, and accept both ADRs. ADR-0001 now records the two-hour default and protection by default. ADR-0002 records PostgreSQL sign-in throttling and trusted proxy hops. Both are accepted in the ADR index.
+- [x] 10.3 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, `pnpm build`, `pnpm test:integration`, `pnpm test:container`, and strict OpenSpec validation. On Node.js 22.23.5 all gates passed: 91 unit tests, 26 integration tests, the container smoke test, and `Totals: 2 passed, 0 failed (2 items)`. The change summary records each result.
 - [ ] 10.4 Update the pull request description.

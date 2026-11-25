@@ -1,10 +1,10 @@
 ---
 change_id: add-user-authentication
-date: 2026-11-24
+date: 2026-11-25
 status: in-progress
 owners: []
-tags: [authentication, sessions]
-related_adrs: [ADR-0001]
+tags: [authentication, sessions, security]
+related_adrs: [ADR-0001, ADR-0002]
 openspec_change: openspec/changes/add-user-authentication/
 ---
 
@@ -13,69 +13,118 @@ openspec_change: openspec/changes/add-user-authentication/
 ## Objective
 
 Give the DistriLux portal and mobile app a shared server-side sign-in contract
-with idle expiry, sign-out, and access checks based on the current user role.
+with idle expiry, sign-out, protection of API routes by default, sign-in
+throttling, and access checks based on the current user role.
 
 ## Change made
 
-Added an additive migration for users, roles, and sessions. The authentication
-module uses injected persistence and time dependencies. The shared password
-helper uses salted scrypt, and the shared Express role guard checks the identity
-provided by server-side authentication. The application generates the OpenAPI
-contract from its Zod schemas.
+Two additive migrations create the role enum, `users`, and `sessions`, and then
+`login_attempts`. The authentication module uses injected persistence and time
+dependencies. The shared password helper uses salted scrypt. `src/app` mounts
+the sign-in router and then the authentication middleware on `/api/v1`, so
+routes registered later require a live session. The middleware fetches the
+current user and renews the session in one conditional write and exposes the
+user through `response.locals.authenticatedUser`. Other modules restrict roles
+with the shared `require-role` guard.
+
+Sign-in reserves an email counter and an address counter in one transaction
+before verifying the password. Both keys are SHA-256 digests. `TRUST_PROXY_HOPS`
+maps to Express `trust proxy`, so the address comes from forwarding headers only
+behind a configured proxy. The application generates the OpenAPI contract from
+its Zod schemas. Pull request CI now enforces coverage across `src/shared` and
+`src/modules` and runs the PostgreSQL integration suite in a path-filtered
+workflow.
 
 ## Resulting behavior
 
-- Structured request logs include the URL path and omit the query string.
 - Valid credentials return `200` with the bearer token and public user fields.
 - Invalid request bodies return `400`. An unknown email and an incorrect
   password return the same `401` Problem Details response.
-- `GET /api/v1/auth/me` returns the current identity and renews a live session.
-  Missing, invalid, and expired tokens receive `401`.
-- `POST /api/v1/auth/logout` returns `204` and revokes the presented token.
-  Other sessions remain active, and concurrent renewal cannot restore the
-  revoked session.
-- The shared role guard returns `403` when the current role is outside the
-  route's allowlist.
+- The sixth counted attempt for one email, or the twenty-first from one client
+  address, within fifteen minutes returns `429` with
+  `Muitas tentativas. Tente novamente em alguns minutos.` and `Retry-After`,
+  even with correct credentials. Registered and unknown emails are throttled
+  identically, and email case does not bypass the limit.
+- A successful sign-in clears its email count and does not count against its
+  client address.
+- Every `/api/v1` request except sign-in requires a live session. Missing,
+  invalid, and expired tokens, sessions of deleted users, and unknown paths
+  without a session receive `401`.
+- Operational routes and allowed cross-origin preflight remain public.
+- Each authenticated request renews the idle deadline, which defaults to two
+  hours. Requests later denied by role also renew it.
+- `GET /api/v1/auth/me` returns the current identity.
+- `POST /api/v1/auth/logout` returns `204` and revokes only the presented
+  session. Concurrent renewal cannot restore it.
+- The role guard returns `403` when the current database role is outside the
+  route's allowlist. Role changes take effect without signing in again.
+- Structured request logs include the URL path and omit the query string.
+  Throttling warnings name only the limit that applied.
 
 ## Impact
 
-The change adds three operations to the API contract. The portal and mobile app
-use the same bearer header. Apply the migration before deploying the new API.
-For rollback, redeploy the previous API and retain the applied migration.
-Passwords and session tokens are persisted as hashes or digests.
+- **API** — Three authentication operations and bearer security are added to
+  the contract. Every other `/api/v1` route now requires a session, and sign-in
+  can return `429`.
+- **Clients** — The portal and mobile app send `Authorization: Bearer <token>`
+  and must handle `401` by returning to sign-in and `429` by showing the
+  provided message.
+- **Database** — Apply both additive migrations before deploying the API. For
+  rollback, redeploy the previous API and retain the tables and migration
+  history.
+- **Configuration** — `SESSION_TTL_HOURS` defaults to `2`. Set
+  `TRUST_PROXY_HOPS=1` on Vercel. Without it, all clients share one address
+  counter.
+- **CI** — Pull requests run `pnpm test:coverage`. `integration.yml` runs
+  `pnpm test:integration` when source, Prisma, dependency, or integration
+  configuration files change.
+- **Security and privacy** — Passwords, session tokens, emails, and client
+  addresses are stored only as hashes or digests.
 
 ## Validations executed
 
-Verification used Node.js 22 and pnpm 12.5.1, with `origin/develop` as the
-integration baseline.
+Verification used Node.js 22.23.5 and pnpm 12.5.1 on 2026-11-25.
 
-| Command                          | Result                                                                                                 |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `pnpm format:check`              | All matched files use Prettier code style.                                                             |
-| `pnpm verify`                    | Typecheck and lint exited 0. Vitest ran 60 tests across 12 files, and all 3 architecture tests passed. |
-| `pnpm spec:validate` (in verify) | `Totals: 2 passed, 0 failed (2 items)`.                                                                |
-| `pnpm openapi:check` (in verify) | Exited 0. The generated file matches the application contract.                                         |
-| `pnpm build`                     | Typecheck and `tsc -p tsconfig.build.json` exited 0.                                                   |
-| `pnpm test:coverage`             | 60 tests passed. Statements 98.46%, branches 96.66%, functions 100%, lines 100%.                       |
-| `pnpm test:integration`          | `Tests 15 passed (15)`, including both expiry boundaries and concurrent logout and renewal.            |
-| `pnpm test:container`            | The authentication migration was applied. `Production container smoke test passed.`                    |
+| Command                          | Result                                                                                                                                       |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check`              | `All matched files use Prettier code style!`                                                                                                 |
+| `pnpm verify`                    | Typecheck and lint exited 0. Vitest ran `Tests 91 passed (91)` across 15 files, and all 3 architecture tests passed. Skill discovery passed. |
+| `pnpm spec:validate` (in verify) | `Totals: 2 passed, 0 failed (2 items)`.                                                                                                      |
+| `pnpm openapi:check` (in verify) | Exited 0. The generated file matches the application contract.                                                                               |
+| `pnpm build`                     | Typecheck and `tsc -p tsconfig.build.json` exited 0.                                                                                         |
+| `pnpm test:coverage`             | `Tests 91 passed (91)`. Statements 95.8%, branches 90%, functions 94.28%, lines 96.32%, against 90% thresholds.                              |
+| `pnpm test:integration`          | `Test Files 2 passed (2)`, `Tests 26 passed (26)` against disposable PostgreSQL.                                                             |
+| `pnpm test:container`            | Both migrations were applied to the smoke database. `Production container smoke test passed.`                                                |
 
 ## Related artifacts
 
 - [Proposal](../../openspec/changes/add-user-authentication/proposal.md)
 - [User authentication specification](../../openspec/changes/add-user-authentication/specs/user-authentication/spec.md)
+- [Backend foundation specification delta](../../openspec/changes/add-user-authentication/specs/backend-foundation/spec.md)
 - [Design](../../openspec/changes/add-user-authentication/design.md)
 - [Tasks](../../openspec/changes/add-user-authentication/tasks.md)
-- [ADR-0001](../adr/0001-session-strategy.md)
+- [ADR-0001: Session strategy](../adr/0001-session-strategy.md)
+- [ADR-0002: Sign-in throttling strategy](../adr/0002-sign-in-throttling-strategy.md)
 
 ## Usage
 
-Send `email` and `password` to `POST /api/v1/auth/login`. Use the returned token
-in `Authorization: Bearer <token>` for `/me` and `/logout`. Configure
-`SESSION_TTL_HOURS` to change the default eight-hour idle window.
+Send `email` and `password` to `POST /api/v1/auth/login`. Send the returned
+token in `Authorization: Bearer <token>` on every other `/api/v1` request. Call
+`POST /api/v1/auth/logout` to end the session. Set `SESSION_TTL_HOURS` to change
+the two-hour idle window and `TRUST_PROXY_HOPS` to the number of proxies in
+front of the API. Protect a route by role with `requireRole` from
+`src/shared/http/require-role.ts`.
 
 ## Implementation notes
 
-Account provisioning and expired-session cleanup are separate work. The
-response format was confirmed with Kaio and Alam without changes. Kaio's pull
-request review is pending.
+The ADR evaluation produced two records. ADR-0001 covers opaque PostgreSQL
+sessions, the two-hour idle window, and protection by default, because they set
+a durable security invariant and client contract. ADR-0002 covers PostgreSQL
+throttling and trusted proxy hops, because they set a security invariant and
+chose between real infrastructure alternatives.
+
+Account provisioning, password resets, absolute session expiry, cleanup of
+expired sessions, and replacement of the instance-local general request limit
+are separate work. The response format was confirmed with Kaio and Alam without
+changes. Kaio reviewed the first version of the pull request, and this version
+addresses that review.
