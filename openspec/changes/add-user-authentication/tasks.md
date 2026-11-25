@@ -116,3 +116,35 @@ Refactor evidence from Node.js 22.23.5:
 - [x] 10.2 Update ADR-0001, add ADR-0002, update the change summary and the architecture guide, and accept both ADRs. ADR-0001 now records the two-hour default and protection by default. ADR-0002 records PostgreSQL sign-in throttling and trusted proxy hops. Both are accepted in the ADR index.
 - [x] 10.3 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, `pnpm build`, `pnpm test:integration`, `pnpm test:container`, and strict OpenSpec validation. On Node.js 22.23.5 all gates passed: 91 unit tests, 26 integration tests, the container smoke test, and `Totals: 2 passed, 0 failed (2 items)`. The change summary records each result.
 - [ ] 10.4 Update the pull request description.
+
+## 11. SDD (second review follow-up)
+
+- [x] 11.1 Record the second review outcome: verify the password outside the counter transaction, and require `TRUST_PROXY_HOPS` in production. The capability deltas add the concurrent same-address scenario and the production proxy scenarios, and the design records both decisions.
+
+## 12. Red
+
+- [x] 12.1 Write a service unit test proving that password verification runs outside any repository transaction.
+- [x] 12.2 Write a PostgreSQL integration test that sends twenty concurrent sign-ins from one address, with registered and unknown emails, and accepts only `200`, `401`, and `429`.
+- [x] 12.3 Write environment tests that require `TRUST_PROXY_HOPS` in production, accept `0` and `1` there, and keep the zero default in development and test.
+- [x] 12.4 Run each test file and record the expected failures.
+
+Red evidence from isolated runs on Node.js 22.23.5 and PostgreSQL 17:
+
+- `pnpm exec vitest run src/modules/auth/auth.service.test.ts` — `Tests  1 failed  /  9 passed (10)`. Password verification ran inside the transaction in all three attempts: `expected [ true, true, true ] to deeply equal [ false, false, false ]`.
+- `pnpm exec vitest run --config vitest.integration.config.ts src/modules/auth/auth-throttling.integration.test.ts` — `Tests  1 failed  /  8 passed (9)`. One of the twenty simultaneous sign-ins returned `500`.
+- `pnpm exec vitest run src/shared/config/env.test.ts` — `Tests  2 failed  /  18 passed (20)`. A production environment without `TRUST_PROXY_HOPS`, absent or empty, did not throw.
+
+## 13. Green
+
+- [ ] 13.1 Split sign-in into a short transaction that reserves both attempts, password verification outside any transaction, and a short transaction that records a successful sign-in.
+- [ ] 13.2 Reject a production environment without `TRUST_PROXY_HOPS`, and declare `TRUST_PROXY_HOPS=0` in `docker-compose.yml` and the container smoke test.
+- [ ] 13.3 Run the narrow tests and record the passing results.
+
+## 14. Refactor
+
+- [ ] 14.1 Review the repository and service boundaries and the environment parser, and rerun the affected tests.
+
+## 15. Consolidation
+
+- [ ] 15.1 Update ADR-0002, the change summary, the architecture guide, and `.env.example`.
+- [ ] 15.2 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, `pnpm build`, `pnpm test:integration`, `pnpm test:container`, and strict OpenSpec validation.

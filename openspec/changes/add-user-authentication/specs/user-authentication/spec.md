@@ -62,6 +62,11 @@ The API SHALL count sign-in attempts that do not succeed, per normalized email a
 - **WHEN** ten failed attempts for the same email arrive concurrently
 - **THEN** all ten are counted and exactly five of them return `429`
 
+#### Scenario: Concurrent attempts from one client address
+
+- **WHEN** twenty sign-in attempts from the same client address arrive concurrently, using a mix of registered and unknown emails
+- **THEN** each attempt returns `200`, `401`, or `429`, and none returns a server error
+
 #### Scenario: Throttling state is minimized
 
 - **WHEN** the API stores throttling state
