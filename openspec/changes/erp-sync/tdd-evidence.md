@@ -21,3 +21,9 @@ Red: the simulated ERP replies with 503 and `Retry-After: 2` on the first call a
 Green: the same command reported `1 passed | 1 skipped (2)`. With the fake clock at 2,000 ms, the transport received a second GET with the original URL and team key, and the caller received the validated page. A successful first response still required only one call (`pnpm test src/shared/erp/erp-client.test.ts`: `2 passed (2)`). TypeScript and the scoped ESLint check passed. This slice handles one retry for a 503 with a delay in whole seconds below five minutes. The remaining round budget and quota cooldown are tracked in the recovery slice.
 
 Refactor: extracted the status and Retry-After checks into a private function returning a delay in milliseconds. At commit `68ecd43` and again after the extraction, `pnpm test src/shared/erp/erp-client.test.ts` reported `2 passed (2)` using the same tests. The listing method now handles waiting and repeating the request in one conditional block.
+
+## Customer listing: short quota wait after HTTP 429
+
+Red: parameterized the recovery test to run the same two-second delay for 503 and 429. With `pnpm test src/shared/erp/erp-client.test.ts -t "429 Retry-After"`, the 1,999 ms check passed. At 2,000 ms Vitest reported `expected [ …(1) ] to have a length of 2 but got 1` (`1 failed | 2 skipped (3)`). The control run, `pnpm test src/shared/erp/erp-client.test.ts -t "503 Retry-After"`, reported `1 passed | 2 skipped (3)`.
+
+Green: added 429 to the status check for the existing single retry. The same focused command reported `1 passed | 2 skipped (3)`. The fake transport received the second request at 2,000 ms with the original URL and team key, and the caller received the recovered page. The full client test file (`pnpm test src/shared/erp/erp-client.test.ts`) reported `3 passed (3)`.

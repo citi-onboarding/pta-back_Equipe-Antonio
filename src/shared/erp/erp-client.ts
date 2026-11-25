@@ -23,7 +23,7 @@ const customerPageSchema = z.object({
 });
 
 function retryDelayMs(response: Response): number | undefined {
-  if (response.status !== 503) return undefined;
+  if (response.status !== 429 && response.status !== 503) return undefined;
 
   const retryAfter = response.headers.get("Retry-After");
   if (retryAfter === null || !/^\d+$/.test(retryAfter)) return undefined;
