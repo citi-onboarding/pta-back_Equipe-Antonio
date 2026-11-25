@@ -450,5 +450,50 @@ class OldOpenReceivablesTests(unittest.TestCase):
         self.assertEqual(result["in_erp"], ["1"])
 
 
+class ReadRowsTests(unittest.TestCase):
+    HEADER = (
+        "id_titulo;id_cliente;num_pedido;parcela;valor;"
+        "data_emissao;data_vencimento;data_pagamento;status"
+    )
+
+    def read(self, text):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "titulos.csv"
+            path.write_bytes(text.encode("utf-8"))
+            return load("read_rows")(path)
+
+    def test_rows_keep_their_raw_text_and_source_line(self):
+        records = self.read(
+            "﻿" + self.HEADER + "\r\n"
+            "893950;C0038;40486;1/2;2358,78;02/01/2025;01/02/2025;01/02/2025;Pago \r\n"
+            "\r\n"
+            "893951; C0038;40486;2 de 2;R$ 2.358,79;46000;03/03/2025;;em aberto\r\n"
+        )
+        self.assertEqual(records, [
+            {
+                "line": 2, "number": "893950", "client": "C0038", "order": "40486",
+                "installment": "1/2", "value": "2358,78", "emission": "02/01/2025",
+                "due": "01/02/2025", "payment": "01/02/2025", "status": "Pago ",
+            },
+            {
+                "line": 4, "number": "893951", "client": " C0038", "order": "40486",
+                "installment": "2 de 2", "value": "R$ 2.358,79", "emission": "46000",
+                "due": "03/03/2025", "payment": "", "status": "em aberto",
+            },
+        ])
+
+    def test_unexpected_header_or_field_count_stops_the_diagnosis(self):
+        with self.assertRaisesRegex(ValueError, "Unexpected header"):
+            self.read("id;cliente\n1;C0001\n")
+        with self.assertRaisesRegex(ValueError, "Line 3 has 8 fields"):
+            self.read(
+                self.HEADER + "\n"
+                "1;C0001;1;1/1;1,00;01/09/2026;01/10/2026;;Pago\n"
+                "2;C0001;1;1/1;1,00;01/09/2026;01/10/2026;Pago\n"
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

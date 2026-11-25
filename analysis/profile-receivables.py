@@ -1,9 +1,15 @@
 """Profile the legacy receivables file and reconcile it with the ERP (S1-11)."""
 
 from collections import Counter, defaultdict
-from datetime import date, datetime, timedelta
+import csv
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+import json
+from pathlib import Path
 import re
+import sys
+import time
+from urllib.parse import urlsplit
 
 
 DATE_FORMATS = (
@@ -32,6 +38,17 @@ COMPARED_FIELDS = (
 INSTALLMENT = re.compile(r"\s*(\d+)\s*(/|de)\s*(\d+)\s*")
 CUTOFF = date(2026, 10, 1)
 NOVEMBER = date(2026, 11, 1)
+HEADER = [
+    "id_titulo", "id_cliente", "num_pedido", "parcela", "valor",
+    "data_emissao", "data_vencimento", "data_pagamento", "status",
+]
+FIELDS = (
+    "number", "client", "order", "installment", "value",
+    "emission", "due", "payment", "status",
+)
+ERP_STATUSES = {"PAGO", "EM_ABERTO", "VENCIDO"}
+PAGE_SIZE = 50
+MAX_RETRY_AFTER_SECONDS = 60
 
 
 def parse_date(raw):
@@ -393,3 +410,436 @@ def open_before_october(records, reference, erp_numbers):
             result["in_erp"].append(number)
     result["unreadable"].sort()
     return result
+
+
+class DiagnosisError(Exception):
+    """A failure whose message is safe to show: it never carries keys or payloads."""
+
+
+def read_rows(path):
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        reader = csv.reader(stream, delimiter=";")
+        if next(reader, None) != HEADER:
+            raise ValueError("Unexpected header in the receivables file")
+        records = []
+        for values in reader:
+            if not any(value.strip() for value in values):
+                continue
+            if len(values) != len(HEADER):
+                raise ValueError(f"Line {reader.line_num} has {len(values)} fields")
+            records.append({"line": reader.line_num, **dict(zip(FIELDS, values))})
+        return records
+
+
+def erp_settings(env_path):
+    from dotenv import dotenv_values
+
+    settings = dotenv_values(env_path) if env_path.is_file() else {}
+    url, key = settings.get("ERP_API_URL"), settings.get("ERP_API_KEY")
+    if not url:
+        raise DiagnosisError("ERP_API_URL is missing from .env")
+    if not key:
+        raise DiagnosisError("ERP_API_KEY is missing from .env")
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        raise DiagnosisError("ERP_API_URL must be an http or https address")
+    if parts.path.strip("/") or parts.query or parts.fragment:
+        raise DiagnosisError(
+            "ERP_API_URL must not contain a path; use the API address, such as https://host"
+        )
+    return f"{parts.scheme}://{parts.netloc}", key
+
+
+def is_iso_date(value):
+    try:
+        date.fromisoformat(value)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def valid_receivable(item):
+    return (
+        isinstance(item, dict)
+        and type(item.get("numero")) is int
+        and isinstance(item.get("cliente"), str) and bool(item["cliente"])
+        and type(item.get("pedidoErp")) is int
+        and isinstance(item.get("parcela"), str)
+        and type(item.get("valorCentavos")) is int
+        and is_iso_date(item.get("emissao"))
+        and is_iso_date(item.get("vencimento"))
+        and (item.get("pagamento") is None or is_iso_date(item.get("pagamento")))
+        and item.get("status") in ERP_STATUSES
+        and isinstance(item.get("atualizadoEm"), str)
+    )
+
+
+def retry_delay(response):
+    value = response.headers.get("Retry-After", "")
+    if response.status_code in (429, 503) and value.isdigit():
+        seconds = int(value)
+        if seconds <= MAX_RETRY_AFTER_SECONDS:
+            return seconds
+    return None
+
+
+def get_page(session, url, key, page, sleep):
+    for attempt in (1, 2):
+        response = session.get(
+            url + "/v1/titulos",
+            params={"pagina": page, "tamanho": PAGE_SIZE},
+            headers={"X-Api-Key": key},
+            timeout=60,
+            allow_redirects=False,
+        )
+        if response.status_code == 200:
+            return response.json()
+        delay = retry_delay(response)
+        if attempt == 2 or delay is None:
+            raise DiagnosisError(f"ERP returned HTTP {response.status_code}")
+        sleep(delay)
+
+
+def fetch_receivables(url, key, sleep=time.sleep):
+    """Download every ERP receivable, validating the envelope and each item."""
+    import requests
+
+    receivables = []
+    page, expected_total = 1, None
+    with requests.Session() as session:
+        while True:
+            payload = get_page(session, url, key, page, sleep)
+            if not isinstance(payload, dict):
+                raise DiagnosisError("Invalid ERP page")
+            total, pages = payload.get("total"), payload.get("totalPaginas")
+            if (payload.get("pagina") != page or not isinstance(payload.get("dados"), list)
+                    or type(total) is not int or type(pages) is not int
+                    or total < 0 or pages < 0
+                    or expected_total not in (None, total)):
+                raise DiagnosisError("Inconsistent ERP pagination")
+            expected_total = total
+            for item in payload["dados"]:
+                if not valid_receivable(item):
+                    raise DiagnosisError("Invalid ERP receivable")
+                receivables.append(item)
+            if len(receivables) > total:
+                raise DiagnosisError("Inconsistent ERP pagination")
+            if page >= pages:
+                break
+            if not payload["dados"]:
+                raise DiagnosisError("Incomplete ERP page")
+            page += 1
+    numbers = {item["numero"] for item in receivables}
+    if len(receivables) != expected_total or len(numbers) != expected_total:
+        raise DiagnosisError("Incomplete ERP listing")
+    return receivables
+
+
+def money(cents):
+    sign = "-" if cents < 0 else ""
+    whole, fraction = divmod(abs(cents), 100)
+    return f"R$ {sign}{whole:,}".replace(",", ".") + f",{fraction:02d}"
+
+
+PROBLEM_GROUPS = (
+    ("Dates", (
+        ("date-iso", "Date written as yyyy-mm-dd instead of dd/mm/yyyy"),
+        ("date-two-digit-year", "Date with a two-digit year (dd/mm/yy)"),
+        ("date-dash", "Date written as dd-mm-yyyy"),
+        ("date-excel-serial", "Date stored as an Excel serial number"),
+        ("date-invalid", "Date that cannot be read"),
+        ("due-before-emission", "Due date before the emission date"),
+        ("payment-before-emission", "Payment date before the emission date"),
+    )),
+    ("Values", (
+        ("value-currency-symbol", "Value with the R$ symbol"),
+        ("value-dot-decimal", "Value with a dot as decimal separator"),
+        ("value-negative", "Negative value"),
+        ("value-invalid", "Value that cannot be read"),
+    )),
+    ("Outdated or inconsistent status", (
+        ("status-unpaid-with-payment", "Open or overdue status, but a payment date is filled in"),
+        ("status-open-past-due", "Open status, no payment, due before the file reference date"),
+        ("status-paid-without-payment", "Paid status without a payment date"),
+        ("status-overdue-not-due", "Overdue status, but due on or after the file reference date"),
+        ("status-reversal", "Reversal status (Estornado), which the ERP does not use"),
+        ("status-spelling", "Status with a different letter case or extra spaces"),
+        ("status-invalid", "Status that cannot be read"),
+    )),
+    ("Duplicates", (
+        ("duplicate-identical", "Same title number repeated with the same content"),
+        ("duplicate-conflicting", "Same title number repeated with different content"),
+        ("duplicate-reversal", "Paid title repeated by a reversal row"),
+    )),
+    ("Customer and installment", (
+        ("client-missing", "Customer code missing"),
+        ("client-format", "Customer code outside the C0000 pattern"),
+        ("installment-format", "Installment outside the n/t pattern"),
+        ("installment-invalid", "Installment that cannot be read"),
+    )),
+)
+REASONS = (
+    "paid after the file reference date",
+    "fell due after the file reference date",
+    "already outdated in the file",
+    "client code format only",
+    "client missing in the file",
+    "different client",
+    "unexplained",
+)
+
+
+def show(value):
+    if isinstance(value, date):
+        return value.isoformat()
+    return "empty" if value in (None, "") else str(value)
+
+
+def problem_rows(records, problems):
+    sizes = {
+        copies[0][0]["line"]: len(copies) for copies in group_by_number(records).values()
+    }
+    by_kind = defaultdict(list)
+    for kind, line, detail in problems:
+        by_kind[kind].append((line, detail))
+    lines = []
+    for group, kinds in PROBLEM_GROUPS:
+        lines.extend([
+            "", f"### {group}", "",
+            "| Problem | Occurrences | Rows | Meaning | Examples (line: value) |",
+            "| --- | ---: | ---: | --- | --- |",
+        ])
+        for kind, meaning in kinds:
+            found = by_kind.get(kind, [])
+            if kind.startswith("duplicate-"):
+                rows = sum(sizes[line] for line, _ in found)
+            else:
+                rows = len({line for line, _ in found})
+            examples = "; ".join(f"{line}: {detail}" for line, detail in found[:3]) or "-"
+            lines.append(f"| {kind} | {len(found)} | {rows} | {meaning} | {examples} |")
+    return lines
+
+
+def table_or_none(header, rows):
+    if not rows:
+        return ["None."]
+    columns = header.count("|") - 1
+    return [header, "|" + " --- |" * columns, *rows]
+
+
+def october_section(october):
+    mismatches = october["value_mismatches"]
+    not_matching = (
+        len(mismatches) + len(october["file_only"]) + len(october["erp_only"])
+        + len(october["ambiguous"])
+    )
+    lines = [
+        "",
+        "## 2. October 2026: file against ERP",
+        "",
+        "Titles emitted from 2026-10-01 to 2026-10-31 are matched by title number "
+        "(`id_titulo` = `numero`) and compared in cents.",
+        "",
+        "| Measure | Titles |",
+        "| --- | ---: |",
+        f"| October titles in the file | {october['file_titles']} |",
+        f"| October titles in the ERP | {october['erp_titles']} |",
+        f"| Same number and same value | {october['matching']} |",
+        f"| Same number, different value | {len(mismatches)} |",
+        f"| In the file only | {len(october['file_only'])} |",
+        f"| In the ERP only | {len(october['erp_only'])} |",
+        f"| Conflicting copies in the file | {len(october['ambiguous'])} |",
+        "",
+        f"Titles that do not match: {not_matching}.",
+        "",
+        "### Different value",
+        "",
+        *table_or_none("| Title | Line | File | ERP |", [
+            f"| {number} | {line} | {money(mine)} | {money(theirs)} |"
+            for number, line, mine, theirs in mismatches
+        ]),
+        "",
+        "### In the file only",
+        "",
+        *table_or_none("| Title | Line |", [
+            f"| {number} | {line} |" for number, line in october["file_only"]
+        ]),
+        "",
+        "### In the ERP only",
+        "",
+        *table_or_none("| Title | Emission | Last updated in the ERP |", [
+            f"| {number} | {emission} | {updated} |"
+            for number, emission, updated in october["erp_only"]
+        ]),
+        "",
+        "### Conflicting copies in the file",
+        "",
+        *table_or_none("| Title | Lines |", [
+            f"| {number} | {', '.join(map(str, rows))} |"
+            for number, rows in october["ambiguous"]
+        ]),
+        "",
+        "### Other differences in titles found on both sides",
+        "",
+    ]
+    grouped = defaultdict(list)
+    for field, number, line, mine, theirs, reason in october["differences"]:
+        grouped[(field, reason)].append((number, line, mine, theirs))
+    ordered = sorted(
+        grouped.items(),
+        key=lambda item: (COMPARED_FIELDS.index(item[0][0]), REASONS.index(item[0][1])),
+    )
+    lines.extend(table_or_none("| Field | Reason | Titles | Example (title, line: file → ERP) |", [
+        f"| {field} | {reason} | {len(found)} | "
+        f"{found[0][0]}, line {found[0][1]}: {show(found[0][2])} → {show(found[0][3])} |"
+        for (field, reason), found in ordered
+    ]))
+    return lines
+
+
+def old_open_section(old):
+    overdue, not_due = old["overdue_at_reference"], old["not_due_at_reference"]
+    reversal_total = sum(cents for _, _, cents, _ in old["reversals"])
+    return [
+        "",
+        "## 3. Installments emitted before 2026-10-01 without payment",
+        "",
+        "A title is open when its payment date is empty. The status column is not used "
+        "for this, because it contradicts the payment date in many rows (section 1). "
+        "Each title number counts once; reversal rows are left out.",
+        "",
+        "| Measure | Value |",
+        "| --- | ---: |",
+        f"| Titles without payment | {old['titles']} |",
+        f"| Rows, counting duplicate copies | {old['rows']} |",
+        f"| Sum | {money(old['total_cents'])} |",
+        f"| Due before the file reference date | {overdue[0]} ({money(overdue[1])}) |",
+        f"| Due on or after the file reference date | {not_due[0]} ({money(not_due[1])}) |",
+        f"| Titles the status column alone would call open | {old['status_claims']} |",
+        f"| Titles with conflicting copies, left out | {len(old['ambiguous'])} |",
+        f"| Unreadable rows, left out | {len(old['unreadable'])} |",
+        f"| Titles also present in the ERP | {len(old['in_erp'])} |",
+        "",
+        *table_or_none("| Status in the file | Titles |", [
+            f"| {status} | {count} |" for status, count in sorted(old["by_status"].items())
+        ]),
+        "",
+        "### Reversal rows",
+        "",
+        *table_or_none("| Title | Line | Value | Lines of the same title |", [
+            f"| {number} | {line} | {money(cents)} | {', '.join(map(str, originals)) or '-'} |"
+            for number, line, cents, originals in old["reversals"]
+        ]),
+        "",
+        f"Reversals add up to {money(reversal_total)}. The file does not say whether a "
+        "reversal cancels the title or undoes its payment, so they stay out of the sum "
+        "until finance decides.",
+    ]
+
+
+def render_report(records, problems, october, old, reference, downloaded_at, erp_count):
+    affected = {line for _, line, _ in problems}
+    for copies in group_by_number(records).values():
+        if len(copies) > 1:
+            affected.update(record["line"] for record, _ in copies)
+    lines = [
+        "# Receivables profile (S1-11)",
+        "",
+        "Generated by `analysis/profile-receivables.py` from `analysis/data/titulos.csv` "
+        f"and from `GET /v1/titulos`, downloaded from the ERP at {downloaded_at} "
+        f"({erp_count} titles, saved in `analysis/data/erp-receivables.json`).",
+        "",
+        f"File reference date: {reference.isoformat()}. It is the latest payment date in "
+        "the file; payments made after it do not appear in the file.",
+        "",
+        "## Answers",
+        "",
+        f"1. **Do the October titles match the ERP?** {october['matching']} of "
+        f"{october['file_titles']} October titles in the file have the same number and the "
+        f"same value in the ERP. {len(october['value_mismatches'])} differ in value, "
+        f"{len(october['file_only'])} are missing from the ERP, "
+        f"{len(october['erp_only'])} ERP titles are missing from the file, and "
+        f"{len(october['ambiguous'])} have conflicting copies in the file. "
+        "Section 2 explains every other difference.",
+        "2. **How many installments emitted before 2026-10-01 are still open, and how "
+        f"much do they add up to?** {old['titles']} titles "
+        f"({old['rows']} rows, counting duplicate copies), adding up to "
+        f"{money(old['total_cents'])}, according to the file. "
+        f"{len(old['reversals'])} reversal rows are listed apart and are not in the sum. "
+        "Whether these titles count toward the credit limit is a finance decision.",
+        "",
+        "## 1. Problems in the original file",
+        "",
+        "| Measure | Count |",
+        "| --- | ---: |",
+        f"| Rows read | {len(records)} |",
+        f"| Distinct title numbers | {len(group_by_number(records))} |",
+        f"| Rows with at least one problem | {len(affected)} |",
+        "",
+        "Occurrences count cells for dates and groups of copies for duplicates. "
+        "Rows count the source rows involved. Line numbers refer to `titulos.csv`, "
+        "where line 1 is the header.",
+        *problem_rows(records, problems),
+        *october_section(october),
+        *old_open_section(old),
+        "",
+        "## Pending decisions",
+        "",
+        "- Finance: do the open titles emitted before 2026-10-01 count toward the credit "
+        "limit, and which source is authoritative for them?",
+        "- Finance: does a reversal reopen the title or cancel it?",
+        "",
+        "## Method and limits",
+        "",
+        "- The file is read as text and no cell is corrected by hand. Dates are read as "
+        "dd/mm/yyyy, yyyy-mm-dd, dd/mm/yy, dd-mm-yyyy or Excel serial numbers; values as "
+        "Brazilian or dot-decimal amounts, converted to cents.",
+        "- The file shows the situation on its reference date. Titles paid after that "
+        "date still look open in the file, and the ERP only lists titles emitted since "
+        "2026-10-01, so it cannot confirm the older ones.",
+        "- Each run downloads the ERP again, so section 2 can change as the ERP changes.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def replace_file(path, text):
+    staged = path.with_name(path.name + ".tmp")
+    staged.write_text(text, encoding="utf-8", newline="\n")
+    staged.replace(path)
+
+
+def main():
+    analysis = Path(__file__).resolve().parent
+    data, reports = analysis / "data", analysis / "reports"
+    url, key = erp_settings(analysis.parent / ".env")
+    records = read_rows(data / "titulos.csv")
+    receivables = fetch_receivables(url, key)
+    downloaded_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    reference = reference_date(records)
+    report = render_report(
+        records,
+        find_problems(records),
+        compare_october(records, receivables, reference),
+        open_before_october(records, reference, {str(item["numero"]) for item in receivables}),
+        reference,
+        downloaded_at,
+        len(receivables),
+    )
+    replace_file(
+        data / "erp-receivables.json",
+        json.dumps({"downloadedAt": downloaded_at, "receivables": receivables}, indent=2) + "\n",
+    )
+    replace_file(reports / "receivables-profile.md", report)
+    print("Report written to analysis/reports/receivables-profile.md")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except DiagnosisError as error:
+        sys.exit(f"Receivables diagnosis failed: {error}")
+    except Exception:
+        sys.exit(
+            "Receivables diagnosis failed. Check titulos.csv, the .env settings "
+            "and the ERP availability."
+        )
