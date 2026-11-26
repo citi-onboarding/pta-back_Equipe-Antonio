@@ -54,7 +54,8 @@ skips.
 
 Place `titulos.csv` in `analysis/data/` and set `ERP_API_URL` (the API address
 without a path, such as `https://host`) and `ERP_API_KEY` in the repository's
-`.env`. From the repository root, run:
+`.env`. Nonlocal ERP addresses must use HTTPS; HTTP is accepted only for a local
+test server. From the repository root, run:
 
 ```bash
 analysis/.venv/bin/python -I analysis/profile-receivables.py

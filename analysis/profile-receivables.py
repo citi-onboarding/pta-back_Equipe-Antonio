@@ -175,11 +175,12 @@ def status_problems(record, reference):
         problems.append(("status-spelling", line, repr(raw)))
     if status == "ESTORNADO":
         problems.append(("status-reversal", line, repr(raw)))
-    paid = bool(record["payment"].strip())
+    payment = record["payment"].strip()
+    paid = optional_date(payment) is not None if payment else False
     due = optional_date(record["due"])
     if status in ("EM_ABERTO", "VENCIDO") and paid:
         problems.append(("status-unpaid-with-payment", line, repr(raw)))
-    elif status == "PAGO" and not paid:
+    elif status == "PAGO" and not payment:
         problems.append(("status-paid-without-payment", line, repr(raw)))
     elif status == "EM_ABERTO" and due and due < reference:
         problems.append(("status-open-past-due", line, f"due {record['due']!r}"))
@@ -438,13 +439,13 @@ def read_rows(path):
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.reader(stream, delimiter=";")
         if next(reader, None) != HEADER:
-            raise ValueError("Unexpected header in the receivables file")
+            raise DiagnosisError("Unexpected header in the receivables file")
         records = []
         for values in reader:
             if not any(value.strip() for value in values):
                 continue
             if len(values) != len(HEADER):
-                raise ValueError(f"Line {reader.line_num} has {len(values)} fields")
+                raise DiagnosisError(f"Line {reader.line_num} has {len(values)} fields")
             records.append({"line": reader.line_num, **dict(zip(FIELDS, values))})
         return records
 
@@ -461,6 +462,8 @@ def erp_settings(env_path):
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.netloc:
         raise DiagnosisError("ERP_API_URL must be an http or https address")
+    if parts.scheme == "http" and parts.hostname not in ("localhost", "127.0.0.1", "::1"):
+        raise DiagnosisError("ERP_API_URL must use HTTPS outside localhost")
     if parts.path.strip("/") or parts.query or parts.fragment:
         raise DiagnosisError(
             "ERP_API_URL must not contain a path; use the API address, such as https://host"
@@ -469,6 +472,8 @@ def erp_settings(env_path):
 
 
 def is_iso_date(value):
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return False
     try:
         date.fromisoformat(value)
     except (TypeError, ValueError):
@@ -843,27 +848,39 @@ def publish_outputs(download_path, download_text, report_path, report_text):
     for target in (download_path, report_path):
         if target.exists() and not target.is_file():
             raise DiagnosisError(f"Output path is not a regular file: {target.name}")
-    with TemporaryDirectory(
-        dir=download_path.parent, prefix=".erp-receivables-"
-    ) as download_dir, TemporaryDirectory(
-        dir=report_path.parent, prefix=".receivables-report-"
-    ) as report_dir:
-        staged_download = Path(download_dir) / download_path.name
-        staged_report = Path(report_dir) / report_path.name
-        staged_download.write_text(download_text, encoding="utf-8", newline="\n")
-        staged_report.write_text(report_text, encoding="utf-8", newline="\n")
-        backup = Path(download_dir) / "previous.json"
-        if download_path.exists():
-            copy2(download_path, backup)
-        staged_download.replace(download_path)
-        try:
-            staged_report.replace(report_path)
-        except OSError:
-            if backup.exists():
-                backup.replace(download_path)
-            else:
-                download_path.unlink()
-            raise
+        if not target.parent.is_dir():
+            raise DiagnosisError(f"Output directory is unavailable: {target.name}")
+    writing = download_path
+    try:
+        with TemporaryDirectory(
+            dir=download_path.parent, prefix=".erp-receivables-"
+        ) as download_dir:
+            writing = report_path
+            with TemporaryDirectory(
+                dir=report_path.parent, prefix=".receivables-report-"
+            ) as report_dir:
+                staged_download = Path(download_dir) / download_path.name
+                staged_report = Path(report_dir) / report_path.name
+                writing = download_path
+                staged_download.write_text(download_text, encoding="utf-8", newline="\n")
+                writing = report_path
+                staged_report.write_text(report_text, encoding="utf-8", newline="\n")
+                backup = Path(download_dir) / "previous.json"
+                writing = download_path
+                if download_path.exists():
+                    copy2(download_path, backup)
+                staged_download.replace(download_path)
+                try:
+                    writing = report_path
+                    staged_report.replace(report_path)
+                except OSError:
+                    if backup.exists():
+                        backup.replace(download_path)
+                    else:
+                        download_path.unlink()
+                    raise
+    except OSError:
+        raise DiagnosisError(f"Could not write output: {writing.name}") from None
 
 
 def main():
