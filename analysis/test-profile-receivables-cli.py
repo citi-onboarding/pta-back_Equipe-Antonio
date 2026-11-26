@@ -204,7 +204,7 @@ class ReceivablesDiagnosisCommandTests(unittest.TestCase):
         csv_path = self.root / "analysis" / "data" / "titulos.csv"
         for csv_text, expected in (
             ("wrong;header\n", "Unexpected header in the receivables file"),
-            (CSV + "900005;C0005\n", "Line 11 has 2 fields"),
+            (CSV + "900005;C0005\n", f"Line {len(CSV.splitlines()) + 1} has 2 fields"),
         ):
             with self.subTest(expected=expected):
                 csv_path.write_text(csv_text, encoding="utf-8")

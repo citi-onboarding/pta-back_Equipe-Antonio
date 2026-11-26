@@ -531,13 +531,15 @@ class ReadRowsTests(unittest.TestCase):
         "data_emissao;data_vencimento;data_pagamento;status"
     )
 
-    def read(self, text):
-        import tempfile
-
+    def read(self, text, error=None):
+        namespace = load_namespace()
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "titulos.csv"
             path.write_bytes(text.encode("utf-8"))
-            return load("read_rows")(path)
+            if error is None:
+                return namespace["read_rows"](path)
+            with self.assertRaisesRegex(namespace["DiagnosisError"], error):
+                namespace["read_rows"](path)
 
     def test_rows_keep_their_raw_text_and_source_line(self):
         records = self.read(
@@ -560,14 +562,13 @@ class ReadRowsTests(unittest.TestCase):
         ])
 
     def test_unexpected_header_or_field_count_stops_the_diagnosis(self):
-        with self.assertRaisesRegex(Exception, "Unexpected header"):
-            self.read("id;cliente\n1;C0001\n")
-        with self.assertRaisesRegex(Exception, "Line 3 has 8 fields"):
-            self.read(
-                self.HEADER + "\n"
-                "1;C0001;1;1/1;1,00;01/09/2026;01/10/2026;;Pago\n"
-                "2;C0001;1;1/1;1,00;01/09/2026;01/10/2026;Pago\n"
-            )
+        self.read("id;cliente\n1;C0001\n", error="Unexpected header")
+        self.read(
+            self.HEADER + "\n"
+            "1;C0001;1;1/1;1,00;01/09/2026;01/10/2026;;Pago\n"
+            "2;C0001;1;1/1;1,00;01/09/2026;01/10/2026;Pago\n",
+            error="Line 3 has 8 fields",
+        )
 
 
 class OutputFailureTests(unittest.TestCase):
