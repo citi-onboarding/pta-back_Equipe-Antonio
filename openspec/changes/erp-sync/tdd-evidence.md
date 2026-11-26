@@ -730,3 +730,50 @@ Gates:
 - `pnpm test:coverage` reported 94.56% statements, 90.87% branches and 96.4% lines.
 - `pnpm build` passed.
 - `pnpm test:integration` reported `57 passed (57)` in 5 files.
+
+## Migration order after the merge with develop
+
+Session of 2026-11-26 afternoon, on Node 22.23.2 (the CI version), starting from `136bc93`. The owner confirmed that no shared database (Vercel preview, staging Supabase or production) had applied any migration of this branch, including `20261126000000_add_customer_seller_changes`. `origin/main` has no migrations.
+
+Baseline on `136bc93` before any change: `pnpm format:check`, `pnpm build`, `pnpm test:integration` (`Test Files 5 passed (5)`, `Tests 57 passed (57)`) and `pnpm test:container` passed. `pnpm verify` and `pnpm test:coverage` failed on one S1-01 unit test, `auth.service.test.ts > rounds the remaining window up and expires it at fifteen minutes`, with `Error: Test timed out in 5000ms.` (`1 failed | 178 passed (179)`). Run alone, the file failed on Node 22 (49.7 s) and passed on Node 24 (24.7 s); on Node 22 with `--testTimeout=20000` it passed 10 of 10. Each login in that file derives a real scrypt key (N = 32768, p = 3), which is slower on Node 22 on the Windows development machine. The PR's CI (Node 22.23.2 on Linux) was green on `136bc93`. The owner chose to record it and continue; the code belongs to S1-01 and was not changed.
+
+The S1-01 migrations end at `20261125000000_add_login_attempts`, which shared its timestamp with this change's first migration. The nine synchronization folders were renamed with `git mv`, the seller-history migration first so that its old name was free: `20261126000000_add_customer_seller_changes` → `20261126000800_add_customer_seller_changes`, then `20261125000000_add_erp_customers` … `20261125000700_add_erp_scan_total` → `20261126000000_add_erp_customers` … `20261126000700_add_erp_scan_total`. `git diff --cached -M100% --name-status -- prisma/migrations` listed nine `R100` lines: the SQL is byte-identical. Older entries above keep the former names as history.
+
+After the rename, `pnpm test:integration` reported `Test Files 5 passed (5)`, `Tests 57 passed (57)`, and `pnpm test:container` reported `11 migrations found in prisma/migrations`, applied in order from `20261124000000_add_user_authentication` to `20261126000800_add_customer_seller_changes`, then `All migrations have been successfully applied.` and `Production container smoke test passed.`
+
+## Resumed scan sees a changed total
+
+Scenario "Resumed scan sees a changed total", added to the specification first. The behavior already existed: the service compares each page total with the `scanTotal` saved with the checkpoint and resets the scan to page 1 without advancing the completed boundary. The test is a characterization test.
+
+Red: `restarts a resumed scan whose listing total changed since the saved page` resumes customers from page 2 with a saved total of 3 while the ERP now reports 2. `pnpm test src/modules/erp-sync/erp-sync.service.test.ts -t "resumed scan whose listing total changed"` reported `Tests 1 passed | 10 skipped (11)`, as expected for characterization.
+
+Mutation: replacing `let expectedTotal = state?.scanTotal ?? null;` with `let expectedTotal: number | null = null;` in `erp-sync.service.ts` made the same command fail with `AssertionError: expected { status: 'completed' } to deeply equal { status: 'interrupted' }` (`1 failed | 10 skipped (11)`). The mutation was reverted with `git checkout` and `git diff` of the service was empty.
+
+Green: no production code was needed; the same command reported `1 passed | 10 skipped (11)`. Refactor: none; `pnpm test src/modules/erp-sync/erp-sync.service.test.ts` reported `Tests 11 passed (11)`, and Prettier and ESLint passed on the file.
+
+## S1-01 guards against PostgreSQL
+
+The S1-01 guard composition (see "S1-01 guards after the merge with develop") was only exercised with a database double. `src/app/erp-sync-access.integration.test.ts` now runs `createApp` against a migrated PostgreSQL 17 with real users and sessions (43-character base64url tokens stored as SHA-256 digests) and no ERP configuration. It covers "Signed-in user checks freshness", "Anonymous status request", "Authorized invocation" and "Unauthorized invocation": a seller reads the status (200), an anonymous status request gets 401, an administrator without the scheduler secret passes the guard and gets 503 because the ERP is not configured, a seller gets 403 on the run route, and an anonymous run request gets 401 within two seconds.
+
+Red: `pnpm test:integration src/app/erp-sync-access.integration.test.ts` reported `Tests 5 passed (5)`: characterization of existing behavior. Each test was then proved with a temporary mutation, reverted with `git checkout` and checked with an empty `git diff`:
+
+- Status guard requiring `ADMIN`: `lets a signed-in seller read the synchronization status` failed with `expected 200 "OK", got 403 "Forbidden"`.
+- Administrator guard without S1-01's `authenticate`: the administrator test failed with `expected 503 "Service Unavailable", got 401 "Unauthorized"` and the seller run test with `expected 403 "Forbidden", got 401 "Unauthorized"`.
+- Administrator guard accepting any signed-in role: `refuses the run route to a signed-in seller` failed with `expected 403 "Forbidden", got 503 "Service Unavailable"`.
+- Run router dropping the guard's `return`: the seller run test timed out at 120000 ms, the anonymous run test failed with `Timeout of 2000ms exceeded`, and Vitest reported unhandled rejections carrying 401 and 403 problems.
+- Status route without a guard and mounted before the session middleware: `refuses the synchronization status to an anonymous caller` failed with `expected 401 "Unauthorized", got 200 "OK"`. Moving the mount alone would not reach that test, because the route guard still denies a caller without a user.
+
+Green: no production code was needed; the same command reported `Tests 5 passed (5)`. Refactor: the two signed-in run requests gained `.timeout(2_000)`, so a hanging guard fails in two seconds instead of the 120-second suite limit; `Tests 5 passed (5)`, and Prettier, ESLint and `pnpm typecheck` passed.
+
+## Gates after the migration order, resumed-drift and guard slices
+
+Run on 2026-11-26 on `adc7e83` with Node 22.23.2:
+
+- `pnpm db:generate` left `src/shared/database/generated` unchanged.
+- `pnpm format:check` reported `All matched files use Prettier code style!`.
+- `pnpm verify` passed: `Test Files 18 passed (18)`, `Tests 180 passed (180)`, architecture `3 passed (3)`, OpenSpec `Totals: 3 passed, 0 failed (3 items)`, the OpenAPI check and the skill checks. The S1-01 scrypt test did not time out in this run; its duration depends on the machine load.
+- `pnpm test:coverage` passed with 180 tests: 94.56% statements, 90.87% branches, 94.25% functions and 96.4% lines.
+- `pnpm build` passed.
+- `pnpm test:integration` reported `Test Files 6 passed (6)`, `Tests 62 passed (62)`.
+- `pnpm test:container` reported `11 migrations found`, `All migrations have been successfully applied.` and `Production container smoke test passed.`
+- `git diff --check origin/develop...HEAD` exited 2 only for files that must not be edited by hand: trailing spaces in comments of the Prisma-generated client and a blank line at the end of four migration files. Outside those paths it exited 0. The generated files on `develop` show the same pattern, and CI does not run this check.

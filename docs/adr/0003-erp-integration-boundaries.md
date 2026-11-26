@@ -87,8 +87,8 @@ other route the scheduler calls must also take a dedicated header, not
 - Progress, cooldown and exclusivity survive function termination. An
   interrupted or abandoned round resumes or expires without manual cleanup, and
   two overlapping triggers cannot overwrite each other's checkpoints.
-- The scheduler keeps working after S1-01 merges, and secrets never reach URLs
-  or session parsing.
+- The scheduler keeps working with S1-01, which is now in `develop`, and secrets
+  never reach URLs or session parsing.
 
 ### Negative
 
@@ -148,5 +148,7 @@ and would reject the scheduler, and a query string reaches access logs. Rejected
 - Change summary: `docs/changes/erp-sync.md`
 - Operations guide: `docs/erp-sync-operations.md`
 - ERP listing contract: `docs/erp-api-contract.md`
-- S1-01 authentication branch: `feat/s1-01-login-servidor`
-  (`src/modules/auth/auth.middleware.ts`)
+- S1-01 authentication, merged into `develop`:
+  `src/modules/auth/auth.middleware.ts`, composed for these routes in
+  `src/app/create-erp-sync-http.ts`
+- Seller assignment history: [ADR-0004](0004-seller-assignment-history.md)

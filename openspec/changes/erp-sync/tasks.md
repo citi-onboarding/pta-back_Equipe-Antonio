@@ -62,4 +62,4 @@
 - [x] 10.6 Red, Green and Refactor: record seller changes in the customer page transaction with the `customer_seller_changes` table.
 - [x] 10.7 Red: the developer writes a test for a resumed scan whose saved total changed, and proves it with a temporary mutation because the behavior already exists.
 - [x] 10.8 Red: the developer writes PostgreSQL integration tests for the S1-01 guards on the sync routes (seller reads status, administrator starts a round, seller and anonymous caller refused), and proves them with temporary mutations because the behavior already exists.
-- [ ] 10.9 Consolidation: run format, verify, coverage, build, integration and container gates; update the change summary, operations guide and ADR decision.
+- [x] 10.9 Consolidation: run format, verify, coverage, build, integration and container gates; update the change summary, operations guide and ADR decision.

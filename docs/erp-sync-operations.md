@@ -37,15 +37,20 @@ After S1-01, `Authorization: Bearer` carries user sessions on every `/api/v1`
 route. A scheduler that can only send `Authorization: Bearer` (for example Vercel
 Cron) needs a design change before use.
 
-| HTTP  | Body `status`            | Meaning                                               |
-| ----- | ------------------------ | ----------------------------------------------------- |
-| `200` | `completed`              | All three resources finished; freshness updated       |
-| `200` | `interrupted`            | The 270 s budget ended; the next call resumes         |
-| `200` | `cooling_down` + `until` | The ERP rate limit is active; no ERP call was made    |
-| `409` | `already_running`        | Another round holds the lease; no ERP call was made   |
-| `502` | `failed` + `kind`        | The round failed; progress already saved is kept      |
-| `401` | Problem Details          | Missing or wrong secret, and no administrator session |
-| `503` | Problem Details          | ERP address or key missing                            |
+An administrator signed in through S1-01 can also start a round without the
+secret, by sending the session as `Authorization: Bearer <token>`. Any other
+signed-in role gets `403`.
+
+| HTTP  | Body `status`            | Meaning                                             |
+| ----- | ------------------------ | --------------------------------------------------- |
+| `200` | `completed`              | All three resources finished; freshness updated     |
+| `200` | `interrupted`            | The 270 s budget ended; the next call resumes       |
+| `200` | `cooling_down` + `until` | The ERP rate limit is active; no ERP call was made  |
+| `409` | `already_running`        | Another round holds the lease; no ERP call was made |
+| `502` | `failed` + `kind`        | The round failed; progress already saved is kept    |
+| `401` | Problem Details          | Missing or wrong secret, and no valid session       |
+| `403` | Problem Details          | Signed-in user without the `ADMIN` role, no secret  |
+| `503` | Problem Details          | ERP address or key missing                          |
 
 Failure kinds: `rate_limited`, `unavailable`, `rejected_credentials`,
 `invalid_request`, `invalid_payload`, `timeout`, `unexpected` and `lease_lost`.
@@ -53,9 +58,9 @@ Failure kinds: `rate_limited`, `unavailable`, `rejected_credentials`,
 ## Freshness status
 
 `GET /api/v1/erp-sync/status` returns `lastSucceededAt`, `lastAttemptAt`,
-`lastOutcome`, `lastFailureKind` and `cooldownUntil`. It requires a signed-in
-session, so it answers `401` to everyone until S1-01 is merged and composed in
-`src/app/create-app.ts`.
+`lastOutcome`, `lastFailureKind` and `cooldownUntil` to any user signed in
+through S1-01 (`Authorization: Bearer <token>`), whatever the role. Without a
+valid session it answers `401`.
 
 ## Local command
 
@@ -96,7 +101,7 @@ meant for development or administration machines, not for the production image.
 
 1. Disable the scheduler call to `POST /api/v1/erp-sync/run`.
 2. Deploy the previous application version. The synchronization migrations only add tables, so the previous version runs beside them unchanged.
-3. Keep the tables: they hold the copy, checkpoints, status and lease for a later redeploy. Removing them, if ever required, needs a new corrective migration, never an edit to an applied one.
+3. Keep the tables: they hold the copy, checkpoints, status, lease and the seller change history (`customer_seller_changes`) for a later redeploy. Removing them, if ever required, needs a new corrective migration, never an edit to an applied one.
 
 ## Open points
 
@@ -109,3 +114,8 @@ meant for development or administration machines, not for the production image.
   but an unchanged total can still hide an omitted record during concurrent
   changes. Confirm the listing guarantee with the ERP owner before relying on a
   completed round as proof of complete coverage.
+- Seller changes reach `customer_seller_changes` only when the ERP updates the
+  customer's `atualizadoEm` together with the seller. Whether it does is open
+  with Lucas, through the PM. Until then, an incremental round may miss a seller
+  change, and a periodic full scan (not part of this change) would be needed to
+  catch it.
