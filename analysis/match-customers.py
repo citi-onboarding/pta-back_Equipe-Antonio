@@ -10,8 +10,17 @@ import re
 import unicodedata
 
 
+CNPJ_LENGTH = 14
+
+
 def normalize_cnpj(value):
-    return re.sub(r"[^0-9]", "", str(value)) if value is not None else ""
+    if value is None:
+        return ""
+    if not isinstance(value, bool) and (
+        isinstance(value, int) or (isinstance(value, float) and value.is_integer())
+    ):
+        return f"{int(value):0{CNPJ_LENGTH}d}"
+    return re.sub(r"[^0-9]", "", str(value))
 
 
 def normalize_name(value):
@@ -26,10 +35,13 @@ def classify_match(digits, codes, candidates):
         return "cnpj_match", next(iter(codes)), ""
     if len(codes) > 1 or len(candidates) > 1:
         return "unmatched", None, "Multiple ERP candidates"
+    invalid = bool(digits) and len(digits) != CNPJ_LENGTH
     if not candidates:
-        return "unmatched", None, "No ERP candidate"
+        return "unmatched", None, "Invalid CNPJ" if invalid else "No ERP candidate"
 
     candidate_code, candidate_cnpj = next(iter(candidates))
+    if invalid:
+        return "name_review", candidate_code, "Invalid CNPJ"
     if digits and candidate_cnpj:
         return "unmatched", None, "Conflicting CNPJ"
     return "name_review", candidate_code, "Name requires confirmation"
