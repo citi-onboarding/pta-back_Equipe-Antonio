@@ -249,6 +249,16 @@ class ReceivablesDiagnosisCommandTests(unittest.TestCase):
                 self.assertIn(message, result.stderr)
         self.assertEqual(self.requests, [])
 
+    def test_plain_http_to_a_remote_host_is_rejected_with_a_clear_message(self):
+        self.write_env("http://erp.invalid", self.key)
+
+        result = self.run_script()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("ERP_API_URL must use HTTPS", result.stderr)
+        self.assertNotIn("Check titulos.csv", result.stderr)
+        self.assertFalse(self.report.exists())
+
     def test_pages_beyond_the_advertised_total_are_rejected(self):
         self.items = ERP * 10
         self.advertised_total = len(ERP)

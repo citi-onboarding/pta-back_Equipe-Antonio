@@ -49,16 +49,35 @@ def kinds(problems):
 
 
 class ParsingTests(unittest.TestCase):
-    def test_remote_erp_url_requires_https(self):
-        erp_settings = load("erp_settings")
-        with tempfile.TemporaryDirectory() as directory:
-            env_path = Path(directory) / ".env"
-            env_path.write_text(
-                "ERP_API_URL=http://erp.example.com\nERP_API_KEY=test-key\n",
-                encoding="utf-8",
-            )
-            with self.assertRaisesRegex(Exception, "ERP_API_URL.*HTTPS"):
-                erp_settings(env_path)
+    def test_plain_http_is_accepted_only_for_a_local_host(self):
+        namespace = load_namespace()
+        erp_settings, diagnosis_error = namespace["erp_settings"], namespace["DiagnosisError"]
+
+        def settings_for(url):
+            with tempfile.TemporaryDirectory() as directory:
+                env_path = Path(directory) / ".env"
+                env_path.write_text(
+                    f"ERP_API_URL={url}\nERP_API_KEY=test-key\n", encoding="utf-8"
+                )
+                return erp_settings(env_path)
+
+        for url in (
+            "http://erp.invalid",
+            "http://127.0.0.1.invalid",
+            "http://localhost.invalid",
+            "http://localhost@erp.invalid",
+        ):
+            with self.subTest(rejected=url):
+                with self.assertRaisesRegex(diagnosis_error, "ERP_API_URL must use HTTPS"):
+                    settings_for(url)
+        for url in (
+            "http://127.0.0.1:8080",
+            "http://localhost:3000",
+            "http://[::1]:8080",
+            "https://erp.invalid",
+        ):
+            with self.subTest(accepted=url):
+                self.assertEqual(settings_for(url), (url, "test-key"))
 
     def test_every_known_date_format_resolves_to_the_same_day(self):
         parse_date = load("parse_date")
