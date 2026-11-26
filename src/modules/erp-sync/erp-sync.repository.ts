@@ -262,20 +262,19 @@ export function createErpSyncRepository(
             stored.map(({ erpCode, sellerCode }) => [erpCode, sellerCode]),
           );
           const detectedAt = new Date(now());
+          const sellerChanges = [];
           for (const customer of customers) {
             const previousSeller = sellerByCode.get(customer.codigo);
             if (
               previousSeller !== undefined &&
               previousSeller !== customer.vendedor
             ) {
-              await client.customerSellerChange.create({
-                data: {
-                  customerCode: customer.codigo,
-                  previousSellerCode: previousSeller,
-                  newSellerCode: customer.vendedor,
-                  erpChangedAt: new Date(customer.atualizadoEm),
-                  detectedAt,
-                },
+              sellerChanges.push({
+                customerCode: customer.codigo,
+                previousSellerCode: previousSeller,
+                newSellerCode: customer.vendedor,
+                erpChangedAt: new Date(customer.atualizadoEm),
+                detectedAt,
               });
             }
             const data = customerData(customer);
@@ -285,6 +284,14 @@ export function createErpSyncRepository(
               update: data,
             });
             sellerByCode.set(customer.codigo, customer.vendedor);
+          }
+          if (sellerChanges.length > 0) {
+            // Insert-or-skip: a change already recorded for the same ERP
+            // modification time must not fail the page (ADR-0004).
+            await client.customerSellerChange.createMany({
+              data: sellerChanges,
+              skipDuplicates: true,
+            });
           }
         },
         checkpoint,

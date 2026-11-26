@@ -564,6 +564,46 @@ describe("customer seller history", () => {
     expect(await repository.findSellerChanges("C0302")).toHaveLength(1);
   });
 
+  it("saves a second seller change that carries the same ERP modification time", async () => {
+    const repository = historyRepository();
+    const before = { ...servedByV01, codigo: "C0306" };
+    const toV02 = {
+      ...before,
+      vendedor: "V02",
+      atualizadoEm: "2026-11-25T16:14:00-03:00",
+    };
+    const toV03 = { ...toV02, vendedor: "V03" };
+    try {
+      await repository.saveCustomers([before]);
+      await repository.saveCustomers([toV02]);
+
+      await expect(
+        repository.saveCustomers([toV03], { updatedSince: null, nextPage: 2 }),
+      ).resolves.toBeUndefined();
+
+      expect(await repository.findCheckpoint("customers")).toEqual({
+        updatedSince: null,
+        nextPage: 2,
+      });
+      expect(
+        await connectedDatabase().customer.findUnique({
+          where: { erpCode: "C0306" },
+          select: { sellerCode: true },
+        }),
+      ).toEqual({ sellerCode: "V03" });
+      expect(await repository.findSellerChanges("C0306")).toEqual([
+        expect.objectContaining({
+          previousSellerCode: "V01",
+          newSellerCode: "V02",
+        }),
+      ]);
+    } finally {
+      await connectedDatabase().syncState.deleteMany({
+        where: { resource: "customers" },
+      });
+    }
+  });
+
   it("records no change when the page that carries it fails", async () => {
     const repository = historyRepository();
     const before = { ...servedByV01, codigo: "C0303" };
