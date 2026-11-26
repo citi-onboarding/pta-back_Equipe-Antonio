@@ -1,0 +1,40 @@
+## Context
+
+S1-01 provides the user table, the unique email key, sign-in, and the password
+hashing helper. Prisma already has a seed entry point. S1-05 uses a string
+`sellerCode` for the ERP seller assigned to each synchronized customer.
+
+## Goals / Non-Goals
+
+**Goals:** Provision sign-in accounts predictably and store a seller code that
+can be matched to ERP customers.
+
+**Non-Goals:** Fetch ERP data during seeding, import the business user roster, or
+implement portfolio authorization.
+
+## Decisions
+
+- Store the ERP code as nullable `User.sellerCode`, mapped to `seller_code`.
+  A required field would force a backfill for existing accounts, including
+  accounts without a seller assignment. The ERP code is stored as text to match
+  S1-05 and avoids a dependency on the ERP synchronization migration.
+- Store lowercase emails, roles, and the seller code in `prisma/seed-users.ts`.
+  Use the unique email key to insert only missing accounts and preserve existing
+  credentials and roles on reruns. Replacing accounts would disrupt sign-in and
+  could revoke sessions.
+- Read `SEED_DEFAULT_PASSWORD` in the seed command and call the S1-01 password
+  helper. Each new account receives a salted hash. Requiring this variable at
+  API startup would couple sign-in and seeding unnecessarily.
+
+## Risks / Trade-offs
+
+- The test accounts share a password. Run the command against the intended test
+  or demo database and provide the password outside version control.
+- ERP assignments can change. Confirm the chosen seller has at least one assigned
+  customer using an authorized source before marking the demo checklist item.
+
+## Migration Plan
+
+Apply the additive migration before running the seed. Existing rows keep their
+credentials and have a null seller code. A previous application version can
+continue to use the database with the new column present.
