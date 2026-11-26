@@ -20,6 +20,13 @@ def load(name):
     return namespace[name]
 
 
+def load_namespace():
+    """Load the script once, so a test can use its functions and its error class together."""
+    if not SCRIPT.is_file():
+        raise AssertionError("profile-receivables.py is missing")
+    return runpy.run_path(str(SCRIPT))
+
+
 def row(line, **fields):
     record = {
         "line": line,
@@ -572,6 +579,51 @@ class OutputFailureTests(unittest.TestCase):
             self.assertFalse(report.exists())
             self.assertEqual(list(data.iterdir()), [download])
             self.assertEqual(list(reports.iterdir()), [])
+
+    def publish_with_failing(self, method, fails_for, previous_download):
+        """Run publish_outputs while one Path operation fails for the given file name."""
+        namespace = load_namespace()
+        real = getattr(Path, method)
+
+        def flaky(path, *args, **kwargs):
+            target = Path(args[0]) if method == "replace" else path
+            if target.name == fails_for:
+                raise PermissionError("denied: secret-detail")
+            return real(path, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as root:
+            data, reports = Path(root) / "data", Path(root) / "reports"
+            data.mkdir()
+            reports.mkdir()
+            download, report = data / "erp-receivables.json", reports / "receivables-profile.md"
+            if previous_download:
+                download.write_text("previous download\n", encoding="utf-8")
+            with mock.patch.object(Path, method, flaky):
+                with self.assertRaises(namespace["DiagnosisError"]) as raised:
+                    namespace["publish_outputs"](download, "{}\n", report, "r\n")
+            message = str(raised.exception)
+            self.assertIn(fails_for, message)
+            self.assertNotIn("secret-detail", message)
+            self.assertFalse(report.exists())
+            self.assertEqual([path.name for path in reports.iterdir()], [])
+            return sorted(path.name for path in data.iterdir()), (
+                download.read_text(encoding="utf-8") if download.exists() else None
+            )
+
+    def test_a_report_that_cannot_be_replaced_restores_the_previous_download(self):
+        names, text = self.publish_with_failing("replace", "receivables-profile.md", True)
+        self.assertEqual(names, ["erp-receivables.json"])
+        self.assertEqual(text, "previous download\n")
+
+    def test_a_report_that_cannot_be_replaced_leaves_no_download_on_a_first_run(self):
+        names, text = self.publish_with_failing("replace", "receivables-profile.md", False)
+        self.assertEqual(names, [])
+        self.assertIsNone(text)
+
+    def test_a_download_that_cannot_be_replaced_keeps_the_previous_one(self):
+        names, text = self.publish_with_failing("replace", "erp-receivables.json", True)
+        self.assertEqual(names, ["erp-receivables.json"])
+        self.assertEqual(text, "previous download\n")
 
 
 if __name__ == "__main__":
