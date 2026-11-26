@@ -6,6 +6,7 @@ S1-05 gives the portal a local copy of ERP customers, products and receivables. 
 
 - Synchronize published records hourly, with incremental reads, idempotent writes and durable progress per resource.
 - Expose the last successful synchronization to signed-in users and allow the scheduler or an administrator to start a bounded run. Provide a local command for operators.
+- Record each seller reassignment of a synchronized customer, so that a former seller's period with the customer is preserved (client decision of 2026-11-25, which changes PRD rule RN-08). Which records each seller can see is outside this change.
 - **Deferred decision (S1-05, Sérgio):** Before using these data to calculate available credit, confirm whether unpaid installments issued before 2026-10-01 count and, if so, identify an authoritative source. This delivery copies the receivables the ERP exposes. Credit calculation, historical backfill and the S1-13 run history are outside its scope.
 
 ## Capabilities
@@ -18,4 +19,4 @@ S1-05 gives the portal a local copy of ERP customers, products and receivables. 
 
 ## Impact
 
-Add PostgreSQL tables for the three resources and their progress. Add two routes under `/api/v1/erp-sync`, update the generated OpenAPI document and document local and scheduled invocation. Keep credentials in the server environment and logs limited to operational metadata. The hourly scheduler is provisioned separately. See the [ERP listing contract](../../../docs/erp-api-contract.md).
+Add PostgreSQL tables for the three resources and their progress. Add two routes under `/api/v1/erp-sync`, update the generated OpenAPI document and document local and scheduled invocation. Keep credentials in the server environment and logs limited to operational metadata. Add the `customer_seller_changes` table. The hourly scheduler is provisioned separately. See the [ERP listing contract](../../../docs/erp-api-contract.md).

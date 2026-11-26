@@ -32,6 +32,11 @@ The service SHALL synchronize every page of customers, products and published re
 - **WHEN** the ERP changes a paginated listing during a scan and the responses reveal a changed total or repeated ERP identifier
 - **THEN** the round does not report a fully successful synchronization or advance the completed incremental boundary past records that may have been omitted, and a later invocation replays the affected resource
 
+#### Scenario: Resumed scan sees a changed total
+
+- **WHEN** an invocation resumes a scan from a saved page and the ERP now reports a listing total different from the one saved with that page
+- **THEN** the round does not report a fully successful synchronization, keeps the completed incremental boundary, and the resource restarts from page 1 with its original filter
+
 #### Scenario: Resume a scan without a saved listing total
 
 - **WHEN** an interrupted scan created before listing totals were retained points to a page after the first

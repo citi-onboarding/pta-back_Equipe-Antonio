@@ -51,3 +51,15 @@
 
 - [x] 9.1 Review the changed boundaries after each Red and Green group and retain the test evidence.
 - [x] 9.2 Run format, typecheck, lint, unit, coverage, strict OpenSpec, OpenAPI, integration, build and container gates; update the change summary and any affected ADR before handoff.
+
+## 10. Develop merge, S1-01 guards and seller history
+
+- [x] 10.1 SDD: specify the customer seller history requirement and record the `customer_seller_changes` decision in the design.
+- [x] 10.2 SDD: specify the resumed-scan drift scenario; update the design context, migration order, S1-01 composition and open questions.
+- [x] 10.3 Merge `develop`, regenerate the Prisma client and OpenAPI from the merged sources, and renumber the ERP ADR to 0003.
+- [x] 10.4 Order this change's migrations after develop's by renaming them to `20261126000000` … `20261126000800` with byte-identical SQL.
+- [x] 10.5 Red, Green and Refactor: compose S1-01 authentication and the ADMIN role as the sync route guards, return the guard result from the run router, and declare the route security in OpenAPI.
+- [x] 10.6 Red, Green and Refactor: record seller changes in the customer page transaction with the `customer_seller_changes` table.
+- [ ] 10.7 Red: the developer writes a test for a resumed scan whose saved total changed, and proves it with a temporary mutation because the behavior already exists.
+- [ ] 10.8 Red: the developer writes PostgreSQL integration tests for the S1-01 guards on the sync routes (seller reads status, administrator starts a round, seller and anonymous caller refused), and proves them with temporary mutations because the behavior already exists.
+- [ ] 10.9 Consolidation: run format, verify, coverage, build, integration and container gates; update the change summary, operations guide and ADR decision.
