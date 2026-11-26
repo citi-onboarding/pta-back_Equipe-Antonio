@@ -271,14 +271,22 @@ class ReceivablesDiagnosisCommandTests(unittest.TestCase):
         self.assertFalse(self.report.exists())
 
     def test_invalid_erp_items_are_rejected(self):
-        broken = dict(ERP[0], status="CANCELADO")
-        self.items = [broken, *ERP[1:]]
+        changes = (
+            {"status": "CANCELADO"},
+            {"emissao": "20261001"},
+            {"vencimento": "2026-W40-1"},
+            {"pagamento": "2026-10-31T10:00:00"},
+        )
+        for change in changes:
+            with self.subTest(change=change):
+                self.report.unlink(missing_ok=True)
+                self.items = [dict(ERP[0], **change), *ERP[1:]]
 
-        result = self.run_script()
+                result = self.run_script()
 
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Invalid ERP receivable", result.stderr)
-        self.assertFalse(self.report.exists())
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Invalid ERP receivable", result.stderr)
+                self.assertFalse(self.report.exists())
 
     def test_report_directory_is_rejected_before_the_download_is_touched(self):
         self.download.write_text("previous download\n", encoding="utf-8")
