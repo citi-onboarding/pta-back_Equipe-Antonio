@@ -76,7 +76,10 @@ Logs are JSON lines: the Railway logs for the server, and stderr for
 
 Fields: `status`, `until`, `kind`, `durationMs`, `errorName`, `errorCode`,
 `causeCode`, `httpStatus` and `message`. The team key, the scheduler secret,
-record data and database error messages are never logged.
+record data and database error messages are never written in these events. One
+limit: when a round raises before it has a result (`round_error`), the API's
+global error handler also logs the original error of the `POST /run` request,
+message included.
 
 A `SIGTERM` from Railway can cut a round short. This is safe: the page in
 progress rolls back and the next round resumes.
