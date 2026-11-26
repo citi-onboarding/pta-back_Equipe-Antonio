@@ -425,7 +425,19 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
         lease: () => ({ owner, at: new Date(now()) }),
       });
     } finally {
+      await releaseLease(owner);
+    }
+  }
+
+  /** The outcome is already recorded, and an unreleased lease expires on its own. */
+  async function releaseLease(owner: string): Promise<void> {
+    try {
       await repository.releaseLease(owner, now() + CLEANUP_GRACE_MS);
+    } catch (error) {
+      log.warn(
+        { event: "lease_release_failed", ...describeError(error) },
+        "ERP synchronization lease was not released",
+      );
     }
   }
 
