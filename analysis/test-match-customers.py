@@ -56,6 +56,25 @@ class CustomerMappingTests(unittest.TestCase):
         )
         self.assertEqual(mapping, [(4, "name_review", "ERP-1")])
 
+    def test_trailing_company_suffixes_and_punctuation_are_ignored(self):
+        for legacy in (
+            "Construtora Silva Ltda.", "Construtora Silva S.A.", "Construtora Silva S/A",
+            "Construtora Silva SA", "Construtora Silva EIRELI", "Construtora Silva - ME",
+            "Construtora Silva EPP", "Construtora Silva Ltda - ME", "Const. Silva Ltda.",
+        ):
+            with self.subTest(legacy=legacy):
+                mapping, _ = self.diagnose(
+                    [(4, legacy, "")], [("ERP-2", "CONSTRUTORA SILVA", "12345678000190")]
+                )
+                self.assertEqual(mapping, [(4, "name_review", "ERP-2")])
+
+    def test_company_suffix_words_inside_a_name_are_kept(self):
+        mapping, _ = self.diagnose(
+            [(4, "Comercial Me Norte", "")],
+            [("ERP-3", "COMERCIAL NORTE", "12345678000190")],
+        )
+        self.assertEqual(mapping, [(4, "unmatched", None)])
+
     def test_homonyms_conflicts_and_unknown_names_remain_unassigned(self):
         mapping, _ = self.diagnose(
             [(4, "North", ""), (5, "South", "33333333000133"), (6, "West", "")],
