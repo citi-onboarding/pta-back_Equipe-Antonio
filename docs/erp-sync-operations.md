@@ -95,7 +95,8 @@ meant for development or administration machines, not for the production image.
 - **`already_running` after a crash:** the lease expires 30 s after the round
   budget (300 s in total). Then a new trigger proceeds on its own.
 - **Full reload of one resource:** delete its row in `sync_state`. The next round
-  reads every page again, and the upserts do not duplicate records.
+  reads every page again, and the upserts do not duplicate records. Customers
+  are already read in full on every round.
 
 ## Rollback
 
@@ -114,8 +115,9 @@ meant for development or administration machines, not for the production image.
   but an unchanged total can still hide an omitted record during concurrent
   changes. Confirm the listing guarantee with the ERP owner before relying on a
   completed round as proof of complete coverage.
-- Seller changes reach `customer_seller_changes` only when the ERP updates the
-  customer's `atualizadoEm` together with the seller. Whether it does is open
-  with Lucas, through the PM. Until then, an incremental round may miss a seller
-  change, and a periodic full scan (not part of this change) would be needed to
-  catch it.
+- Every round reads all customers (about 120 records, six pages) without
+  `atualizadoDesde`, so seller changes reach `customer_seller_changes` even if
+  the ERP keeps the customer's `atualizadoEm`. Products and receivables stay
+  incremental. Whether the ERP updates `atualizadoEm` with the seller is open
+  with Lucas, through the PM; if it does, customers could return to incremental
+  reads to save quota.

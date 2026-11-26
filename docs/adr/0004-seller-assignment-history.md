@@ -39,11 +39,19 @@ Keep an append-only log of seller reassignments in `customer_seller_changes`:
   incoming seller differs. A customer copied for the first time records nothing.
 - The rows are written in the same transaction as the customer page and its
   checkpoint, so a failed page records no change and keeps the previous seller.
-- A unique key on (`customer_code`, `erp_changed_at`) with insert-or-skip makes
-  replays of the same page idempotent.
+- Replays are idempotent without a unique key: a change is detected only
+  against the stored seller, inside the page transaction and under the round
+  lease, so saving the same page again finds the new seller already stored. A
+  non-unique index on `customer_code` serves lookups.
+- Every round reads all customers, without `atualizadoDesde`, so a seller
+  change is compared even when the ERP keeps the customer's `atualizadoEm`.
 - No foreign key to `customers`: the history must survive a rebuilt copy, and
   page order between resources must stay irrelevant, as for receivables.
-- The migration is additive (`20261126000800_add_customer_seller_changes`).
+- The migrations are additive and safe:
+  `20261126000800_add_customer_seller_changes` creates the table, and
+  `20261126000900_drop_customer_seller_change_unique_key` drops the unique key
+  on (`customer_code`, `erp_changed_at`) that the first version had, replacing
+  it with the lookup index. Dropping a unique key only relaxes a constraint.
 
 Future changes must preserve: rows are never updated or deleted by
 synchronization; the log is written atomically with the page that revealed the
@@ -55,18 +63,23 @@ change; and visibility rules are derived from the log, not stored in it.
 
 - A former seller's period with a customer is preserved from the moment the
   copy observes the change, and can feed RN-08 visibility later.
-- Replays, failed pages and first copies do not create false history.
+- Replays, failed pages and first copies do not create false history, and a
+  change and its reversal carrying the same `atualizadoEm` are both kept.
+- Seller changes are seen whether or not the ERP updates `atualizadoEm` with
+  them.
 - Periods with open and closed intervals can be derived from the log when a
   consumer needs them, without a second write path now.
 
 ### Negative
 
-- The history is only as good as the ERP's `atualizadoEm`. If the ERP does not
-  update it when only the seller changes, incremental rounds never see the
-  change. This is open with the ERP owner (Lucas, through the PM).
+- Reading every customer costs about six extra requests per round against the
+  shared quota. If the ERP owner (Lucas, through the PM) confirms that
+  `atualizadoEm` changes with the seller, customers could return to incremental
+  reads.
 - A change and its reversal between two rounds (A → B → A) is not observable.
-- Two different reassignments carrying the same `atualizadoEm` would collapse
-  into one row because of the unique key.
+- Without a unique key, the database does not reject a duplicate row by itself;
+  idempotency depends on the comparison running under the page transaction and
+  the round lease, which every write path already uses.
 - Reassignments that happened before the copy existed are not recoverable.
 - Consumers must read two tables to know a customer's current and past sellers.
 
@@ -88,6 +101,24 @@ be derived from the change log when a consumer needs them.
 
 Infer who served a customer from the seller recorded on titles or orders.
 Rejected: those records do not carry every reassignment.
+
+### Keep a unique key on (`customer_code`, `erp_changed_at`)
+
+The first version used it with insert-or-skip. Rejected after review: a change
+and its reversal with the same `atualizadoEm` (A → B → A) lost the second row,
+and a plain insert made the page fail on every later round.
+
+### Unique key on (`customer_code`, `erp_changed_at`, `new_seller_code`)
+
+Keeps A → B → A, but A → B → A → B with the same `atualizadoEm` would still
+lose the last change. Rejected in favor of the comparison, which already makes
+replays idempotent.
+
+### Incremental customer reads
+
+Read customers with `atualizadoDesde`, like products and receivables. Rejected
+until the ERP owner confirms that `atualizadoEm` changes with the seller;
+otherwise a reassignment is never seen.
 
 ## References
 

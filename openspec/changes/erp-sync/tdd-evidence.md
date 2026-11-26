@@ -823,3 +823,44 @@ Run on 2026-11-26 on `4b9a6d0` with Node 22.23.2. `origin/develop` was still `80
 - `pnpm test:integration` first reported `1 failed | 65 passed (66)`: S1-01's `answers twenty simultaneous sign-ins from one address without a server error` received 500 responses. No S1-01 file changed in this session; the likely cause is the one-second connection limit under machine load (self-review finding 2). The file alone then reported `9 passed (9)`, and the full suite `Test Files 6 passed (6)`, `Tests 66 passed (66)`.
 - `pnpm test:container` first applied all eleven migrations and then exited 13 with an unsettled `fetch("http://127.0.0.1:3001/health/ready")`, leaving its containers running. The second run cleaned them up and reported `11 migrations found`, `All migrations have been successfully applied.` and `Production container smoke test passed.`
 - `git diff --check origin/develop...HEAD`, outside the Prisma-generated client and the migration files, exited 0.
+
+## Second review: full customer reads and the history unique key
+
+Bruno's change request of 2026-11-26 (16:00 UTC, before this session's first push) asked for three items. The analysis against `b1a7bae` found: customers were still read with `atualizadoDesde` (not covered); the unique key no longer blocked rounds since `d82c2a3`, but a change and its reversal with the same `atualizadoEm` lost the second row (partially covered); and the proposal and tasks already described the seller history but not the migration names (mostly covered). The owner chose to drop the unique key and to read every customer on each round while products and receivables stay incremental.
+
+Specification first (`dab6ee4`): "Every round reads all customers", "Seller change without a new ERP modification time", the revised "Later round receives an update twice" and "Second seller change with the same ERP modification time" (A → B → A keeps both changes); the design, the proposal (with both migration names) and tasks §12. `pnpm spec:validate` reported `Totals: 3 passed, 0 failed (3 items)`.
+
+### Full customer reads
+
+Red:
+
+- `reads every customer without a modification filter after a completed round` (`erp-sync.service.test.ts`) failed: expected `customers:1:undefined`, received `customers:1:2026-11-24T12:00:00.000Z`; `1 failed | 11 skipped (12)`.
+- `records a seller change whose ERP modification time did not change` (`erp-sync.service.integration.test.ts`, with a fake ERP that applies `atualizadoDesde` like the real one) failed with `expected { sellerCode: 'V01' } to deeply equal { sellerCode: 'V02' }`; `1 failed | 14 skipped (15)`.
+
+Green: `copyResource` takes the scan mode; customers request no `atualizadoDesde` and finish with `updatedSince: null`, while products and receivables keep the incremental filter. Two existing tests changed with the specification: `restarts a resumed scan whose listing total changed since the saved page` now uses a customer state without a filter, and `uses the prior round boundary with overlap and replays an incremental update` expects `[null, boundary, boundary]` in the second round. Both new tests passed, `erp-sync.service.test.ts` reported `12 passed (12)`, `erp-sync.service.integration.test.ts` `15 passed (15)` and `pnpm test` `181 passed (181)`.
+
+Refactor: the boolean became `ScanMode = "incremental" | "full"`, with a comment on why customers are read in full. `12 passed (12)` and, after Docker Desktop was restarted by the operator, `15 passed (15)`; lint and typecheck passed. Commit `862b69f`.
+
+### Dropping the history unique key
+
+Red:
+
+- `records both changes when a seller change is reverted with the same ERP modification time` replaced the V01 → V02 → V03 test, because the scenario changed. It failed with `expected [ [ 'V01', 'V02' ] ] to deeply equal [ [ 'V01', 'V02' ], [ 'V02', 'V01' ] ]`.
+- `keeps seller changes without a unique key other than the primary key` failed because `customer_seller_changes_customer_code_erp_changed_at_key` still existed.
+- `pnpm test:integration src/modules/erp-sync/erp-sync.repository.integration.test.ts -t "seller change"` reported `2 failed | 14 skipped (16)`.
+
+Green: `@@unique([customerCode, erpChangedAt])` became `@@index([customerCode])`. `prisma migrate diff --from-schema <HEAD schema> --to-schema prisma/schema.prisma --script` produced `20261126000900_drop_customer_seller_change_unique_key` with `DROP INDEX "customer_seller_changes_customer_code_erp_changed_at_key";` and `CREATE INDEX "customer_seller_changes_customer_code_idx" ON "customer_seller_changes"("customer_code");`; `20261126000800` was not touched. `pnpm db:generate` changed two generated files. `saveCustomers` writes the page's changes with a plain `createMany`. Typecheck passed; the Red command reported `2 passed | 14 skipped (16)`, `-t "customer seller history"` `5 passed | 11 skipped (16)` and the whole file `16 passed (16)`.
+
+Refactor: no code change; Prettier, ESLint and `prisma format` passed, `pnpm db:generate` produced no further difference and the file reported `16 passed (16)`. Commit `15929df`.
+
+### Gates after the second review
+
+Run on 2026-11-26 on `15929df` with Node 22.23.2; `origin/develop` was still `801def3`, with the same two migrations.
+
+- `pnpm db:generate` left the generated client unchanged.
+- `pnpm verify`: typecheck, lint, architecture `3 passed (3)`, OpenSpec `Totals: 3 passed, 0 failed (3 items)`, the OpenAPI check and the skill checks passed; the unit run reported `1 failed | 180 passed (181)` because S1-01's scrypt test `rounds the remaining window up and expires it at fifteen minutes` timed out at 5 s under load. `pnpm exec vitest run src/modules/auth/auth.service.test.ts --testTimeout=20000` reported `10 passed (10)`.
+- `pnpm test:coverage` failed on the same file (two scrypt tests at 5 s); `pnpm exec vitest run --coverage --exclude '**/*.integration.test.ts' --testTimeout=20000` reported `181 passed (181)` with 94.56% statements, 91% branches, 94.25% functions and 96.4% lines.
+- `pnpm build` passed.
+- `pnpm test:integration` reported `Test Files 6 passed (6)`, `Tests 68 passed (68)`.
+- `pnpm test:container` first applied all twelve migrations and stopped on a hung `/health/ready` request (exit 13); the second run reported `12 migrations found`, `All migrations have been successfully applied.` and `Production container smoke test passed.`
+- `git diff --check origin/develop...HEAD`, outside the generated client and the migration files, exited 0.

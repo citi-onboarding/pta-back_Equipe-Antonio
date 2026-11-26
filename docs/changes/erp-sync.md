@@ -34,9 +34,9 @@ records.
     `rejected_credentials`, `invalid_request`, `invalid_payload`, `timeout`), the
     status and the advertised delay. Messages never contain the key or record
     data.
-- **Persistence** (nine additive migrations, `20261126000000` to
-  `20261126000800`, ordered after S1-01's two; the last one adds the seller
-  history):
+- **Persistence** (ten additive migrations, `20261126000000` to
+  `20261126000900`, ordered after S1-01's two; the last two add the seller
+  history and drop its first-version unique key):
   - `customers`, `products` and `receivables` keyed by the ERP identifier, with
     integer cents and no foreign keys between resources;
   - `sync_state`, one checkpoint row per resource, including the active scan's
@@ -79,14 +79,16 @@ records.
   page records one seller change (previous seller, new seller, ERP
   `atualizadoEm` and detection time). Replays record nothing new, a failed
   page records nothing, and a customer seen for the first time has no change.
-  A second change carrying the same `atualizadoEm` is skipped instead of
-  failing the page, so the customer still gets the newest seller.
+  A change and its reversal carrying the same `atualizadoEm` (A → B → A) are
+  both recorded, and a seller change is seen even when the ERP keeps the
+  customer's `atualizadoEm`, because every round reads all customers.
   This history backs the client decision of 2026-11-25 that a former seller
   keeps the period they served; the visibility rule itself is not built here.
 - Against a stable listing, the first round copies every page of the three
-  resources. Later rounds request records updated since the previous completed
-  scan, with a 60-second overlap, and replays leave one row per ERP identifier
-  with the latest values.
+  resources. Later rounds read every customer again (about 120 records, six
+  pages) and request products and receivables updated since the previous
+  completed scan, with a 60-second overlap; replays leave one row per ERP
+  identifier with the latest values.
 - A changed listing total or repeated identifier interrupts the scan without
   advancing its completed boundary; the next invocation replays that resource
   from page 1 with the same filter. Pending work runs before new scans.
@@ -127,8 +129,10 @@ records.
   (`X-Sync-Secret` header). The status route declares S1-01's `bearerAuth`, and
   the run route the secret or `bearerAuth`. Problem Details bodies are now validated by
   `problemSchema`, as on the S1-01 branch.
-- **Database:** nine additive migrations; the eighth adds a nullable scan-total
-  column and the ninth adds `customer_seller_changes`. Existing records remain valid. Database connection acquisition is
+- **Database:** ten additive migrations; the eighth adds a nullable scan-total
+  column, the ninth adds `customer_seller_changes`, and the tenth drops its
+  unique key on (`customer_code`, `erp_changed_at`) in favor of a lookup index.
+  Existing records remain valid. Database connection acquisition is
   limited to one second for the whole API, not only for synchronization: S1-01
   sign-in, `/api/v1/auth/me` and `/health/ready` also fail after one second under
   pool pressure or a cold database (open with the S1-01 owner, see ADR-0003). Synchronization transactions have separate limits for
@@ -144,7 +148,7 @@ records.
 - **S1-01:**
   - S1-01 is in `develop`. Its migrations (`20261124000000_add_user_authentication`
     and `20261125000000_add_login_attempts`) sort before this change's
-    `20261126000000` … `20261126000800`. Developers whose local database applied
+    `20261126000000` … `20261126000900`. Developers whose local database applied
     the former `20261125…` names need `pnpm exec prisma migrate reset`, which
     deletes local data; no shared database applied them.
   - `src/app/create-erp-sync-http.ts` composes S1-01's authentication as the
@@ -164,33 +168,34 @@ records.
 
 ## Validations executed
 
-Run on 2026-11-26 on `4b9a6d0` (the branch merged with `develop`, after the
-migration rename, the resumed-drift test, the PostgreSQL guard tests and the
-self-review fixes), with Node 22.23.2, the version used by CI. No live ERP calls
-were made.
+Run on 2026-11-26 on `15929df` (the branch merged with `develop`, after the
+migration rename, the resumed-drift and guard tests, the self-review fixes and
+the second review's full customer reads and history key change), with Node
+22.23.2, the version used by CI. No live ERP calls were made.
 
-| Command                                  | Result                                                                                                                                                                                                                                              |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm db:generate`                       | exit 0; `src/shared/database/generated` unchanged                                                                                                                                                                                                   |
-| `pnpm format:check`                      | exit 0; `All matched files use Prettier code style!`                                                                                                                                                                                                |
-| `pnpm verify`                            | exit 0; typecheck, lint, `Tests 180 passed (180)` in 18 files, architecture `3 passed (3)`, OpenSpec `Totals: 3 passed, 0 failed (3 items)`, OpenAPI check and skill checks                                                                         |
-| `pnpm test:coverage`                     | exit 0; 180 unit tests; 94.56% statements, 90.87% branches, 94.25% functions and 96.4% lines                                                                                                                                                        |
-| `pnpm build`                             | exit 0                                                                                                                                                                                                                                              |
-| `pnpm test:integration`                  | exit 0 on the second run; `Test Files 6 passed (6)`, `Tests 66 passed (66)` against disposable PostgreSQL 17                                                                                                                                        |
-| `pnpm test:container`                    | exit 0 on the second run; `11 migrations found`, applied from `20261124000000_add_user_authentication` to `20261126000800_add_customer_seller_changes`, `All migrations have been successfully applied.`, `Production container smoke test passed.` |
-| `git diff --check origin/develop...HEAD` | exit 2 only in Prisma-generated files (trailing spaces in comments) and four migration files (blank line at end of file), which are not edited by hand; exit 0 for every other path                                                                 |
+| Command                                                                                    | Result                                                                                                                                                                                                                                                         |
+| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm db:generate`                                                                         | exit 0; `src/shared/database/generated` unchanged                                                                                                                                                                                                              |
+| `pnpm format:check`                                                                        | exit 0; `All matched files use Prettier code style!`                                                                                                                                                                                                           |
+| `pnpm verify`                                                                              | typecheck, lint, architecture `3 passed (3)`, OpenSpec `Totals: 3 passed, 0 failed (3 items)`, OpenAPI check and skill checks passed; unit tests `1 failed \| 180 passed (181)`, the failure being the S1-01 scrypt timeout described below                    |
+| `pnpm exec vitest run src/modules/auth/auth.service.test.ts --testTimeout=20000`           | exit 0; `Tests 10 passed (10)`                                                                                                                                                                                                                                 |
+| `pnpm exec vitest run --coverage --exclude '**/*.integration.test.ts' --testTimeout=20000` | exit 0; `Tests 181 passed (181)`; 94.56% statements, 91% branches, 94.25% functions and 96.4% lines                                                                                                                                                            |
+| `pnpm build`                                                                               | exit 0                                                                                                                                                                                                                                                         |
+| `pnpm test:integration`                                                                    | exit 0; `Test Files 6 passed (6)`, `Tests 68 passed (68)` against disposable PostgreSQL 17                                                                                                                                                                     |
+| `pnpm test:container`                                                                      | exit 0 on the second run; `12 migrations found`, applied from `20261124000000_add_user_authentication` to `20261126000900_drop_customer_seller_change_unique_key`, `All migrations have been successfully applied.`, `Production container smoke test passed.` |
+| `git diff --check origin/develop...HEAD`                                                   | exit 0 outside the Prisma-generated client and the migration files, whose trailing spaces and final blank lines are not edited by hand                                                                                                                         |
 
-The S1-01 unit test `rounds the remaining window up and expires it at fifteen
-minutes` timed out at 5 s in the session's baseline run on this Windows machine
-with Node 22 (real scrypt per login) and passed with `--testTimeout=20000`; it
-passed in the run above and in CI. In the first run on `4b9a6d0`, S1-01's
-`answers twenty simultaneous sign-ins from one address without a server error`
-received 500 responses (likely the one-second connection limit under machine
-load, see Impact) and the container smoke script stopped on a hung
-`/health/ready` request; the file alone (9 of 9) and both full gates passed when
-run again. Earlier runs (116 unit and 26 integration
-tests before the merge; 179 and 57 after it) are kept in `tdd-evidence.md`,
-with each Red, Green and Refactor phase and mutation check.
+On this Windows machine with Node 22, S1-01's `auth.service.test.ts` derives a
+real scrypt key per login and can exceed Vitest's 5-second default under load:
+in this run `rounds the remaining window up and expires it at fifteen minutes`
+timed out in `pnpm verify`, and that test plus `blocks the sixth attempt before
+password verification or session creation` timed out in `pnpm test:coverage`.
+The file passes with `--testTimeout=20000` and in CI. The first container run
+stopped on a hung `/health/ready` request and left its containers running; the
+second run cleaned them up and passed. Earlier runs (116 unit and 26
+integration tests before the merge; 179 and 57 after it; 180 and 66 after the
+self-review) are kept in `tdd-evidence.md`, with each Red, Green and Refactor
+phase and mutation check.
 
 ## Related artifacts
 
@@ -202,7 +207,7 @@ with each Red, Green and Refactor phase and mutation check.
 - ERP listing contract: `docs/erp-api-contract.md`
 - Operations guide: `docs/erp-sync-operations.md`
 - ADR: [ADR-0003](../adr/0003-erp-integration-boundaries.md) (proposed). This change sets a durable boundary for the shared ERP client that the orders module will reuse, and a credential rule tied to S1-01. Both meet the ADR criteria in `docs/adr/README.md`.
-- ADR: [ADR-0004](../adr/0004-seller-assignment-history.md) (proposed). The `customer_seller_changes` log is a durable data contract: it implements the client decision of 2026-11-25 that changes RN-08, later order visibility will depend on it, and it carries real trade-offs (no foreign key, idempotency key, dependence on `atualizadoEm`). That meets the "durable data contract" criterion in `docs/adr/README.md`.
+- ADR: [ADR-0004](../adr/0004-seller-assignment-history.md) (proposed). The `customer_seller_changes` log is a durable data contract: it implements the client decision of 2026-11-25 that changes RN-08, later order visibility will depend on it, and it carries real trade-offs (no foreign key, idempotency by comparison instead of a unique key, full customer reads instead of trusting `atualizadoEm`). That meets the "durable data contract" criterion in `docs/adr/README.md`.
 
 ## Usage
 
@@ -219,11 +224,11 @@ See `docs/erp-sync-operations.md`: configure `ERP_API_URL`, `ERP_API_KEY` and
   - whether the ERP gives a stable order, snapshot or cursor across page reads;
   - the scheduler's header capability (initial setup owner);
   - whether the ERP updates `atualizadoEm` when only a customer's seller
-    changes (Lucas, through the PM); without it, incremental rounds miss the
-    change;
-  - a periodic reconciliation without `atualizadoDesde` to bound the
-    same-total reorder risk and catch missed seller changes (Bruno and
-    Antonio), deferred and not part of this change;
+    changes (Lucas, through the PM); customers are read in full on every round
+    until then, and could return to incremental reads to save quota;
+  - a periodic reconciliation without `atualizadoDesde` for products and
+    receivables, to bound the same-total reorder risk (Bruno and Antonio),
+    deferred and not part of this change;
   - whether the new seller sees the former seller's history (Antonio, with the
     client); not built.
 - **Provisional values:**

@@ -79,4 +79,4 @@
 - [x] 12.3 Green and Refactor: read customers in full on every round while products and receivables stay incremental.
 - [x] 12.4 Red: the developer writes a failing PostgreSQL test in which A → B → A with the same modification time records both changes, and a structural test for the dropped unique key.
 - [x] 12.5 Green and Refactor: add the corrective migration that drops the unique key and adds a non-unique index, regenerate the client and record changes with a plain insert.
-- [ ] 12.6 Consolidation: update ADR-0004, the change summary, the operations guide and the evidence; rerun every gate.
+- [x] 12.6 Consolidation: update ADR-0004, the change summary, the operations guide and the evidence; rerun every gate.
