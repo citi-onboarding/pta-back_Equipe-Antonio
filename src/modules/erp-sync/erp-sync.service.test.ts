@@ -2,7 +2,10 @@ import { expect, it } from "vitest";
 
 import { createErpClient } from "../../shared/erp/erp-client.js";
 import { ErpRequestError } from "../../shared/erp/erp-request-error.js";
-import type { PageCheckpoint } from "./erp-sync.repository.js";
+import {
+  createErpSyncRepository,
+  type PageCheckpoint,
+} from "./erp-sync.repository.js";
 import {
   createErpSyncService,
   type ErpListingClient,
@@ -583,4 +586,220 @@ it("records a rate limit without an invalid cooldown for an excessive delay", as
     failureKind: "rate_limited",
   });
   expect(recordedOutcome).not.toHaveProperty("cooldownUntil");
+});
+
+interface LogEntry {
+  level: "info" | "warn";
+  fields: Record<string, unknown>;
+  message: string;
+}
+
+function recordingLog(entries: LogEntry[]) {
+  return {
+    info: (fields: Record<string, unknown>, message: string) => {
+      entries.push({ level: "info", fields, message });
+    },
+    warn: (fields: Record<string, unknown>, message: string) => {
+      entries.push({ level: "warn", fields, message });
+    },
+  };
+}
+
+/** Stands in for a Prisma error whose message quotes record data. */
+class PrismaClientKnownRequestError extends Error {
+  override readonly name = "PrismaClientKnownRequestError";
+  readonly code = "P2002";
+}
+
+function erpAnswering(status: number, clock: () => number): ErpListingClient {
+  return createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "synthetic-key",
+    now: clock,
+    fetch: () =>
+      Promise.resolve(
+        Response.json(
+          { title: "Rejected", detail: "sent with synthetic-key" },
+          { status },
+        ),
+      ),
+  });
+}
+
+it.each([
+  {
+    name: "the ERP rejects the team key",
+    client: (clock: () => number) => erpAnswering(401, clock),
+    repository: () => store(),
+    expected: {
+      kind: "rejected_credentials",
+      errorName: "ErpRequestError",
+      httpStatus: 401,
+      message: "ERP customer listing failed with HTTP 401.",
+    },
+  },
+  {
+    name: "the ERP answers an undocumented status",
+    client: (clock: () => number) => erpAnswering(500, clock),
+    repository: () => store(),
+    expected: {
+      kind: "unexpected",
+      errorName: "ErpUnexpectedStatusError",
+      httpStatus: 500,
+      message: "ERP customer listing failed with HTTP 500.",
+    },
+  },
+  {
+    name: "the ERP answers another page",
+    client: () =>
+      listingClient({
+        listCustomers: () => Promise.resolve(emptyPage(2)),
+      }),
+    repository: () => store(),
+    expected: {
+      kind: "unexpected",
+      errorName: "ErpPaginationError",
+      message: "ERP pagination is inconsistent.",
+    },
+  },
+  {
+    name: "the database rejects a page",
+    client: () => listingClient(),
+    repository: () =>
+      store({
+        saveCustomers: () =>
+          Promise.reject(
+            new PrismaClientKnownRequestError(
+              "Unique constraint failed for CNPJ 12.345.678/0001-90",
+            ),
+          ),
+      }),
+    expected: {
+      kind: "unexpected",
+      errorName: "PrismaClientKnownRequestError",
+      errorCode: "P2002",
+    },
+  },
+  {
+    name: "the connection to the ERP keeps failing",
+    client: () =>
+      listingClient({
+        listCustomers: () =>
+          Promise.reject(
+            new TypeError("fetch failed", {
+              cause: Object.assign(new Error("connect refused"), {
+                code: "ECONNREFUSED",
+              }),
+            }),
+          ),
+      }),
+    repository: () => store(),
+    expected: {
+      kind: "unexpected",
+      errorName: "TypeError",
+      causeCode: "ECONNREFUSED",
+    },
+  },
+])(
+  "logs a failed round when $name, with safe details only",
+  async ({ client, repository, expected }) => {
+    let clock = 1_000_000;
+    const entries: LogEntry[] = [];
+    const service = createErpSyncService({
+      client: client(() => clock),
+      repository: repository(),
+      now: () => clock,
+      wait: (ms: number) => {
+        clock += ms;
+        return Promise.resolve();
+      },
+      log: recordingLog(entries),
+      maxDurationMs: 290_000,
+      overlapMs: 1_000,
+      pageSize: 1,
+    });
+
+    expect(await service.run()).toMatchObject({ status: "failed" });
+
+    expect(entries).toEqual([
+      {
+        level: "warn",
+        fields: {
+          event: "round_failed",
+          durationMs: expect.any(Number) as number,
+          ...expected,
+        },
+        message: "ERP synchronization round failed",
+      },
+    ]);
+    const logged = JSON.stringify(entries);
+    expect(logged).not.toContain("synthetic-key");
+    expect(logged).not.toContain("12.345.678/0001-90");
+  },
+);
+
+it.each([
+  { status: "completed", acquired: true },
+  { status: "already_running", acquired: false },
+])("logs a round that ends as $status", async ({ status, acquired }) => {
+  const entries: LogEntry[] = [];
+  const service = createErpSyncService({
+    client: listingClient(),
+    repository: store({ acquireLease: () => Promise.resolve(acquired) }),
+    now: Date.now,
+    log: recordingLog(entries),
+    maxDurationMs: 290_000,
+    overlapMs: 1_000,
+    pageSize: 1,
+  });
+
+  expect(await service.run()).toEqual({ status });
+
+  expect(entries).toEqual([
+    {
+      level: "info",
+      fields: {
+        event: "round_finished",
+        status,
+        durationMs: expect.any(Number) as number,
+      },
+      message: "ERP synchronization round finished",
+    },
+  ]);
+});
+
+it("logs and rethrows an error raised before the round has a result", async () => {
+  const entries: LogEntry[] = [];
+  // The repository's clock is past every deadline, so its first read fails
+  // before touching the database.
+  const repository = createErpSyncRepository(
+    {} as never,
+    () => Number.MAX_SAFE_INTEGER,
+  );
+  const service = createErpSyncService({
+    client: listingClient(),
+    repository,
+    now: Date.now,
+    log: recordingLog(entries),
+    maxDurationMs: 290_000,
+    overlapMs: 1_000,
+    pageSize: 1,
+  });
+
+  await expect(service.run()).rejects.toThrow(
+    "ERP sync database deadline exceeded.",
+  );
+
+  expect(entries).toEqual([
+    {
+      level: "warn",
+      fields: {
+        event: "round_error",
+        durationMs: expect.any(Number) as number,
+        errorName: "SyncDeadlineError",
+        message: "ERP sync database deadline exceeded.",
+      },
+      message: "ERP synchronization round raised an error",
+    },
+  ]);
 });

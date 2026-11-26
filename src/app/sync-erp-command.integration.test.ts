@@ -166,6 +166,19 @@ it("runs one round from the command line with the same rules as the scheduler", 
   );
 });
 
+it("logs the round result to stderr without the team key", async () => {
+  const { code, output } = await runSyncCommand({
+    ERP_API_URL: erpUrl,
+    ERP_API_KEY: apiKey,
+    LOG_LEVEL: "info",
+  });
+
+  expect(code).toBe(0);
+  expect(output).toContain('"event":"round_finished"');
+  expect(output).toContain('"status":"completed"');
+  expect(output).not.toContain(apiKey);
+});
+
 it("explains missing ERP settings without contacting the ERP", async () => {
   const before = erpRequests.length;
 
