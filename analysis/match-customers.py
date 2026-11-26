@@ -116,8 +116,10 @@ def read_rows(path):
         name_index, cnpj_index = header.index("Razão Social"), header.index("CNPJ")
         rows = []
         for line, values in enumerate(records, header_line + 1):
-            if any(value is not None for value in values):
-                rows.append((line, values[name_index], values[cnpj_index]))
+            name, cnpj = values[name_index], values[cnpj_index]
+            # Footer rows such as "TOTAL" fill neither identifying column.
+            if any(value is not None and str(value).strip() for value in (name, cnpj)):
+                rows.append((line, name, cnpj))
         return rows
     finally:
         workbook.close()
