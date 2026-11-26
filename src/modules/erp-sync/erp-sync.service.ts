@@ -39,6 +39,8 @@ export type ErpSyncStore = Pick<
 >;
 
 type SyncResource = "customers" | "products" | "receivables";
+/** Incremental scans filter by `atualizadoDesde`; full scans read every record. */
+type ScanMode = "incremental" | "full";
 type SyncState = Awaited<ReturnType<ErpSyncStore["findSyncState"]>>;
 const CLEANUP_GRACE_MS = 5_000;
 
@@ -103,17 +105,19 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
     identifier: (item: Item) => string,
     startedAt: number,
     deadlineMs: number,
+    scan: ScanMode,
   ): Promise<boolean> {
     let nextPage = state?.nextPage ?? 1;
     if (nextPage > 1 && state?.scanTotal === null) nextPage = 1;
-    const updatedSince = state?.updatedSince ?? null;
+    const updatedSince =
+      scan === "incremental" ? (state?.updatedSince ?? null) : null;
     let expectedTotal = state?.scanTotal ?? null;
     const seenInRun = new Set<string>();
     // Legacy checkpoints lack a start time; retaining their filter avoids
     // advancing past updates made while the interrupted scan was running.
     const scanStart =
       state?.activeStartedAt?.getTime() ??
-      (nextPage > 1 ? (updatedSince?.getTime() ?? 0) : startedAt);
+      (nextPage > 1 ? (state?.updatedSince?.getTime() ?? 0) : startedAt);
     while (now() < deadlineMs) {
       const query: Query = {
         page: nextPage,
@@ -149,7 +153,7 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
       const checkpoint: PageCheckpoint = finished
         ? {
             nextPage: 1,
-            updatedSince: boundary,
+            updatedSince: scan === "incremental" ? boundary : null,
             completedSince: boundary,
             activeStartedAt: null,
             scanTotal: null,
@@ -182,6 +186,8 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
     const { startedAt, deadlineMs, lease } = round;
     switch (resource) {
       case "customers":
+        // Every round reads all customers, so a seller change is compared even
+        // when the ERP keeps the customer's atualizadoEm (see design.md).
         return copyResource(
           state,
           client.listCustomers,
@@ -190,6 +196,7 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
           (item) => item.codigo,
           startedAt,
           deadlineMs,
+          "full",
         );
       case "products":
         return copyResource(
@@ -200,6 +207,7 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
           (item) => item.codigo,
           startedAt,
           deadlineMs,
+          "incremental",
         );
       case "receivables":
         return copyResource(
@@ -210,6 +218,7 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
           (item) => String(item.numero),
           startedAt,
           deadlineMs,
+          "incremental",
         );
     }
   }

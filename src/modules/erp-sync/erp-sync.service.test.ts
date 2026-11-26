@@ -207,6 +207,51 @@ it.each([
   },
 );
 
+it("reads every customer without a modification filter after a completed round", async () => {
+  const previous = new Date("2026-11-24T12:00:00Z");
+  const requests: string[] = [];
+  const customerCheckpoints: PageCheckpoint[] = [];
+  const recordingList =
+    (resource: string) => (query: { page: number; updatedSince?: string }) => {
+      requests.push(
+        `${resource}:${String(query.page)}:${String(query.updatedSince)}`,
+      );
+      return Promise.resolve(emptyPage(query.page));
+    };
+  const client = listingClient({
+    listCustomers: recordingList("customers"),
+    listProducts: recordingList("products"),
+    listReceivables: recordingList("receivables"),
+  });
+  const repository = store({
+    findSyncState: (resource: string) =>
+      Promise.resolve({
+        resource,
+        updatedSince: previous,
+        nextPage: 1,
+        completedSince: previous,
+        activeStartedAt: null,
+        scanTotal: null,
+      }),
+    saveCustomers: (_items: readonly unknown[], checkpoint: PageCheckpoint) => {
+      customerCheckpoints.push(checkpoint);
+      return Promise.resolve();
+    },
+  });
+
+  expect(await round(client, repository).run()).toEqual({
+    status: "completed",
+  });
+  expect(requests).toEqual([
+    "customers:1:undefined",
+    `products:1:${previous.toISOString()}`,
+    `receivables:1:${previous.toISOString()}`,
+  ]);
+  expect(customerCheckpoints).toEqual([
+    expect.objectContaining({ nextPage: 1, updatedSince: null }),
+  ]);
+});
+
 it("restarts a resumed scan whose listing total changed since the saved page", async () => {
   const previous = new Date("2026-11-24T12:00:00Z");
   const requests: string[] = [];
@@ -230,7 +275,7 @@ it("restarts a resumed scan whose listing total changed since the saved page", a
         resource === "customers"
           ? {
               resource,
-              updatedSince: previous,
+              updatedSince: null,
               nextPage: 2,
               completedSince: previous,
               activeStartedAt: previous,
@@ -260,7 +305,7 @@ it("restarts a resumed scan whose listing total changed since the saved page", a
       codes: [],
       checkpoint: {
         nextPage: 1,
-        updatedSince: previous,
+        updatedSince: null,
         completedSince: previous,
         activeStartedAt: previous,
         scanTotal: null,

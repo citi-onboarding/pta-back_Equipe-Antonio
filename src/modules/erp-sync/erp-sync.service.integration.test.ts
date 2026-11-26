@@ -279,15 +279,56 @@ it("uses the prior round boundary with overlap and replays an incremental update
   now += 60_000;
   await round.run();
   expect(filters.slice(0, 3)).toEqual([null, null, null]);
-  expect(filters.slice(3)).toEqual(
-    Array(3).fill(new Date(started - 1_000).toISOString()),
-  );
+  // Customers are read in full on every round; the others stay incremental.
+  expect(filters.slice(3)).toEqual([
+    null,
+    ...Array(2).fill(new Date(started - 1_000).toISOString()),
+  ]);
   now += 60_000;
   await round.run();
   expect(await database.customer.count()).toBe(1);
   expect(
     await database.customer.findUnique({ where: { erpCode: customer.codigo } }),
   ).toMatchObject({ creditLimitCents: 987_654 });
+});
+
+it("records a seller change whose ERP modification time did not change", async () => {
+  const started = Date.now();
+  let now = started;
+  let seller = "V01";
+  const transport: typeof fetch = (input) => {
+    const url = new URL(new Request(input).url);
+    const since = url.searchParams.get("atualizadoDesde");
+    const data =
+      url.pathname === "/v1/clientes"
+        ? { ...customer, vendedor: seller }
+        : url.pathname === "/v1/produtos"
+          ? product
+          : receivable;
+    // Like the ERP, return only records modified since the filter.
+    const visible =
+      since === null || Date.parse(data.atualizadoEm) >= Date.parse(since);
+    return Promise.resolve(visible ? page([data]) : page([], 1, 0));
+  };
+  const round = await service(transport, () => now);
+  expect(await round.run()).toEqual({ status: "completed" });
+
+  seller = "V02";
+  now += 60_000;
+  expect(await round.run()).toEqual({ status: "completed" });
+
+  expect(
+    await database.customer.findUnique({
+      where: { erpCode: customer.codigo },
+      select: { sellerCode: true },
+    }),
+  ).toEqual({ sellerCode: "V02" });
+  expect(
+    await database.customerSellerChange.findMany({
+      where: { customerCode: customer.codigo },
+      select: { previousSellerCode: true, newSellerCode: true },
+    }),
+  ).toEqual([{ previousSellerCode: "V01", newSellerCode: "V02" }]);
 });
 
 it("resumes an interrupted page using a new service instance", async () => {
