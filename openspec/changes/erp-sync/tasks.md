@@ -83,10 +83,10 @@
 
 ## 13. Third review (Antonio, 2026-11-26)
 
-- [ ] 13.1 SDD: specify the configuration checks, the database connection wait, gateway retries, round logging and the lease release; clarify the seller change time.
-- [ ] 13.2 Red, Green and Refactor: bound database connection waits by `DATABASE_CONNECTION_TIMEOUT_MS` (default 5 s).
-- [ ] 13.3 Red, Green and Refactor: require https for `ERP_API_URL` outside localhost and 32 characters for `SYNC_CRON_SECRET`.
-- [ ] 13.4 Red, Green and Refactor: retry HTTP 502 and 504 as ERP unavailability.
-- [ ] 13.5 Red, Green and Refactor: log every round result with safe error details.
-- [ ] 13.6 Red, Green and Refactor: keep the round result when the lease cannot be released.
-- [ ] 13.7 Documentation: ADR-0003, ADR-0004, operations guide, ERP contract, change summary and evidence; rerun every gate.
+- [x] 13.1 SDD: specify the configuration checks, the database connection wait, gateway retries, round logging and the lease release; clarify the seller change time.
+- [x] 13.2 Red, Green and Refactor: bound database connection waits by `DATABASE_CONNECTION_TIMEOUT_MS` (default 5 s).
+- [x] 13.3 Red, Green and Refactor: require https for `ERP_API_URL` outside localhost and 32 characters for `SYNC_CRON_SECRET`.
+- [x] 13.4 Red, Green and Refactor: retry HTTP 502 and 504 as ERP unavailability.
+- [x] 13.5 Red, Green and Refactor: log every round result with safe error details.
+- [x] 13.6 Red, Green and Refactor: keep the round result when the lease cannot be released.
+- [x] 13.7 Documentation: ADR-0003, ADR-0004, operations guide, ERP contract, change summary and evidence; rerun every gate.

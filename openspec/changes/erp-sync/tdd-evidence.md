@@ -864,3 +864,17 @@ Run on 2026-11-26 on `15929df` with Node 22.23.2; `origin/develop` was still `80
 - `pnpm test:integration` reported `Test Files 6 passed (6)`, `Tests 68 passed (68)`.
 - `pnpm test:container` first applied all twelve migrations and stopped on a hung `/health/ready` request (exit 13); the second run reported `12 migrations found`, `All migrations have been successfully applied.` and `Production container smoke test passed.`
 - `git diff --check origin/develop...HEAD`, outside the generated client and the migration files, exited 0.
+
+## Third review (Antonio, 2026-11-26)
+
+Run with Node 24.12.0 after merging `develop` (`2e762b1`, merge `05fe9d6`). Baseline: 181 unit and 68 integration tests.
+
+- Database connection wait. Red `e662845`: `pnpm exec vitest run src/shared/config/env.test.ts src/shared/database/create-database.test.ts` reported `8 failed | 22 passed (30)`. Green `5c52a35`: `30 passed (30)`, typecheck passed. No refactor.
+- HTTPS and scheduler secret. Red `abf0d83`: `pnpm exec vitest run src/shared/config/env.test.ts` reported `3 failed | 33 passed (36)`. Green `762f94e`: `36 passed (36)`, typecheck passed. No refactor.
+- Gateway errors. Red `22d9733`: `pnpm exec vitest run src/shared/erp/erp-client.test.ts src/modules/erp-sync/erp-sync.service.test.ts` reported `4 failed | 62 passed (66)`. Green `5bb0d6a`: `66 passed (66)`. No refactor.
+- Round logs. Red `350a8ff`: the service file reported `8 failed | 14 passed (22)` and the command test `-t "logs the round result"` `1 failed | 5 skipped (6)`. Green `32c8dc1`: `22 passed (22)`, `1 passed | 5 skipped (6)`, typecheck and lint passed, `pnpm test` `208 passed (208)`. Refactor: Prettier only.
+- Lease release. Red `3199487`: `1 failed | 22 passed (23)` with `timeout exceeded when trying to connect` escaping `run()`. Green `63e853a`: `23 passed (23)`, typecheck passed. No refactor.
+
+### Gates after the third review
+
+On `02c21f3`: `format:check`, `verify` (`209 passed`), `test:coverage` (94.88 / 92.99 / 94.84 / 96.28), `build`, `test:integration` (`69 passed`) and `test:container` (12 migrations, smoke test passed) all exited 0.
