@@ -201,33 +201,26 @@ def write_mapping(path, mapping, rows):
 
 
 def publish_outputs(csv_path, report_path, mapping, rows, report_text):
-    # A single publisher owns the backup until both replacements finish.
-    staging = csv_path.parent / ".customer-mapping-publish"
-    staging.mkdir(mode=0o700)
-    try:
-        with TemporaryDirectory(dir=staging) as csv_dir, TemporaryDirectory(
-            dir=report_path.parent
-        ) as report_dir:
-            staged_csv = Path(csv_dir) / csv_path.name
-            staged_report = Path(report_dir) / report_path.name
-            write_mapping(staged_csv, mapping, rows)
-            staged_report.write_text(report_text, encoding="utf-8")
+    with TemporaryDirectory(
+        dir=csv_path.parent, prefix=".customer-mapping-"
+    ) as csv_dir, TemporaryDirectory(dir=report_path.parent) as report_dir:
+        staged_csv = Path(csv_dir) / csv_path.name
+        staged_report = Path(report_dir) / report_path.name
+        write_mapping(staged_csv, mapping, rows)
+        staged_report.write_text(report_text, encoding="utf-8")
 
-            backup = Path(csv_dir) / "previous.csv"
-            if csv_path.exists():
-                copy2(csv_path, backup)
-            staged_csv.replace(csv_path)
-            try:
-                staged_report.replace(report_path)
-            except OSError:
-                if backup.exists():
-                    backup.replace(csv_path)
-                else:
-                    csv_path.unlink()
-                raise
-    finally:
-        staging.rmdir()
-
+        backup = Path(csv_dir) / "previous.csv"
+        if csv_path.exists():
+            copy2(csv_path, backup)
+        staged_csv.replace(csv_path)
+        try:
+            staged_report.replace(report_path)
+        except OSError:
+            if backup.exists():
+                backup.replace(csv_path)
+            else:
+                csv_path.unlink()
+            raise
 
 def describe(error):
     # KeyError wraps its message in quotes; the others print it as given.
