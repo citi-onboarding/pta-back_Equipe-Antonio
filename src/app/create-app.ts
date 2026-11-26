@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import cors from "cors";
 import express from "express";
-import type { Express, RequestHandler } from "express";
+import type { Express } from "express";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import { pinoHttp } from "pino-http";
@@ -16,7 +16,6 @@ import {
   createSessionRouter,
 } from "../modules/auth/auth.router.js";
 import { createAuthService } from "../modules/auth/auth.service.js";
-import { createErpSyncRepository } from "../modules/erp-sync/erp-sync.repository.js";
 import {
   createErpSyncRunRouter,
   createErpSyncStatusRouter,
@@ -24,25 +23,16 @@ import {
 } from "../modules/erp-sync/erp-sync.router.js";
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
-import {
-  HttpProblem,
-  notFoundHandler,
-  problemHandler,
-} from "../shared/http/problem.js";
+import { notFoundHandler, problemHandler } from "../shared/http/problem.js";
 import { createLogger } from "../shared/logging/logger.js";
 import { createApiContract } from "./create-api-contract.js";
-import { createErpSyncRound } from "./create-erp-sync-round.js";
+import { createErpSyncHttpDependencies } from "./create-erp-sync-http.js";
 
 interface CreateAppOptions {
   database: Database;
   environment: Environment;
   erpSync?: Partial<ErpSyncHttpDependencies>;
 }
-
-/** Denies session-only routes until S1-01 provides authentication. */
-const denyWithoutSession: RequestHandler = () => {
-  throw new HttpProblem(401, "Unauthorized", "A valid session is required.");
-};
 
 export function createApp({
   database,
@@ -119,18 +109,16 @@ export function createApp({
     environment.SESSION_TTL_HOURS,
     Date.now,
   );
+  const authenticate = createAuthenticate(authService);
   const erpSyncDependencies: ErpSyncHttpDependencies = {
-    runRound: createErpSyncRound(database, environment),
-    readStatus: () => createErpSyncRepository(database).findStatus(),
-    schedulerSecret: environment.SYNC_CRON_SECRET,
-    requireSession: denyWithoutSession,
+    ...createErpSyncHttpDependencies(database, environment, authenticate),
     ...erpSync,
   };
   app.use("/api/v1/auth", createLoginRouter(authService));
   // The scheduler authenticates with X-Sync-Secret, not a session, so the run
   // route mounts before the session middleware rejects anonymous requests.
   app.use("/api/v1/erp-sync", createErpSyncRunRouter(erpSyncDependencies));
-  app.use("/api/v1", createAuthenticate(authService));
+  app.use("/api/v1", authenticate);
   app.use("/api/v1/auth", createSessionRouter(authService));
   app.use("/api/v1/erp-sync", createErpSyncStatusRouter(erpSyncDependencies));
   app.use(notFoundHandler);

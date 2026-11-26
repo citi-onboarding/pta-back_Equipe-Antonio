@@ -23,9 +23,9 @@ export interface ErpSyncHttpDependencies {
   runRound: () => Promise<RoundResult>;
   readStatus: () => Promise<SyncStatusView | null>;
   schedulerSecret: string | undefined;
-  /** Session guard for the status route; denies everyone until S1-01 lands. */
+  /** Session guard for the status route, composed from S1-01 by the app. */
   requireSession: RequestHandler;
-  /** Administrator guard for the run route; absent until S1-01 lands. */
+  /** Administrator guard for the run route; without it only the secret works. */
   requireAdmin?: RequestHandler | undefined;
 }
 
@@ -69,7 +69,9 @@ export function createErpSyncRunRouter(
       return;
     }
     if (!dependencies.requireAdmin) throw unauthorized();
-    dependencies.requireAdmin(request, response, next);
+    // Returned so Express 5 forwards a rejected asynchronous guard to the
+    // problem handler instead of leaving the rejection unhandled.
+    return dependencies.requireAdmin(request, response, next);
   };
 
   router.post("/run", authorizeRun, async (_request, response) => {

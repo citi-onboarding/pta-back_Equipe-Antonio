@@ -464,6 +464,11 @@
     "/api/v1/erp-sync/status": {
       "get": {
         "summary": "Read ERP synchronization freshness",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "responses": {
           "200": {
             "description": "Last fully successful round, latest attempt and current cooldown.",
@@ -522,6 +527,9 @@
         "security": [
           {
             "erpSyncSchedulerSecret": []
+          },
+          {
+            "bearerAuth": []
           }
         ],
         "responses": {

@@ -7,7 +7,16 @@ import {
   syncStatusResponseSchema,
 } from "./erp-sync.schemas.js";
 
-export function registerErpSyncOpenApi(registry: OpenAPIRegistry): void {
+/**
+ * Documents the synchronization routes. `sessionScheme` names the security
+ * scheme the authentication module registers for signed-in users; it is
+ * passed in because a module does not import another module.
+ */
+export function registerErpSyncOpenApi(
+  registry: OpenAPIRegistry,
+  sessionScheme: string,
+): void {
+  const session = { [sessionScheme]: [] };
   const schedulerSecret = registry.registerComponent(
     "securitySchemes",
     "erpSyncSchedulerSecret",
@@ -26,6 +35,7 @@ export function registerErpSyncOpenApi(registry: OpenAPIRegistry): void {
     method: "get",
     path: "/api/v1/erp-sync/status",
     summary: "Read ERP synchronization freshness",
+    security: [session],
     responses: {
       200: {
         description:
@@ -39,7 +49,7 @@ export function registerErpSyncOpenApi(registry: OpenAPIRegistry): void {
     method: "post",
     path: "/api/v1/erp-sync/run",
     summary: "Run one bounded ERP synchronization round",
-    security: [{ [schedulerSecret.name]: [] }],
+    security: [{ [schedulerSecret.name]: [] }, session],
     responses: {
       200: roundResult("Round completed, interrupted or cooling down."),
       401: problem(

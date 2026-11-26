@@ -10,6 +10,7 @@ import {
 export function createApiContract() {
   const registry = new OpenAPIRegistry([openApiRegistry]);
   registerAuthOpenApi(registry);
-  registerErpSyncOpenApi(registry);
+  // The bearer scheme registered by the authentication module.
+  registerErpSyncOpenApi(registry, "bearerAuth");
   return createOpenApiDocument(registry);
 }
