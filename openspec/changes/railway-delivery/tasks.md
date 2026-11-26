@@ -11,8 +11,8 @@
 
 ## 3. Green
 
-- [ ] 3.1 Remove `--mount=type=cache,id=pnpm,target=/pnpm/store` from both `pnpm install` steps, keeping each command unchanged.
-- [ ] 3.2 Run the guard test and record that it passes.
+- [x] 3.1 Remove `--mount=type=cache,id=pnpm,target=/pnpm/store` from both `pnpm install` steps, keeping each command unchanged.
+- [x] 3.2 Run the guard test and record that it passes. `pnpm exec vitest run tests/delivery/dockerfile.test.ts` — `Tests  1 passed (1)`.
 
 ## 4. Refactor
 
