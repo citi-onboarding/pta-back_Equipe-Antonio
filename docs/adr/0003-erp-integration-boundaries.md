@@ -49,6 +49,9 @@ outlive this change:
    - Order submission (`POST`) is outside this retry rule. It must use a stable
      `Idempotency-Key` per logical order and reconcile an uncertain outcome before
      any new attempt.
+   - 502 and 504, sent by the proxy in front of the ERP, count as unavailability
+     for listings. For a future `POST /v1/pedidos`, a gateway error is an
+     uncertain outcome, not a reason to retry.
 2. **Round coordination in PostgreSQL.**
    - Synchronization state lives in the database, never in process memory:
      - a per-resource checkpoint (`sync_state`), written in the same transaction
@@ -60,7 +63,10 @@ outlive this change:
      ownership.
    - The incremental filter advances from the scan start minus an overlap, never
      from record timestamps.
-   - The database driver bounds connection acquisition to one second. A sync
+   - The database driver bounds connection acquisition to
+     `DATABASE_CONNECTION_TIMEOUT_MS` (default 5 s; zero is rejected, because
+     the driver reads it as no limit). Prisma `maxWait` also bounds the
+     connection and `BEGIN` of each sync transaction (P2028). A sync
      operation uses no more than the remaining round time or five seconds, with
      Prisma transaction limits and transaction-local PostgreSQL statement and
      lock timeouts. Outcome recording and lease release receive a short cleanup
@@ -69,6 +75,9 @@ outlive this change:
    `X-Sync-Secret` header, compared in constant time. The run route mounts before
    the session middleware. Without the secret, it delegates to the administrator
    guard. An unset secret accepts nobody.
+4. **Round logs.** Every round logs its result. A failure logs its kind, error
+   class, codes and HTTP status; an error message is logged only when the
+   synchronization or the ERP client wrote it.
 
 Future ERP integrations must keep these boundaries: one retry in the shared
 client, typed failures for callers, and durable coordination in PostgreSQL. Any
@@ -97,14 +106,12 @@ other route the scheduler calls must also take a dedicated header, not
 - Three coordination tables and an interactive transaction per page add database
   round trips. The page size and the overlap must be tuned with real ERP
   behavior.
-- The one-second connection wait can surface transient database pressure as a
-  failure sooner than the driver default. The next round resumes from its last
-  committed checkpoint. The limit is set in `src/shared/database/create-database.ts`,
-  so it also applies to every other route that uses the database, including
-  S1-01 sign-in, `/api/v1/auth/me` and `/health/ready`: under pool pressure or a
-  cold database they fail after one second instead of waiting. Whether to keep
-  it global, make it configurable or apply it only to the synchronization client
-  is open with the S1-01 owner.
+- The connection wait is one setting for the whole API, including S1-01
+  sign-in, `/api/v1/auth/me` and `/health/ready`. It was fixed at one second;
+  Antonio decided on 2026-11-26 to make it configurable, with a five-second
+  default. Under pool pressure, P2028 and `timeout exceeded when trying to
+connect` can still appear in the logs; the next round resumes from its last
+  committed checkpoint.
 - A long rate-limit delay blocks every resource, because the key is shared.
 - The scheduler must support a custom header. A scheduler that can only send
   `Authorization: Bearer`, such as Vercel Cron, requires a new decision.
