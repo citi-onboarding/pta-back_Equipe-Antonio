@@ -10,7 +10,11 @@ const failureKindByStatus: Partial<Record<number, ErpFailureKind>> = {
   401: "rejected_credentials",
   422: "invalid_request",
   429: "rate_limited",
+  // 502 and 504 come from the proxy in front of the ERP, not from the listing
+  // contract. Like 503, the round retries them within its deadline.
+  502: "unavailable",
   503: "unavailable",
+  504: "unavailable",
 };
 
 export function failureKindForStatus(
