@@ -7,7 +7,9 @@ from decimal import Decimal
 import json
 from pathlib import Path
 import re
+from shutil import copy2
 import sys
+from tempfile import TemporaryDirectory
 import time
 from urllib.parse import urlsplit
 
@@ -802,10 +804,32 @@ def render_report(records, problems, october, old, reference, downloaded_at, erp
     return "\n".join(lines) + "\n"
 
 
-def replace_file(path, text):
-    staged = path.with_name(path.name + ".tmp")
-    staged.write_text(text, encoding="utf-8", newline="\n")
-    staged.replace(path)
+def publish_outputs(download_path, download_text, report_path, report_text):
+    """Check both targets, stage both files, then replace them; restore on failure."""
+    for target in (download_path, report_path):
+        if target.exists() and not target.is_file():
+            raise DiagnosisError(f"Output path is not a regular file: {target.name}")
+    with TemporaryDirectory(
+        dir=download_path.parent, prefix=".erp-receivables-"
+    ) as download_dir, TemporaryDirectory(
+        dir=report_path.parent, prefix=".receivables-report-"
+    ) as report_dir:
+        staged_download = Path(download_dir) / download_path.name
+        staged_report = Path(report_dir) / report_path.name
+        staged_download.write_text(download_text, encoding="utf-8", newline="\n")
+        staged_report.write_text(report_text, encoding="utf-8", newline="\n")
+        backup = Path(download_dir) / "previous.json"
+        if download_path.exists():
+            copy2(download_path, backup)
+        staged_download.replace(download_path)
+        try:
+            staged_report.replace(report_path)
+        except OSError:
+            if backup.exists():
+                backup.replace(download_path)
+            else:
+                download_path.unlink()
+            raise
 
 
 def main():
@@ -825,11 +849,12 @@ def main():
         downloaded_at,
         len(receivables),
     )
-    replace_file(
+    publish_outputs(
         data / "erp-receivables.json",
         json.dumps({"downloadedAt": downloaded_at, "receivables": receivables}, indent=2) + "\n",
+        reports / "receivables-profile.md",
+        report,
     )
-    replace_file(reports / "receivables-profile.md", report)
     print("Report written to analysis/reports/receivables-profile.md")
 
 
