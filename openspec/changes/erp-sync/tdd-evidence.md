@@ -777,3 +777,49 @@ Run on 2026-11-26 on `adc7e83` with Node 22.23.2:
 - `pnpm test:integration` reported `Test Files 6 passed (6)`, `Tests 62 passed (62)`.
 - `pnpm test:container` reported `11 migrations found`, `All migrations have been successfully applied.` and `Production container smoke test passed.`
 - `git diff --check origin/develop...HEAD` exited 2 only for files that must not be edited by hand: trailing spaces in comments of the Prisma-generated client and a blank line at the end of four migration files. Outside those paths it exited 0. The generated files on `develop` show the same pattern, and CI does not run this check.
+
+## Self-review findings (`citi-review-change`, base `origin/develop`)
+
+The review of `14fd961` against `AGENTS.md` §Code Review Rules, the pull request checklist, the architecture configuration and the specification reported four findings. The owner chose to fix the first and third through TDD, document the second and keep the fourth as an open point:
+
+1. A second seller change carrying the same `atualizadoEm` violated the unique key on (`customer_code`, `erp_changed_at`) and rolled back the whole customer page; every later round would fail on the same page. ADR-0004 already described insert-or-skip, while the code used a plain insert and the design said the key "rejects" a duplicate.
+2. The one-second database connection limit in `src/shared/database/create-database.ts` applies to every route, including S1-01 sign-in, `/api/v1/auth/me` and `/health/ready`, which was documented only for synchronization. Now recorded in ADR-0003 and the change summary as an open point with the S1-01 owner; no code change.
+3. The local command had no test for exit code 1 after a failed round or while another round runs, nor for the cooldown message.
+4. "Quota wait exceeds remaining time" is tested with the 429 on the first request only, not after a saved page. Kept as an open point.
+
+## Second seller change with the same ERP modification time
+
+Specification first: the "Customer seller history" requirement gained "Second seller change with the same ERP modification time", and the design now says insert-or-skip, as ADR-0004 does. `pnpm spec:validate` reported `Totals: 3 passed, 0 failed (3 items)`.
+
+Red: `saves a second seller change that carries the same ERP modification time` saves customer C0306 with seller V01, then V02 at T1, then V03 at the same T1 with a checkpoint. `pnpm test:integration src/modules/erp-sync/erp-sync.repository.integration.test.ts -t "same ERP modification time"` failed with `AssertionError: promise rejected "PrismaClientKnownRequestError{ …(7) }" instead of resolving`, caused by `Unique constraint failed on the constraint: customer_seller_changes_customer_code_erp_changed_at_key` (`P2002`); `1 failed | 14 skipped (15)`.
+
+Green: `saveCustomers` writes the change with `createMany({ data: [change], skipDuplicates: true })`, which PostgreSQL runs as `INSERT … ON CONFLICT DO NOTHING` inside the page transaction. The same command reported `1 passed | 14 skipped (15)`, and `-t "customer seller history"` reported `5 passed | 10 skipped (15)`.
+
+Refactor: the page's changes are collected in the loop and written with one `createMany` after it, in the same transaction. `-t "customer seller history"` reported `5 passed | 10 skipped (15)`, the whole repository file `15 passed (15)`, and the real lock test (`erp-sync.service.integration.test.ts -t "PostgreSQL lock"`) `1 passed | 13 skipped (14)`; lint and typecheck passed.
+
+## Local command exit codes
+
+Scenario "Local operator runs synchronization". The behavior already existed, so the tests are characterization tests. `src/app/sync-erp-command.integration.test.ts` runs `pnpm sync:erp` as a child process against a local fake ERP and a migrated PostgreSQL; the fake ERP now answers 401 to any key other than the synthetic one.
+
+Red: three new tests. A rejected key prints `ERP synchronization failed (rejected_credentials).`, never prints the key and exits 1. A live lease prints `ERP synchronization skipped: another round is running.`, makes no ERP request and exits 1. A retained cooldown prints the cooldown end, makes no ERP request and exits 0. `pnpm test:integration src/app/sync-erp-command.integration.test.ts` reported `Tests 5 passed (5)`.
+
+Mutations of the exit-code expression in `src/app/run-erp-sync-command.ts`, each reverted with `git checkout` and checked with an empty `git diff`:
+
+- `failed` exiting 0: `exits with a failure code and the failure kind when the ERP rejects the key` failed with `expected +0 to be 1`.
+- `already_running` exiting 0: `exits with a failure code while another round holds the lease` failed with `expected +0 to be 1`.
+- `cooling_down` exiting 1: `exits successfully and reports the end of a retained rate-limit cooldown` failed with `expected 1 to be +0`.
+
+Green: no production code was needed; `Tests 5 passed (5)`. Refactor: none; `5 passed (5)`, and ESLint, Prettier and typecheck passed. `interrupted` exiting 0 is not covered, because it would require exhausting the 270-second budget inside the child process.
+
+## Gates after the self-review fixes
+
+Run on 2026-11-26 on `4b9a6d0` with Node 22.23.2. `origin/develop` was still `801def3`, with the same two migrations.
+
+- `pnpm db:generate` left `src/shared/database/generated` unchanged.
+- `pnpm format:check` reported `All matched files use Prettier code style!` for the repository.
+- `pnpm verify` passed: `Tests 180 passed (180)`, architecture `3 passed (3)`, OpenSpec `Totals: 3 passed, 0 failed (3 items)`, the OpenAPI check and the skill checks.
+- `pnpm test:coverage` passed: 94.56% statements, 90.87% branches, 94.25% functions and 96.4% lines.
+- `pnpm build` passed.
+- `pnpm test:integration` first reported `1 failed | 65 passed (66)`: S1-01's `answers twenty simultaneous sign-ins from one address without a server error` received 500 responses. No S1-01 file changed in this session; the likely cause is the one-second connection limit under machine load (self-review finding 2). The file alone then reported `9 passed (9)`, and the full suite `Test Files 6 passed (6)`, `Tests 66 passed (66)`.
+- `pnpm test:container` first applied all eleven migrations and then exited 13 with an unsettled `fetch("http://127.0.0.1:3001/health/ready")`, leaving its containers running. The second run cleaned them up and reported `11 migrations found`, `All migrations have been successfully applied.` and `Production container smoke test passed.`
+- `git diff --check origin/develop...HEAD`, outside the Prisma-generated client and the migration files, exited 0.

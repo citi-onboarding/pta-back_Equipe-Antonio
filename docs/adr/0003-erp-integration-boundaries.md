@@ -99,7 +99,12 @@ other route the scheduler calls must also take a dedicated header, not
   behavior.
 - The one-second connection wait can surface transient database pressure as a
   failure sooner than the driver default. The next round resumes from its last
-  committed checkpoint.
+  committed checkpoint. The limit is set in `src/shared/database/create-database.ts`,
+  so it also applies to every other route that uses the database, including
+  S1-01 sign-in, `/api/v1/auth/me` and `/health/ready`: under pool pressure or a
+  cold database they fail after one second instead of waiting. Whether to keep
+  it global, make it configurable or apply it only to the synchronization client
+  is open with the S1-01 owner.
 - A long rate-limit delay blocks every resource, because the key is shared.
 - The scheduler must support a custom header. A scheduler that can only send
   `Authorization: Bearer`, such as Vercel Cron, requires a new decision.

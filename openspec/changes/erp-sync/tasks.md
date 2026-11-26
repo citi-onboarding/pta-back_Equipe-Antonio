@@ -70,4 +70,4 @@
 - [x] 11.2 Red: the developer writes a PostgreSQL test in which a second seller change with the same ERP modification time currently fails the customer page.
 - [x] 11.3 Green and Refactor: record seller changes insert-or-skip so the page is saved.
 - [x] 11.4 Red: the developer writes unit tests for the local command's exit codes and messages for every round result, proved with temporary mutations because the behavior already exists.
-- [ ] 11.5 Consolidation: document the global one-second connection timeout in ADR-0003 and the change summary, rerun the gates and update the evidence.
+- [x] 11.5 Consolidation: document the global one-second connection timeout in ADR-0003 and the change summary, rerun the gates and update the evidence.

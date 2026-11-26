@@ -79,6 +79,8 @@ records.
   page records one seller change (previous seller, new seller, ERP
   `atualizadoEm` and detection time). Replays record nothing new, a failed
   page records nothing, and a customer seen for the first time has no change.
+  A second change carrying the same `atualizadoEm` is skipped instead of
+  failing the page, so the customer still gets the newest seller.
   This history backs the client decision of 2026-11-25 that a former seller
   keeps the period they served; the visibility rule itself is not built here.
 - Against a stable listing, the first round copies every page of the three
@@ -127,7 +129,9 @@ records.
   `problemSchema`, as on the S1-01 branch.
 - **Database:** nine additive migrations; the eighth adds a nullable scan-total
   column and the ninth adds `customer_seller_changes`. Existing records remain valid. Database connection acquisition is
-  limited to one second. Synchronization transactions have separate limits for
+  limited to one second for the whole API, not only for synchronization: S1-01
+  sign-in, `/api/v1/auth/me` and `/health/ready` also fail after one second under
+  pool pressure or a cold database (open with the S1-01 owner, see ADR-0003). Synchronization transactions have separate limits for
   pool wait and execution, each capped at five seconds or the shorter remaining
   round time. A shorter server-side lock timeout cancels blocked statements.
 - **Environment:** `ERP_API_URL`, `ERP_API_KEY` and `SYNC_CRON_SECRET` are read
@@ -160,25 +164,31 @@ records.
 
 ## Validations executed
 
-Run on 2026-11-26 on `adc7e83` (the branch merged with `develop`, after the
-migration rename, the resumed-drift test and the PostgreSQL guard tests), with
-Node 22.23.2, the version used by CI. No live ERP calls were made.
+Run on 2026-11-26 on `4b9a6d0` (the branch merged with `develop`, after the
+migration rename, the resumed-drift test, the PostgreSQL guard tests and the
+self-review fixes), with Node 22.23.2, the version used by CI. No live ERP calls
+were made.
 
-| Command                                  | Result                                                                                                                                                                                                                            |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm db:generate`                       | exit 0; `src/shared/database/generated` unchanged                                                                                                                                                                                 |
-| `pnpm format:check`                      | exit 0; `All matched files use Prettier code style!`                                                                                                                                                                              |
-| `pnpm verify`                            | exit 0; typecheck, lint, `Tests 180 passed (180)` in 18 files, architecture `3 passed (3)`, OpenSpec `Totals: 3 passed, 0 failed (3 items)`, OpenAPI check and skill checks                                                       |
-| `pnpm test:coverage`                     | exit 0; 180 unit tests; 94.56% statements, 90.87% branches, 94.25% functions and 96.4% lines                                                                                                                                      |
-| `pnpm build`                             | exit 0                                                                                                                                                                                                                            |
-| `pnpm test:integration`                  | exit 0; `Test Files 6 passed (6)`, `Tests 62 passed (62)` against disposable PostgreSQL 17, including the S1-01 guard tests                                                                                                       |
-| `pnpm test:container`                    | exit 0; `11 migrations found`, applied from `20261124000000_add_user_authentication` to `20261126000800_add_customer_seller_changes`, `All migrations have been successfully applied.`, `Production container smoke test passed.` |
-| `git diff --check origin/develop...HEAD` | exit 2 only in Prisma-generated files (trailing spaces in comments) and four migration files (blank line at end of file), which are not edited by hand; exit 0 for every other path                                               |
+| Command                                  | Result                                                                                                                                                                                                                                              |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm db:generate`                       | exit 0; `src/shared/database/generated` unchanged                                                                                                                                                                                                   |
+| `pnpm format:check`                      | exit 0; `All matched files use Prettier code style!`                                                                                                                                                                                                |
+| `pnpm verify`                            | exit 0; typecheck, lint, `Tests 180 passed (180)` in 18 files, architecture `3 passed (3)`, OpenSpec `Totals: 3 passed, 0 failed (3 items)`, OpenAPI check and skill checks                                                                         |
+| `pnpm test:coverage`                     | exit 0; 180 unit tests; 94.56% statements, 90.87% branches, 94.25% functions and 96.4% lines                                                                                                                                                        |
+| `pnpm build`                             | exit 0                                                                                                                                                                                                                                              |
+| `pnpm test:integration`                  | exit 0 on the second run; `Test Files 6 passed (6)`, `Tests 66 passed (66)` against disposable PostgreSQL 17                                                                                                                                        |
+| `pnpm test:container`                    | exit 0 on the second run; `11 migrations found`, applied from `20261124000000_add_user_authentication` to `20261126000800_add_customer_seller_changes`, `All migrations have been successfully applied.`, `Production container smoke test passed.` |
+| `git diff --check origin/develop...HEAD` | exit 2 only in Prisma-generated files (trailing spaces in comments) and four migration files (blank line at end of file), which are not edited by hand; exit 0 for every other path                                                                 |
 
 The S1-01 unit test `rounds the remaining window up and expires it at fifteen
 minutes` timed out at 5 s in the session's baseline run on this Windows machine
 with Node 22 (real scrypt per login) and passed with `--testTimeout=20000`; it
-passed in the run above and in CI. Earlier runs (116 unit and 26 integration
+passed in the run above and in CI. In the first run on `4b9a6d0`, S1-01's
+`answers twenty simultaneous sign-ins from one address without a server error`
+received 500 responses (likely the one-second connection limit under machine
+load, see Impact) and the container smoke script stopped on a hung
+`/health/ready` request; the file alone (9 of 9) and both full gates passed when
+run again. Earlier runs (116 unit and 26 integration
 tests before the merge; 179 and 57 after it) are kept in `tdd-evidence.md`,
 with each Red, Green and Refactor phase and mutation check.
 
@@ -226,7 +236,13 @@ See `docs/erp-sync-operations.md`: configure `ERP_API_URL`, `ERP_API_KEY` and
   - two triggers in the exact same instant (protected by the single conditional
     upsert);
   - a lease lost while recording the outcome;
-  - command exit code 1 for failed and already running rounds.
+  - command exit code 0 for an interrupted round (it would need the full
+    270-second budget inside the child process);
+  - a 429 whose delay outlives the round after a page was already saved
+    ("Quota wait exceeds remaining time" is tested with the 429 on the first
+    request only);
+  - a seller history row surviving the removal of its customer (guaranteed by
+    the absence of a foreign key, not by a test).
 - **Tooling:** the pre-commit hook (`lint-staged`, `prettier --write`) stalled on
   Windows during this change, and one commit was made with `--no-verify` after
   equivalent checks. This should become a separate tooling task.
