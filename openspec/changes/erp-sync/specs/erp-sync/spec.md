@@ -6,12 +6,27 @@ Give the portal a durable copy of the ERP listings and let operators see when al
 
 ### Requirement: Server configuration
 
-The server SHALL read the ERP base URL, team key and scheduler secret from its environment and keep both credentials private.
+The server SHALL read the ERP base URL, team key and scheduler secret from its environment and keep both credentials private. It SHALL refuse to start with an ERP address that skips TLS outside the local machine or with a short scheduler secret, and SHALL bound every wait for a database connection.
 
 #### Scenario: Operator configures synchronization
 
 - **WHEN** the operator supplies ERP_API_URL, ERP_API_KEY and SYNC_CRON_SECRET with valid values
 - **THEN** the server configuration makes all three values available for synchronization
+
+#### Scenario: ERP address without TLS
+
+- **WHEN** ERP_API_URL uses http and its host is not localhost, 127.0.0.1 or [::1]
+- **THEN** the server refuses to start with a message that names ERP_API_URL
+
+#### Scenario: Short scheduler secret
+
+- **WHEN** SYNC_CRON_SECRET has fewer than 32 characters
+- **THEN** the server refuses to start with a message that names SYNC_CRON_SECRET and does not repeat its value
+
+#### Scenario: Database connection wait
+
+- **WHEN** DATABASE_CONNECTION_TIMEOUT_MS is unset or empty
+- **THEN** every wait for a database connection, including a wait for a full pool, gives up after 5000 milliseconds; a positive integer replaces that limit, and zero, a negative or a fractional value refuses to start
 
 ### Requirement: Incremental local copy
 
@@ -54,7 +69,7 @@ The service SHALL synchronize every page of customers, products and published re
 
 ### Requirement: Customer seller history
 
-The service SHALL keep a history of seller changes for every copied customer. Each change records the customer, the previous seller, the new seller, the ERP modification time of the record that carried the change and the time the change was detected. The history is written atomically with the page that revealed the change. This history supports the decision that a former seller keeps seeing the customer only for the period they served; enforcing that visibility rule is outside this requirement.
+The service SHALL keep a history of seller changes for every copied customer. Each change records the customer, the previous seller, the new seller, the ERP modification time of the record that carried the change and the time the change was detected. The history is written atomically with the page that revealed the change. This history supports the decision that a former seller keeps seeing the customer only for the period they served; enforcing that visibility rule is outside this requirement. The ERP modification time dates the change only when the ERP updates it together with the seller; otherwise it predates the change, and the detection time is the reliable upper bound of when the change happened.
 
 #### Scenario: Customer moves to another seller
 
@@ -100,6 +115,11 @@ A round SHALL finish in less than five minutes, retain its committed progress, r
 - **WHEN** a listing remains temporarily unavailable or its connection fails and then recovers within the round's remaining time
 - **THEN** the service retries within the deadline and saves the page without advancing its checkpoint during unsuccessful attempts
 
+#### Scenario: Gateway failure clears
+
+- **WHEN** the ERP host answers 502 or 504 to a listing and the listing recovers within the round's remaining time
+- **THEN** the service retries within the deadline and saves the page
+
 #### Scenario: Retry-After uses an HTTP date
 
 - **WHEN** the ERP supplies a valid future HTTP date in Retry-After on a rate-limited response
@@ -142,7 +162,7 @@ A round SHALL finish in less than five minutes, retain its committed progress, r
 
 ### Requirement: Round outcome
 
-Every round SHALL report whether it completed, was interrupted, failed or was skipped during a rate-limit cooldown. The service SHALL keep the most recent fully successful synchronization time and record the latest failure without credentials or record data.
+Every round SHALL report whether it completed, was interrupted, failed or was skipped during a rate-limit cooldown. The service SHALL keep the most recent fully successful synchronization time and record the latest failure without credentials or record data. The server log SHALL record every round result, without credentials, record data or database error messages.
 
 #### Scenario: Round completes
 
@@ -183,6 +203,26 @@ Every round SHALL report whether it completed, was interrupted, failed or was sk
 
 - **WHEN** an ERP request does not answer before the round deadline
 - **THEN** the request is cancelled and reported as a timeout without the team key
+
+#### Scenario: Round result is logged
+
+- **WHEN** a round completes, is interrupted, is skipped during a cooldown or finds another round running
+- **THEN** the server log records the result and the round duration
+
+#### Scenario: Failed round is logged
+
+- **WHEN** a round fails
+- **THEN** the server log records the failure kind, the error class, any HTTP status and error code, and the error message only when the synchronization or the ERP client wrote it; the team key, record data and database error messages are never logged
+
+#### Scenario: Error raised before a result
+
+- **WHEN** a round raises an error before it has a result, such as an unreachable database
+- **THEN** the server log records it with the same safe details and the caller still receives the error
+
+#### Scenario: Lease release fails
+
+- **WHEN** the round's outcome is recorded but releasing the lease fails
+- **THEN** the round still reports its result, the failure is logged and the lease expires on its own
 
 ### Requirement: One round at a time
 

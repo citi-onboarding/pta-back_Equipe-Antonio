@@ -80,3 +80,13 @@
 - [x] 12.4 Red: the developer writes a failing PostgreSQL test in which A → B → A with the same modification time records both changes, and a structural test for the dropped unique key.
 - [x] 12.5 Green and Refactor: add the corrective migration that drops the unique key and adds a non-unique index, regenerate the client and record changes with a plain insert.
 - [x] 12.6 Consolidation: update ADR-0004, the change summary, the operations guide and the evidence; rerun every gate.
+
+## 13. Third review (Antonio, 2026-11-26)
+
+- [ ] 13.1 SDD: specify the configuration checks, the database connection wait, gateway retries, round logging and the lease release; clarify the seller change time.
+- [ ] 13.2 Red, Green and Refactor: bound database connection waits by `DATABASE_CONNECTION_TIMEOUT_MS` (default 5 s).
+- [ ] 13.3 Red, Green and Refactor: require https for `ERP_API_URL` outside localhost and 32 characters for `SYNC_CRON_SECRET`.
+- [ ] 13.4 Red, Green and Refactor: retry HTTP 502 and 504 as ERP unavailability.
+- [ ] 13.5 Red, Green and Refactor: log every round result with safe error details.
+- [ ] 13.6 Red, Green and Refactor: keep the round result when the lease cannot be released.
+- [ ] 13.7 Documentation: ADR-0003, ADR-0004, operations guide, ERP contract, change summary and evidence; rerun every gate.
