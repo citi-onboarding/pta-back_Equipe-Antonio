@@ -340,7 +340,7 @@ it("resumes an interrupted page using a new service instance", async () => {
     const number = Number(url.searchParams.get("pagina"));
     requests.push(number);
     if (number === 2 && fail)
-      return Promise.resolve(new Response(null, { status: 502 }));
+      return Promise.resolve(new Response(null, { status: 500 }));
     return Promise.resolve(
       page([{ ...customer, codigo: "C009" + String(number) }], number, 2),
     );

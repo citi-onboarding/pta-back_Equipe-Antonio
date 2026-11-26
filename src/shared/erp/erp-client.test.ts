@@ -678,6 +678,8 @@ it.each([
 it.each([
   { status: 401, kind: "rejected_credentials" },
   { status: 422, kind: "invalid_request" },
+  { status: 502, kind: "unavailable" },
+  { status: 504, kind: "unavailable" },
 ])(
   "reports HTTP $status as $kind without retrying",
   async ({ status, kind }) => {

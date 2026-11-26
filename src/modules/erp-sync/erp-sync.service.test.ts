@@ -421,6 +421,49 @@ it.each([
   expect(savedPages).toBe(1);
 });
 
+it.each([502, 504])(
+  "retries a listing after HTTP %i from the ERP host within the round",
+  async (status) => {
+    let clock = 1_000_000;
+    let customerRequests = 0;
+    const waits: number[] = [];
+    const client = createErpClient({
+      baseUrl: "https://erp.example.test",
+      apiKey: "synthetic-key",
+      now: () => clock,
+      fetch: (input) => {
+        const url = new URL(new Request(input).url);
+        if (url.pathname === "/v1/clientes") {
+          customerRequests += 1;
+          if (customerRequests === 1) {
+            return Promise.resolve(new Response(null, { status }));
+          }
+        }
+        return Promise.resolve(
+          Response.json(emptyPage(Number(url.searchParams.get("pagina")))),
+        );
+      },
+    });
+    const service = createErpSyncService({
+      client,
+      repository: store(),
+      now: () => clock,
+      wait: (ms: number) => {
+        waits.push(ms);
+        clock += ms;
+        return Promise.resolve();
+      },
+      maxDurationMs: 290_000,
+      overlapMs: 1_000,
+      pageSize: 1,
+    });
+
+    expect(await service.run()).toEqual({ status: "completed" });
+    expect(customerRequests).toBe(2);
+    expect(waits).toEqual([1_000]);
+  },
+);
+
 it("waits for an advertised transient retry delay within the round budget", async () => {
   let clock = 1_000_000;
   let calls = 0;
