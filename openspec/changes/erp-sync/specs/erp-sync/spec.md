@@ -15,7 +15,7 @@ The server SHALL read the ERP base URL, team key and scheduler secret from its e
 
 ### Requirement: Incremental local copy
 
-The service SHALL synchronize every page of customers, products and published receivables, preserve integer cents and update existing records by ERP identifier.
+The service SHALL synchronize every page of customers, products and published receivables, preserve integer cents and update existing records by ERP identifier. Products and receivables are read incrementally; customers are read in full on every round, so that seller changes are compared even when the ERP keeps a customer's modification time.
 
 #### Scenario: Initial load spans pages
 
@@ -25,7 +25,12 @@ The service SHALL synchronize every page of customers, products and published re
 #### Scenario: Later round receives an update twice
 
 - **WHEN** a customer's credit limit changes after a completed round
-- **THEN** the next round requests changes since the previous synchronization, and replaying the update leaves one customer with the new limit
+- **THEN** the next round reads every customer again and requests products and receivables changed since the previous synchronization, and replaying the update leaves one customer with the new limit
+
+#### Scenario: Every round reads all customers
+
+- **WHEN** a round starts a new customer scan after a completed round
+- **THEN** customers are requested without a modification filter, while products and receivables keep the incremental filter
 
 #### Scenario: Listing changes while pages are read
 
@@ -61,10 +66,15 @@ The service SHALL keep a history of seller changes for every copied customer. Ea
 - **WHEN** the page that revealed a seller change is saved again
 - **THEN** no further seller change is recorded for that customer
 
+#### Scenario: Seller change without a new ERP modification time
+
+- **WHEN** a customer's seller changes in the ERP while its ERP modification time stays the same as in the local copy
+- **THEN** the next round records the seller change and the customer copy shows the new seller
+
 #### Scenario: Second seller change with the same ERP modification time
 
-- **WHEN** a customer whose seller change was recorded arrives again with a different seller and the same ERP modification time
-- **THEN** the page and its checkpoint are saved, the customer copy shows the newest seller, and the history keeps a single change for that customer and ERP modification time
+- **WHEN** a customer moves from seller A to B and back to A, both changes carrying the same ERP modification time
+- **THEN** the pages and checkpoints are saved, the customer copy shows A, and both changes are recorded in order
 
 #### Scenario: Page with a seller change fails
 

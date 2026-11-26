@@ -71,3 +71,12 @@
 - [x] 11.3 Green and Refactor: record seller changes insert-or-skip so the page is saved.
 - [x] 11.4 Red: the developer writes unit tests for the local command's exit codes and messages for every round result, proved with temporary mutations because the behavior already exists.
 - [x] 11.5 Consolidation: document the global one-second connection timeout in ADR-0003 and the change summary, rerun the gates and update the evidence.
+
+## 12. Second review (Bruno, 2026-11-26)
+
+- [x] 12.1 SDD: specify full customer scans on every round, a seller change without a new modification time, and both changes of A → B → A with the same modification time; update the design and the proposal.
+- [ ] 12.2 Red: the developer writes failing tests for customer scans without `atualizadoDesde` and for a seller change whose modification time did not change.
+- [ ] 12.3 Green and Refactor: read customers in full on every round while products and receivables stay incremental.
+- [ ] 12.4 Red: the developer writes a failing PostgreSQL test in which A → B → A with the same modification time records both changes, and a structural test for the dropped unique key.
+- [ ] 12.5 Green and Refactor: add the corrective migration that drops the unique key and adds a non-unique index, regenerate the client and record changes with a plain insert.
+- [ ] 12.6 Consolidation: update ADR-0004, the change summary, the operations guide and the evidence; rerun every gate.
