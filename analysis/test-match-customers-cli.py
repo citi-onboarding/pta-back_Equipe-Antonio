@@ -164,6 +164,24 @@ class DiagnosisCommandTests(unittest.TestCase):
         self.assertTrue(self.mapping.is_file())
         self.assertTrue(self.report.is_file())
 
+    def test_footer_row_without_name_or_cnpj_is_not_a_customer(self):
+        from openpyxl import load_workbook
+
+        workbook_path = self.mapping.with_name("Clientes - Comercial.xlsx")
+        workbook = load_workbook(workbook_path)
+        workbook["Clientes"].append(["TOTAL"])
+        workbook.save(workbook_path)
+
+        result = self.run_command()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with self.mapping.open(encoding="utf-8-sig", newline="") as stream:
+            rows = [r["source_row"] for r in csv.DictReader(stream)]
+        self.assertEqual(rows, ["4", "5", "6", "7"])
+        report = self.report.read_text()
+        self.assertIn("Spreadsheet rows: 4.", report)
+        self.assertRegex(report, r"(?im)^.*unmatched[^\n\d]*1\b")
+
     def test_report_write_failure_preserves_both_previous_outputs(self):
         self.mapping.write_bytes(b"previous mapping")
         self.report.write_bytes(b"previous report")
