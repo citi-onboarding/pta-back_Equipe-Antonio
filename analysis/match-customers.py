@@ -222,6 +222,7 @@ def publish_outputs(csv_path, report_path, mapping, rows, report_text):
                 csv_path.unlink()
             raise
 
+
 def describe(error):
     # KeyError wraps its message in quotes; the others print it as given.
     return error.args[0] if isinstance(error, KeyError) and error.args else str(error)
