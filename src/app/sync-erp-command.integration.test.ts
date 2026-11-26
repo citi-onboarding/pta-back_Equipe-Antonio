@@ -119,6 +119,9 @@ function runSyncCommand(
         NODE_ENV: "test",
         LOG_LEVEL: "silent",
         DATABASE_URL: postgres?.url ?? "",
+        // Set, so dotenv keeps it: a short secret in a local .env would stop
+        // the command before the round.
+        SYNC_CRON_SECRET: "",
         ...overrides,
       },
     });

@@ -23,7 +23,7 @@ describe("parseEnvironment", () => {
     const syncSettings = {
       ERP_API_URL: "https://erp.example.test",
       ERP_API_KEY: "test-erp-key",
-      SYNC_CRON_SECRET: "test-scheduler-secret",
+      SYNC_CRON_SECRET: "test-scheduler-secret-with-32-chars",
     };
 
     const environment = parseEnvironment({
@@ -32,6 +32,47 @@ describe("parseEnvironment", () => {
     });
 
     expect(environment).toMatchObject(syncSettings);
+  });
+
+  it.each([
+    "https://erp.example.test",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://[::1]:3000",
+  ])("accepts the ERP address %s", (url) => {
+    expect(
+      parseEnvironment({ ...validEnvironment, ERP_API_URL: url }),
+    ).toHaveProperty("ERP_API_URL", url);
+  });
+
+  it.each(["http://erp.example.com", "http://127.0.0.1.example.com"])(
+    "rejects plain http for the ERP address %s",
+    (url) => {
+      expect(() =>
+        parseEnvironment({ ...validEnvironment, ERP_API_URL: url }),
+      ).toThrow(
+        "ERP_API_URL must use https; http is allowed only for localhost",
+      );
+    },
+  );
+
+  it("rejects a scheduler secret shorter than 32 characters without echoing it", () => {
+    const secret = "s".repeat(31);
+
+    expect(() =>
+      parseEnvironment({ ...validEnvironment, SYNC_CRON_SECRET: secret }),
+    ).toThrow("SYNC_CRON_SECRET must have at least 32 characters");
+    expect(() =>
+      parseEnvironment({ ...validEnvironment, SYNC_CRON_SECRET: secret }),
+    ).not.toThrow(secret);
+  });
+
+  it("accepts a scheduler secret of 32 characters", () => {
+    const secret = "s".repeat(32);
+
+    expect(
+      parseEnvironment({ ...validEnvironment, SYNC_CRON_SECRET: secret }),
+    ).toHaveProperty("SYNC_CRON_SECRET", secret);
   });
 
   it("defaults the session idle timeout to two hours", () => {
