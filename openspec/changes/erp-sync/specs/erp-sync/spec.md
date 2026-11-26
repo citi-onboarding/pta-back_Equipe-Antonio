@@ -61,6 +61,11 @@ The service SHALL keep a history of seller changes for every copied customer. Ea
 - **WHEN** the page that revealed a seller change is saved again
 - **THEN** no further seller change is recorded for that customer
 
+#### Scenario: Second seller change with the same ERP modification time
+
+- **WHEN** a customer whose seller change was recorded arrives again with a different seller and the same ERP modification time
+- **THEN** the page and its checkpoint are saved, the customer copy shows the newest seller, and the history keeps a single change for that customer and ERP modification time
+
 #### Scenario: Page with a seller change fails
 
 - **WHEN** a page that contains a seller change cannot be saved completely
