@@ -664,3 +664,49 @@ The first full `pnpm test:integration` found two tests whose synthetic clock adv
 Before `pnpm test:container`, no container with the script's `node-boilerplate-smoke` names existed and port 3001 had no listener. The command exited 0: the Node 22 production image built, `prisma migrate deploy` applied all eight ERP migrations through `20261125000700_add_erp_scan_total` and reported `All migrations have been successfully applied.`, and the script reported `Production container smoke test passed.` Its temporary containers were absent afterwards.
 
 The public DistriLux ERP API Swagger UI at `https://pta-erp-api.onrender.com/docs/` was inspected again on 2026-11-25. Its embedded OpenAPI version is still `3.3.0`; the three listing operations declare `pagina`, `tamanho` and their filters, but no ordering parameter, cursor or snapshot contract. The executable drift checks therefore detect only observable changes; completeness under concurrent reorderings with an unchanged total still requires an ERP-owner guarantee or a separate reconciliation strategy.
+
+## Customer seller history (manager review of 2026-11-26)
+
+Context: at the kickoff of 2026-11-25 the client decided that when a customer moves to another seller, the former seller keeps seeing the history of the period they served. That changes RN-08 and requires the periods to be kept, while the copy used to overwrite the seller. This slice records the history only. The visibility rule for the new seller depends on a client confirmation that the PM is seeking, so it is not built.
+
+Branch update first: `develop` (`801def3`, with S1-01 and S1-12) was merged into the branch as `7715367` and pushed with the owner's approval.
+
+- The 17 conflicts were resolved by keeping both sides. The generated Prisma client and `openapi.json` were regenerated from the merged schema and contract.
+- The run route mounts before S1-01's session middleware, and the status route after it.
+- The ERP ADR was renumbered from 0001 to 0003, because `develop` already holds ADR-0001 and ADR-0002 for S1-01.
+- Before the merge, `83ae613` passed typecheck, 155 unit tests and 26 integration tests.
+
+Each point of Bruno's change request was then confirmed on the merge commit. The scan-drift, pending-resource, cooldown-after-lease, transient-retry, HTTP-date and PostgreSQL-deadline tests passed: 62 unit and 14 service integration tests.
+
+Specification first: `spec.md` gained "Customer seller history" with four scenarios: the customer moves to another seller, the same page is replayed, a page with a seller change fails, and a customer is copied for the first time. `design.md` records the `customer_seller_changes` table, with no foreign key to `customers` and a unique key on `customer_code` and `erp_changed_at`, and the alternatives rejected. `openspec validate erp-sync --strict` reported `Change 'erp-sync' is valid`.
+
+Red: `pnpm test:integration src/modules/erp-sync/erp-sync.repository.integration.test.ts -t "customer seller history"` reported `4 failed | 10 skipped (14)`, each with `repository.findSellerChanges is not a function`.
+
+Green:
+
+- **Database.** The additive migration `20261126000000_add_customer_seller_changes`, generated from the schema at HEAD, followed by `pnpm db:generate`.
+- **Repository.** `saveCustomers` keeps its signature. It reads the stored sellers of the page in one query, inserts a change for each customer whose seller differs, and upserts the customer, inside the page transaction. The detection time comes from the repository clock. The new `findSellerChanges` returns a customer's changes in order.
+- **Tests.** The service integration cleanup now also deletes `customer_seller_changes`.
+
+The same command reported `4 passed | 10 skipped (14)`.
+
+Mutation checks were run on a scratch backup of the uncommitted repository, restored after each one and confirmed identical with `cmp`:
+
+- Writing the change outside the page transaction failed `records no change when the page that carries it fails`.
+- A condition that always records a change failed all four history tests. It also caught the first-time customer, because the mutated condition was broader than intended.
+
+After restoration, the repository suite reported `14 passed (14)`.
+
+Gates:
+
+- `pnpm format:check` passed.
+- `pnpm verify` passed, with `176 passed (176)` unit tests in 18 files, `3 passed (3)` architecture tests and OpenSpec `3 passed, 0 failed`.
+- `pnpm test:integration` reported `57 passed (57)` in 5 files.
+- `pnpm test:coverage` reported 95.02% statements and 96.64% lines.
+- `pnpm build` passed.
+
+The unit and architecture counts reported right after the merge (215 and 6) were inflated, because Vitest also collected the tests of an unrelated nested worktree, which has since been removed.
+
+Open question (for Lucas, through the PM): `docs/erp-api-contract.md` does not guarantee that the ERP updates `atualizadoEm` when only the seller changes. Without that guarantee, incremental rounds may never see a seller change, and the history would only fill on full scans.
+
+`pnpm test:container` exited 0 in 57 s. `prisma migrate deploy` applied all eleven migrations in order, the two from S1-01 and the nine for synchronization ending with `20261126000000_add_customer_seller_changes`, and reported `All migrations have been successfully applied.` The script then reported `Production container smoke test passed.`

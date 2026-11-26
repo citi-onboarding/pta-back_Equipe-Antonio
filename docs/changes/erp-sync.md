@@ -34,14 +34,16 @@ records.
     `rejected_credentials`, `invalid_request`, `invalid_payload`, `timeout`), the
     status and the advertised delay. Messages never contain the key or record
     data.
-- **Persistence** (eight additive migrations, `20261125000000` to
-  `20261125000700`):
+- **Persistence** (nine additive migrations, `20261125000000` to
+  `20261125000700` and `20261126000000`):
   - `customers`, `products` and `receivables` keyed by the ERP identifier, with
     integer cents and no foreign keys between resources;
   - `sync_state`, one checkpoint row per resource, including the active scan's
     start and observed listing total;
   - `erp_sync_status`, one row with the round outcome and rate-limit cooldown;
-  - `erp_sync_lease`, one row for the concurrency lease.
+  - `erp_sync_lease`, one row for the concurrency lease;
+  - `customer_seller_changes`, one row per detected seller change, written in
+    the same transaction as the customer page.
 - **Module `src/modules/erp-sync/`:**
   - the repository writes each page and its checkpoint in one transaction, after
     confirming the lease; it bounds connection acquisition, transaction wait,
@@ -64,6 +66,12 @@ records.
 
 ## Resulting behavior
 
+- When a customer arrives with a different seller than the stored copy, the
+  page records one seller change (previous seller, new seller, ERP
+  `atualizadoEm` and detection time). Replays record nothing new, a failed
+  page records nothing, and a customer seen for the first time has no change.
+  This history backs the client decision of 2026-11-25 that a former seller
+  keeps the period they served; the visibility rule itself is not built here.
 - Against a stable listing, the first round copies every page of the three
   resources. Later rounds request records updated since the previous completed
   scan, with a 60-second overlap, and replays leave one row per ERP identifier
@@ -101,8 +109,8 @@ records.
   `/api/v1/erp-sync/run` and the `erpSyncSchedulerSecret` security scheme
   (`X-Sync-Secret` header). Problem Details bodies are now validated by
   `problemSchema`, as on the S1-01 branch.
-- **Database:** eight additive migrations; the eighth adds a nullable scan-total
-  column. Existing records remain valid. Database connection acquisition is
+- **Database:** nine additive migrations; the eighth adds a nullable scan-total
+  column and the ninth adds `customer_seller_changes`. Existing records remain valid. Database connection acquisition is
   limited to one second. Synchronization transactions have separate limits for
   pool wait and execution, each capped at five seconds or the shorter remaining
   round time. A shorter server-side lock timeout cancels blocked statements.

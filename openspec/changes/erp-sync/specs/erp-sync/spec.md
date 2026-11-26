@@ -42,6 +42,30 @@ The service SHALL synchronize every page of customers, products and published re
 - **WHEN** a prior invocation saved some pages of receivables or reset that scan to page 1 after detecting pagination drift, then stopped before the resource completed
 - **THEN** the next invocation resumes receivables before starting new scans of customers and products
 
+### Requirement: Customer seller history
+
+The service SHALL keep a history of seller changes for every copied customer. Each change records the customer, the previous seller, the new seller, the ERP modification time of the record that carried the change and the time the change was detected. The history is written atomically with the page that revealed the change. This history supports the decision that a former seller keeps seeing the customer only for the period they served; enforcing that visibility rule is outside this requirement.
+
+#### Scenario: Customer moves to another seller
+
+- **WHEN** a synchronized customer served by seller V01 arrives from the ERP with seller V02
+- **THEN** one seller change is recorded with V01 as previous seller, V02 as new seller, the ERP modification time of the incoming record and the detection time, and the customer copy shows V02
+
+#### Scenario: Same page is replayed
+
+- **WHEN** the page that revealed a seller change is saved again
+- **THEN** no further seller change is recorded for that customer
+
+#### Scenario: Page with a seller change fails
+
+- **WHEN** a page that contains a seller change cannot be saved completely
+- **THEN** no seller change from that page is recorded and the customer keeps its previous seller
+
+#### Scenario: Customer copied for the first time
+
+- **WHEN** a customer that has no local copy yet arrives from the ERP
+- **THEN** the customer is stored without a seller change, because there is no previous seller to compare
+
 ### Requirement: Recovery within the time budget
 
 A round SHALL finish in less than five minutes, retain its committed progress, respect ERP retry delays and resume incomplete work on a subsequent invocation.
