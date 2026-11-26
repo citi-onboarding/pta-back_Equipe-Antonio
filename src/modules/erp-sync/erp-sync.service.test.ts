@@ -207,6 +207,69 @@ it.each([
   },
 );
 
+it("restarts a resumed scan whose listing total changed since the saved page", async () => {
+  const previous = new Date("2026-11-24T12:00:00Z");
+  const requests: string[] = [];
+  const saved: { codes: string[]; checkpoint: PageCheckpoint }[] = [];
+  let recordedOutcome: string | undefined;
+  const client = listingClient({
+    listCustomers: (query: { page: number }) => {
+      requests.push(`customers:${String(query.page)}`);
+      return Promise.resolve({
+        dados: [{ codigo: "C0073" }],
+        pagina: query.page,
+        tamanho: 1,
+        total: 2,
+        totalPaginas: 2,
+      });
+    },
+  });
+  const repository = store({
+    findSyncState: (resource: string) =>
+      Promise.resolve(
+        resource === "customers"
+          ? {
+              resource,
+              updatedSince: previous,
+              nextPage: 2,
+              completedSince: previous,
+              activeStartedAt: previous,
+              scanTotal: 3,
+            }
+          : null,
+      ),
+    saveCustomers: (
+      items: readonly { codigo: string }[],
+      checkpoint: PageCheckpoint,
+    ) => {
+      saved.push({ codes: items.map((item) => item.codigo), checkpoint });
+      return Promise.resolve();
+    },
+    recordOutcome: (outcome: { outcome: string }) => {
+      recordedOutcome = outcome.outcome;
+      return Promise.resolve();
+    },
+  });
+
+  expect(await round(client, repository).run()).toEqual({
+    status: "interrupted",
+  });
+  expect(requests).toEqual(["customers:2"]);
+  expect(saved).toEqual([
+    {
+      codes: [],
+      checkpoint: {
+        nextPage: 1,
+        updatedSince: previous,
+        completedSince: previous,
+        activeStartedAt: previous,
+        scanTotal: null,
+      },
+    },
+  ]);
+  expect(recordedOutcome).toBe("interrupted");
+});
+
 it("replays a legacy pending scan from page one with its original filter", async () => {
   const previous = new Date("2026-11-24T12:00:00Z");
   const queries: { page: number; updatedSince?: string }[] = [];
