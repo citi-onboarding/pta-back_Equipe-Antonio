@@ -33,7 +33,10 @@ Keep an append-only log of seller reassignments in `customer_seller_changes`:
 
 - One row per detected change: `customer_code`, `previous_seller_code`,
   `new_seller_code`, `erp_changed_at` (the incoming record's `atualizadoEm`) and
-  `detected_at` (the round clock).
+  `detected_at` (the round clock). `erp_changed_at` dates the change only if the
+  ERP updates `atualizadoEm` with it; otherwise it predates the change, which
+  happened between the last round that still saw the previous seller and
+  `detected_at`.
 - A change is detected only while saving a customer page: the stored sellers of
   the page are read in one query, and a row is written for each customer whose
   incoming seller differs. A customer copied for the first time records nothing.
@@ -82,6 +85,8 @@ change; and visibility rules are derived from the log, not stored in it.
   the round lease, which every write path already uses.
 - Reassignments that happened before the copy existed are not recoverable.
 - Consumers must read two tables to know a customer's current and past sellers.
+- Until the ERP owner (Lucas, through the PM) answers, whoever derives seller
+  periods (RN-08) must use `detected_at` and order by `detected_at, id`.
 
 ## Alternatives considered
 
