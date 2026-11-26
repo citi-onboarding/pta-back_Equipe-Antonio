@@ -151,6 +151,20 @@ describe("createApp", () => {
     ).not.toHaveProperty("content");
   });
 
+  it("documents the session security of the ERP synchronization routes", async () => {
+    const app = createApp({ database: createDatabaseDouble(), environment });
+    const contract = await request(app).get("/openapi.json").expect(200);
+    const paths = contract.body.paths;
+
+    expect(paths["/api/v1/erp-sync/status"].get.security).toEqual([
+      { bearerAuth: [] },
+    ]);
+    expect(paths["/api/v1/erp-sync/run"].post.security).toEqual([
+      { erpSyncSchedulerSecret: [] },
+      { bearerAuth: [] },
+    ]);
+  });
+
   it("returns 503 when the database is unavailable", async () => {
     const database = createDatabaseDouble();
     vi.mocked(database.$queryRaw).mockRejectedValueOnce(
@@ -200,13 +214,13 @@ describe("ERP synchronization routes", () => {
 
   const sessionToken = "a".repeat(43);
 
-  /** A database double whose sessions table knows one signed-in seller. */
-  function createSignedInDatabaseDouble() {
+  /** A database double whose sessions table knows one signed-in user. */
+  function createSignedInDatabaseDouble(role: "SELLER" | "ADMIN" = "SELLER") {
     const transaction = {
       session: {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         findUniqueOrThrow: vi.fn().mockResolvedValue({
-          user: { id: "user-1", email: "seller@example.test", role: "SELLER" },
+          user: { id: "user-1", email: "user@example.test", role },
         }),
       },
     };
@@ -221,11 +235,12 @@ describe("ERP synchronization routes", () => {
   function syncApp(
     overrides: Partial<ErpSyncHttpDependencies> = {},
     env: Environment = syncEnvironment,
+    role: "SELLER" | "ADMIN" = "SELLER",
   ) {
     const runRound = vi.fn().mockResolvedValue({ status: "completed" });
     const readStatus = vi.fn().mockResolvedValue(null);
     const app = createApp({
-      database: createSignedInDatabaseDouble(),
+      database: createSignedInDatabaseDouble(role),
       environment: env,
       erpSync: { runRound, readStatus, ...overrides },
     });
@@ -241,9 +256,8 @@ describe("ERP synchronization routes", () => {
     expect(readStatus).not.toHaveBeenCalled();
   });
 
-  it("reports the last success and latest attempt to a signed-in user", async () => {
+  it("reports the last success and latest attempt to a user signed in through S1-01", async () => {
     const { app } = syncApp({
-      requireSession: allow,
       readStatus: vi.fn().mockResolvedValue({
         lastSucceededAt: new Date("2026-11-24T13:40:00.000Z"),
         lastAttemptAt: new Date("2026-11-24T14:40:00.000Z"),
@@ -265,7 +279,7 @@ describe("ERP synchronization routes", () => {
   });
 
   it("reports that no round has completed yet", async () => {
-    const { app } = syncApp({ requireSession: allow });
+    const { app } = syncApp();
     await request(app)
       .get("/api/v1/erp-sync/status")
       .set("Authorization", `Bearer ${sessionToken}`)
@@ -335,7 +349,7 @@ describe("ERP synchronization routes", () => {
     },
   );
 
-  it("lets an administrator start a round without the scheduler secret", async () => {
+  it("lets an injected administrator guard start a round without the scheduler secret", async () => {
     const { app, runRound } = syncApp({ requireAdmin: allow });
     await request(app)
       .post("/api/v1/erp-sync/run")
@@ -343,9 +357,28 @@ describe("ERP synchronization routes", () => {
     expect(runRound).toHaveBeenCalledTimes(1);
   });
 
-  it("refuses a signed-in user who is not an administrator", async () => {
+  it("refuses a user the injected administrator guard rejects", async () => {
     const { app, runRound } = syncApp({ requireAdmin: forbid });
     await request(app).post("/api/v1/erp-sync/run").expect(403);
+    expect(runRound).not.toHaveBeenCalled();
+  });
+
+  it("lets an administrator signed in through S1-01 start a round without the scheduler secret", async () => {
+    const { app, runRound } = syncApp({}, syncEnvironment, "ADMIN");
+    await request(app)
+      .post("/api/v1/erp-sync/run")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .expect(200, { status: "completed" });
+    expect(runRound).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a seller signed in through S1-01 who tries to start a round", async () => {
+    const { app, runRound } = syncApp({}, syncEnvironment, "SELLER");
+    const response = await request(app)
+      .post("/api/v1/erp-sync/run")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .expect(403);
+    expect(response.type).toBe("application/problem+json");
     expect(runRound).not.toHaveBeenCalled();
   });
 
