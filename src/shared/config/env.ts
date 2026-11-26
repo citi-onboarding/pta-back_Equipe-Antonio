@@ -4,6 +4,16 @@ function emptyAsUndefined(value: unknown) {
   return value === "" ? undefined : value;
 }
 
+/** Hosts that may use plain http, compared with `URL.hostname` (IPv6 keeps brackets). */
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** The ERP key travels in a header, so only the local machine may skip TLS. */
+function isHttpsOrLocal(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return url.protocol === "https:" || LOCAL_HOSTS.has(url.hostname);
+}
+
 const envSchema = z.object({
   NODE_ENV: z
     .enum(["development", "test", "production"])
@@ -25,10 +35,21 @@ const envSchema = z.object({
   ),
   ERP_API_URL: z.preprocess(
     emptyAsUndefined,
-    z.url({ protocol: /^https?$/ }).optional(),
+    z
+      .url({ protocol: /^https?$/ })
+      .refine(isHttpsOrLocal, {
+        error: "ERP_API_URL must use https; http is allowed only for localhost",
+      })
+      .optional(),
   ),
   ERP_API_KEY: z.preprocess(emptyAsUndefined, z.string().optional()),
-  SYNC_CRON_SECRET: z.preprocess(emptyAsUndefined, z.string().optional()),
+  SYNC_CRON_SECRET: z.preprocess(
+    emptyAsUndefined,
+    z
+      .string()
+      .min(32, { error: "SYNC_CRON_SECRET must have at least 32 characters" })
+      .optional(),
+  ),
 });
 
 export type Environment = z.infer<typeof envSchema> & { corsOrigins: string[] };
