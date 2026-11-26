@@ -13,12 +13,41 @@ class CustomerMappingTests(unittest.TestCase):
         self.assertTrue(SCRIPT.is_file(), "Customer diagnosis script is missing")
         return runpy.run_path(str(SCRIPT))["diagnose_customers"](rows, customers)
 
+    def analyze(self, rows, customers):
+        mapping, _ = runpy.run_path(str(SCRIPT))["analyze_rows"](rows, customers)
+        return mapping
+
     def test_formatted_cnpj_matches_the_official_code(self):
         mapping, _ = self.diagnose(
             [(4, "Old name", "01.234.567/0001-90")],
             [("ERP-7", "New name", "01234567000190")],
         )
         self.assertEqual(mapping, [(4, "cnpj_match", "ERP-7")])
+
+    def test_numeric_cnpj_recovers_the_leading_zero(self):
+        for value in (1234567000190, 1234567000190.0):
+            with self.subTest(value=value):
+                mapping, _ = self.diagnose(
+                    [(4, "Old name", value)],
+                    [("ERP-7", "New name", "01234567000190")],
+                )
+                self.assertEqual(mapping, [(4, "cnpj_match", "ERP-7")])
+
+    def test_short_text_cnpj_is_invalid_and_falls_back_to_the_name(self):
+        mapping = self.analyze(
+            [(4, "North", "1234567000190"), (5, "West", "123")],
+            [("A", "North", "01234567000190")],
+        )
+        self.assertEqual(mapping, [
+            (4, "name_review", "A", "Invalid CNPJ"),
+            (5, "unmatched", None, "Invalid CNPJ"),
+        ])
+
+    def test_boolean_cnpj_is_not_padded(self):
+        mapping = self.analyze(
+            [(4, "West", True)], [("A", "North", "00000000000001")]
+        )
+        self.assertEqual(mapping, [(4, "unmatched", None, "No ERP candidate")])
 
     def test_abbreviation_and_accents_yield_a_name_candidate(self):
         mapping, _ = self.diagnose(

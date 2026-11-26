@@ -111,6 +111,24 @@ class DiagnosisCommandTests(unittest.TestCase):
             self.assertRegex(report, rf"(?im)^.*{group}[^\n\d]*{count}\b")
         self.assertRegex(report, r"(?im)^.*\b4\s*,\s*5\b")
 
+    def test_numeric_cnpj_cell_matches_the_erp(self):
+        from openpyxl import load_workbook
+
+        workbook_path = self.mapping.with_name("Clientes - Comercial.xlsx")
+        workbook = load_workbook(workbook_path)
+        workbook["Clientes"]["C5"] = 1234567000190
+        workbook.save(workbook_path)
+
+        result = self.run_command()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with self.mapping.open(encoding="utf-8-sig", newline="") as stream:
+            row = next(r for r in csv.DictReader(stream) if r["source_row"] == "5")
+        self.assertEqual(
+            (row["status"], row["erp_code"], row["cnpj"]),
+            ("cnpj_match", "A", "01234567000190"),
+        )
+
     def test_report_write_failure_preserves_both_previous_outputs(self):
         self.mapping.write_bytes(b"previous mapping")
         self.report.write_bytes(b"previous report")
