@@ -157,6 +157,13 @@ class DiagnosisCommandTests(unittest.TestCase):
         self.assertIn("Clientes - Comercial.xlsx", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_leftover_publish_directory_does_not_block_a_new_run(self):
+        (self.mapping.parent / ".customer-mapping-publish").mkdir()
+        result = self.run_command()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.mapping.is_file())
+        self.assertTrue(self.report.is_file())
+
     def test_report_write_failure_preserves_both_previous_outputs(self):
         self.mapping.write_bytes(b"previous mapping")
         self.report.write_bytes(b"previous report")
