@@ -200,6 +200,32 @@ class ReceivablesDiagnosisCommandTests(unittest.TestCase):
         self.assertEqual(self.report.read_text(encoding="utf-8"), "previous report\n")
         self.assertFalse(self.download.exists())
 
+    def test_csv_structure_errors_identify_the_problem_without_replacing_outputs(self):
+        csv_path = self.root / "analysis" / "data" / "titulos.csv"
+        for csv_text, expected in (
+            ("wrong;header\n", "Unexpected header in the receivables file"),
+            (CSV + "900005;C0005\n", "Line 11 has 2 fields"),
+        ):
+            with self.subTest(expected=expected):
+                csv_path.write_text(csv_text, encoding="utf-8")
+                result = self.run_script()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(expected, result.stderr)
+                self.assertFalse(self.report.exists())
+                self.assertFalse(self.download.exists())
+        self.assertEqual(self.requests, [])
+
+    def test_compact_erp_date_is_rejected_without_replacing_outputs(self):
+        self.items = [dict(ERP[0], emissao="20261001"), *ERP[1:]]
+        self.download.write_text("previous download\n", encoding="utf-8")
+
+        result = self.run_script()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Invalid ERP receivable", result.stderr)
+        self.assertEqual(self.download.read_text(encoding="utf-8"), "previous download\n")
+        self.assertFalse(self.report.exists())
+
     def test_wrong_key_is_reported_without_echoing_it(self):
         self.write_env(self.url, "wrong-" + self.key)
 
@@ -257,6 +283,18 @@ class ReceivablesDiagnosisCommandTests(unittest.TestCase):
             sorted(path.name for path in self.report.parent.iterdir()),
             ["receivables-profile.md"],
         )
+
+    def test_missing_report_folder_is_reported_without_touching_the_download(self):
+        self.download.write_text("previous download\n", encoding="utf-8")
+        self.report.parent.rmdir()
+
+        result = self.run_script()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("receivables-profile.md", result.stderr)
+        self.assertNotIn("Check titulos.csv", result.stderr)
+        self.assertEqual(self.download.read_text(encoding="utf-8"), "previous download\n")
+        self.assertFalse(self.report.parent.exists())
 
 
 class OutputStagingTests(unittest.TestCase):

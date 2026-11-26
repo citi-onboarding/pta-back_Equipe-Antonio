@@ -3,7 +3,9 @@
 from datetime import date
 from pathlib import Path
 import runpy
+import tempfile
 import unittest
+from unittest import mock
 
 
 SCRIPT = Path(__file__).with_name("profile-receivables.py")
@@ -40,6 +42,17 @@ def kinds(problems):
 
 
 class ParsingTests(unittest.TestCase):
+    def test_remote_erp_url_requires_https(self):
+        erp_settings = load("erp_settings")
+        with tempfile.TemporaryDirectory() as directory:
+            env_path = Path(directory) / ".env"
+            env_path.write_text(
+                "ERP_API_URL=http://erp.example.com\nERP_API_KEY=test-key\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(Exception, "ERP_API_URL.*HTTPS"):
+                erp_settings(env_path)
+
     def test_every_known_date_format_resolves_to_the_same_day(self):
         parse_date = load("parse_date")
         expected = {
@@ -99,6 +112,18 @@ class ParsingTests(unittest.TestCase):
 
 
 class ProblemTests(unittest.TestCase):
+    def test_unreadable_payment_does_not_prove_the_title_is_paid_or_unpaid(self):
+        find_problems = load("find_problems")
+        problems = find_problems([
+            row(2, number="1", payment="bad", status="Em aberto"),
+            row(3, number="2", payment="05/11/2026", status="Pago"),
+            row(4, number="3", payment="bad", status="Pago"),
+        ])
+        self.assertIn(("date-invalid", 2), kinds(problems))
+        self.assertIn(("date-invalid", 4), kinds(problems))
+        self.assertNotIn(("status-unpaid-with-payment", 2), kinds(problems))
+        self.assertNotIn(("status-paid-without-payment", 4), kinds(problems))
+
     def test_date_and_value_formats_are_reported_with_their_source_line(self):
         find_problems = load("find_problems")
         problems = find_problems([
@@ -509,14 +534,44 @@ class ReadRowsTests(unittest.TestCase):
         ])
 
     def test_unexpected_header_or_field_count_stops_the_diagnosis(self):
-        with self.assertRaisesRegex(ValueError, "Unexpected header"):
+        with self.assertRaisesRegex(Exception, "Unexpected header"):
             self.read("id;cliente\n1;C0001\n")
-        with self.assertRaisesRegex(ValueError, "Line 3 has 8 fields"):
+        with self.assertRaisesRegex(Exception, "Line 3 has 8 fields"):
             self.read(
                 self.HEADER + "\n"
                 "1;C0001;1;1/1;1,00;01/09/2026;01/10/2026;;Pago\n"
                 "2;C0001;1;1/1;1,00;01/09/2026;01/10/2026;Pago\n"
             )
+
+
+class OutputFailureTests(unittest.TestCase):
+    def test_report_staging_permission_error_is_reported_and_cleaned(self):
+        namespace = runpy.run_path(str(SCRIPT))
+        publish_outputs = namespace["publish_outputs"]
+        diagnosis_error = namespace["DiagnosisError"]
+        with tempfile.TemporaryDirectory() as folder:
+            data = Path(folder) / "data"
+            reports = Path(folder) / "reports"
+            data.mkdir()
+            reports.mkdir()
+            download = data / "erp-receivables.json"
+            report = reports / "receivables-profile.md"
+            download.write_text("previous download\n", encoding="utf-8")
+            real_write = Path.write_text
+
+            def fail_report(path, text, **kwargs):
+                if path.name == report.name:
+                    raise PermissionError("test permission failure")
+                return real_write(path, text, **kwargs)
+
+            with mock.patch.object(Path, "write_text", fail_report):
+                with self.assertRaisesRegex(diagnosis_error, "receivables-profile.md"):
+                    publish_outputs(download, "new download\n", report, "new report\n")
+
+            self.assertEqual(download.read_text(encoding="utf-8"), "previous download\n")
+            self.assertFalse(report.exists())
+            self.assertEqual(list(data.iterdir()), [download])
+            self.assertEqual(list(reports.iterdir()), [])
 
 
 if __name__ == "__main__":
