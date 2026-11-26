@@ -3,6 +3,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import runpy
 import secrets
 import shutil
 import subprocess
@@ -10,6 +11,7 @@ import sys
 import tempfile
 from threading import Thread
 import unittest
+from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
 
@@ -227,6 +229,68 @@ class ReceivablesDiagnosisCommandTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Invalid ERP receivable", result.stderr)
         self.assertFalse(self.report.exists())
+
+    def test_report_directory_is_rejected_before_the_download_is_touched(self):
+        self.download.write_text("previous download\n", encoding="utf-8")
+        self.report.mkdir()
+
+        result = self.run_script()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Output path is not a regular file: receivables-profile.md", result.stderr)
+        self.assertEqual(self.download.read_text(encoding="utf-8"), "previous download\n")
+        self.assertEqual(
+            sorted(path.name for path in self.report.parent.iterdir()),
+            ["receivables-profile.md"],
+        )
+
+
+class OutputStagingTests(unittest.TestCase):
+    def test_staging_folders_use_ignored_prefixes(self):
+        created = []
+        real = tempfile.TemporaryDirectory
+
+        def recording(*args, **kwargs):
+            folder = real(*args, **kwargs)
+            created.append(Path(folder.name).name)
+            return folder
+
+        # The script imports TemporaryDirectory when it loads, so patch before loading.
+        with mock.patch("tempfile.TemporaryDirectory", recording):
+            namespace = runpy.run_path(str(SCRIPT))
+        publish_outputs = namespace.get("publish_outputs")
+        self.assertIsNotNone(publish_outputs, "profile-receivables.py must define publish_outputs")
+
+        with tempfile.TemporaryDirectory() as root:
+            data, reports = Path(root) / "data", Path(root) / "reports"
+            data.mkdir()
+            reports.mkdir()
+            publish_outputs(
+                data / "erp-receivables.json", "{}\n", reports / "receivables-profile.md", "r\n"
+            )
+
+        self.assertTrue(any(name.startswith(".erp-receivables-") for name in created), created)
+        self.assertTrue(any(name.startswith(".receivables-report-") for name in created), created)
+
+    def test_report_staging_folder_is_ignored_by_git(self):
+        repo = Path(__file__).resolve().parents[1]
+        try:
+            inside = subprocess.run(
+                ["git", "rev-parse", "--is-inside-work-tree"],
+                cwd=repo, capture_output=True, text=True,
+            )
+        except FileNotFoundError:
+            self.skipTest("git is not installed")
+        if inside.returncode != 0:
+            self.skipTest("not inside a Git work tree")
+
+        # The trailing slash is required: the .gitignore pattern matches folders only.
+        result = subprocess.run(
+            ["git", "check-ignore", "-q", "--no-index", "analysis/reports/.receivables-report-test/"],
+            cwd=repo, capture_output=True, text=True,
+        )
+
+        self.assertEqual(result.returncode, 0, "analysis/reports/.receivables-report-*/ must be ignored")
 
 
 if __name__ == "__main__":
