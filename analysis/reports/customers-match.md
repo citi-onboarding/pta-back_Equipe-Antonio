@@ -1,12 +1,12 @@
 # Customer matching diagnosis
 
-Spreadsheet rows: 130. ERP customers: 120.
+Spreadsheet rows: 129. ERP customers: 120.
 
 | Status      | Rows |
 | ----------- | ---: |
 | cnpj_match  |  126 |
 | name_review |    0 |
-| unmatched   |    4 |
+| unmatched   |    3 |
 
 ## Duplicate spreadsheet rows
 

@@ -46,4 +46,6 @@ in `analysis/reports/customers-match.md` counts all three groups and identifies
 duplicate rows by their original Excel row numbers.
 
 The S1-12 task description estimated 135 customer rows. The workbook supplied
-for that diagnosis contained 130 populated customer rows, including duplicates.
+for that diagnosis contained 129 customer rows, including duplicates. Its last
+row is a `TOTAL` footer with neither a legal name nor a CNPJ, which the script
+skips.
