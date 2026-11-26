@@ -16,12 +16,12 @@
 
 ## 4. Refactor
 
-- [ ] 4.1 Review the Dockerfile and the guard test for clarity without changing behavior, and keep the test green.
+- [x] 4.1 Review the Dockerfile and the guard test for clarity without changing behavior, and keep the test green. No structural change was needed; the `# syntax` directive stays because it pins the Dockerfile frontend. `pnpm exec vitest run tests/delivery/dockerfile.test.ts` — `Tests  1 passed (1)`.
 
 ## 5. Consolidation
 
-- [ ] 5.1 Write ADR-0003 from `docs/templates/adr.md` and add it to the ADR index.
-- [ ] 5.2 Replace the Vercel delivery notes in `docs/architecture.md`, the header comment of `.github/workflows/ci.yml`, and the context in `openspec/config.yaml`.
-- [ ] 5.3 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, `pnpm build`, and `pnpm test:container`.
-- [ ] 5.4 Write `docs/changes/railway-delivery.md` from `docs/templates/change.md`.
-- [ ] 5.5 Review the branch against the repository rules and prepare the pull request.
+- [x] 5.1 Write ADR-0003 from `docs/templates/adr.md` and add it to the ADR index.
+- [x] 5.2 Replace the Vercel delivery notes in `docs/architecture.md`, the header comment of `.github/workflows/ci.yml`, and the context in `openspec/config.yaml`.
+- [x] 5.3 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, `pnpm build`, and `pnpm test:container`. All passed; the results are recorded in `docs/changes/railway-delivery.md`.
+- [x] 5.4 Write `docs/changes/railway-delivery.md` from `docs/templates/change.md`.
+- [x] 5.5 Review the branch against the repository rules and prepare the pull request.
