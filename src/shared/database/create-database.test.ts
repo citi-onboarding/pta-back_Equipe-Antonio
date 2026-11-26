@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 
 import { createDatabase } from "./create-database.js";
 
-it("stops waiting for a PostgreSQL connection that never responds", async () => {
+it("stops waiting for a PostgreSQL connection after the configured time", async () => {
   const sockets = new Set<Socket>();
   const server = createServer((socket) => {
     sockets.add(socket);
@@ -18,6 +18,7 @@ it("stops waiting for a PostgreSQL connection that never responds", async () => 
 
   const database = createDatabase(
     `postgresql://postgres:postgres@127.0.0.1:${address.port}/erp_sync_test`,
+    250,
   );
   const query = database.$queryRaw`SELECT 1`;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -30,7 +31,7 @@ it("stops waiting for a PostgreSQL connection that never responds", async () => 
       new Promise<"late">((resolve) => {
         timer = setTimeout(() => {
           resolve("late");
-        }, 2_000);
+        }, 750);
       }),
     ]);
     expect(settled).toBe("rejected");

@@ -113,6 +113,39 @@ describe("parseEnvironment", () => {
     },
   );
 
+  it.each([
+    ["absent", {}],
+    ["empty", { DATABASE_CONNECTION_TIMEOUT_MS: "" }],
+  ])(
+    "defaults the database connection wait to five seconds when %s",
+    (_case, value) => {
+      expect(
+        parseEnvironment({ ...validEnvironment, ...value }),
+      ).toHaveProperty("DATABASE_CONNECTION_TIMEOUT_MS", 5_000);
+    },
+  );
+
+  it("parses a database connection wait in milliseconds", () => {
+    expect(
+      parseEnvironment({
+        ...validEnvironment,
+        DATABASE_CONNECTION_TIMEOUT_MS: "250",
+      }),
+    ).toHaveProperty("DATABASE_CONNECTION_TIMEOUT_MS", 250);
+  });
+
+  it.each(["0", "-1", "1.5", "invalid"])(
+    "rejects a database connection wait of %j",
+    (value) => {
+      expect(() =>
+        parseEnvironment({
+          ...validEnvironment,
+          DATABASE_CONNECTION_TIMEOUT_MS: value,
+        }),
+      ).toThrow(/DATABASE_CONNECTION_TIMEOUT_MS/);
+    },
+  );
+
   it("rejects invalid database URLs", () => {
     expect(() =>
       parseEnvironment({
