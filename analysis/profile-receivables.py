@@ -176,11 +176,13 @@ def status_problems(record, reference):
     if status == "ESTORNADO":
         problems.append(("status-reversal", line, repr(raw)))
     payment = record["payment"].strip()
-    paid = optional_date(payment) is not None if payment else False
+    if payment and optional_date(payment) is None:
+        return problems  # reported as date-invalid; the status cannot be compared with it
+    paid = bool(payment)
     due = optional_date(record["due"])
     if status in ("EM_ABERTO", "VENCIDO") and paid:
         problems.append(("status-unpaid-with-payment", line, repr(raw)))
-    elif status == "PAGO" and not payment:
+    elif status == "PAGO" and not paid:
         problems.append(("status-paid-without-payment", line, repr(raw)))
     elif status == "EM_ABERTO" and due and due < reference:
         problems.append(("status-open-past-due", line, f"due {record['due']!r}"))
