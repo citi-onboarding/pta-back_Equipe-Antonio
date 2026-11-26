@@ -10,11 +10,16 @@ contract lives in `openspec/changes/erp-sync/`, and the ERP listing contract in
 Set these variables in the server environment only. Never commit them, place them
 in the web or mobile apps, or paste them into chats or screenshots.
 
-| Variable           | Purpose                                                                    |
-| ------------------ | -------------------------------------------------------------------------- |
-| `ERP_API_URL`      | ERP base URL, for example `https://pta-erp-api.onrender.com`               |
-| `ERP_API_KEY`      | Team key sent to the ERP as `X-Api-Key`                                    |
-| `SYNC_CRON_SECRET` | Secret the scheduler sends as `X-Sync-Secret`; long and random (32+ bytes) |
+| Variable                         | Purpose                                                                                                                 |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `ERP_API_URL`                    | ERP base URL, for example `https://pta-erp-api.onrender.com`; `https` only, except `localhost`, `127.0.0.1` and `[::1]` |
+| `ERP_API_KEY`                    | Team key sent to the ERP as `X-Api-Key`                                                                                 |
+| `SYNC_CRON_SECRET`               | Secret the scheduler sends as `X-Sync-Secret`; at least 32 random characters                                            |
+| `DATABASE_CONNECTION_TIMEOUT_MS` | Wait for a database connection, for the whole API; positive integer, default 5000                                       |
+
+Generate a scheduler secret with
+`node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`.
+A server with a shorter secret or a plain `http` ERP address does not start.
 
 With `ERP_API_URL` or `ERP_API_KEY` missing, the run route answers `503` and the
 local command exits with code 1 without contacting the ERP. With
@@ -54,6 +59,27 @@ signed-in role gets `403`.
 
 Failure kinds: `rate_limited`, `unavailable`, `rejected_credentials`,
 `invalid_request`, `invalid_payload`, `timeout`, `unexpected` and `lease_lost`.
+HTTP 502 and 504 from the ERP host count as `unavailable` and are retried within
+the round.
+
+## Logs
+
+Logs are JSON lines: the Railway logs for the server, and stderr for
+`pnpm sync:erp`.
+
+| `event`                | When                                                                                           |
+| ---------------------- | ---------------------------------------------------------------------------------------------- |
+| `round_finished`       | The round completed, was interrupted, was skipped in a cooldown or found another round running |
+| `round_failed`         | The round failed                                                                               |
+| `round_error`          | An error was raised before the round had a result                                              |
+| `lease_release_failed` | The result stands, but the lease was not released; it expires on its own                       |
+
+Fields: `status`, `until`, `kind`, `durationMs`, `errorName`, `errorCode`,
+`causeCode`, `httpStatus` and `message`. The team key, the scheduler secret,
+record data and database error messages are never logged.
+
+A `SIGTERM` from Railway can cut a round short. This is safe: the page in
+progress rolls back and the next round resumes.
 
 ## Freshness status
 
@@ -83,7 +109,7 @@ meant for development or administration machines, not for the production image.
 - **Database wait or lock timeout:** the current page transaction rolls back and
   its prior checkpoint remains. Check PostgreSQL availability or contention and
   trigger the next round after it clears. The driver limits connection waits to
-  one second; each sync transaction has separate pool-wait and execution limits,
+  `DATABASE_CONNECTION_TIMEOUT_MS` (default 5 s); each sync transaction has separate pool-wait and execution limits,
   each capped at five seconds or the shorter time left in the round. Blocked
   locks receive a shorter server-side limit.
 - **Rate limit:** rounds are skipped until `cooldownUntil`; nothing to do.
@@ -108,8 +134,7 @@ meant for development or administration machines, not for the production image.
 
 - Whether unpaid receivables issued before 2026-10-01 count toward credit is open
   with Sérgio. The ERP lists titles issued since that date only.
-- How to handle ERP 502/504 responses and the numerical quota per key are open
-  with Lucas, through the PM.
+- The numerical quota per key is open with Lucas, through the PM.
 - Swagger 3.3.0 does not document a stable ordering, snapshot or cursor for the
   paginated listings. The sync detects changed totals and repeated identifiers,
   but an unchanged total can still hide an omitted record during concurrent
