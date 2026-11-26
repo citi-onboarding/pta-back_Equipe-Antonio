@@ -35,6 +35,28 @@ pnpm dev
 
 The initializer updates project metadata, creates `.env`, removes the example module and its template-only migration, and refuses to run twice. When maintaining this boilerplate itself, copy `.env.example` to `.env` instead of running the initializer.
 
+## Seed test users
+
+Copy `.env.example` to `.env` if needed. Point `DATABASE_URL` at the test or
+demo database and set `SEED_DEFAULT_PASSWORD` to the password for the new test
+accounts. Start PostgreSQL if needed, then run:
+
+```bash
+pnpm db:migrate:deploy
+pnpm db:seed
+```
+
+| Email                            | Role      |
+| -------------------------------- | --------- |
+| `vendedor.teste@distrilux.com`   | `SELLER`  |
+| `gerente.teste@distrilux.com`    | `MANAGER` |
+| `financeiro.teste@distrilux.com` | `FINANCE` |
+| `admin.teste@distrilux.com`      | `ADMIN`   |
+
+Sign in with one of these emails and the password set in `.env`. Rerunning the
+seed only creates missing accounts. Existing accounts keep their current
+credentials. The account list is defined in [`prisma/seed-users.ts`](prisma/seed-users.ts).
+
 ## Architecture
 
 ```text

@@ -19,6 +19,7 @@ model User {
   email        String    @unique
   passwordHash String    @map("password_hash")
   role         Role
+  sellerCode   String?   @map("seller_code")
   sessions     Session[]
 
   @@map("users")
