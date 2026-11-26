@@ -23,11 +23,19 @@ def normalize_cnpj(value):
     return re.sub(r"[^0-9]", "", str(value))
 
 
+COMPANY_SUFFIXES = {"ltda", "me", "epp", "eireli", "sa"}
+
+
 def normalize_name(value):
     text = unicodedata.normalize("NFKD", (value or "").casefold())
     text = "".join(char for char in text if not unicodedata.combining(char))
     text = re.sub(r"\bconst\.(?=\s|$)", "construtora", text)
-    return " ".join(text.split())
+    text = re.sub(r"\bs\s*[./]\s*a\b\.?", "sa", text)
+    words = re.sub(r"[^\w\s]|_", " ", text).split()
+    end = len(words)
+    while end > 1 and words[end - 1] in COMPANY_SUFFIXES:
+        end -= 1
+    return " ".join(words[:end])
 
 
 def classify_match(digits, codes, candidates):
