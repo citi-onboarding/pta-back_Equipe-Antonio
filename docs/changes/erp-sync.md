@@ -133,11 +133,15 @@ records.
   column, the ninth adds `customer_seller_changes`, and the tenth drops its
   unique key on (`customer_code`, `erp_changed_at`) in favor of a lookup index.
   Existing records remain valid. Database connection acquisition is
-  limited to one second for the whole API, not only for synchronization: S1-01
-  sign-in, `/api/v1/auth/me` and `/health/ready` also fail after one second under
-  pool pressure or a cold database (open with the S1-01 owner, see ADR-0003). Synchronization transactions have separate limits for
+  limited by `DATABASE_CONNECTION_TIMEOUT_MS` for the whole API, five seconds by
+  default (decided on 2026-11-26, see ADR-0003). Synchronization transactions have separate limits for
   pool wait and execution, each capped at five seconds or the shorter remaining
   round time. A shorter server-side lock timeout cancels blocked statements.
+- **Security and observability (third review):** `ERP_API_URL` requires `https`
+  outside the local machine and `SYNC_CRON_SECRET` at least 32 characters; every
+  round is logged without the key, record data or database messages. A local
+  `.env` with a short secret no longer starts `pnpm dev`.
+- **New variable:** `DATABASE_CONNECTION_TIMEOUT_MS`, default 5000.
 - **Environment:** `ERP_API_URL`, `ERP_API_KEY` and `SYNC_CRON_SECRET` are read
   from the server environment, with blank entries in `.env.example`.
 - **Operations:** an external scheduler must call the run route hourly with
@@ -168,33 +172,20 @@ records.
 
 ## Validations executed
 
-Run on 2026-11-26 on `15929df` (the branch merged with `develop`, after the
-migration rename, the resumed-drift and guard tests, the self-review fixes and
-the second review's full customer reads and history key change), with Node
-22.23.2, the version used by CI. No live ERP calls were made.
+Run on 2026-11-26 on `02c21f3` (third review; `develop` at `2e762b1` merged),
+with Node 24.12.0 on Windows; CI uses Node 22.23.2. No live ERP calls were made.
 
-| Command                                                                                    | Result                                                                                                                                                                                                                                                         |
-| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm db:generate`                                                                         | exit 0; `src/shared/database/generated` unchanged                                                                                                                                                                                                              |
-| `pnpm format:check`                                                                        | exit 0; `All matched files use Prettier code style!`                                                                                                                                                                                                           |
-| `pnpm verify`                                                                              | typecheck, lint, architecture `3 passed (3)`, OpenSpec `Totals: 3 passed, 0 failed (3 items)`, OpenAPI check and skill checks passed; unit tests `1 failed \| 180 passed (181)`, the failure being the S1-01 scrypt timeout described below                    |
-| `pnpm exec vitest run src/modules/auth/auth.service.test.ts --testTimeout=20000`           | exit 0; `Tests 10 passed (10)`                                                                                                                                                                                                                                 |
-| `pnpm exec vitest run --coverage --exclude '**/*.integration.test.ts' --testTimeout=20000` | exit 0; `Tests 181 passed (181)`; 94.56% statements, 91% branches, 94.25% functions and 96.4% lines                                                                                                                                                            |
-| `pnpm build`                                                                               | exit 0                                                                                                                                                                                                                                                         |
-| `pnpm test:integration`                                                                    | exit 0; `Test Files 6 passed (6)`, `Tests 68 passed (68)` against disposable PostgreSQL 17                                                                                                                                                                     |
-| `pnpm test:container`                                                                      | exit 0 on the second run; `12 migrations found`, applied from `20261124000000_add_user_authentication` to `20261126000900_drop_customer_seller_change_unique_key`, `All migrations have been successfully applied.`, `Production container smoke test passed.` |
-| `git diff --check origin/develop...HEAD`                                                   | exit 0 outside the Prisma-generated client and the migration files, whose trailing spaces and final blank lines are not edited by hand                                                                                                                         |
+| Command                          | Result                                                                                                                                          |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check`              | exit 0                                                                                                                                          |
+| `pnpm verify`                    | exit 0; `Tests 209 passed (209)`, architecture `3 passed (3)`, OpenSpec `Totals: 3 passed, 0 failed (3 items)`, OpenAPI and skill checks passed |
+| `pnpm test:coverage`             | exit 0; `Tests 209 passed (209)`; 94.88% statements, 92.99% branches, 94.84% functions, 96.28% lines                                            |
+| `pnpm build`                     | exit 0                                                                                                                                          |
+| `pnpm test:integration`          | exit 0; `Test Files 6 passed (6)`, `Tests 69 passed (69)`                                                                                       |
+| `pnpm test:container`            | exit 0; `12 migrations found`, all applied, production smoke test passed                                                                        |
+| `git diff --check 05fe9d6..HEAD` | no output; the warnings against `develop` are in applied migrations and the generated client, unchanged by this round                           |
 
-On this Windows machine with Node 22, S1-01's `auth.service.test.ts` derives a
-real scrypt key per login and can exceed Vitest's 5-second default under load:
-in this run `rounds the remaining window up and expires it at fifteen minutes`
-timed out in `pnpm verify`, and that test plus `blocks the sixth attempt before
-password verification or session creation` timed out in `pnpm test:coverage`.
-The file passes with `--testTimeout=20000` and in CI. The first container run
-stopped on a hung `/health/ready` request and left its containers running; the
-second run cleaned them up and passed. Earlier runs (116 unit and 26
-integration tests before the merge; 179 and 57 after it; 180 and 66 after the
-self-review) are kept in `tdd-evidence.md`, with each Red, Green and Refactor
+Earlier runs are kept in `tdd-evidence.md`, with each Red, Green and Refactor
 phase and mutation check.
 
 ## Related artifacts
