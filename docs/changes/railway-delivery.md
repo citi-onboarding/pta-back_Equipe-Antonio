@@ -28,9 +28,9 @@ replaces the Vercel assumption in the documentation.
 - ADR-0005 records hosting on Railway and Supabase, `TRUST_PROXY_HOPS=1`, how
   migrations are applied, how the ERP synchronization is scheduled, the
   international data transfer, and the free-plan limits.
-- `docs/architecture.md`, the header comment of `.github/workflows/ci.yml`, and
-  the project context in `openspec/config.yaml` no longer describe a Vercel
-  deployment.
+- `docs/architecture.md`, the header comment of `.github/workflows/ci.yml`, the
+  `TRUST_PROXY_HOPS` comment in `.env.example`, and the project context in
+  `openspec/config.yaml` no longer describe a Vercel deployment.
 
 ## Resulting behavior
 
