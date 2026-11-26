@@ -65,6 +65,11 @@ beforeAll(async () => {
     const path = new URL(request.url ?? "/", "http://erp.local").pathname;
     const key = request.headers["x-api-key"];
     erpRequests.push({ path, key: typeof key === "string" ? key : undefined });
+    if (key !== apiKey) {
+      response.writeHead(401, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ mensagem: "Invalid key." }));
+      return;
+    }
     const record = recordsByPath[path];
     response.writeHead(record ? 200 : 404, {
       "Content-Type": "application/json",
@@ -170,4 +175,82 @@ it("explains missing ERP settings without contacting the ERP", async () => {
   expect(output).not.toContain(apiKey);
   expect(code).toBe(1);
   expect(erpRequests.length).toBe(before);
+});
+
+it("exits with a failure code and the failure kind when the ERP rejects the key", async () => {
+  const rejectedKey = "rejected-cli-key";
+
+  const { code, output } = await runSyncCommand({
+    ERP_API_URL: erpUrl,
+    ERP_API_KEY: rejectedKey,
+  });
+
+  expect(output).toContain(
+    "ERP synchronization failed (rejected_credentials).",
+  );
+  expect(output).not.toContain(rejectedKey);
+  expect(code).toBe(1);
+});
+
+it("exits with a failure code while another round holds the lease", async () => {
+  const db = connectedDatabase();
+  await db.erpSyncLease.upsert({
+    where: { id: 1 },
+    create: {
+      owner: "another-round",
+      expiresAt: new Date(Date.now() + 3_600_000),
+    },
+    update: {
+      owner: "another-round",
+      expiresAt: new Date(Date.now() + 3_600_000),
+    },
+  });
+  const before = erpRequests.length;
+  try {
+    const { code, output } = await runSyncCommand({
+      ERP_API_URL: erpUrl,
+      ERP_API_KEY: apiKey,
+    });
+
+    expect(output).toContain(
+      "ERP synchronization skipped: another round is running.",
+    );
+    expect(code).toBe(1);
+    expect(erpRequests.length).toBe(before);
+  } finally {
+    await db.erpSyncLease.deleteMany();
+  }
+});
+
+it("exits successfully and reports the end of a retained rate-limit cooldown", async () => {
+  const db = connectedDatabase();
+  const cooldownUntil = new Date(Date.now() + 3_600_000);
+  await db.erpSyncStatus.upsert({
+    where: { id: 1 },
+    create: {
+      lastAttemptAt: new Date(),
+      lastOutcome: "failed",
+      lastFailureKind: "rate_limited",
+      cooldownUntil,
+    },
+    update: { cooldownUntil },
+  });
+  const before = erpRequests.length;
+  try {
+    const { code, output } = await runSyncCommand({
+      ERP_API_URL: erpUrl,
+      ERP_API_KEY: apiKey,
+    });
+
+    expect(output).toContain(
+      `ERP synchronization skipped: the ERP rate limit lasts until ${cooldownUntil.toISOString()}.`,
+    );
+    expect(code).toBe(0);
+    expect(erpRequests.length).toBe(before);
+  } finally {
+    await db.erpSyncStatus.update({
+      where: { id: 1 },
+      data: { cooldownUntil: null },
+    });
+  }
 });
