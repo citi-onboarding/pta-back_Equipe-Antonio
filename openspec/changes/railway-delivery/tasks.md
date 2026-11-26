@@ -20,7 +20,7 @@
 
 ## 5. Consolidation
 
-- [x] 5.1 Write ADR-0003 from `docs/templates/adr.md` and add it to the ADR index.
+- [x] 5.1 Write ADR-0005 from `docs/templates/adr.md` and add it to the ADR index.
 - [x] 5.2 Replace the Vercel delivery notes in `docs/architecture.md`, the header comment of `.github/workflows/ci.yml`, and the context in `openspec/config.yaml`.
 - [x] 5.3 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, `pnpm build`, and `pnpm test:container`. All passed; the results are recorded in `docs/changes/railway-delivery.md`.
 - [x] 5.4 Write `docs/changes/railway-delivery.md` from `docs/templates/change.md`.

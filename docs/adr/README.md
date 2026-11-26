@@ -23,7 +23,7 @@ Skip it for routine implementation details, formatting choices, or a local and r
 
 | Number | Title                                                                      | Status   | Superseded by |
 | ------ | -------------------------------------------------------------------------- | -------- | ------------- |
-| 0003   | [Hosting on Railway and Supabase](0003-hosting-on-railway-and-supabase.md) | Accepted | —             |
+| 0005   | [Hosting on Railway and Supabase](0005-hosting-on-railway-and-supabase.md) | Accepted | —             |
 | 0002   | [Sign-in throttling strategy](0002-sign-in-throttling-strategy.md)         | Accepted | —             |
 | 0001   | [Session strategy](0001-session-strategy.md)                               | Accepted | —             |
 

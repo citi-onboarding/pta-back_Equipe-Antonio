@@ -34,11 +34,11 @@ The process runs continuously on Railway, in the United States, because Railway 
 ## Risks / Trade-offs
 
 - **Slower builds.** Container builds download dependencies on every run without the pnpm store cache → Accepted. Builds are free on Railway, and the smoke test stays local.
-- **A wrong proxy count shares one throttling counter.** If another proxy or a CDN sits in front of Railway's edge, the rightmost entry stops being the client, and every client shares one address counter. Twenty failures would then block sign-in for everyone → ADR-0003 records a check after the first deploy:
+- **A wrong proxy count shares one throttling counter.** If another proxy or a CDN sits in front of Railway's edge, the rightmost entry stops being the client, and every client shares one address counter. Twenty failures would then block sign-in for everyone → ADR-0005 records a check after the first deploy:
   - make twenty failed sign-ins from one network, each with a different email;
   - then sign in successfully from another network.
 - **Free-plan limits.** The Railway trial lasts 30 days. After it, Free services sleep when idle, the first request may return 502, and Railway cron and custom domains are unavailable. Supabase Free pauses projects after seven days of low activity → The manager decides the plan before the trial ends. A wake-up request before each scheduled synchronization covers sleeping services.
-- **International transfer.** Personal data processed and stored in the United States is an international transfer under the LGPD → Recorded in ADR-0003 for the privacy documentation.
+- **International transfer.** Personal data processed and stored in the United States is an international transfer under the LGPD → Recorded in ADR-0005 for the privacy documentation.
 
 ## Migration Plan
 

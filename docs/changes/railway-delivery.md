@@ -2,9 +2,9 @@
 change_id: railway-delivery
 date: 2026-11-26
 status: in-progress
-owners: []
+owners: [AntonioNetoG]
 tags: [deployment, docker, hosting]
-related_adrs: [ADR-0003]
+related_adrs: [ADR-0005]
 openspec_change: openspec/changes/railway-delivery/
 ---
 
@@ -25,7 +25,7 @@ replaces the Vercel assumption in the documentation.
 - `tests/delivery/dockerfile.test.ts` reads the Dockerfile and fails when any
   `--mount=` option declares `type=cache`. It runs in `pnpm test` and therefore
   in CI.
-- ADR-0003 records hosting on Railway and Supabase, `TRUST_PROXY_HOPS=1`, how
+- ADR-0005 records hosting on Railway and Supabase, `TRUST_PROXY_HOPS=1`, how
   migrations are applied, how the ERP synchronization is scheduled, the
   international data transfer, and the free-plan limits.
 - `docs/architecture.md`, the header comment of `.github/workflows/ci.yml`, and
@@ -51,7 +51,7 @@ replaces the Vercel assumption in the documentation.
   Supabase session pooler on port 5432), `CORS_ORIGINS`, `SESSION_TTL_HOURS`, and
   `LOG_LEVEL`.
 - **Privacy:** hosting in the United States is an international transfer under
-  the LGPD; ADR-0003 records it.
+  the LGPD; ADR-0005 records it.
 - **Risk:** low. The image keeps its stages, user, port, health check, and
   command.
 
@@ -93,7 +93,7 @@ The gates ran locally on Node.js v24.12.0; CI uses Node.js 22.23.2.
   spec-level behavior changes.
 - [Design](../../openspec/changes/railway-delivery/design.md)
 - [Tasks](../../openspec/changes/railway-delivery/tasks.md)
-- [ADR-0003: Hosting on Railway and Supabase](../adr/0003-hosting-on-railway-and-supabase.md)
+- [ADR-0005: Hosting on Railway and Supabase](../adr/0005-hosting-on-railway-and-supabase.md)
 
 ## Usage
 
@@ -101,7 +101,7 @@ The gates ran locally on Node.js v24.12.0; CI uses Node.js 22.23.2.
    commit against the Supabase session pooler.
 2. Merge the release. Railway builds the Dockerfile and deploys it when
    `/health/ready` passes.
-3. After the first deploy, run the proxy check in ADR-0003:
+3. After the first deploy, run the proxy check in ADR-0005:
    - make twenty failed sign-ins from one network, each with a different email;
    - then sign in successfully from a second network.
 
@@ -109,3 +109,7 @@ The gates ran locally on Node.js v24.12.0; CI uses Node.js 22.23.2.
 
 The `# syntax=docker/dockerfile:1.7` directive stays. Without cache mounts it is
 no longer required, but it still pins the Dockerfile frontend.
+
+The hosting ADR is numbered 0005: the open S1-05 pull request already holds
+ADR-0003 (ERP integration boundaries) and ADR-0004 (seller assignment history),
+so either pull request can merge first without two ADRs sharing a number.
