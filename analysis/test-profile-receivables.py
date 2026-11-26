@@ -449,6 +449,30 @@ class OldOpenReceivablesTests(unittest.TestCase):
         )
         self.assertEqual(result["in_erp"], ["1"])
 
+    def test_customers_with_overdue_titles_are_counted_once(self):
+        result = self.summarize([
+            row(2, number="1", client="C0001", due="01/11/2026", payment="", status="Vencido"),
+            row(3, number="2", client="c1", due="03/11/2026", payment="", status="Vencido"),
+            row(4, number="3", client="C0002", due="04/11/2026", payment="", status="Vencido"),
+            row(5, number="4", client="C0003", due="20/12/2026", payment="", status="Em aberto"),
+        ])
+        self.assertEqual(result["overdue_customers_at_reference"], 2)
+        self.assertIsNone(result["overdue_as_of"])
+
+    def test_titles_due_before_the_run_date_are_summed(self):
+        records = [
+            row(2, number="1", client="C0001", value="10,00", due="04/11/2026",
+                payment="", status="Em aberto"),
+            row(3, number="2", client="C0002", value="20,00", due="25/11/2026",
+                payment="", status="Em aberto"),
+            row(4, number="3", client="C0003", value="30,00", due="20/12/2026",
+                payment="", status="Em aberto"),
+        ]
+        result = load("open_before_october")(
+            records, self.REFERENCE, set(), as_of=date(2026, 11, 26)
+        )
+        self.assertEqual(result["overdue_as_of"], (date(2026, 11, 26), 2, 3000, 2))
+
 
 class ReadRowsTests(unittest.TestCase):
     HEADER = (

@@ -167,6 +167,20 @@ class ReceivablesDiagnosisCommandTests(unittest.TestCase):
             with self.subTest(expected=expected):
                 self.assertIn(expected, report)
 
+    def test_report_states_the_blocking_question_and_overdue_customers(self):
+        result = self.run_script()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = self.report.read_text(encoding="utf-8")
+        self.assertIn("| Customers with titles due before the file reference date | 1 |", report)
+        # The run date changes every day, so the row is matched by pattern.
+        self.assertRegex(
+            report,
+            r"\| Due before the run date \(\d{4}-\d{2}-\d{2}\), if still unpaid "
+            r"\| 1 titles, 1 customers \(R\$ 100,00\) \|",
+        )
+        self.assertIn("block new orders too?", report)
+
     def test_rate_limited_page_is_retried_after_the_advertised_delay(self):
         self.responses = [(429, {"Retry-After": "0"})]
 
