@@ -17,7 +17,7 @@
 - [x] 3.2 Implement the validated shared ERP client and bounded retries against the Red fixtures.
 - [x] 3.3 Add migrations for customers, products, receivables and sync_state. Commit validated pages atomically with their checkpoints.
 - [x] 3.4 Implement incremental rounds and deadline-aware recovery. Verify retries and concurrency preserve committed data.
-- [x] 3.5 Wire the scheduler and local command to the service, integrate S1-01 guards when available, and regenerate openapi.json.
+- [x] 3.5 Wire the scheduler and local command to the service, integrate S1-01 guards when available, and regenerate openapi.json. (The S1-01 guards were composed after the merge with `develop`; see `tdd-evidence.md`.)
 
 ## 4. Refactor
 

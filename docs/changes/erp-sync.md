@@ -95,11 +95,13 @@ records.
   `lease_lost`, and an abandoned lease expires 30 seconds after the round budget.
 - `POST /api/v1/erp-sync/run` with the right `X-Sync-Secret` runs one round and
   answers 200 (completed, interrupted, cooling down), 409 (already running) or
-  502 (failed, with the kind). Without the secret and without an administrator
-  guard it answers 401 before any ERP call. A missing ERP address or key answers 503.
+  502 (failed, with the kind). Without the secret, an administrator signed in
+  through S1-01 (`Authorization: Bearer`) can run it; any other signed-in role
+  gets 403, and a caller with neither gets 401, all before any ERP call. A missing
+  ERP address or key answers 503.
 - `GET /api/v1/erp-sync/status` returns the last full success, the latest
-  attempt, its outcome and the cooldown. It requires a session, so it answers 401
-  until S1-01 is composed.
+  attempt, its outcome and the cooldown to any user signed in through S1-01, and
+  401 without a valid session.
 - `pnpm sync:erp` runs the same round and prints one line without credentials. It
   exits 0 or 1, and explains missing settings without contacting the ERP.
 
@@ -107,7 +109,8 @@ records.
 
 - **API contract:** `openapi.json` gains `/api/v1/erp-sync/status`,
   `/api/v1/erp-sync/run` and the `erpSyncSchedulerSecret` security scheme
-  (`X-Sync-Secret` header). Problem Details bodies are now validated by
+  (`X-Sync-Secret` header). The status route declares S1-01's `bearerAuth`, and
+  the run route the secret or `bearerAuth`. Problem Details bodies are now validated by
   `problemSchema`, as on the S1-01 branch.
 - **Database:** nine additive migrations; the eighth adds a nullable scan-total
   column and the ninth adds `customer_seller_changes`. Existing records remain valid. Database connection acquisition is
@@ -128,8 +131,9 @@ records.
   - The committed generated client and `src/app/create-api-contract.ts` will
     conflict. Resolve `schema.prisma`, run `pnpm db:generate`, and register both
     modules in the contract.
-  - After the merge, compose S1-01's authentication as the status session guard,
-    and its `requireRole("ADMIN")` as the run administrator guard.
+  - Done after the merge with `develop` (S1-01): `src/app/create-erp-sync-http.ts`
+    composes S1-01's authentication as the status session guard and as the first
+    step of the run administrator guard, followed by `requireRole("ADMIN")`.
 - **Downstream:** the copy unblocks S1-13, S1-14, customer search, orders and the
   dashboard. Available credit (RN-01) must not be computed from it until Sérgio
   decides on receivables issued before 2026-10-01.
@@ -143,19 +147,22 @@ records.
 
 ## Validations executed
 
-Run on 2026-11-25 against the current code after the review fixes, on Node
-v24.21.0 locally; the production smoke image uses Node 22.23.2. No live ERP
-calls were made.
+Run on 2026-11-26 on the branch merged with `develop` (S1-01), after the seller
+history and the S1-01 guard composition, on Node v24.21.0 locally; the
+production smoke image uses Node 22. No live ERP calls were made.
 
-| Command                 | Result                                                                                                                                                                  |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm format:check`     | exit 0; `All matched files use Prettier code style!`                                                                                                                    |
-| `pnpm verify`           | exit 0; 116 unit tests, 3 architecture tests, 2 strict OpenSpec items, OpenAPI, skill checks, typecheck and lint                                                        |
-| `pnpm test:coverage`    | exit 0; 116 unit tests, 98.74% lines and 93.2% branches in the configured scope                                                                                         |
-| `pnpm build`            | exit 0; typecheck and TypeScript build                                                                                                                                  |
-| `pnpm test:integration` | exit 0; `Test Files 3 passed (3)`, `Tests 26 passed (26)` against disposable PostgreSQL 17, including a blocked second page and retained first-page checkpoint          |
-| `pnpm test:container`   | exit 0; eight migrations applied, `All migrations have been successfully applied.`, `Production container smoke test passed.` Production image built with Node 22.23.2. |
-| `git diff --check`      | exit 0; no whitespace errors                                                                                                                                            |
+| Command                 | Result                                                                                                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check`     | exit 0; `All matched files use Prettier code style!`                                                                                                                            |
+| `pnpm verify`           | exit 0; 179 unit tests in 18 files, 3 architecture tests, 3 strict OpenSpec items, OpenAPI check, skill checks, typecheck and lint                                              |
+| `pnpm test:coverage`    | exit 0; 179 unit tests, 94.56% statements, 90.87% branches and 96.4% lines in the configured scope                                                                              |
+| `pnpm build`            | exit 0; typecheck and TypeScript build                                                                                                                                          |
+| `pnpm test:integration` | exit 0; `Test Files 5 passed (5)`, `Tests 57 passed (57)` against disposable PostgreSQL 17, including the seller history                                                        |
+| `pnpm test:container`   | exit 0; `11 migrations found`, the two from S1-01 and the nine for synchronization, `All migrations have been successfully applied.`, `Production container smoke test passed.` |
+| `git diff --check`      | exit 0; no whitespace errors                                                                                                                                                    |
+
+The 2026-11-25 run, before the merge, reported 116 unit tests, 26 integration
+tests and eight migrations; `tdd-evidence.md` keeps each run.
 
 Each Red, Green and Refactor phase, mutation check and environment issue is
 recorded in `openspec/changes/erp-sync/tdd-evidence.md`.

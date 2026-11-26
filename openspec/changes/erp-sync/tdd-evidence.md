@@ -710,3 +710,23 @@ The unit and architecture counts reported right after the merge (215 and 6) were
 Open question (for Lucas, through the PM): `docs/erp-api-contract.md` does not guarantee that the ERP updates `atualizadoEm` when only the seller changes. Without that guarantee, incremental rounds may never see a seller change, and the history would only fill on full scans.
 
 `pnpm test:container` exited 0 in 57 s. `prisma migrate deploy` applied all eleven migrations in order, the two from S1-01 and the nine for synchronization ending with `20261126000000_add_customer_seller_changes`, and reported `All migrations have been successfully applied.` The script then reported `Production container smoke test passed.`
+
+## S1-01 guards after the merge with develop
+
+A review of the merged branch found that `createApp` still used the pre-S1-01 placeholder `denyWithoutSession` as the status guard and set no administrator guard. In production, a user signed in through S1-01 got 401 on `GET /api/v1/erp-sync/status`, and an administrator could not start a round without the scheduler secret. The tests passed only because they injected `requireSession: allow` and `requireAdmin: allow`. The specification already required both behaviors ("Authorized invocation", "Signed-in user checks freshness"), so it did not change.
+
+Red: in `src/app/create-app.test.ts`, the two status tests stopped injecting a guard and the database double gained a role. `pnpm exec vitest run src/app/create-app.test.ts` reported `4 failed | 28 passed (32)`: the two status tests and an S1-01 administrator starting a round each expected 200 and got 401, and an S1-01 seller expected 403 and got 401.
+
+Green: `createApp` composed S1-01. The status guard became `requireRole("SELLER", "MANAGER", "FINANCE", "ADMIN")`, after the global session middleware. The administrator guard runs S1-01's `authenticate` and then `requireRole("ADMIN")`, because the run route mounts before that middleware. `authorizeRun` now returns the guard's promise, so Express 5 forwards an asynchronous 401 or 403 to the problem handler. The same command reported `32 passed (32)`. Mutation checks, each restored afterwards: dropping that `return` left unhandled rejections that failed the run; requiring `ADMIN` on the status route failed 2 tests.
+
+Refactor: the composition moved from `create-app.ts` to `src/app/create-erp-sync-http.ts`, next to `create-erp-sync-round.ts`; `createApp` only creates `authenticate`, merges the test overrides and mounts the routers. `32 passed (32)` before and after; lint passed.
+
+Second cycle, OpenAPI. Red: "documents the session security of the ERP synchronization routes" failed with `expected undefined to deeply equal [ { bearerAuth: [] } ]`. Green: `registerErpSyncOpenApi` receives the session scheme name from `src/app/create-api-contract.ts` (a module does not import another module); the status route declares `bearerAuth` and the run route `erpSyncSchedulerSecret` or `bearerAuth`. `pnpm openapi:check` failed before `pnpm openapi:generate` and passed after; `create-app.test.ts` reported `33 passed (33)`. No refactor was needed.
+
+Gates:
+
+- `pnpm format:check` passed.
+- `pnpm verify` passed, with `179 passed (179)` unit tests in 18 files, `3 passed (3)` architecture tests, OpenSpec `3 passed, 0 failed` and the OpenAPI check.
+- `pnpm test:coverage` reported 94.56% statements, 90.87% branches and 96.4% lines.
+- `pnpm build` passed.
+- `pnpm test:integration` reported `57 passed (57)` in 5 files.
