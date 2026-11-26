@@ -41,6 +41,14 @@ export interface RoundOutcome {
   cooldownUntil?: Date;
 }
 
+export interface StoredSellerChange {
+  customerCode: string;
+  previousSellerCode: string;
+  newSellerCode: string;
+  erpChangedAt: Date;
+  detectedAt: Date;
+}
+
 export interface StoredCustomer {
   erpCode: string;
   creditLimitCents: number;
@@ -246,19 +254,58 @@ export function createErpSyncRepository(
       await savePage(
         "customers",
         async (client) => {
+          const stored = await client.customer.findMany({
+            where: { erpCode: { in: customers.map(({ codigo }) => codigo) } },
+            select: { erpCode: true, sellerCode: true },
+          });
+          const sellerByCode = new Map(
+            stored.map(({ erpCode, sellerCode }) => [erpCode, sellerCode]),
+          );
+          const detectedAt = new Date(now());
           for (const customer of customers) {
+            const previousSeller = sellerByCode.get(customer.codigo);
+            if (
+              previousSeller !== undefined &&
+              previousSeller !== customer.vendedor
+            ) {
+              await client.customerSellerChange.create({
+                data: {
+                  customerCode: customer.codigo,
+                  previousSellerCode: previousSeller,
+                  newSellerCode: customer.vendedor,
+                  erpChangedAt: new Date(customer.atualizadoEm),
+                  detectedAt,
+                },
+              });
+            }
             const data = customerData(customer);
             await client.customer.upsert({
               where: { erpCode: customer.codigo },
               create: { erpCode: customer.codigo, ...data },
               update: data,
             });
+            sellerByCode.set(customer.codigo, customer.vendedor);
           }
         },
         checkpoint,
         lease,
         deadlineMs,
       );
+    },
+    async findSellerChanges(
+      customerCode: string,
+    ): Promise<StoredSellerChange[]> {
+      return database.customerSellerChange.findMany({
+        where: { customerCode },
+        select: {
+          customerCode: true,
+          previousSellerCode: true,
+          newSellerCode: true,
+          erpChangedAt: true,
+          detectedAt: true,
+        },
+        orderBy: [{ erpChangedAt: "asc" }, { id: "asc" }],
+      });
     },
     async findCustomers(): Promise<StoredCustomer[]> {
       return database.customer.findMany({

@@ -29,6 +29,18 @@ model Customer {
   @@map("customers")
 }
 
+model CustomerSellerChange {
+  id                 Int      @id @default(autoincrement())
+  customerCode       String   @map("customer_code")
+  previousSellerCode String   @map("previous_seller_code")
+  newSellerCode      String   @map("new_seller_code")
+  erpChangedAt       DateTime @map("erp_changed_at") @db.Timestamptz(3)
+  detectedAt         DateTime @map("detected_at") @db.Timestamptz(3)
+
+  @@unique([customerCode, erpChangedAt])
+  @@map("customer_seller_changes")
+}
+
 model Product {
   erpCode        String   @id @map("erp_code")
   description    String

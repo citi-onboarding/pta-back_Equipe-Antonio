@@ -47,6 +47,11 @@ export { Prisma }
  */
 export type Customer = Prisma.CustomerModel
 /**
+ * Model CustomerSellerChange
+ * 
+ */
+export type CustomerSellerChange = Prisma.CustomerSellerChangeModel
+/**
  * Model Product
  * 
  */

@@ -398,6 +398,7 @@ type FieldRefInputType<Model, FieldType> = Model extends never ? never : FieldRe
 
 export const ModelName = {
   Customer: 'Customer',
+  CustomerSellerChange: 'CustomerSellerChange',
   Product: 'Product',
   Receivable: 'Receivable',
   SyncState: 'SyncState',
@@ -421,7 +422,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "customer" | "product" | "receivable" | "syncState" | "erpSyncStatus" | "erpSyncLease" | "user" | "session" | "loginAttempt"
+    modelProps: "customer" | "customerSellerChange" | "product" | "receivable" | "syncState" | "erpSyncStatus" | "erpSyncLease" | "user" | "session" | "loginAttempt"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -496,6 +497,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.CustomerCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.CustomerCountAggregateOutputType> | number
+        }
+      }
+    }
+    CustomerSellerChange: {
+      payload: Prisma.$CustomerSellerChangePayload<ExtArgs>
+      fields: Prisma.CustomerSellerChangeFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.CustomerSellerChangeFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomerSellerChangePayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.CustomerSellerChangeFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomerSellerChangePayload>
+        }
+        findFirst: {
+          args: Prisma.CustomerSellerChangeFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomerSellerChangePayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.CustomerSellerChangeFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomerSellerChangePayload>
+        }
+        findMany: {
+          args: Prisma.CustomerSellerChangeFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomerSellerChangePayload>[]
+        }
+        create: {
+          args: Prisma.CustomerSellerChangeCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomerSellerChangePayload>
+        }
+        createMany: {
+          args: Prisma.CustomerSellerChangeCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.CustomerSellerChangeCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomerSellerChangePayload>[]
+        }
+        delete: {
+          args: Prisma.CustomerSellerChangeDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomerSellerChangePayload>
+        }
+        update: {
+          args: Prisma.CustomerSellerChangeUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomerSellerChangePayload>
+        }
+        deleteMany: {
+          args: Prisma.CustomerSellerChangeDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.CustomerSellerChangeUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.CustomerSellerChangeUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomerSellerChangePayload>[]
+        }
+        upsert: {
+          args: Prisma.CustomerSellerChangeUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomerSellerChangePayload>
+        }
+        aggregate: {
+          args: Prisma.CustomerSellerChangeAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateCustomerSellerChange>
+        }
+        groupBy: {
+          args: Prisma.CustomerSellerChangeGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.CustomerSellerChangeGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.CustomerSellerChangeCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.CustomerSellerChangeCountAggregateOutputType> | number
         }
       }
     }
@@ -1147,6 +1222,18 @@ export const CustomerScalarFieldEnum = {
 export type CustomerScalarFieldEnum = (typeof CustomerScalarFieldEnum)[keyof typeof CustomerScalarFieldEnum]
 
 
+export const CustomerSellerChangeScalarFieldEnum = {
+  id: 'id',
+  customerCode: 'customerCode',
+  previousSellerCode: 'previousSellerCode',
+  newSellerCode: 'newSellerCode',
+  erpChangedAt: 'erpChangedAt',
+  detectedAt: 'detectedAt'
+} as const
+
+export type CustomerSellerChangeScalarFieldEnum = (typeof CustomerSellerChangeScalarFieldEnum)[keyof typeof CustomerSellerChangeScalarFieldEnum]
+
+
 export const ProductScalarFieldEnum = {
   erpCode: 'erpCode',
   description: 'description',
@@ -1552,6 +1639,7 @@ export interface PrismaClientOptionsWithAdapter extends PrismaClientBaseOptions 
 export type PrismaClientOptions = PrismaClientOptionsWithAccelerateUrl | PrismaClientOptionsWithAdapter
 export type GlobalOmitConfig = {
   customer?: Prisma.CustomerOmit
+  customerSellerChange?: Prisma.CustomerSellerChangeOmit
   product?: Prisma.ProductOmit
   receivable?: Prisma.ReceivableOmit
   syncState?: Prisma.SyncStateOmit

@@ -24,6 +24,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await database.$transaction([
     database.customer.deleteMany(),
+    database.customerSellerChange.deleteMany(),
     database.product.deleteMany(),
     database.receivable.deleteMany(),
     database.syncState.deleteMany(),
