@@ -211,6 +211,9 @@ def write_mapping(path, mapping, rows):
 
 
 def publish_outputs(csv_path, report_path, mapping, rows, report_text):
+    for target in (csv_path, report_path):
+        if target.exists() and not target.is_file():
+            raise IsADirectoryError(f"Output path is not a regular file: {target}")
     with TemporaryDirectory(
         dir=csv_path.parent, prefix=".customer-mapping-"
     ) as csv_dir, TemporaryDirectory(dir=report_path.parent) as report_dir:
