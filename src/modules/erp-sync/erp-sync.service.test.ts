@@ -803,3 +803,31 @@ it("logs and rethrows an error raised before the round has a result", async () =
     },
   ]);
 });
+
+it("keeps the round result when the lease cannot be released", async () => {
+  const entries: LogEntry[] = [];
+  const service = createErpSyncService({
+    client: listingClient(),
+    repository: store({
+      releaseLease: () =>
+        Promise.reject(new Error("timeout exceeded when trying to connect")),
+    }),
+    now: Date.now,
+    log: recordingLog(entries),
+    maxDurationMs: 290_000,
+    overlapMs: 1_000,
+    pageSize: 1,
+  });
+
+  expect(await service.run()).toEqual({ status: "completed" });
+
+  expect(entries).toContainEqual({
+    level: "warn",
+    fields: {
+      event: "lease_release_failed",
+      errorName: "Error",
+      message: "timeout exceeded when trying to connect",
+    },
+    message: "ERP synchronization lease was not released",
+  });
+});
