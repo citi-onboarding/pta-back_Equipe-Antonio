@@ -159,8 +159,15 @@ def main():
 
     analysis = Path(__file__).resolve().parent
     data = analysis / "data"
-    settings = dotenv_values(analysis.parent / ".env")
-    rows = read_rows(data / "Clientes - Comercial.xlsx")
+    env_path = analysis.parent / ".env"
+    settings = dotenv_values(env_path)
+    for name in ("ERP_API_URL", "ERP_API_KEY"):
+        if not settings.get(name):
+            raise KeyError(f"{name} is missing from {env_path}")
+    spreadsheet = data / "Clientes - Comercial.xlsx"
+    if not spreadsheet.is_file():
+        raise FileNotFoundError(f"Customer spreadsheet not found at {spreadsheet}")
+    rows = read_rows(spreadsheet)
     customers = fetch_customers(settings["ERP_API_URL"], settings["ERP_API_KEY"])
     mapping, duplicates = analyze_rows(rows, customers)
     counts = Counter(status for _, status, _, _ in mapping)
@@ -222,8 +229,18 @@ def publish_outputs(csv_path, report_path, mapping, rows, report_text):
         staging.rmdir()
 
 
+def describe(error):
+    # KeyError wraps its message in quotes; the others print it as given.
+    return error.args[0] if isinstance(error, KeyError) and error.args else str(error)
+
+
 if __name__ == "__main__":
+    import requests
+
     try:
         main()
-    except Exception:
-        sys.exit("Customer diagnosis failed. Check the spreadsheet and ERP configuration or availability.")
+    except (ValueError, KeyError, OSError, requests.RequestException) as error:
+        sys.exit(
+            f"Customer diagnosis failed: {describe(error)}. "
+            "Check the spreadsheet and ERP configuration or availability."
+        )
