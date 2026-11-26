@@ -111,7 +111,12 @@ export function createApp({
   );
   const authenticate = createAuthenticate(authService);
   const erpSyncDependencies: ErpSyncHttpDependencies = {
-    ...createErpSyncHttpDependencies(database, environment, authenticate),
+    ...createErpSyncHttpDependencies(
+      database,
+      environment,
+      authenticate,
+      logger.child({ module: "erp-sync" }),
+    ),
     ...erpSync,
   };
   app.use("/api/v1/auth", createLoginRouter(authService));

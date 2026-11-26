@@ -1,6 +1,7 @@
 import { createErpSyncRepository } from "../modules/erp-sync/erp-sync.repository.js";
 import {
   createErpSyncService,
+  type RoundLog,
   type RoundResult,
 } from "../modules/erp-sync/erp-sync.service.js";
 import type { Environment } from "../shared/config/env.js";
@@ -15,10 +16,16 @@ const FILTER_OVERLAP_MS = 60_000;
 /** The documented default page size; the ERP does not publish a maximum. */
 const PAGE_SIZE = 20;
 
+export interface ErpSyncRoundOptions {
+  /** Receives every round result; silent when absent. */
+  log?: RoundLog;
+  now?: () => number;
+}
+
 export function createErpSyncRound(
   database: Database,
   environment: Environment,
-  now: () => number = Date.now,
+  { log, now = Date.now }: ErpSyncRoundOptions = {},
 ): () => Promise<RoundResult> {
   return async () => {
     if (!environment.ERP_API_URL || !environment.ERP_API_KEY) {
@@ -40,6 +47,7 @@ export function createErpSyncRound(
       maxDurationMs: ROUND_BUDGET_MS,
       overlapMs: FILTER_OVERLAP_MS,
       pageSize: PAGE_SIZE,
+      ...(log === undefined ? {} : { log }),
     });
     return service.run();
   };

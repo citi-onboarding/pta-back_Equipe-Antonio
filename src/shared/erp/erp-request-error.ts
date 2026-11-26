@@ -23,6 +23,20 @@ export function failureKindForStatus(
   return failureKindByStatus[status];
 }
 
+/**
+ * A listing answered with an HTTP status outside the documented failures. It
+ * is not an ErpRequestError, so the round still reports it as unexpected.
+ */
+export class ErpUnexpectedStatusError extends Error {
+  override readonly name = "ErpUnexpectedStatusError";
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 export class ErpRequestError extends Error {
   override readonly name = "ErpRequestError";
   readonly kind: ErpFailureKind;

@@ -34,6 +34,15 @@ export class LeaseLostError extends Error {
   }
 }
 
+/** A database operation was asked to start after the round deadline. */
+export class SyncDeadlineError extends Error {
+  override readonly name = "SyncDeadlineError";
+
+  constructor() {
+    super("ERP sync database deadline exceeded.");
+  }
+}
+
 export interface RoundOutcome {
   outcome: SyncOutcome;
   at: Date;
@@ -119,7 +128,7 @@ export function createErpSyncRepository(
     if (deadlineMs === undefined) return database.$transaction(work);
     const remainingMs = Math.floor(deadlineMs - now());
     if (remainingMs <= 0) {
-      throw new Error("ERP sync database deadline exceeded.");
+      throw new SyncDeadlineError();
     }
     const operationMs = Math.min(MAX_DATABASE_OPERATION_MS, remainingMs);
     const lockWaitMs = Math.max(

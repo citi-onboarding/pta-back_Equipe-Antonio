@@ -1,4 +1,7 @@
-import type { RoundResult } from "../modules/erp-sync/erp-sync.service.js";
+import type {
+  RoundLog,
+  RoundResult,
+} from "../modules/erp-sync/erp-sync.service.js";
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
 import { createErpSyncRound } from "./create-erp-sync-round.js";
@@ -7,6 +10,8 @@ interface ErpSyncCommandOptions {
   database: Database;
   environment: Environment;
   write: (line: string) => void;
+  /** Receives the round result for the operator's terminal or log. */
+  log?: RoundLog;
 }
 
 function describe(result: RoundResult): string {
@@ -29,6 +34,7 @@ export async function runErpSyncCommand({
   database,
   environment,
   write,
+  log,
 }: ErpSyncCommandOptions): Promise<number> {
   const missing = [
     environment.ERP_API_URL ? undefined : "ERP_API_URL",
@@ -41,7 +47,11 @@ export async function runErpSyncCommand({
     return 1;
   }
 
-  const result = await createErpSyncRound(database, environment)();
+  const result = await createErpSyncRound(
+    database,
+    environment,
+    log === undefined ? {} : { log },
+  )();
   write(describe(result));
   return result.status === "failed" || result.status === "already_running"
     ? 1

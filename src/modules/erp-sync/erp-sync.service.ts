@@ -3,14 +3,81 @@ import { randomUUID } from "node:crypto";
 import type { createErpClient } from "../../shared/erp/erp-client.js";
 import {
   ErpRequestError,
+  ErpUnexpectedStatusError,
   type ErpFailureKind,
 } from "../../shared/erp/erp-request-error.js";
 import {
   LeaseLostError,
+  SyncDeadlineError,
   type createErpSyncRepository,
   type Lease,
   type PageCheckpoint,
 } from "./erp-sync.repository.js";
+
+/** Where a round reports what happened; a pino logger satisfies it. */
+export interface RoundLog {
+  info: (fields: Record<string, unknown>, message: string) => void;
+  warn: (fields: Record<string, unknown>, message: string) => void;
+}
+
+const silentLog: RoundLog = { info: () => undefined, warn: () => undefined };
+
+/** The ERP answered a page other than the one requested. */
+export class ErpPaginationError extends Error {
+  override readonly name = "ErpPaginationError";
+
+  constructor() {
+    super("ERP pagination is inconsistent.");
+  }
+}
+
+/** Connection failures from pg and pg-pool; their fixed messages carry no data. */
+const DRIVER_CONNECTION_MESSAGES = new Set([
+  "timeout exceeded when trying to connect",
+  "Connection terminated due to connection timeout",
+  "Connection terminated unexpectedly",
+]);
+const SAFE_CODE = /^[A-Z0-9_]+$/;
+
+function safeCode(value: unknown): string | undefined {
+  return typeof value === "string" && SAFE_CODE.test(value) ? value : undefined;
+}
+
+/**
+ * The parts of an error that are safe to log: its class, its codes and HTTP
+ * status, and its message only when this code wrote it. A database error's
+ * message can quote record data, so it keeps only its name and code.
+ */
+function describeError(error: unknown): Record<string, unknown> {
+  if (!(error instanceof Error)) return { errorName: typeof error };
+  const fields: Record<string, unknown> = { errorName: error.name };
+  const code = safeCode((error as { code?: unknown }).code);
+  if (code !== undefined) fields.errorCode = code;
+  if (error instanceof TypeError) {
+    const causeCode = safeCode(
+      (error.cause as { code?: unknown } | undefined)?.code,
+    );
+    if (causeCode !== undefined) fields.causeCode = causeCode;
+  }
+  if (
+    (error instanceof ErpRequestError ||
+      error instanceof ErpUnexpectedStatusError) &&
+    error.status !== undefined
+  ) {
+    fields.httpStatus = error.status;
+  }
+  if (
+    error instanceof ErpRequestError ||
+    error instanceof ErpUnexpectedStatusError ||
+    error instanceof ErpPaginationError ||
+    error instanceof SyncDeadlineError ||
+    error instanceof LeaseLostError ||
+    DRIVER_CONNECTION_MESSAGES.has(error.message)
+  ) {
+    fields.message = error.message;
+  }
+  return fields;
+}
 
 export type RoundResult =
   | { status: "completed" }
@@ -54,10 +121,13 @@ export interface ErpSyncServiceOptions {
   overlapMs: number;
   pageSize: number;
   wait?: (ms: number) => Promise<void>;
+  /** Receives every round result; silent by default. */
+  log?: RoundLog;
 }
 
 export function createErpSyncService(options: ErpSyncServiceOptions) {
   const { client, repository, now } = options;
+  const log = options.log ?? silentLog;
   const wait =
     options.wait ??
     ((ms: number) =>
@@ -127,7 +197,7 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
       if (updatedSince) query.updatedSince = updatedSince.toISOString();
       const page = await listWithRetry(list, query, deadlineMs);
       if (page.pagina !== nextPage || page.totalPaginas < 0) {
-        throw new Error("ERP pagination is inconsistent.");
+        throw new ErpPaginationError();
       }
       if (now() >= deadlineMs) return false;
       const pageIds = page.dados.map(identifier);
@@ -251,11 +321,28 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
     return true;
   }
 
+  function logFailure(
+    round: Round,
+    kind: ErpFailureKind | "unexpected" | "lease_lost",
+    error: unknown,
+  ): void {
+    log.warn(
+      {
+        event: "round_failed",
+        kind,
+        durationMs: now() - round.startedAt,
+        ...describeError(error),
+      },
+      "ERP synchronization round failed",
+    );
+  }
+
   async function recordFailure(
     round: Round,
     error: unknown,
   ): Promise<RoundResult> {
     const kind = error instanceof ErpRequestError ? error.kind : "unexpected";
+    logFailure(round, kind, error);
     const retryAfterMs =
       error instanceof ErpRequestError && error.kind === "rate_limited"
         ? error.retryAfterMs
@@ -293,48 +380,84 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
       );
       return { status: outcome };
     } catch (error) {
-      if (error instanceof LeaseLostError) return leaseLost;
+      if (error instanceof LeaseLostError) {
+        logFailure(round, "lease_lost", error);
+        return leaseLost;
+      }
       try {
         return await recordFailure(round, error);
       } catch (recordError) {
-        if (recordError instanceof LeaseLostError) return leaseLost;
+        if (recordError instanceof LeaseLostError) {
+          logFailure(round, "lease_lost", recordError);
+          return leaseLost;
+        }
         throw recordError;
       }
+    }
+  }
+
+  async function runRound(startedAt: number): Promise<RoundResult> {
+    const deadlineMs = startedAt + options.maxDurationMs;
+    const status = await repository.findStatus(deadlineMs);
+    if (status?.cooldownUntil && status.cooldownUntil.getTime() > startedAt) {
+      return { status: "cooling_down", until: status.cooldownUntil };
+    }
+    const owner = randomUUID();
+    const leaseMs = options.leaseMs ?? options.maxDurationMs + 30_000;
+    const acquired = await repository.acquireLease(
+      owner,
+      new Date(startedAt),
+      new Date(startedAt + leaseMs),
+      deadlineMs,
+    );
+    if (!acquired) return { status: "already_running" };
+    try {
+      const lockedStatus = await repository.findStatus(deadlineMs);
+      if (
+        lockedStatus?.cooldownUntil &&
+        lockedStatus.cooldownUntil.getTime() > now()
+      ) {
+        return { status: "cooling_down", until: lockedStatus.cooldownUntil };
+      }
+      return await runWithLease({
+        startedAt,
+        deadlineMs,
+        lease: () => ({ owner, at: new Date(now()) }),
+      });
+    } finally {
+      await repository.releaseLease(owner, now() + CLEANUP_GRACE_MS);
     }
   }
 
   return {
     async run(): Promise<RoundResult> {
       const startedAt = now();
-      const deadlineMs = startedAt + options.maxDurationMs;
-      const status = await repository.findStatus(deadlineMs);
-      if (status?.cooldownUntil && status.cooldownUntil.getTime() > startedAt) {
-        return { status: "cooling_down", until: status.cooldownUntil };
-      }
-      const owner = randomUUID();
-      const leaseMs = options.leaseMs ?? options.maxDurationMs + 30_000;
-      const acquired = await repository.acquireLease(
-        owner,
-        new Date(startedAt),
-        new Date(startedAt + leaseMs),
-        deadlineMs,
-      );
-      if (!acquired) return { status: "already_running" };
       try {
-        const lockedStatus = await repository.findStatus(deadlineMs);
-        if (
-          lockedStatus?.cooldownUntil &&
-          lockedStatus.cooldownUntil.getTime() > now()
-        ) {
-          return { status: "cooling_down", until: lockedStatus.cooldownUntil };
+        const result = await runRound(startedAt);
+        if (result.status !== "failed") {
+          log.info(
+            {
+              event: "round_finished",
+              status: result.status,
+              durationMs: now() - startedAt,
+              ...(result.status === "cooling_down"
+                ? { until: result.until.toISOString() }
+                : {}),
+            },
+            "ERP synchronization round finished",
+          );
         }
-        return await runWithLease({
-          startedAt,
-          deadlineMs,
-          lease: () => ({ owner, at: new Date(now()) }),
-        });
-      } finally {
-        await repository.releaseLease(owner, now() + CLEANUP_GRACE_MS);
+        return result;
+      } catch (error) {
+        log.warn(
+          {
+            event: "round_error",
+            durationMs: now() - startedAt,
+            ...describeError(error),
+          },
+          "ERP synchronization round raised an error",
+        );
+        throw error;
       }
     },
   };

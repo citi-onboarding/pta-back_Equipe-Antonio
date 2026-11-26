@@ -2,6 +2,7 @@ import type { RequestHandler } from "express";
 
 import { createErpSyncRepository } from "../modules/erp-sync/erp-sync.repository.js";
 import type { ErpSyncHttpDependencies } from "../modules/erp-sync/erp-sync.router.js";
+import type { RoundLog } from "../modules/erp-sync/erp-sync.service.js";
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
 import { requireRole } from "../shared/http/require-role.js";
@@ -29,9 +30,10 @@ export function createErpSyncHttpDependencies(
   database: Database,
   environment: Environment,
   authenticate: RequestHandler,
+  log: RoundLog,
 ): ErpSyncHttpDependencies {
   return {
-    runRound: createErpSyncRound(database, environment),
+    runRound: createErpSyncRound(database, environment, { log }),
     readStatus: () => createErpSyncRepository(database).findStatus(),
     schedulerSecret: environment.SYNC_CRON_SECRET,
     requireSession: requireSignedInUser,

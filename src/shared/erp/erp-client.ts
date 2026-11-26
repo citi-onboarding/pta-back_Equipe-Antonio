@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-import { ErpRequestError, failureKindForStatus } from "./erp-request-error.js";
+import {
+  ErpRequestError,
+  ErpUnexpectedStatusError,
+  failureKindForStatus,
+} from "./erp-request-error.js";
 
 function pageOf<ItemSchema extends z.ZodType>(itemSchema: ItemSchema) {
   return z.object({
@@ -271,7 +275,7 @@ export function createErpClient(options: {
             retryAfterMs: advertisedDelayMs(response, now()),
           });
         }
-        throw new Error(message);
+        throw new ErpUnexpectedStatusError(message, response.status);
       }
       const invalidPayload = () =>
         new ErpRequestError(
