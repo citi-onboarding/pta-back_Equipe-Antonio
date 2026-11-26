@@ -45,12 +45,16 @@ class DiagnosisCommandTests(unittest.TestCase):
 
         self.pages = []
         self.fail_second = False
+        self.status = None
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(handler):
                 url = urlsplit(handler.path)
                 if url.path != "/v1/clientes" or handler.headers.get("X-Api-Key") != "test-key":
                     handler.send_error(403)
+                    return
+                if self.status:
+                    handler.send_error(self.status)
                     return
                 page = int(parse_qs(url.query).get("pagina", ["1"])[0])
                 self.pages.append(page)
@@ -79,9 +83,9 @@ class DiagnosisCommandTests(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(thread.join)
         self.addCleanup(server.shutdown)
-        (self.root / ".env").write_text(
-            f"ERP_API_URL=http://127.0.0.1:{server.server_port}\nERP_API_KEY=test-key\n"
-        )
+        self.env_file = self.root / ".env"
+        self.erp_url = f"http://127.0.0.1:{server.server_port}"
+        self.env_file.write_text(f"ERP_API_URL={self.erp_url}\nERP_API_KEY=test-key\n")
 
     def run_command(self):
         env = os.environ.copy()
@@ -128,6 +132,30 @@ class DiagnosisCommandTests(unittest.TestCase):
             (row["status"], row["erp_code"], row["cnpj"]),
             ("cnpj_match", "A", "01234567000190"),
         )
+
+    def test_erp_error_reports_the_cause_without_secrets_or_rows(self):
+        self.status = 401
+        result = self.run_command()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Customer diagnosis failed", result.stderr)
+        self.assertIn("HTTP 401", result.stderr)
+        for secret in ("test-key", "Old North", "01234567000190"):
+            self.assertNotIn(secret, result.stderr)
+
+    def test_missing_erp_key_names_the_variable_and_file(self):
+        self.env_file.write_text(f"ERP_API_URL={self.erp_url}\n")
+        result = self.run_command()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("ERP_API_KEY", result.stderr)
+        self.assertIn(".env", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_missing_spreadsheet_shows_the_expected_path(self):
+        self.mapping.with_name("Clientes - Comercial.xlsx").unlink()
+        result = self.run_command()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Clientes - Comercial.xlsx", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
 
     def test_report_write_failure_preserves_both_previous_outputs(self):
         self.mapping.write_bytes(b"previous mapping")
