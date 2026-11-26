@@ -28,10 +28,11 @@ to date as the change evolves.
 
 ## Index
 
-| Change ID                 | Title                                               | Status      | Related ADRs |
-| ------------------------- | --------------------------------------------------- | ----------- | ------------ |
-| erp-sync                  | Synchronize ERP customers, products and receivables | in-progress | ADR-0001     |
-| create-backend-foundation | Create the backend foundation                       | shipped     | —            |
+| Change ID                 | Title                                                   | Status      | Related ADRs                                                                                        |
+| ------------------------- | ------------------------------------------------------- | ----------- | --------------------------------------------------------------------------------------------------- |
+| erp-sync                  | [S1-05 ERP synchronization](erp-sync.md)                | in-progress | [ADR-0003](../adr/0003-erp-integration-boundaries.md)                                               |
+| add-user-authentication   | [S1-01 user authentication](add-user-authentication.md) | in-progress | [ADR-0001](../adr/0001-session-strategy.md), [ADR-0002](../adr/0002-sign-in-throttling-strategy.md) |
+| create-backend-foundation | Create the backend foundation                           | shipped     | —                                                                                                   |
 
 <!--
 Add one row per change doc.

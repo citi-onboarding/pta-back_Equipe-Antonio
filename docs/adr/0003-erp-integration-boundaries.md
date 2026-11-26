@@ -1,5 +1,5 @@
 ---
-title: ADR-0001
+title: ADR-0003
 status: proposed
 date: 2026-11-25
 owners: [Kaio Ruan da Silva Barros]
@@ -8,7 +8,7 @@ supersedes: null
 superseded_by: null
 ---
 
-# 0001: ERP integration boundaries: client retries, round coordination and scheduler credential
+# 0003: ERP integration boundaries: client retries, round coordination and scheduler credential
 
 ## Context
 

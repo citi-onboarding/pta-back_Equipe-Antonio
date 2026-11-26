@@ -4,7 +4,7 @@ date: 2026-11-25
 status: in-progress
 owners: [Kaio Ruan da Silva Barros]
 tags: [erp, synchronization, integration, s1-05]
-related_adrs: [ADR-0001]
+related_adrs: [ADR-0003]
 openspec_change: openspec/changes/erp-sync/
 ---
 
@@ -161,7 +161,7 @@ recorded in `openspec/changes/erp-sync/tdd-evidence.md`.
 - TDD evidence: `openspec/changes/erp-sync/tdd-evidence.md`
 - ERP listing contract: `docs/erp-api-contract.md`
 - Operations guide: `docs/erp-sync-operations.md`
-- ADR: [ADR-0001](../adr/0001-erp-integration-boundaries.md) (proposed). This change sets a durable boundary for the shared ERP client that the orders module will reuse, and a credential rule tied to S1-01. Both meet the ADR criteria in `docs/adr/README.md`.
+- ADR: [ADR-0003](../adr/0003-erp-integration-boundaries.md) (proposed). This change sets a durable boundary for the shared ERP client that the orders module will reuse, and a credential rule tied to S1-01. Both meet the ADR criteria in `docs/adr/README.md`.
 
 ## Usage
 

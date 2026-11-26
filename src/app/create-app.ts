@@ -9,6 +9,13 @@ import helmet from "helmet";
 import { pinoHttp } from "pino-http";
 import swaggerUi from "swagger-ui-express";
 
+import { createAuthRepository } from "../modules/auth/auth.repository.js";
+import { createAuthenticate } from "../modules/auth/auth.middleware.js";
+import {
+  createLoginRouter,
+  createSessionRouter,
+} from "../modules/auth/auth.router.js";
+import { createAuthService } from "../modules/auth/auth.service.js";
 import { createErpSyncRepository } from "../modules/erp-sync/erp-sync.repository.js";
 import {
   createErpSyncRunRouter,
@@ -47,6 +54,8 @@ export function createApp({
   const openApiDocument = createApiContract();
 
   app.disable("x-powered-by");
+  if (environment.TRUST_PROXY_HOPS > 0)
+    app.set("trust proxy", environment.TRUST_PROXY_HOPS);
   app.use(helmet());
   app.use(
     pinoHttp({
@@ -61,7 +70,7 @@ export function createApp({
         req: (request: IncomingMessage & { id?: unknown }) => ({
           id: request.id,
           method: request.method,
-          url: request.url,
+          url: request.url?.split("?", 1)[0],
         }),
         res: (response: ServerResponse) => ({
           statusCode: response.statusCode,
@@ -105,6 +114,11 @@ export function createApp({
   );
   app.use("/docs", swaggerUi.serve, swaggerUi.setup(openApiDocument));
 
+  const authService = createAuthService(
+    createAuthRepository(database),
+    environment.SESSION_TTL_HOURS,
+    Date.now,
+  );
   const erpSyncDependencies: ErpSyncHttpDependencies = {
     runRound: createErpSyncRound(database, environment),
     readStatus: () => createErpSyncRepository(database).findStatus(),
@@ -112,7 +126,12 @@ export function createApp({
     requireSession: denyWithoutSession,
     ...erpSync,
   };
+  app.use("/api/v1/auth", createLoginRouter(authService));
+  // The scheduler authenticates with X-Sync-Secret, not a session, so the run
+  // route mounts before the session middleware rejects anonymous requests.
   app.use("/api/v1/erp-sync", createErpSyncRunRouter(erpSyncDependencies));
+  app.use("/api/v1", createAuthenticate(authService));
+  app.use("/api/v1/auth", createSessionRouter(authService));
   app.use("/api/v1/erp-sync", createErpSyncStatusRouter(erpSyncDependencies));
   app.use(notFoundHandler);
   app.use(problemHandler);

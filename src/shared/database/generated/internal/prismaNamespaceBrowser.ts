@@ -56,7 +56,10 @@ export const ModelName = {
   Receivable: 'Receivable',
   SyncState: 'SyncState',
   ErpSyncStatus: 'ErpSyncStatus',
-  ErpSyncLease: 'ErpSyncLease'
+  ErpSyncLease: 'ErpSyncLease',
+  User: 'User',
+  Session: 'Session',
+  LoginAttempt: 'LoginAttempt'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -152,6 +155,35 @@ export const ErpSyncLeaseScalarFieldEnum = {
 } as const
 
 export type ErpSyncLeaseScalarFieldEnum = (typeof ErpSyncLeaseScalarFieldEnum)[keyof typeof ErpSyncLeaseScalarFieldEnum]
+
+
+export const UserScalarFieldEnum = {
+  id: 'id',
+  email: 'email',
+  passwordHash: 'passwordHash',
+  role: 'role'
+} as const
+
+export type UserScalarFieldEnum = (typeof UserScalarFieldEnum)[keyof typeof UserScalarFieldEnum]
+
+
+export const SessionScalarFieldEnum = {
+  id: 'id',
+  tokenDigest: 'tokenDigest',
+  expiresAt: 'expiresAt',
+  userId: 'userId'
+} as const
+
+export type SessionScalarFieldEnum = (typeof SessionScalarFieldEnum)[keyof typeof SessionScalarFieldEnum]
+
+
+export const LoginAttemptScalarFieldEnum = {
+  key: 'key',
+  failures: 'failures',
+  windowStartedAt: 'windowStartedAt'
+} as const
+
+export type LoginAttemptScalarFieldEnum = (typeof LoginAttemptScalarFieldEnum)[keyof typeof LoginAttemptScalarFieldEnum]
 
 
 export const SortOrder = {

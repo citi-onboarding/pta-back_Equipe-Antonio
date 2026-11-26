@@ -34,6 +34,85 @@ describe("parseEnvironment", () => {
     expect(environment).toMatchObject(syncSettings);
   });
 
+  it("defaults the session idle timeout to two hours", () => {
+    expect(parseEnvironment(validEnvironment)).toHaveProperty(
+      "SESSION_TTL_HOURS",
+      2,
+    );
+  });
+
+  it("defaults the trusted proxy hop count to zero", () => {
+    expect(parseEnvironment(validEnvironment)).toHaveProperty(
+      "TRUST_PROXY_HOPS",
+      0,
+    );
+  });
+
+  it("defaults the trusted proxy hop count to zero in development", () => {
+    expect(
+      parseEnvironment({ ...validEnvironment, NODE_ENV: "development" }),
+    ).toHaveProperty("TRUST_PROXY_HOPS", 0);
+  });
+
+  it.each([
+    ["absent", {}],
+    ["empty", { TRUST_PROXY_HOPS: "" }],
+  ])("requires trusted proxy hops in production when %s", (_case, value) => {
+    expect(() =>
+      parseEnvironment({
+        ...validEnvironment,
+        NODE_ENV: "production",
+        ...value,
+      }),
+    ).toThrow(/TRUST_PROXY_HOPS/);
+  });
+
+  it.each([
+    ["0", 0],
+    ["1", 1],
+  ])(
+    "accepts an explicit trusted proxy hop count of %s in production",
+    (value, expected) => {
+      expect(
+        parseEnvironment({
+          ...validEnvironment,
+          NODE_ENV: "production",
+          TRUST_PROXY_HOPS: value,
+        }),
+      ).toHaveProperty("TRUST_PROXY_HOPS", expected);
+    },
+  );
+
+  it("parses a trusted proxy hop count", () => {
+    expect(
+      parseEnvironment({ ...validEnvironment, TRUST_PROXY_HOPS: "1" }),
+    ).toHaveProperty("TRUST_PROXY_HOPS", 1);
+  });
+
+  it.each(["-1", "1.5", "invalid"])(
+    "rejects invalid trusted proxy hops %j",
+    (value) => {
+      expect(() =>
+        parseEnvironment({ ...validEnvironment, TRUST_PROXY_HOPS: value }),
+      ).toThrow(/TRUST_PROXY_HOPS/);
+    },
+  );
+
+  it("parses a positive integer session idle timeout", () => {
+    expect(
+      parseEnvironment({ ...validEnvironment, SESSION_TTL_HOURS: "12" }),
+    ).toHaveProperty("SESSION_TTL_HOURS", 12);
+  });
+
+  it.each(["0", "-1", "1.5", "", "invalid"])(
+    "rejects an invalid session idle timeout of %j",
+    (value) => {
+      expect(() =>
+        parseEnvironment({ ...validEnvironment, SESSION_TTL_HOURS: value }),
+      ).toThrow(/SESSION_TTL_HOURS/);
+    },
+  );
+
   it("rejects invalid database URLs", () => {
     expect(() =>
       parseEnvironment({

@@ -1,5 +1,6 @@
 import { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 
+import { registerAuthOpenApi } from "../modules/auth/auth.openapi.js";
 import { registerErpSyncOpenApi } from "../modules/erp-sync/erp-sync.openapi.js";
 import {
   createOpenApiDocument,
@@ -8,6 +9,7 @@ import {
 
 export function createApiContract() {
   const registry = new OpenAPIRegistry([openApiRegistry]);
+  registerAuthOpenApi(registry);
   registerErpSyncOpenApi(registry);
   return createOpenApiDocument(registry);
 }

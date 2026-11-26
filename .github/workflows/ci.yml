@@ -1,8 +1,9 @@
 name: CI
 
-# Basic checks only, to keep GitHub Actions minutes low: pull requests and
-# manual runs. PostgreSQL integration and container tests run locally
-# (`pnpm test:integration`, `pnpm test:container`).
+# Fast checks on every pull request. PostgreSQL integration tests run in
+# integration.yml only when code changes, to keep GitHub Actions minutes low.
+# The container smoke test stays local (`pnpm test:container`); the API is
+# deployed to Vercel and does not use the Docker image.
 on:
   pull_request:
   workflow_dispatch:
@@ -38,4 +39,21 @@ jobs:
       - run: pnpm format:check
       # typecheck, lint, unit tests, architecture, OpenSpec, OpenAPI, skills.
       - run: pnpm verify
+      - run: pnpm test:coverage
       - run: pnpm build
+
+  analysis:
+    name: Analysis scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: analysis/requirements.txt
+      - run: pip install -r analysis/requirements.txt
+      # unittest discovery skips kebab-case files, so run each one directly.
+      - run: python analysis/test-match-customers.py
+      - run: python analysis/test-match-customers-cli.py

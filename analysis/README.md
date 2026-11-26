@@ -30,3 +30,22 @@ Scripts that call the ERP read `ERP_API_URL` and `ERP_API_KEY` from the API's
 
 Run `pnpm format` from the repository root before committing, so Prettier
 formats the Markdown reports.
+
+## Customer diagnosis
+
+Place `Clientes - Comercial.xlsx` in `analysis/data/` and configure the ERP
+variables described above. From the repository root, run:
+
+```bash
+analysis/.venv/bin/python analysis/match-customers.py
+```
+
+Use `analysis/data/customer-mapping.csv` to trace each source row to its ERP
+code. Review name-only candidates before using them in sprint two. The report
+in `analysis/reports/customers-match.md` counts all three groups and identifies
+duplicate rows by their original Excel row numbers.
+
+The S1-12 task description estimated 135 customer rows. The workbook supplied
+for that diagnosis contained 129 customer rows, including duplicates. Its last
+row is a `TOTAL` footer with neither a legal name nor a CNPJ, which the script
+skips.

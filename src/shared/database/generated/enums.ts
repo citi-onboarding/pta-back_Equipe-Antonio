@@ -43,3 +43,13 @@ export const SyncOutcome = {
 } as const
 
 export type SyncOutcome = (typeof SyncOutcome)[keyof typeof SyncOutcome]
+
+
+export const Role = {
+  SELLER: 'SELLER',
+  MANAGER: 'MANAGER',
+  FINANCE: 'FINANCE',
+  ADMIN: 'ADMIN'
+} as const
+
+export type Role = (typeof Role)[keyof typeof Role]

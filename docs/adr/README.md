@@ -21,9 +21,11 @@ Skip it for routine implementation details, formatting choices, or a local and r
 
 ## Index
 
-| Number                                     | Title                                                                                   | Status   | Superseded by |
-| ------------------------------------------ | --------------------------------------------------------------------------------------- | -------- | ------------- |
-| [0001](0001-erp-integration-boundaries.md) | ERP integration boundaries: client retries, round coordination and scheduler credential | Proposed | —             |
+| Number | Title                                                                                                                         | Status   | Superseded by |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------- | -------- | ------------- |
+| 0003   | [ERP integration boundaries: client retries, round coordination and scheduler credential](0003-erp-integration-boundaries.md) | Proposed | —             |
+| 0002   | [Sign-in throttling strategy](0002-sign-in-throttling-strategy.md)                                                            | Accepted | —             |
+| 0001   | [Session strategy](0001-session-strategy.md)                                                                                  | Accepted | —             |
 
 <!--
 Add one row per ADR, newest first.

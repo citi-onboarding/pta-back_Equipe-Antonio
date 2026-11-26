@@ -1,3 +1,5 @@
+import { Writable } from "node:stream";
+
 import type { RequestHandler } from "express";
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
@@ -6,6 +8,7 @@ import type { ErpSyncHttpDependencies } from "../modules/erp-sync/erp-sync.route
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
 import { HttpProblem } from "../shared/http/problem.js";
+import * as logging from "../shared/logging/logger.js";
 import { createApp } from "./create-app.js";
 
 const environment: Environment = {
@@ -14,6 +17,8 @@ const environment: Environment = {
   SERVER_PORT: 3001,
   LOG_LEVEL: "silent",
   CORS_ORIGINS: "http://localhost:5173",
+  SESSION_TTL_HOURS: 2,
+  TRUST_PROXY_HOPS: 0,
   DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/test",
   corsOrigins: ["http://localhost:5173"],
 };
@@ -25,12 +30,125 @@ function createDatabaseDouble() {
 }
 
 describe("createApp", () => {
+  it("logs only the request path when the URL contains a query string", async () => {
+    let output = "";
+    const destination = new Writable({
+      write(chunk, _encoding, callback) {
+        output += chunk.toString();
+        callback();
+      },
+    });
+    const logger = logging.createLogger({ LOG_LEVEL: "info" }, destination);
+    const loggerFactory = vi
+      .spyOn(logging, "createLogger")
+      .mockReturnValue(logger);
+    try {
+      const app = createApp({ database: createDatabaseDouble(), environment });
+      await request(app)
+        .get("/health/live?email=log-test%40example.com&token=query-secret")
+        .expect(200);
+
+      const entries: unknown[] = output
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      expect(entries).toContainEqual(
+        expect.objectContaining({
+          req: expect.objectContaining({ url: "/health/live" }),
+        }),
+      );
+      expect(output).not.toContain("query-secret");
+      expect(output).not.toContain("log-test");
+    } finally {
+      loggerFactory.mockRestore();
+    }
+  });
+
+  it.each([
+    {
+      name: "invalid email",
+      body: { email: "invalid", password: "sample" },
+      field: "email",
+    },
+    {
+      name: "missing password",
+      body: { email: "seller@example.com" },
+      field: "password",
+    },
+    {
+      name: "empty password",
+      body: { email: "seller@example.com", password: "" },
+      field: "password",
+    },
+  ])("rejects a login with $name", async ({ body, field }) => {
+    const app = createApp({ database: createDatabaseDouble(), environment });
+    const response = await request(app)
+      .post("/api/v1/auth/login")
+      .send(body)
+      .expect(400)
+      .expect("Content-Type", /application\/problem\+json/);
+
+    expect(response.body).toMatchObject({
+      status: 400,
+      errors: expect.arrayContaining([
+        expect.objectContaining({ path: field }),
+      ]),
+    });
+  });
+
   it("serves liveness, readiness, and OpenAPI", async () => {
     const app = createApp({ database: createDatabaseDouble(), environment });
     await request(app).get("/health/live").expect(200, { status: "ok" });
     await request(app).get("/health/ready").expect(200, { status: "ready" });
     const contract = await request(app).get("/openapi.json").expect(200);
     expect(contract.body.openapi).toBe("3.1.0");
+  });
+
+  it("documents the authentication routes and bearer security", async () => {
+    const app = createApp({ database: createDatabaseDouble(), environment });
+    const contract = await request(app).get("/openapi.json").expect(200);
+    const json = "application/json";
+    const problem = "application/problem+json";
+    const jsonSchema = { content: { [json]: { schema: expect.any(Object) } } };
+    const problemSchema = {
+      content: { [problem]: { schema: expect.any(Object) } },
+    };
+
+    expect(contract.body).toMatchObject({
+      components: {
+        securitySchemes: { bearerAuth: { type: "http", scheme: "bearer" } },
+      },
+      paths: {
+        "/api/v1/auth/login": {
+          post: {
+            requestBody: { required: true, ...jsonSchema },
+            responses: {
+              200: jsonSchema,
+              400: problemSchema,
+              401: problemSchema,
+            },
+          },
+        },
+        "/api/v1/auth/me": {
+          get: {
+            security: [{ bearerAuth: [] }],
+            responses: { 200: jsonSchema, 401: problemSchema },
+          },
+        },
+        "/api/v1/auth/logout": {
+          post: {
+            security: [{ bearerAuth: [] }],
+            responses: {
+              204: { description: expect.any(String) },
+              401: problemSchema,
+            },
+          },
+        },
+      },
+    });
+    expect(
+      contract.body.paths["/api/v1/auth/logout"].post.responses["204"],
+    ).not.toHaveProperty("content");
   });
 
   it("returns 503 when the database is unavailable", async () => {
@@ -80,6 +198,26 @@ describe("ERP synchronization routes", () => {
     throw new HttpProblem(403, "Forbidden", "Access denied.");
   };
 
+  const sessionToken = "a".repeat(43);
+
+  /** A database double whose sessions table knows one signed-in seller. */
+  function createSignedInDatabaseDouble() {
+    const transaction = {
+      session: {
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: vi.fn().mockResolvedValue({
+          user: { id: "user-1", email: "seller@example.test", role: "SELLER" },
+        }),
+      },
+    };
+    return {
+      $queryRaw: vi.fn().mockResolvedValue([{ result: 1 }]),
+      $transaction: vi.fn((work: (client: typeof transaction) => unknown) =>
+        Promise.resolve(work(transaction)),
+      ),
+    } as unknown as Database;
+  }
+
   function syncApp(
     overrides: Partial<ErpSyncHttpDependencies> = {},
     env: Environment = syncEnvironment,
@@ -87,7 +225,7 @@ describe("ERP synchronization routes", () => {
     const runRound = vi.fn().mockResolvedValue({ status: "completed" });
     const readStatus = vi.fn().mockResolvedValue(null);
     const app = createApp({
-      database: createDatabaseDouble(),
+      database: createSignedInDatabaseDouble(),
       environment: env,
       erpSync: { runRound, readStatus, ...overrides },
     });
@@ -114,24 +252,30 @@ describe("ERP synchronization routes", () => {
         cooldownUntil: new Date("2026-11-24T14:50:00.000Z"),
       }),
     });
-    await request(app).get("/api/v1/erp-sync/status").expect(200, {
-      lastSucceededAt: "2026-11-24T13:40:00.000Z",
-      lastAttemptAt: "2026-11-24T14:40:00.000Z",
-      lastOutcome: "failed",
-      lastFailureKind: "rate_limited",
-      cooldownUntil: "2026-11-24T14:50:00.000Z",
-    });
+    await request(app)
+      .get("/api/v1/erp-sync/status")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .expect(200, {
+        lastSucceededAt: "2026-11-24T13:40:00.000Z",
+        lastAttemptAt: "2026-11-24T14:40:00.000Z",
+        lastOutcome: "failed",
+        lastFailureKind: "rate_limited",
+        cooldownUntil: "2026-11-24T14:50:00.000Z",
+      });
   });
 
   it("reports that no round has completed yet", async () => {
     const { app } = syncApp({ requireSession: allow });
-    await request(app).get("/api/v1/erp-sync/status").expect(200, {
-      lastSucceededAt: null,
-      lastAttemptAt: null,
-      lastOutcome: null,
-      lastFailureKind: null,
-      cooldownUntil: null,
-    });
+    await request(app)
+      .get("/api/v1/erp-sync/status")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .expect(200, {
+        lastSucceededAt: null,
+        lastAttemptAt: null,
+        lastOutcome: null,
+        lastFailureKind: null,
+        cooldownUntil: null,
+      });
   });
 
   it.each([
@@ -217,5 +361,49 @@ describe("ERP synchronization routes", () => {
       .expect(503);
     expect(response.type).toBe("application/problem+json");
     expect(JSON.stringify(response.body)).not.toContain("test-team-key");
+  });
+});
+
+describe("API access policy", () => {
+  const app = createApp({ database: createDatabaseDouble(), environment });
+  it.each(["/api/v1/unknown", "/api/v1/auth/me"])(
+    "requires a session at %s",
+    async (path) => {
+      await request(app)
+        .get(path)
+        .expect(401)
+        .expect("Content-Type", /problem\+json/);
+    },
+  );
+  it("serves public documentation", async () => {
+    await request(app).get("/docs/").expect(200);
+  });
+  it.each(["http://localhost:5173", "https://evil.example"])(
+    "handles preflight from %s",
+    async (origin) => {
+      const result = await request(app)
+        .options("/api/v1/auth/me")
+        .set("Origin", origin)
+        .set("Access-Control-Request-Method", "GET")
+        .set("Access-Control-Request-Headers", "authorization");
+      if (origin === "http://localhost:5173") {
+        expect(result.status).toBe(204);
+        expect(result.headers["access-control-allow-headers"]).toMatch(
+          /authorization/i,
+        );
+      } else
+        expect(result.headers["access-control-allow-origin"]).toBeUndefined();
+    },
+  );
+  it("documents sign-in throttling", async () => {
+    const result = await request(app).get("/openapi.json");
+    const response =
+      result.body.paths["/api/v1/auth/login"].post.responses["429"];
+    expect(response).toBeDefined();
+    expect(response.content["application/problem+json"]).toBeDefined();
+    expect(response.headers["Retry-After"].schema).toMatchObject({
+      type: "integer",
+      minimum: 1,
+    });
   });
 });

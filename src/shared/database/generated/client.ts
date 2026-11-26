@@ -71,3 +71,18 @@ export type ErpSyncStatus = Prisma.ErpSyncStatusModel
  * 
  */
 export type ErpSyncLease = Prisma.ErpSyncLeaseModel
+/**
+ * Model User
+ * 
+ */
+export type User = Prisma.UserModel
+/**
+ * Model Session
+ * 
+ */
+export type Session = Prisma.SessionModel
+/**
+ * Model LoginAttempt
+ * 
+ */
+export type LoginAttempt = Prisma.LoginAttemptModel

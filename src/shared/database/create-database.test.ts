@@ -46,3 +46,13 @@ it("stops waiting for a PostgreSQL connection that never responds", async () => 
     );
   }
 }, 10_000);
+
+it("creates a Prisma client from the configured database URL", async () => {
+  const database = createDatabase();
+  try {
+    expect(typeof database.$connect).toBe("function");
+    expect(typeof database.user.findUnique).toBe("function");
+  } finally {
+    await database.$disconnect();
+  }
+});
