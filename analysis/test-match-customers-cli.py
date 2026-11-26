@@ -182,6 +182,19 @@ class DiagnosisCommandTests(unittest.TestCase):
         self.assertIn("Spreadsheet rows: 4.", report)
         self.assertRegex(report, r"(?im)^.*unmatched[^\n\d]*1\b")
 
+    def test_report_directory_is_rejected_before_the_csv_is_touched(self):
+        self.report.mkdir()
+        self.mapping.write_bytes(b"previous mapping")
+        before = self.mapping.stat().st_ino
+
+        result = self.run_command()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("customers-match.md", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(self.mapping.stat().st_ino, before)
+        self.assertEqual(self.mapping.read_bytes(), b"previous mapping")
+
     def test_report_write_failure_preserves_both_previous_outputs(self):
         self.mapping.write_bytes(b"previous mapping")
         self.report.write_bytes(b"previous report")
