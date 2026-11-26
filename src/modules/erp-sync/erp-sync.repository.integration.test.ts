@@ -564,7 +564,7 @@ describe("customer seller history", () => {
     expect(await repository.findSellerChanges("C0302")).toHaveLength(1);
   });
 
-  it("saves a second seller change that carries the same ERP modification time", async () => {
+  it("records both changes when a seller change is reverted with the same ERP modification time", async () => {
     const repository = historyRepository();
     const before = { ...servedByV01, codigo: "C0306" };
     const toV02 = {
@@ -572,13 +572,16 @@ describe("customer seller history", () => {
       vendedor: "V02",
       atualizadoEm: "2026-11-25T16:14:00-03:00",
     };
-    const toV03 = { ...toV02, vendedor: "V03" };
+    const backToV01 = { ...toV02, vendedor: "V01" };
     try {
       await repository.saveCustomers([before]);
       await repository.saveCustomers([toV02]);
 
       await expect(
-        repository.saveCustomers([toV03], { updatedSince: null, nextPage: 2 }),
+        repository.saveCustomers([backToV01], {
+          updatedSince: null,
+          nextPage: 2,
+        }),
       ).resolves.toBeUndefined();
 
       expect(await repository.findCheckpoint("customers")).toEqual({
@@ -590,12 +593,17 @@ describe("customer seller history", () => {
           where: { erpCode: "C0306" },
           select: { sellerCode: true },
         }),
-      ).toEqual({ sellerCode: "V03" });
-      expect(await repository.findSellerChanges("C0306")).toEqual([
-        expect.objectContaining({
-          previousSellerCode: "V01",
-          newSellerCode: "V02",
-        }),
+      ).toEqual({ sellerCode: "V01" });
+      expect(
+        (await repository.findSellerChanges("C0306")).map(
+          ({ previousSellerCode, newSellerCode }) => [
+            previousSellerCode,
+            newSellerCode,
+          ],
+        ),
+      ).toEqual([
+        ["V01", "V02"],
+        ["V02", "V01"],
       ]);
     } finally {
       await connectedDatabase().syncState.deleteMany({
@@ -639,4 +647,25 @@ describe("customer seller history", () => {
 
     expect(await repository.findSellerChanges("C0305")).toEqual([]);
   });
+});
+
+it("keeps seller changes without a unique key other than the primary key", async () => {
+  const indexes = await connectedDatabase().$queryRaw<
+    { name: string; definition: string }[]
+  >`
+    SELECT indexname AS name, indexdef AS definition
+    FROM pg_indexes
+    WHERE schemaname = 'public' AND tablename = 'customer_seller_changes'
+  `;
+
+  expect(
+    indexes
+      .filter(({ definition }) => definition.startsWith("CREATE UNIQUE INDEX"))
+      .map(({ name }) => name),
+  ).toEqual(["customer_seller_changes_pkey"]);
+  expect(indexes.map(({ definition }) => definition)).toContainEqual(
+    expect.stringMatching(
+      /^CREATE INDEX \S+ ON (?:public\.)?customer_seller_changes USING btree \(customer_code\)$/,
+    ),
+  );
 });

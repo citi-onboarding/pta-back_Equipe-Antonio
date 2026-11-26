@@ -37,7 +37,7 @@ model CustomerSellerChange {
   erpChangedAt       DateTime @map("erp_changed_at") @db.Timestamptz(3)
   detectedAt         DateTime @map("detected_at") @db.Timestamptz(3)
 
-  @@unique([customerCode, erpChangedAt])
+  @@index([customerCode])
   @@map("customer_seller_changes")
 }
 

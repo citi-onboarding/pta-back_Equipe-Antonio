@@ -286,11 +286,11 @@ export function createErpSyncRepository(
             sellerByCode.set(customer.codigo, customer.vendedor);
           }
           if (sellerChanges.length > 0) {
-            // Insert-or-skip: a change already recorded for the same ERP
-            // modification time must not fail the page (ADR-0004).
+            // No unique key: replays stay idempotent because a change is only
+            // detected against the stored seller, inside this page transaction
+            // and under the lease, so A -> B -> A keeps both rows (ADR-0004).
             await client.customerSellerChange.createMany({
               data: sellerChanges,
-              skipDuplicates: true,
             });
           }
         },

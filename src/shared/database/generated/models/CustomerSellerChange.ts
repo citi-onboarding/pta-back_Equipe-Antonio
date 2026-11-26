@@ -237,7 +237,6 @@ export type CustomerSellerChangeOrderByWithRelationInput = {
 
 export type CustomerSellerChangeWhereUniqueInput = Prisma.AtLeast<{
   id?: number
-  customerCode_erpChangedAt?: Prisma.CustomerSellerChangeCustomerCodeErpChangedAtCompoundUniqueInput
   AND?: Prisma.CustomerSellerChangeWhereInput | Prisma.CustomerSellerChangeWhereInput[]
   OR?: Prisma.CustomerSellerChangeWhereInput[]
   NOT?: Prisma.CustomerSellerChangeWhereInput | Prisma.CustomerSellerChangeWhereInput[]
@@ -246,7 +245,7 @@ export type CustomerSellerChangeWhereUniqueInput = Prisma.AtLeast<{
   newSellerCode?: Prisma.StringFilter<"CustomerSellerChange"> | string
   erpChangedAt?: Prisma.DateTimeFilter<"CustomerSellerChange"> | Date | string
   detectedAt?: Prisma.DateTimeFilter<"CustomerSellerChange"> | Date | string
-}, "id" | "customerCode_erpChangedAt">
+}, "id">
 
 export type CustomerSellerChangeOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
@@ -332,11 +331,6 @@ export type CustomerSellerChangeUncheckedUpdateManyInput = {
   newSellerCode?: Prisma.StringFieldUpdateOperationsInput | string
   erpChangedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   detectedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-}
-
-export type CustomerSellerChangeCustomerCodeErpChangedAtCompoundUniqueInput = {
-  customerCode: string
-  erpChangedAt: Date | string
 }
 
 export type CustomerSellerChangeCountOrderByAggregateInput = {
