@@ -2,8 +2,9 @@ name: CI
 
 # Fast checks on every pull request. PostgreSQL integration tests run in
 # integration.yml only when code changes, to keep GitHub Actions minutes low.
-# The container smoke test stays local (`pnpm test:container`); the API is
-# deployed to Vercel and does not use the Docker image.
+# The container smoke test stays local (`pnpm test:container`), although
+# Railway deploys this Docker image (ADR-0003); running it here would cost
+# several minutes per pull request.
 on:
   pull_request:
   workflow_dispatch:

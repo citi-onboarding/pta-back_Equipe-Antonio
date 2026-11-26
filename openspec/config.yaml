@@ -25,8 +25,9 @@ context: |
   Task IDs from DocuData follow the pattern S<sprint>-<nn>.
   This API is the only component that talks to the ERP
   (https://pta-erp-api.onrender.com/docs), the database, and the AI model. It is
-  deployed on Vercel as serverless functions with Supabase Postgres, so scheduled
-  work is triggered by an external scheduler calling an API route.
+  deployed on Railway as a long-running container built from the Dockerfile,
+  with Supabase Postgres (ADR-0003). Scheduled work is triggered by Supabase Cron
+  calling an API route.
 
 rules:
   proposal:
