@@ -78,6 +78,7 @@ export default tseslint.config(
   },
   {
     ignores: [
+      "analysis/.venv/**",
       "dist/**",
       "coverage/**",
       "src/shared/database/generated/**",
