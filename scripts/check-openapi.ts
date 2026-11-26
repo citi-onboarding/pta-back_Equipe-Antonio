@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 
-import { createOpenApiDocument } from "../src/shared/http/openapi.js";
+import { createApiContract } from "../src/app/create-api-contract.js";
 
-const expected = `${JSON.stringify(createOpenApiDocument(), null, 2)}\n`;
+const expected = `${JSON.stringify(createApiContract(), null, 2)}\n`;
 const current = await readFile("openapi.json", "utf8");
 
 if (current !== expected) {

@@ -9,11 +9,18 @@ import helmet from "helmet";
 import { pinoHttp } from "pino-http";
 import swaggerUi from "swagger-ui-express";
 
+import { createAuthRepository } from "../modules/auth/auth.repository.js";
+import { createAuthenticate } from "../modules/auth/auth.middleware.js";
+import {
+  createLoginRouter,
+  createSessionRouter,
+} from "../modules/auth/auth.router.js";
+import { createAuthService } from "../modules/auth/auth.service.js";
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
-import { createOpenApiDocument } from "../shared/http/openapi.js";
 import { notFoundHandler, problemHandler } from "../shared/http/problem.js";
 import { createLogger } from "../shared/logging/logger.js";
+import { createApiContract } from "./create-api-contract.js";
 
 interface CreateAppOptions {
   database: Database;
@@ -26,9 +33,11 @@ export function createApp({
 }: CreateAppOptions): Express {
   const app = express();
   const logger = createLogger(environment);
-  const openApiDocument = createOpenApiDocument();
+  const openApiDocument = createApiContract();
 
   app.disable("x-powered-by");
+  if (environment.TRUST_PROXY_HOPS > 0)
+    app.set("trust proxy", environment.TRUST_PROXY_HOPS);
   app.use(helmet());
   app.use(
     pinoHttp({
@@ -43,7 +52,7 @@ export function createApp({
         req: (request: IncomingMessage & { id?: unknown }) => ({
           id: request.id,
           method: request.method,
-          url: request.url,
+          url: request.url?.split("?", 1)[0],
         }),
         res: (response: ServerResponse) => ({
           statusCode: response.statusCode,
@@ -87,6 +96,14 @@ export function createApp({
   );
   app.use("/docs", swaggerUi.serve, swaggerUi.setup(openApiDocument));
 
+  const authService = createAuthService(
+    createAuthRepository(database),
+    environment.SESSION_TTL_HOURS,
+    Date.now,
+  );
+  app.use("/api/v1/auth", createLoginRouter(authService));
+  app.use("/api/v1", createAuthenticate(authService));
+  app.use("/api/v1/auth", createSessionRouter(authService));
   app.use(notFoundHandler);
   app.use(problemHandler);
 

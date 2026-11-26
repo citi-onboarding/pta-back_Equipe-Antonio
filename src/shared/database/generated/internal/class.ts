@@ -20,7 +20,7 @@ const config: runtime.GetPrismaClientConfig = {
   "clientVersion": "7.10.1",
   "engineVersion": "d1b3f377ca835d73fd50954a5e22128b9ebdd6b8",
   "activeProvider": "postgresql",
-  "inlineSchema": "generator client {\n  provider = \"prisma-client\"\n  output   = \"../src/shared/database/generated\"\n}\n\ndatasource db {\n  provider = \"postgresql\"\n}\n\n// <example-item-model>\nmodel ExampleItem {\n  id          String   @id @default(uuid())\n  name        String\n  description String?\n  createdAt   DateTime @default(now()) @map(\"created_at\")\n  updatedAt   DateTime @updatedAt @map(\"updated_at\")\n\n  @@map(\"example_items\")\n}\n\n// </example-item-model>\n",
+  "inlineSchema": "generator client {\n  provider = \"prisma-client\"\n  output   = \"../src/shared/database/generated\"\n}\n\ndatasource db {\n  provider = \"postgresql\"\n}\n\nenum Role {\n  SELLER\n  MANAGER\n  FINANCE\n  ADMIN\n}\n\nmodel User {\n  id           String    @id @default(uuid()) @db.Uuid\n  email        String    @unique\n  passwordHash String    @map(\"password_hash\")\n  role         Role\n  sessions     Session[]\n\n  @@map(\"users\")\n}\n\nmodel Session {\n  id          String   @id @default(uuid()) @db.Uuid\n  tokenDigest String   @unique @map(\"token_digest\")\n  expiresAt   DateTime @map(\"expires_at\") @db.Timestamptz(3)\n  userId      String   @map(\"user_id\") @db.Uuid\n  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)\n\n  @@index([userId])\n  @@map(\"sessions\")\n}\n\nmodel LoginAttempt {\n  key             String   @id\n  failures        Int\n  windowStartedAt DateTime @map(\"window_started_at\") @db.Timestamptz(3)\n\n  @@index([windowStartedAt])\n  @@map(\"login_attempts\")\n}\n",
   "runtimeDataModel": {
     "models": {},
     "enums": {},
@@ -32,10 +32,10 @@ const config: runtime.GetPrismaClientConfig = {
   }
 }
 
-config.runtimeDataModel = JSON.parse("{\"models\":{\"ExampleItem\":{\"fields\":[{\"name\":\"id\",\"kind\":\"scalar\",\"type\":\"String\"},{\"name\":\"name\",\"kind\":\"scalar\",\"type\":\"String\"},{\"name\":\"description\",\"kind\":\"scalar\",\"type\":\"String\"},{\"name\":\"createdAt\",\"kind\":\"scalar\",\"type\":\"DateTime\",\"dbName\":\"created_at\"},{\"name\":\"updatedAt\",\"kind\":\"scalar\",\"type\":\"DateTime\",\"dbName\":\"updated_at\"}],\"dbName\":\"example_items\",\"schema\":null}},\"enums\":{},\"types\":{}}")
+config.runtimeDataModel = JSON.parse("{\"models\":{\"User\":{\"fields\":[{\"name\":\"id\",\"kind\":\"scalar\",\"type\":\"String\"},{\"name\":\"email\",\"kind\":\"scalar\",\"type\":\"String\"},{\"name\":\"passwordHash\",\"kind\":\"scalar\",\"type\":\"String\",\"dbName\":\"password_hash\"},{\"name\":\"role\",\"kind\":\"enum\",\"type\":\"Role\"},{\"name\":\"sessions\",\"kind\":\"object\",\"type\":\"Session\",\"relationName\":\"SessionToUser\"}],\"dbName\":\"users\",\"schema\":null},\"Session\":{\"fields\":[{\"name\":\"id\",\"kind\":\"scalar\",\"type\":\"String\"},{\"name\":\"tokenDigest\",\"kind\":\"scalar\",\"type\":\"String\",\"dbName\":\"token_digest\"},{\"name\":\"expiresAt\",\"kind\":\"scalar\",\"type\":\"DateTime\",\"dbName\":\"expires_at\"},{\"name\":\"userId\",\"kind\":\"scalar\",\"type\":\"String\",\"dbName\":\"user_id\"},{\"name\":\"user\",\"kind\":\"object\",\"type\":\"User\",\"relationName\":\"SessionToUser\"}],\"dbName\":\"sessions\",\"schema\":null},\"LoginAttempt\":{\"fields\":[{\"name\":\"key\",\"kind\":\"scalar\",\"type\":\"String\"},{\"name\":\"failures\",\"kind\":\"scalar\",\"type\":\"Int\"},{\"name\":\"windowStartedAt\",\"kind\":\"scalar\",\"type\":\"DateTime\",\"dbName\":\"window_started_at\"}],\"dbName\":\"login_attempts\",\"schema\":null}},\"enums\":{},\"types\":{}}")
 config.parameterizationSchema = {
-  strings: JSON.parse("[\"where\",\"ExampleItem.findUnique\",\"ExampleItem.findUniqueOrThrow\",\"orderBy\",\"cursor\",\"ExampleItem.findFirst\",\"ExampleItem.findFirstOrThrow\",\"ExampleItem.findMany\",\"data\",\"ExampleItem.createOne\",\"ExampleItem.createMany\",\"ExampleItem.createManyAndReturn\",\"ExampleItem.updateOne\",\"ExampleItem.updateMany\",\"ExampleItem.updateManyAndReturn\",\"create\",\"update\",\"ExampleItem.upsertOne\",\"ExampleItem.deleteOne\",\"ExampleItem.deleteMany\",\"having\",\"_count\",\"_min\",\"_max\",\"ExampleItem.groupBy\",\"ExampleItem.aggregate\",\"AND\",\"OR\",\"NOT\",\"id\",\"name\",\"description\",\"createdAt\",\"updatedAt\",\"equals\",\"in\",\"notIn\",\"lt\",\"lte\",\"gt\",\"gte\",\"not\",\"contains\",\"startsWith\",\"endsWith\",\"set\"]"),
-  graph: "MAkQCBoAACYAMBsAAAQAEBwAACYAMB0BAAAAAR4BACcAIR8BACgAISBAACkAISFAACkAIQEAAAABACABAAAAAQAgCBoAACYAMBsAAAQAEBwAACYAMB0BACcAIR4BACcAIR8BACgAISBAACkAISFAACkAIQEfAAAqACADAAAABAAgAwAABQAwBAAAAQAgAwAAAAQAIAMAAAUAMAQAAAEAIAMAAAAEACADAAAFADAEAAABACAFHQEAAAABHgEAAAABHwEAAAABIEAAAAABIUAAAAABAQgAAAkAIAUdAQAAAAEeAQAAAAEfAQAAAAEgQAAAAAEhQAAAAAEBCAAACwAwAQgAAAsAMAUdAQAuACEeAQAuACEfAQAvACEgQAAwACEhQAAwACECAAAAAQAgCAAADgAgBR0BAC4AIR4BAC4AIR8BAC8AISBAADAAISFAADAAIQIAAAAEACAIAAAQACACAAAABAAgCAAAEAAgAwAAAAEAIA8AAAkAIBAAAA4AIAEAAAABACABAAAABAAgBBUAACsAIBYAAC0AIBcAACwAIB8AACoAIAgaAAAaADAbAAAXABAcAAAaADAdAQAbACEeAQAbACEfAQAcACEgQAAdACEhQAAdACEDAAAABAAgAwAAFgAwFAAAFwAgAwAAAAQAIAMAAAUAMAQAAAEAIAgaAAAaADAbAAAXABAcAAAaADAdAQAbACEeAQAbACEfAQAcACEgQAAdACEhQAAdACEOFQAAHwAgFgAAJQAgFwAAJQAgIgEAAAABIwEAAAAEJAEAAAAEJQEAAAABJgEAAAABJwEAAAABKAEAAAABKQEAJAAhKgEAAAABKwEAAAABLAEAAAABDhUAACIAIBYAACMAIBcAACMAICIBAAAAASMBAAAABSQBAAAABSUBAAAAASYBAAAAAScBAAAAASgBAAAAASkBACEAISoBAAAAASsBAAAAASwBAAAAAQsVAAAfACAWAAAgACAXAAAgACAiQAAAAAEjQAAAAAQkQAAAAAQlQAAAAAEmQAAAAAEnQAAAAAEoQAAAAAEpQAAeACELFQAAHwAgFgAAIAAgFwAAIAAgIkAAAAABI0AAAAAEJEAAAAAEJUAAAAABJkAAAAABJ0AAAAABKEAAAAABKUAAHgAhCCICAAAAASMCAAAABCQCAAAABCUCAAAAASYCAAAAAScCAAAAASgCAAAAASkCAB8AIQgiQAAAAAEjQAAAAAQkQAAAAAQlQAAAAAEmQAAAAAEnQAAAAAEoQAAAAAEpQAAgACEOFQAAIgAgFgAAIwAgFwAAIwAgIgEAAAABIwEAAAAFJAEAAAAFJQEAAAABJgEAAAABJwEAAAABKAEAAAABKQEAIQAhKgEAAAABKwEAAAABLAEAAAABCCICAAAAASMCAAAABSQCAAAABSUCAAAAASYCAAAAAScCAAAAASgCAAAAASkCACIAIQsiAQAAAAEjAQAAAAUkAQAAAAUlAQAAAAEmAQAAAAEnAQAAAAEoAQAAAAEpAQAjACEqAQAAAAErAQAAAAEsAQAAAAEOFQAAHwAgFgAAJQAgFwAAJQAgIgEAAAABIwEAAAAEJAEAAAAEJQEAAAABJgEAAAABJwEAAAABKAEAAAABKQEAJAAhKgEAAAABKwEAAAABLAEAAAABCyIBAAAAASMBAAAABCQBAAAABCUBAAAAASYBAAAAAScBAAAAASgBAAAAASkBACUAISoBAAAAASsBAAAAASwBAAAAAQgaAAAmADAbAAAEABAcAAAmADAdAQAnACEeAQAnACEfAQAoACEgQAApACEhQAApACELIgEAAAABIwEAAAAEJAEAAAAEJQEAAAABJgEAAAABJwEAAAABKAEAAAABKQEAJQAhKgEAAAABKwEAAAABLAEAAAABCyIBAAAAASMBAAAABSQBAAAABSUBAAAAASYBAAAAAScBAAAAASgBAAAAASkBACMAISoBAAAAASsBAAAAASwBAAAAAQgiQAAAAAEjQAAAAAQkQAAAAAQlQAAAAAEmQAAAAAEnQAAAAAEoQAAAAAEpQAAgACEAAAAAAS0BAAAAAQEtAQAAAAEBLUAAAAABAAAAAAMVAAYWAAcXAAgAAAADFQAGFgAHFwAIAQIBAgMBBQYBBgcBBwgBCQoBCgwCCw0DDA8BDRECDhIEERMBEhQBExUCGBgFGRkJ"
+  strings: JSON.parse("[\"where\",\"orderBy\",\"cursor\",\"user\",\"sessions\",\"_count\",\"User.findUnique\",\"User.findUniqueOrThrow\",\"User.findFirst\",\"User.findFirstOrThrow\",\"User.findMany\",\"data\",\"User.createOne\",\"User.createMany\",\"User.createManyAndReturn\",\"User.updateOne\",\"User.updateMany\",\"User.updateManyAndReturn\",\"create\",\"update\",\"User.upsertOne\",\"User.deleteOne\",\"User.deleteMany\",\"having\",\"_min\",\"_max\",\"User.groupBy\",\"User.aggregate\",\"Session.findUnique\",\"Session.findUniqueOrThrow\",\"Session.findFirst\",\"Session.findFirstOrThrow\",\"Session.findMany\",\"Session.createOne\",\"Session.createMany\",\"Session.createManyAndReturn\",\"Session.updateOne\",\"Session.updateMany\",\"Session.updateManyAndReturn\",\"Session.upsertOne\",\"Session.deleteOne\",\"Session.deleteMany\",\"Session.groupBy\",\"Session.aggregate\",\"LoginAttempt.findUnique\",\"LoginAttempt.findUniqueOrThrow\",\"LoginAttempt.findFirst\",\"LoginAttempt.findFirstOrThrow\",\"LoginAttempt.findMany\",\"LoginAttempt.createOne\",\"LoginAttempt.createMany\",\"LoginAttempt.createManyAndReturn\",\"LoginAttempt.updateOne\",\"LoginAttempt.updateMany\",\"LoginAttempt.updateManyAndReturn\",\"LoginAttempt.upsertOne\",\"LoginAttempt.deleteOne\",\"LoginAttempt.deleteMany\",\"_avg\",\"_sum\",\"LoginAttempt.groupBy\",\"LoginAttempt.aggregate\",\"AND\",\"OR\",\"NOT\",\"key\",\"failures\",\"windowStartedAt\",\"equals\",\"in\",\"notIn\",\"lt\",\"lte\",\"gt\",\"gte\",\"not\",\"contains\",\"startsWith\",\"endsWith\",\"id\",\"tokenDigest\",\"expiresAt\",\"userId\",\"email\",\"passwordHash\",\"Role\",\"role\",\"every\",\"some\",\"none\",\"is\",\"isNot\",\"connectOrCreate\",\"upsert\",\"createMany\",\"set\",\"disconnect\",\"delete\",\"connect\",\"updateMany\",\"deleteMany\",\"increment\",\"decrement\",\"multiply\",\"divide\"]"),
+  graph: "kQEcMAgEAABnACA-AABkADA_AAAJABBAAABkADBPAQAAAAFTAQAAAAFUAQBaACFWAABmViIBAAAAAQAgCAMAAGoAID4AAGkAMD8AAAMAEEAAAGkAME8BAGUAIVABAFoAIVFAAFwAIVIBAGUAIQEDAACLAQAgCAMAAGoAID4AAGkAMD8AAAMAEEAAAGkAME8BAAAAAVABAAAAAVFAAFwAIVIBAGUAIQMAAAADACABAAAEADACAAAFACABAAAAAwAgAQAAAAEAIAgEAABnACA-AABkADA_AAAJABBAAABkADBPAQBlACFTAQBaACFUAQBaACFWAABmViIBBAAAigEAIAMAAAAJACABAAAKADACAAABACADAAAACQAgAQAACgAwAgAAAQAgAwAAAAkAIAEAAAoAMAIAAAEAIAUEAACJAQAgTwEAAAABUwEAAAABVAEAAAABVgAAAFYCAQsAAA4AIARPAQAAAAFTAQAAAAFUAQAAAAFWAAAAVgIBCwAAEAAwAQsAABAAMAUEAAB8ACBPAQBwACFTAQBwACFUAQBwACFWAAB7ViICAAAAAQAgCwAAEwAgBE8BAHAAIVMBAHAAIVQBAHAAIVYAAHtWIgIAAAAJACALAAAVACACAAAACQAgCwAAFQAgAwAAAAEAIBIAAA4AIBMAABMAIAEAAAABACABAAAACQAgAwUAAHgAIBgAAHoAIBkAAHkAIAc-AABgADA_AAAcABBAAABgADBPAQBeACFTAQBPACFUAQBPACFWAABhViIDAAAACQAgAQAAGwAwFwAAHAAgAwAAAAkAIAEAAAoAMAIAAAEAIAEAAAAFACABAAAABQAgAwAAAAMAIAEAAAQAMAIAAAUAIAMAAAADACABAAAEADACAAAFACADAAAAAwAgAQAABAAwAgAABQAgBQMAAHcAIE8BAAAAAVABAAAAAVFAAAAAAVIBAAAAAQELAAAkACAETwEAAAABUAEAAAABUUAAAAABUgEAAAABAQsAACYAMAELAAAmADAFAwAAdgAgTwEAcAAhUAEAcAAhUUAAcgAhUgEAcAAhAgAAAAUAIAsAACkAIARPAQBwACFQAQBwACFRQAByACFSAQBwACECAAAAAwAgCwAAKwAgAgAAAAMAIAsAACsAIAMAAAAFACASAAAkACATAAApACABAAAABQAgAQAAAAMAIAMFAABzACAYAAB1ACAZAAB0ACAHPgAAXQAwPwAAMgAQQAAAXQAwTwEAXgAhUAEATwAhUUAAUQAhUgEAXgAhAwAAAAMAIAEAADEAMBcAADIAIAMAAAADACABAAAEADACAAAFACAGPgAAWQAwPwAAOAAQQAAAWQAwQQEAAAABQgIAWwAhQ0AAXAAhAQAAADUAIAEAAAA1ACAGPgAAWQAwPwAAOAAQQAAAWQAwQQEAWgAhQgIAWwAhQ0AAXAAhAAMAAAA4ACABAAA5ADACAAA1ACADAAAAOAAgAQAAOQAwAgAANQAgAwAAADgAIAEAADkAMAIAADUAIANBAQAAAAFCAgAAAAFDQAAAAAEBCwAAPQAgA0EBAAAAAUICAAAAAUNAAAAAAQELAAA_ADABCwAAPwAwA0EBAHAAIUICAHEAIUNAAHIAIQIAAAA1ACALAABCACADQQEAcAAhQgIAcQAhQ0AAcgAhAgAAADgAIAsAAEQAIAIAAAA4ACALAABEACADAAAANQAgEgAAPQAgEwAAQgAgAQAAADUAIAEAAAA4ACAFBQAAawAgGAAAbgAgGQAAbQAgOgAAbAAgOwAAbwAgBj4AAE4AMD8AAEsAEEAAAE4AMEEBAE8AIUICAFAAIUNAAFEAIQMAAAA4ACABAABKADAXAABLACADAAAAOAAgAQAAOQAwAgAANQAgBj4AAE4AMD8AAEsAEEAAAE4AMEEBAE8AIUICAFAAIUNAAFEAIQ4FAABTACAYAABYACAZAABYACBEAQAAAAFFAQAAAARGAQAAAARHAQAAAAFIAQAAAAFJAQAAAAFKAQAAAAFLAQBXACFMAQAAAAFNAQAAAAFOAQAAAAENBQAAUwAgGAAAUwAgGQAAUwAgOgAAVgAgOwAAUwAgRAIAAAABRQIAAAAERgIAAAAERwIAAAABSAIAAAABSQIAAAABSgIAAAABSwIAVQAhCwUAAFMAIBgAAFQAIBkAAFQAIERAAAAAAUVAAAAABEZAAAAABEdAAAAAAUhAAAAAAUlAAAAAAUpAAAAAAUtAAFIAIQsFAABTACAYAABUACAZAABUACBEQAAAAAFFQAAAAARGQAAAAARHQAAAAAFIQAAAAAFJQAAAAAFKQAAAAAFLQABSACEIRAIAAAABRQIAAAAERgIAAAAERwIAAAABSAIAAAABSQIAAAABSgIAAAABSwIAUwAhCERAAAAAAUVAAAAABEZAAAAABEdAAAAAAUhAAAAAAUlAAAAAAUpAAAAAAUtAAFQAIQ0FAABTACAYAABTACAZAABTACA6AABWACA7AABTACBEAgAAAAFFAgAAAARGAgAAAARHAgAAAAFIAgAAAAFJAgAAAAFKAgAAAAFLAgBVACEIRAgAAAABRQgAAAAERggAAAAERwgAAAABSAgAAAABSQgAAAABSggAAAABSwgAVgAhDgUAAFMAIBgAAFgAIBkAAFgAIEQBAAAAAUUBAAAABEYBAAAABEcBAAAAAUgBAAAAAUkBAAAAAUoBAAAAAUsBAFcAIUwBAAAAAU0BAAAAAU4BAAAAAQtEAQAAAAFFAQAAAARGAQAAAARHAQAAAAFIAQAAAAFJAQAAAAFKAQAAAAFLAQBYACFMAQAAAAFNAQAAAAFOAQAAAAEGPgAAWQAwPwAAOAAQQAAAWQAwQQEAWgAhQgIAWwAhQ0AAXAAhC0QBAAAAAUUBAAAABEYBAAAABEcBAAAAAUgBAAAAAUkBAAAAAUoBAAAAAUsBAFgAIUwBAAAAAU0BAAAAAU4BAAAAAQhEAgAAAAFFAgAAAARGAgAAAARHAgAAAAFIAgAAAAFJAgAAAAFKAgAAAAFLAgBTACEIREAAAAABRUAAAAAERkAAAAAER0AAAAABSEAAAAABSUAAAAABSkAAAAABS0AAVAAhBz4AAF0AMD8AADIAEEAAAF0AME8BAF4AIVABAE8AIVFAAFEAIVIBAF4AIQsFAABTACAYAABYACAZAABYACBEAQAAAAFFAQAAAARGAQAAAARHAQAAAAFIAQAAAAFJAQAAAAFKAQAAAAFLAQBfACELBQAAUwAgGAAAWAAgGQAAWAAgRAEAAAABRQEAAAAERgEAAAAERwEAAAABSAEAAAABSQEAAAABSgEAAAABSwEAXwAhBz4AAGAAMD8AABwAEEAAAGAAME8BAF4AIVMBAE8AIVQBAE8AIVYAAGFWIgcFAABTACAYAABjACAZAABjACBEAAAAVgJFAAAAVghGAAAAVghLAABiViIHBQAAUwAgGAAAYwAgGQAAYwAgRAAAAFYCRQAAAFYIRgAAAFYISwAAYlYiBEQAAABWAkUAAABWCEYAAABWCEsAAGNWIggEAABnACA-AABkADA_AAAJABBAAABkADBPAQBlACFTAQBaACFUAQBaACFWAABmViIIRAEAAAABRQEAAAAERgEAAAAERwEAAAABSAEAAAABSQEAAAABSgEAAAABSwEAaAAhBEQAAABWAkUAAABWCEYAAABWCEsAAGNWIgNXAAADACBYAAADACBZAAADACAIRAEAAAABRQEAAAAERgEAAAAERwEAAAABSAEAAAABSQEAAAABSgEAAAABSwEAaAAhCAMAAGoAID4AAGkAMD8AAAMAEEAAAGkAME8BAGUAIVABAFoAIVFAAFwAIVIBAGUAIQoEAABnACA-AABkADA_AAAJABBAAABkADBPAQBlACFTAQBaACFUAQBaACFWAABmViJaAAAJACBbAAAJACAAAAAAAAFfAQAAAAEFXwIAAAABZQIAAAABZgIAAAABZwIAAAABaAIAAAABAV9AAAAAAQAAAAUSAACNAQAgEwAAkAEAIFwAAI4BACBdAACPAQAgYgAAAQAgAxIAAI0BACBcAACOAQAgYgAAAQAgAAAAAV8AAABWAgsSAAB9ADATAACCAQAwXAAAfgAwXQAAfwAwXgAAgAEAIF8AAIEBADBgAACBAQAwYQAAgQEAMGIAAIEBADBjAACDAQAwZAAAhAEAMANPAQAAAAFQAQAAAAFRQAAAAAECAAAABQAgEgAAiAEAIAMAAAAFACASAACIAQAgEwAAhwEAIAELAACMAQAwCAMAAGoAID4AAGkAMD8AAAMAEEAAAGkAME8BAAAAAVABAAAAAVFAAFwAIVIBAGUAIQIAAAAFACALAACHAQAgAgAAAIUBACALAACGAQAgBz4AAIQBADA_AACFAQAQQAAAhAEAME8BAGUAIVABAFoAIVFAAFwAIVIBAGUAIQc-AACEAQAwPwAAhQEAEEAAAIQBADBPAQBlACFQAQBaACFRQABcACFSAQBlACEDTwEAcAAhUAEAcAAhUUAAcgAhA08BAHAAIVABAHAAIVFAAHIAIQNPAQAAAAFQAQAAAAFRQAAAAAEEEgAAfQAwXAAAfgAwXgAAgAEAIGIAAIEBADAAAQQAAIoBACADTwEAAAABUAEAAAABUUAAAAABBE8BAAAAAVMBAAAAAVQBAAAAAVYAAABWAgIAAAABACASAACNAQAgAwAAAAkAIBIAAI0BACATAACRAQAgBgAAAAkAIAsAAJEBACBPAQBwACFTAQBwACFUAQBwACFWAAB7ViIETwEAcAAhUwEAcAAhVAEAcAAhVgAAe1YiAgQGAgUAAwEDAAEBBAcAAAAAAwUACBgACRkACgAAAAMFAAgYAAkZAAoBAwABAQMAAQMFAA8YABAZABEAAAADBQAPGAAQGQARAAAABQUAFxgAGhkAGzoAGDsAGQAAAAAABQUAFxgAGhkAGzoAGDsAGQYCAQcIAQgLAQkMAQoNAQwPAQ0RBA4SBQ8UARAWBBEXBhQYARUZARYaBBodBxseCxwfAh0gAh4hAh8iAiAjAiElAiInBCMoDCQqAiUsBCYtDScuAigvAikwBCozDis0Eiw2Ey03Ey46Ey87EzA8EzE-EzJABDNBFDRDEzVFBDZGFTdHEzhIEzlJBDxMFj1NHA"
 }
 
 async function decodeBase64AsWasm(wasmBase64: string): Promise<WebAssembly.Module> {
@@ -70,8 +70,8 @@ export interface PrismaClientConstructor {
    * const prisma = new PrismaClient({
    *   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL })
    * })
-   * // Fetch zero or more ExampleItems
-   * const exampleItems = await prisma.exampleItem.findMany()
+   * // Fetch zero or more Users
+   * const users = await prisma.user.findMany()
    * ```
    * 
    * Read more in our [docs](https://pris.ly/d/client).
@@ -94,8 +94,8 @@ export interface PrismaClientConstructor {
  * const prisma = new PrismaClient({
  *   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL })
  * })
- * // Fetch zero or more ExampleItems
- * const exampleItems = await prisma.exampleItem.findMany()
+ * // Fetch zero or more Users
+ * const users = await prisma.user.findMany()
  * ```
  * 
  * Read more in our [docs](https://pris.ly/d/client).
@@ -189,14 +189,34 @@ export interface PrismaClient<
   }>>
 
       /**
-   * `prisma.exampleItem`: Exposes CRUD operations for the **ExampleItem** model.
+   * `prisma.user`: Exposes CRUD operations for the **User** model.
     * Example usage:
     * ```ts
-    * // Fetch zero or more ExampleItems
-    * const exampleItems = await prisma.exampleItem.findMany()
+    * // Fetch zero or more Users
+    * const users = await prisma.user.findMany()
     * ```
     */
-  get exampleItem(): Prisma.ExampleItemDelegate<ExtArgs, { omit: OmitOpts }>;
+  get user(): Prisma.UserDelegate<ExtArgs, { omit: OmitOpts }>;
+
+  /**
+   * `prisma.session`: Exposes CRUD operations for the **Session** model.
+    * Example usage:
+    * ```ts
+    * // Fetch zero or more Sessions
+    * const sessions = await prisma.session.findMany()
+    * ```
+    */
+  get session(): Prisma.SessionDelegate<ExtArgs, { omit: OmitOpts }>;
+
+  /**
+   * `prisma.loginAttempt`: Exposes CRUD operations for the **LoginAttempt** model.
+    * Example usage:
+    * ```ts
+    * // Fetch zero or more LoginAttempts
+    * const loginAttempts = await prisma.loginAttempt.findMany()
+    * ```
+    */
+  get loginAttempt(): Prisma.LoginAttemptDelegate<ExtArgs, { omit: OmitOpts }>;
 }
 
 export function getPrismaClientClass(): PrismaClientConstructor {

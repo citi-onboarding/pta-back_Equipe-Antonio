@@ -25,6 +25,17 @@ describe("validate", () => {
     expect(next).toHaveBeenCalledOnce();
   });
 
+  it("preserves request values when no schemas are provided", () => {
+    const values = { body: { value: "raw" }, params: { id: "2" }, query: {} };
+    const request = { ...values } as unknown as Request;
+    const next = vi.fn();
+
+    validate({})(request, {} as Response, next);
+
+    expect(request).toEqual(values);
+    expect(next).toHaveBeenCalledOnce();
+  });
+
   it("throws when the contract is invalid", () => {
     const middleware = validate({
       body: z.object({ name: z.string().min(1) }),
@@ -32,5 +43,11 @@ describe("validate", () => {
     expect(() =>
       middleware({ body: {} } as Request, {} as Response, vi.fn()),
     ).toThrow();
+  });
+
+  it("continues when there are no schemas to apply", () => {
+    const next = vi.fn();
+    validate({})({} as Request, {} as Response, next);
+    expect(next).toHaveBeenCalledOnce();
   });
 });

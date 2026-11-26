@@ -89,6 +89,8 @@ try {
     `DATABASE_URL=${databaseUrl}`,
     "--env",
     "CORS_ORIGINS=http://localhost:5173",
+    "--env",
+    "TRUST_PROXY_HOPS=0",
     image,
   ]);
   for (let attempt = 0; attempt < 30; attempt += 1) {

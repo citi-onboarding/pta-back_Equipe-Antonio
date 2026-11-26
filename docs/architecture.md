@@ -27,6 +27,12 @@ Invalid input produces RFC 9457 Problem Details. Expected domain failures use `H
 
 Prisma Client is constructed with the PostgreSQL driver adapter. Migrations are immutable after deployment. Liveness does not query dependencies; readiness runs a real database query. Shutdown closes the HTTP server before disconnecting Prisma.
 
+## Authentication and authorization
+
+`src/app` mounts the sign-in router first and then the authentication middleware on `/api/v1`, so every later API route requires a live bearer session. Operational routes and allowed cross-origin preflight stay public. The middleware exposes the current user through `response.locals.authenticatedUser`; other modules restrict roles with `src/shared/http/require-role.ts` and never import the auth module. Sessions and sign-in throttling live in PostgreSQL so every serverless instance shares them. See [ADR-0001](adr/0001-session-strategy.md) and [ADR-0002](adr/0002-sign-in-throttling-strategy.md).
+
+`TRUST_PROXY_HOPS` sets Express `trust proxy`. It defaults to `0` in development and test. Production startup fails when it is absent or empty, so each deployment declares it: `0` for direct connections and `1` on Vercel.
+
 ## Optional capabilities
 
-Authentication, authorization, Redis, object storage, email, queues, and observability vendors remain outside the core. Introduce them behind shared adapters only after a product defines security, failure, and ownership requirements.
+Redis, object storage, email, queues, and observability vendors remain outside the core. Introduce them behind shared adapters only after a product defines security, failure, and ownership requirements.
