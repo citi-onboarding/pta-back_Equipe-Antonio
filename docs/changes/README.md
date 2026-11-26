@@ -30,6 +30,7 @@ to date as the change evolves.
 
 | Change ID                 | Title                                                   | Status      | Related ADRs                                                                                        |
 | ------------------------- | ------------------------------------------------------- | ----------- | --------------------------------------------------------------------------------------------------- |
+| seed-test-users           | [S1-06 test user provisioning](seed-test-users.md)      | in-progress | —                                                                                                   |
 | add-user-authentication   | [S1-01 user authentication](add-user-authentication.md) | in-progress | [ADR-0001](../adr/0001-session-strategy.md), [ADR-0002](../adr/0002-sign-in-throttling-strategy.md) |
 | create-backend-foundation | Create the backend foundation                           | shipped     | —                                                                                                   |
 

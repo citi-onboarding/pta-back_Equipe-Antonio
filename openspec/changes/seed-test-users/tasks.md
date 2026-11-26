@@ -39,6 +39,6 @@ Prisma `sellerCode` field.
 
 ## 5. Consolidation
 
-- [ ] 5.1 Run formatting, `pnpm verify` (including typecheck and strict OpenSpec
+- [x] 5.1 Run formatting, `pnpm verify` (including typecheck and strict OpenSpec
       validation), coverage, database integration tests, and build.
-- [ ] 5.2 Record validation results and prepare the PR for Bruno's review.
+- [x] 5.2 Record validation results and prepare the PR for Bruno's review.
