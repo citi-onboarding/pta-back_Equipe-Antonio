@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   startMigratedPostgres,
@@ -503,5 +503,100 @@ it("stores every receivable field, including overdue titles of customers not yet
     paidOn: null,
     status: "VENCIDO",
     erpUpdatedAt: new Date("2026-12-01T02:59:00.000Z"),
+  });
+});
+
+describe("customer seller history", () => {
+  const detectedAt = Date.parse("2026-11-26T09:15:00.000Z");
+  const servedByV01 = {
+    ...customer,
+    vendedor: "V01",
+    atualizadoEm: "2026-11-20T10:00:00-03:00",
+  } as const;
+
+  function historyRepository() {
+    return createErpSyncRepository(connectedDatabase(), () => detectedAt);
+  }
+
+  it("records one change with both sellers, the ERP time and the detection time", async () => {
+    const repository = historyRepository();
+    const before = { ...servedByV01, codigo: "C0301" };
+    const after = {
+      ...before,
+      vendedor: "V02",
+      atualizadoEm: "2026-11-25T16:14:00-03:00",
+    };
+
+    await repository.saveCustomers([before]);
+    await repository.saveCustomers([after]);
+
+    expect(await repository.findSellerChanges("C0301")).toEqual([
+      {
+        customerCode: "C0301",
+        previousSellerCode: "V01",
+        newSellerCode: "V02",
+        erpChangedAt: new Date("2026-11-25T19:14:00.000Z"),
+        detectedAt: new Date(detectedAt),
+      },
+    ]);
+    expect(
+      await connectedDatabase().customer.findUnique({
+        where: { erpCode: "C0301" },
+        select: { sellerCode: true },
+      }),
+    ).toEqual({ sellerCode: "V02" });
+  });
+
+  it("does not record the change again when the same page is replayed", async () => {
+    const repository = historyRepository();
+    const before = { ...servedByV01, codigo: "C0302" };
+    const after = {
+      ...before,
+      vendedor: "V02",
+      atualizadoEm: "2026-11-25T16:14:00-03:00",
+    };
+
+    await repository.saveCustomers([before]);
+    await repository.saveCustomers([after]);
+    await repository.saveCustomers([after]);
+    await repository.saveCustomers([after]);
+
+    expect(await repository.findSellerChanges("C0302")).toHaveLength(1);
+  });
+
+  it("records no change when the page that carries it fails", async () => {
+    const repository = historyRepository();
+    const before = { ...servedByV01, codigo: "C0303" };
+    const after = {
+      ...before,
+      vendedor: "V02",
+      atualizadoEm: "2026-11-25T16:14:00-03:00",
+    };
+    const outOfRange = {
+      ...servedByV01,
+      codigo: "C0304",
+      limiteCreditoCentavos: 3_000_000_000,
+    };
+    await repository.saveCustomers([before]);
+
+    await expect(
+      repository.saveCustomers([after, outOfRange]),
+    ).rejects.toThrow();
+
+    expect(await repository.findSellerChanges("C0303")).toEqual([]);
+    expect(
+      await connectedDatabase().customer.findUnique({
+        where: { erpCode: "C0303" },
+        select: { sellerCode: true },
+      }),
+    ).toEqual({ sellerCode: "V01" });
+  });
+
+  it("records no change for a customer copied for the first time", async () => {
+    const repository = historyRepository();
+
+    await repository.saveCustomers([{ ...servedByV01, codigo: "C0305" }]);
+
+    expect(await repository.findSellerChanges("C0305")).toEqual([]);
   });
 });
