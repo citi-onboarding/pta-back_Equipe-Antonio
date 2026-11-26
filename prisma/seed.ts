@@ -13,13 +13,18 @@ const database = createDatabase();
 try {
   const missingUsers = [];
   for (const user of seedUsers) {
-    const existing = await database.user.findFirst({
-      where: { email: { equals: user.email, mode: "insensitive" } },
+    const email = user.email.toLowerCase();
+    const existing = await database.user.findUnique({
+      where: { email },
       select: { id: true },
     });
     if (existing) continue;
 
-    missingUsers.push({ ...user, passwordHash: await hashPassword(password) });
+    missingUsers.push({
+      ...user,
+      email,
+      passwordHash: await hashPassword(password),
+    });
   }
 
   if (missingUsers.length > 0) {

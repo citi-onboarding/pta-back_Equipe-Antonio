@@ -8,8 +8,9 @@ so the team can exercise each portal role.
 ### Requirement: Repeatable test account provisioning
 
 The seed command SHALL provision one test account each for `SELLER`, `MANAGER`,
-`FINANCE`, and `ADMIN`, using email to identify existing accounts. Running the
-command again SHALL preserve existing records for those emails.
+`FINANCE`, and `ADMIN`, using lowercase email to identify existing accounts.
+Running the command again SHALL preserve existing account IDs, roles, and
+credentials.
 
 #### Scenario: Seed an empty database
 
@@ -21,6 +22,11 @@ command again SHALL preserve existing records for those emails.
 - **WHEN** an operator runs the seed again for accounts that already exist
 - **THEN** their user records and credentials are preserved and their emails still identify one account each
 
+#### Scenario: Seed an account with mixed-case email input
+
+- **WHEN** the account list contains a mixed-case email and the seed creates that account
+- **THEN** the stored email is lowercase and the account accepts the mixed-case email at sign-in
+
 ### Requirement: Environment-supplied test credentials
 
 The seed SHALL require a nonblank `SEED_DEFAULT_PASSWORD` and persist only salted
@@ -29,7 +35,7 @@ hashes that the existing sign-in flow can verify.
 #### Scenario: Sign in with the configured password
 
 - **WHEN** a newly seeded user supplies the configured password
-- **THEN** sign-in succeeds with the assigned role and the stored password value is a salted hash
+- **THEN** sign-in succeeds with the assigned role and each new account stores a distinct salted scrypt hash
 
 #### Scenario: Password is missing or blank
 

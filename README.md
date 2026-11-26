@@ -54,8 +54,13 @@ pnpm db:seed
 | `admin.teste@distrilux.com`      | `ADMIN`   |
 
 Sign in with one of these emails and the password set in `.env`. Rerunning the
-seed only creates missing accounts. Existing accounts keep their current
-credentials. The account list is defined in [`prisma/seed-users.ts`](prisma/seed-users.ts).
+seed preserves IDs, roles, and credentials for existing accounts. The seed
+normalizes email addresses from the account list to lowercase. The list is in
+[`prisma/seed-users.ts`](prisma/seed-users.ts).
+
+For staging, run `pnpm db:seed` from a development checkout with dependencies
+installed and `DATABASE_URL` pointing at the staging database. The production
+image ships the compiled API and omits the source and `tsx` required by the seed.
 
 ## Architecture
 

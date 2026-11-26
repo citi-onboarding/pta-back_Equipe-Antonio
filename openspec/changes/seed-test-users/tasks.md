@@ -42,3 +42,24 @@ Prisma `sellerCode` field.
 - [x] 5.1 Run formatting, `pnpm verify` (including typecheck and strict OpenSpec
       validation), coverage, database integration tests, and build.
 - [x] 5.2 Record validation results and prepare the PR for Bruno's review.
+
+## 6. Review follow-up
+
+- [x] 6.1 Define canonical email and distinct password hash behavior in the
+      specification.
+- [x] 6.2 Run a failing test for mixed-case email input.
+- [x] 6.3 Normalize email addresses and verify distinct salted hashes through login.
+- [x] 6.4 Document seeding from a development checkout and rerun the required gates.
+
+Red evidence: `pnpm test:integration src/app/seed-users.integration.test.ts -t normalizes --hookTimeout=240000`
+returned seed status `1` when a configured email used mixed case. The S1-01
+database rejected a separate mixed-case insert with `users_email_normalized_check`.
+That constraint makes stored mixed-case accounts outside the supported schema.
+
+Green evidence: `pnpm test:integration src/app/seed-users.integration.test.ts --hookTimeout=240000`
+reported `6 passed (6)` on PostgreSQL. The mixed-case input was stored in
+lowercase, sign-in accepted it, and all four records stored distinct scrypt
+hashes in the expected format.
+
+Refactor evidence: the same focused command reported `6 passed (6)` with a
+shared test app setup. The full integration suite reported `33 passed (33)`.

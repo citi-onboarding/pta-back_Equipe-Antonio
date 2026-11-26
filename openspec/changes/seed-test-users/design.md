@@ -18,10 +18,10 @@ implement portfolio authorization.
   A required field would force a backfill for existing accounts, including
   accounts without a seller assignment. The ERP code is stored as text to match
   S1-05 and avoids a dependency on the ERP synchronization migration.
-- Store lowercase emails, roles, and the seller code in `prisma/seed-users.ts`.
-  Use the unique email key to insert only missing accounts and preserve existing
-  credentials and roles on reruns. Replacing accounts would disrupt sign-in and
-  could revoke sessions.
+- Store email inputs, roles, and the seller code in `prisma/seed-users.ts`.
+  Normalize email to lowercase before looking it up by its unique key and before
+  inserting it, matching sign-in and the database check constraint for lowercase
+  emails. Preserve credentials and roles on reruns.
 - Read `SEED_DEFAULT_PASSWORD` in the seed command and call the S1-01 password
   helper. Each new account receives a salted hash. Requiring this variable at
   API startup would couple sign-in and seeding unnecessarily.

@@ -18,15 +18,19 @@ seller to an existing ERP customer portfolio.
 ## Change made
 
 The Prisma seed reads its account list from `prisma/seed-users.ts` and uses the
-S1-01 password hashing helper. It looks up existing accounts by email, ignoring
-letter case. The email constraint also protects concurrent runs of the seed
-from inserting the same account twice. The additive migration stores the ERP
-assignment in the nullable `users.seller_code` column.
+S1-01 password hashing helper. It normalizes each email to lowercase before
+looking up the unique email key and persisting new accounts. That matches the
+sign-in lookup and the database check on email casing. The unique key also
+protects concurrent seed runs from inserting the same account twice. The
+additive migration stores the ERP assignment in `users.seller_code`.
 
 ## Resulting behavior
 
 - The first successful run creates one seller, manager, finance, and admin
-  account. All four can sign in with the password supplied to the seed.
+  account with distinct salted scrypt hashes. All four can sign in with the
+  password supplied to the seed.
+- Mixed-case emails in the account list are stored in lowercase and can be
+  entered in either case at sign-in.
 - A repeat run preserves existing accounts and their credentials.
 - A missing or blank `SEED_DEFAULT_PASSWORD` fails before any account writes.
 - The demo seller stores the confirmed ERP `vendedor` value. The other three
@@ -56,6 +60,13 @@ assignment in the nullable `users.seller_code` column.
 | `pnpm test:integration`                                                                   | `32 passed (32)` across 3 files against PostgreSQL.                                                                                                         |
 | `pnpm test:container`                                                                     | First run returned Prisma `P1001` while connecting to PostgreSQL. The retry applied all 3 migrations and reported `Production container smoke test passed.` |
 
+### Review follow-up
+
+- `pnpm test:integration src/app/seed-users.integration.test.ts -t normalizes --hookTimeout=240000` exposed the unnormalized input before the fix. The seed returned status `1`, and a direct mixed-case insert violated `users_email_normalized_check`.
+- `pnpm test:integration src/app/seed-users.integration.test.ts --hookTimeout=240000` reported `6 passed (6)` after the fix and again after sharing the test app setup.
+- `pnpm test:integration` reported `33 passed (33)` across 3 files.
+- `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, and `pnpm build` exited successfully. Coverage remained at 96.45% lines and 90.62% branches.
+
 ## Related artifacts
 
 - [Proposal](../../openspec/changes/seed-test-users/proposal.md)
@@ -68,7 +79,7 @@ assignment in the nullable `users.seller_code` column.
 
 Set `DATABASE_URL` and `SEED_DEFAULT_PASSWORD` as described in the [README](../../README.md#seed-test-users).
 Run `pnpm db:migrate:deploy` and `pnpm db:seed` against the intended test or demo
-database.
+database from a development checkout with dependencies installed.
 
 ## Implementation notes
 

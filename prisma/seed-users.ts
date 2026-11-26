@@ -7,7 +7,7 @@ export const seedUsers = [
     sellerCode: "Juliana Freitas",
   },
   {
-    email: "gerente.teste@distrilux.com",
+    email: "Gerente.Teste@distrilux.com",
     role: Role.MANAGER,
     sellerCode: null,
   },

@@ -18,11 +18,14 @@ import { createApp } from "./create-app.js";
 
 const prismaCli = "node_modules/prisma/build/index.js";
 const sellerEmail = "vendedor.teste@distrilux.com";
+const managerEmailInput = "Gerente.Teste@distrilux.com";
+const managerEmail = "gerente.teste@distrilux.com";
 
 describe("test user seed", () => {
   let container: StartedTestContainer | undefined;
   let database: Database;
   let databaseUrl: string;
+  let app: ReturnType<typeof createApp>;
   const password = randomBytes(24).toString("base64url");
 
   beforeAll(async () => {
@@ -48,6 +51,14 @@ describe("test user seed", () => {
       env: { ...process.env, DATABASE_URL: databaseUrl },
     });
     database = createDatabase(databaseUrl);
+    app = createApp({
+      database,
+      environment: parseEnvironment({
+        NODE_ENV: "test",
+        DATABASE_URL: databaseUrl,
+        LOG_LEVEL: "silent",
+      }),
+    });
   });
 
   beforeEach(async () => {
@@ -90,23 +101,31 @@ describe("test user seed", () => {
       "ADMIN",
     ]);
     expect(users[0]?.email).toBe(sellerEmail);
-    const app = createApp({
-      database,
-      environment: parseEnvironment({
-        NODE_ENV: "test",
-        DATABASE_URL: databaseUrl,
-        LOG_LEVEL: "silent",
-      }),
-    });
+    expect(new Set(users.map(({ passwordHash }) => passwordHash)).size).toBe(4);
 
     for (const { id, email, role, passwordHash } of users) {
-      expect(passwordHash).not.toBe(password);
+      expect(passwordHash).toMatch(/^scrypt-v1\$[a-f0-9]{32}\$[a-f0-9]{128}$/u);
       const response = await request(app)
         .post("/api/v1/auth/login")
         .send({ email, password })
         .expect(200);
       expect(response.body.user).toEqual({ id, email, role });
     }
+  });
+
+  it("normalizes a mixed-case email from the account list before storing it", async () => {
+    const result = runSeed(password);
+    expect(result.status, result.stderr).toBe(0);
+
+    const manager = await database.user.findUnique({
+      where: { email: managerEmail },
+    });
+    expect(manager?.role).toBe("MANAGER");
+    const response = await request(app)
+      .post("/api/v1/auth/login")
+      .send({ email: managerEmailInput, password })
+      .expect(200);
+    expect(response.body.user.email).toBe(managerEmail);
   });
 
   it("preserves users and their credentials when the seed runs again", async () => {
