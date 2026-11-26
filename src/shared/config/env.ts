@@ -17,6 +17,12 @@ const envSchema = z.object({
   SESSION_TTL_HOURS: z.coerce.number().int().positive().default(2),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
   DATABASE_URL: z.url().startsWith("postgresql://"),
+  // Bounds every wait for a pooled connection, including callers queued
+  // behind a full pool. Zero is rejected: the driver reads it as "wait forever".
+  DATABASE_CONNECTION_TIMEOUT_MS: z.preprocess(
+    emptyAsUndefined,
+    z.coerce.number().int().positive().default(5_000),
+  ),
   ERP_API_URL: z.preprocess(
     emptyAsUndefined,
     z.url({ protocol: /^https?$/ }).optional(),

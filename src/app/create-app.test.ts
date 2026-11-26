@@ -20,6 +20,7 @@ const environment: Environment = {
   SESSION_TTL_HOURS: 2,
   TRUST_PROXY_HOPS: 0,
   DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/test",
+  DATABASE_CONNECTION_TIMEOUT_MS: 5_000,
   corsOrigins: ["http://localhost:5173"],
 };
 
