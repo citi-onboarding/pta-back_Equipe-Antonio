@@ -33,4 +33,10 @@ describe("validate", () => {
       middleware({ body: {} } as Request, {} as Response, vi.fn()),
     ).toThrow();
   });
+
+  it("continues when there are no schemas to apply", () => {
+    const next = vi.fn();
+    validate({})({} as Request, {} as Response, next);
+    expect(next).toHaveBeenCalledOnce();
+  });
 });

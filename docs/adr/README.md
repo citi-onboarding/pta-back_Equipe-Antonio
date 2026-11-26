@@ -21,8 +21,10 @@ Skip it for routine implementation details, formatting choices, or a local and r
 
 ## Index
 
-| Number | Title | Status | Superseded by |
-| ------ | ----- | ------ | ------------- |
+| Number | Title                                                              | Status   | Superseded by |
+| ------ | ------------------------------------------------------------------ | -------- | ------------- |
+| 0002   | [Sign-in throttling strategy](0002-sign-in-throttling-strategy.md) | Accepted | —             |
+| 0001   | [Session strategy](0001-session-strategy.md)                       | Accepted | —             |
 
 <!--
 Add one row per ADR, newest first.
