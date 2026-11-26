@@ -51,6 +51,8 @@ FIELDS = (
 ERP_STATUSES = {"PAGO", "EM_ABERTO", "VENCIDO"}
 PAGE_SIZE = 50
 MAX_RETRY_AFTER_SECONDS = 60
+# DistriLux works on Recife time, UTC-3 all year.
+RECIFE = timezone(timedelta(hours=-3))
 
 
 def parse_date(raw):
@@ -361,7 +363,7 @@ def compare_october(records, items, reference):
     return result
 
 
-def open_before_october(records, reference, erp_numbers):
+def open_before_october(records, reference, erp_numbers, as_of=None):
     """Summarize titles emitted before October 2026 that have no payment date."""
     result = {
         "rows": 0,
@@ -371,11 +373,15 @@ def open_before_october(records, reference, erp_numbers):
         "status_claims": 0,
         "overdue_at_reference": (0, 0),
         "not_due_at_reference": (0, 0),
+        "overdue_customers_at_reference": 0,
+        "overdue_as_of": None,
         "ambiguous": [],
         "unreadable": [],
         "reversals": [],
         "in_erp": [],
     }
+    overdue_clients, as_of_clients = set(), set()
+    as_of_titles = as_of_cents = 0
     titles = file_titles(records)
     for record in records:
         values = normalized(record)
@@ -408,9 +414,19 @@ def open_before_october(records, reference, erp_numbers):
         bucket = "overdue_at_reference" if values["due"] < reference else "not_due_at_reference"
         count, cents = result[bucket]
         result[bucket] = (count + 1, cents + values["value"])
+        if values["due"] < reference and values["client"]:
+            overdue_clients.add(values["client"])
+        if as_of is not None and values["due"] < as_of:
+            as_of_titles += 1
+            as_of_cents += values["value"]
+            if values["client"]:
+                as_of_clients.add(values["client"])
         if number in erp_numbers:
             result["in_erp"].append(number)
     result["unreadable"].sort()
+    result["overdue_customers_at_reference"] = len(overdue_clients)
+    if as_of is not None:
+        result["overdue_as_of"] = (as_of, as_of_titles, as_of_cents, len(as_of_clients))
     return result
 
 
@@ -699,6 +715,16 @@ def october_section(october):
     return lines
 
 
+def as_of_rows(overdue):
+    if overdue is None:
+        return []
+    day, titles, cents, customers = overdue
+    return [
+        f"| Due before the run date ({day.isoformat()}), if still unpaid "
+        f"| {titles} titles, {customers} customers ({money(cents)}) |"
+    ]
+
+
 def old_open_section(old):
     overdue, not_due = old["overdue_at_reference"], old["not_due_at_reference"]
     reversal_total = sum(cents for _, _, cents, _ in old["reversals"])
@@ -717,6 +743,9 @@ def old_open_section(old):
         f"| Sum | {money(old['total_cents'])} |",
         f"| Due before the file reference date | {overdue[0]} ({money(overdue[1])}) |",
         f"| Due on or after the file reference date | {not_due[0]} ({money(not_due[1])}) |",
+        "| Customers with titles due before the file reference date "
+        f"| {old['overdue_customers_at_reference']} |",
+        *as_of_rows(old["overdue_as_of"]),
         f"| Titles the status column alone would call open | {old['status_claims']} |",
         f"| Titles with conflicting copies, left out | {len(old['ambiguous'])} |",
         f"| Unreadable rows, left out | {len(old['unreadable'])} |",
@@ -768,7 +797,8 @@ def render_report(records, problems, october, old, reference, downloaded_at, erp
         f"({old['rows']} rows, counting duplicate copies), adding up to "
         f"{money(old['total_cents'])}, according to the file. "
         f"{len(old['reversals'])} reversal rows are listed apart and are not in the sum. "
-        "Whether these titles count toward the credit limit is a finance decision.",
+        "Whether these titles count toward the credit limit, and whether an overdue one "
+        "blocks new orders, is a finance decision.",
         "",
         "## 1. Problems in the original file",
         "",
@@ -789,6 +819,10 @@ def render_report(records, problems, october, old, reference, downloaded_at, erp
         "",
         "- Finance: do the open titles emitted before 2026-10-01 count toward the credit "
         "limit, and which source is authoritative for them?",
+        "- Finance: since the kickoff of 2026-11-25, an overdue title blocks a new order "
+        "even with available credit. Do the overdue titles emitted before 2026-10-01, "
+        "which the ERP does not list, block new orders too? Section 3 shows how many "
+        "customers this affects.",
         "- Finance: does a reversal reopen the title or cancel it?",
         "",
         "## Method and limits",
@@ -844,7 +878,12 @@ def main():
         records,
         find_problems(records),
         compare_october(records, receivables, reference),
-        open_before_october(records, reference, {str(item["numero"]) for item in receivables}),
+        open_before_october(
+            records,
+            reference,
+            {str(item["numero"]) for item in receivables},
+            as_of=datetime.now(RECIFE).date(),
+        ),
         reference,
         downloaded_at,
         len(receivables),
