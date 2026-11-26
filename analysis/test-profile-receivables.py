@@ -150,6 +150,24 @@ class ProblemTests(unittest.TestCase):
         self.assertNotIn(("status-unpaid-with-payment", 2), kinds(problems))
         self.assertNotIn(("status-paid-without-payment", 4), kinds(problems))
 
+    def test_an_unreadable_payment_date_is_reported_only_as_date_invalid(self):
+        find_problems = load("find_problems")
+        problems = find_problems([
+            row(2, number="0", payment="05/11/2026", status="Pago"),
+            row(3, number="1", payment="31/09/2026", status="Em aberto"),
+            row(4, number="2", payment="31/09/2026", status="Vencido", due="30/11/2026"),
+            row(5, number="3", payment="31/09/2026", status="Pago"),
+            row(6, number="4", payment="01/10/2026", status="Em aberto"),
+            row(7, number="5", payment="", status="Em aberto"),
+        ])
+        self.assertEqual(kinds(problems), {
+            ("date-invalid", 3),
+            ("date-invalid", 4),
+            ("date-invalid", 5),
+            ("status-unpaid-with-payment", 6),
+            ("status-open-past-due", 7),
+        })
+
     def test_date_and_value_formats_are_reported_with_their_source_line(self):
         find_problems = load("find_problems")
         problems = find_problems([
