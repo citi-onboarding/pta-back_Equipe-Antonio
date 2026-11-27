@@ -163,6 +163,8 @@ describe("test user seed", () => {
   it.each([
     ["unset", undefined],
     ["blank", "   "],
+    ["shorter than 16 characters", "a".repeat(15)],
+    ["15 characters padded with spaces", ` ${"a".repeat(15)} `],
   ])(
     "fails without creating users when the password is %s",
     async (_label, input) => {
