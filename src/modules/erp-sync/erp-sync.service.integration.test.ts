@@ -543,6 +543,35 @@ it("lets only one of two overlapping rounds contact the ERP", async () => {
   expect(await database.erpSyncLease.count()).toBe(0);
 });
 
+it("reports a second trigger as already running while the round holds the lease row lock", async () => {
+  // The running round locks the lease row inside each page transaction
+  // (assertLease). A page write slower than the lock wait used to turn a
+  // second trigger into a 55P03 lock timeout and an HTTP 500.
+  const blocker = new Client({ connectionString: postgres.url });
+  await blocker.connect();
+  let requests = 0;
+  try {
+    await blocker.query(
+      "INSERT INTO erp_sync_lease (id, owner, expires_at) VALUES (1, 'running-round', now() + interval '5 minutes')",
+    );
+    await blocker.query("BEGIN");
+    await blocker.query("UPDATE erp_sync_lease SET owner = owner WHERE id = 1");
+
+    const result = await (
+      await service(() => {
+        requests += 1;
+        return Promise.resolve(page([]));
+      }, Date.now)
+    ).run();
+
+    expect(result).toEqual({ status: "already_running" });
+    expect(requests).toBe(0);
+  } finally {
+    await blocker.query("ROLLBACK").catch(() => undefined);
+    await blocker.end();
+  }
+});
+
 it("lets a round take over an expired lease and stops the abandoned round from writing", async () => {
   const start = Date.now();
   const hold = gate();
