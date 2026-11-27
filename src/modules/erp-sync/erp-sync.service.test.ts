@@ -108,6 +108,67 @@ it("does not complete when changing pages omit an older customer", async () => {
   expect(observedCustomers).toEqual(["C0071", "C0072", "C0073"]);
 });
 
+function syntheticCustomer(code: string) {
+  return {
+    codigo: code,
+    razaoSocial: "Synthetic Customer",
+    cnpj: "00000000000191",
+    cidade: "Recife",
+    uf: "PE",
+    segmento: "Revenda",
+    limiteCreditoCentavos: 10_000,
+    vendedor: "V01",
+    dataCadastro: "2026-10-01",
+    status: "ATIVO",
+    atualizadoEm: "2026-11-24T12:00:00Z",
+  };
+}
+
+it("reports interrupted when the deadline cuts a request after saved pages", async () => {
+  let checkpoint: PageCheckpoint | undefined;
+  const client = createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "synthetic-key",
+    fetch: (input, init) =>
+      new Promise((resolve, reject) => {
+        const url = new URL(new Request(input).url);
+        const number = Number(url.searchParams.get("pagina"));
+        const timer = setTimeout(() => {
+          resolve(
+            Response.json({
+              dados: [syntheticCustomer(`C${String(number)}`)],
+              pagina: number,
+              tamanho: 1,
+              total: 50,
+              totalPaginas: 50,
+            }),
+          );
+        }, 40);
+        init?.signal?.addEventListener("abort", () => {
+          clearTimeout(timer);
+          reject(init.signal?.reason as Error);
+        });
+      }),
+  });
+  const repository = store({
+    saveCustomers: (_items: unknown, next: PageCheckpoint) => {
+      checkpoint = next;
+      return Promise.resolve();
+    },
+  });
+  const service = createErpSyncService({
+    client,
+    repository,
+    now: Date.now,
+    maxDurationMs: 250,
+    overlapMs: 1_000,
+    pageSize: 1,
+  });
+
+  expect(await service.run()).toEqual({ status: "interrupted" });
+  expect(checkpoint?.nextPage).toBeGreaterThan(1);
+});
+
 function emptyPage(page = 1) {
   return { dados: [], pagina: page, tamanho: 1, total: 0, totalPaginas: 0 };
 }
