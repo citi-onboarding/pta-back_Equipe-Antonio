@@ -178,7 +178,6 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
     startedAt: number,
     deadlineMs: number,
     scan: ScanMode,
-    progress: Progress,
   ): Promise<boolean> {
     let nextPage = state?.nextPage ?? 1;
     if (nextPage > 1 && state?.scanTotal === null) nextPage = 1;
@@ -191,6 +190,8 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
     const scanStart =
       state?.activeStartedAt?.getTime() ??
       (nextPage > 1 ? (state?.updatedSince?.getTime() ?? 0) : startedAt);
+    // A round copies each resource once, so this covers the resource's round.
+    let savedPage = false;
     while (now() < deadlineMs) {
       const query: Query = {
         page: nextPage,
@@ -203,12 +204,13 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
         page = await listWithRetry(list, query, deadlineMs);
       } catch (error) {
         // Only the round deadline produces a timeout: the client aborts the
-        // request in flight. After saved pages that is an interrupted round, not
-        // a stalled ERP. The clock is not checked again because the abort timer
-        // can fire before it reaches the deadline.
+        // request in flight. After saved pages of this resource that is an
+        // interrupted round; with none, the listing may be stalled, even if
+        // other resources saved pages. The clock is not checked again because
+        // the abort timer can fire before it reaches the deadline.
         const cutByDeadline =
           error instanceof ErpRequestError && error.kind === "timeout";
-        if (cutByDeadline && progress.savedPage) return false;
+        if (cutByDeadline && savedPage) return false;
         throw error;
       }
       if (page.pagina !== nextPage || page.totalPaginas < 0) {
@@ -251,23 +253,17 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
             scanTotal: expectedTotal,
           };
       await save(page.dados, checkpoint);
-      progress.savedPage = true;
+      savedPage = true;
       if (finished) return now() < deadlineMs;
       nextPage += 1;
     }
     return false;
   }
 
-  /** What the round has saved so far, across its resources. */
-  interface Progress {
-    savedPage: boolean;
-  }
-
   interface Round {
     startedAt: number;
     deadlineMs: number;
     lease: () => Lease;
-    progress: Progress;
   }
 
   async function copyOne(
@@ -275,7 +271,7 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
     state: SyncState,
     round: Round,
   ): Promise<boolean> {
-    const { startedAt, deadlineMs, lease, progress } = round;
+    const { startedAt, deadlineMs, lease } = round;
     switch (resource) {
       case "customers":
         // Every round reads all customers, so a seller change is compared even
@@ -289,7 +285,6 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
           startedAt,
           deadlineMs,
           "full",
-          progress,
         );
       case "products":
         return copyResource(
@@ -301,7 +296,6 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
           startedAt,
           deadlineMs,
           "incremental",
-          progress,
         );
       case "receivables":
         return copyResource(
@@ -313,7 +307,6 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
           startedAt,
           deadlineMs,
           "incremental",
-          progress,
         );
     }
   }
@@ -450,7 +443,6 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
         startedAt,
         deadlineMs,
         lease: () => ({ owner, at: new Date(now()) }),
-        progress: { savedPage: false },
       });
     } finally {
       await releaseLease(owner);
