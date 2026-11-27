@@ -17,7 +17,7 @@ RUN corepack install && pnpm --version
 FROM base AS dependencies
 ENV NODE_ENV=development
 COPY pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
-RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile --ignore-scripts
+RUN pnpm install --frozen-lockfile --ignore-scripts
 
 FROM dependencies AS build
 ENV NODE_ENV=development
@@ -32,7 +32,7 @@ CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
 FROM base AS production-dependencies
 ENV NODE_ENV=production
 COPY pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
-RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --prod --frozen-lockfile --ignore-scripts
+RUN pnpm install --prod --frozen-lockfile --ignore-scripts
 
 FROM runtime-base AS runtime
 ENV NODE_ENV=production SERVER_HOST=0.0.0.0 SERVER_PORT=3001
