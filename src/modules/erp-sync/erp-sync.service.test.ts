@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import { createErpClient } from "../../shared/erp/erp-client.js";
 import { ErpRequestError } from "../../shared/erp/erp-request-error.js";
@@ -124,49 +124,66 @@ function syntheticCustomer(code: string) {
   };
 }
 
-it("reports interrupted when the deadline cuts a request after saved pages", async () => {
-  let checkpoint: PageCheckpoint | undefined;
-  const client = createErpClient({
-    baseUrl: "https://erp.example.test",
-    apiKey: "synthetic-key",
-    fetch: (input, init) =>
-      new Promise((resolve, reject) => {
-        const url = new URL(new Request(input).url);
-        const number = Number(url.searchParams.get("pagina"));
-        const timer = setTimeout(() => {
-          resolve(
-            Response.json({
-              dados: [syntheticCustomer(`C${String(number)}`)],
-              pagina: number,
-              tamanho: 1,
-              total: 50,
-              totalPaginas: 50,
-            }),
-          );
-        }, 40);
+/** An ERP that answers every request at once, except one page that never does. */
+function erpStallingAt(path: string, stalledPage: number): typeof fetch {
+  return (input, init) => {
+    const url = new URL(new Request(input).url);
+    const page = Number(url.searchParams.get("pagina"));
+    if (url.pathname === path && page === stalledPage) {
+      return new Promise((_resolve, reject) => {
         init?.signal?.addEventListener("abort", () => {
-          clearTimeout(timer);
           reject(init.signal?.reason as Error);
         });
-      }),
-  });
+      });
+    }
+    return Promise.resolve(
+      Response.json(
+        url.pathname === "/v1/clientes"
+          ? {
+              ...emptyPage(page),
+              dados: [syntheticCustomer(`C${String(page)}`)],
+              total: 2,
+              totalPaginas: 2,
+            }
+          : emptyPage(page),
+      ),
+    );
+  };
+}
+
+/** Runs a round with the real ERP client and a fake clock, past its deadline. */
+async function runPastDeadline(
+  transport: typeof fetch,
+  repository: ErpSyncStore,
+) {
+  vi.useFakeTimers();
+  try {
+    const client = createErpClient({
+      baseUrl: "https://erp.example.test",
+      apiKey: "synthetic-key",
+      fetch: transport,
+    });
+    const result = round(client, repository).run();
+    await vi.advanceTimersByTimeAsync(290_000);
+    return await result;
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
+it("reports interrupted when the deadline cuts a request after saved pages", async () => {
+  let checkpoint: PageCheckpoint | undefined;
   const repository = store({
     saveCustomers: (_items: unknown, next: PageCheckpoint) => {
       checkpoint = next;
       return Promise.resolve();
     },
   });
-  const service = createErpSyncService({
-    client,
-    repository,
-    now: Date.now,
-    maxDurationMs: 250,
-    overlapMs: 1_000,
-    pageSize: 1,
-  });
 
-  expect(await service.run()).toEqual({ status: "interrupted" });
-  expect(checkpoint?.nextPage).toBeGreaterThan(1);
+  expect(
+    await runPastDeadline(erpStallingAt("/v1/clientes", 2), repository),
+  ).toEqual({ status: "interrupted" });
+  expect(checkpoint?.nextPage).toBe(2);
 });
 
 // On Linux the abort timer can fire a millisecond before the clock reaches the
