@@ -169,6 +169,59 @@ it("reports interrupted when the deadline cuts a request after saved pages", asy
   expect(checkpoint?.nextPage).toBeGreaterThan(1);
 });
 
+const syntheticReceivable = {
+  numero: 1,
+  cliente: "C0001",
+  pedidoErp: 1,
+  parcela: "1/1",
+  valorCentavos: 10_000,
+  emissao: "2026-10-01",
+  vencimento: "2026-11-01",
+  pagamento: null,
+  status: "EM_ABERTO",
+  atualizadoEm: "2026-11-24T12:00:00Z",
+};
+
+it.each([
+  {
+    path: "/v1/clientes",
+    item: {
+      ...syntheticCustomer("C0001"),
+      limiteCreditoCentavos: 2_147_483_648,
+    },
+  },
+  {
+    path: "/v1/titulos",
+    item: { ...syntheticReceivable, valorCentavos: -2_147_483_649 },
+  },
+])(
+  "rejects an integer outside the stored range from $path",
+  async ({ path, item }) => {
+    const client = createErpClient({
+      baseUrl: "https://erp.example.test",
+      apiKey: "synthetic-key",
+      fetch: (input) => {
+        const url = new URL(new Request(input).url);
+        const data = url.pathname === path ? [item] : [];
+        return Promise.resolve(
+          Response.json({
+            dados: data,
+            pagina: 1,
+            tamanho: 1,
+            total: data.length,
+            totalPaginas: data.length,
+          }),
+        );
+      },
+    });
+
+    expect(await round(client, store()).run()).toEqual({
+      status: "failed",
+      kind: "invalid_payload",
+    });
+  },
+);
+
 function emptyPage(page = 1) {
   return { dados: [], pagina: page, tamanho: 1, total: 0, totalPaginas: 0 };
 }
