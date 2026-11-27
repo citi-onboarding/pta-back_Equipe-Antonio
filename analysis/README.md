@@ -49,3 +49,32 @@ The S1-12 task description estimated 135 customer rows. The workbook supplied
 for that diagnosis contained 129 customer rows, including duplicates. Its last
 row is a `TOTAL` footer with neither a legal name nor a CNPJ, which the script
 skips.
+
+## Receivables diagnosis
+
+Place `titulos.csv` in `analysis/data/` and set `ERP_API_URL` (the API address
+without a path, such as `https://host`) and `ERP_API_KEY` in the repository's
+`.env`. Nonlocal ERP addresses must use HTTPS; HTTP is accepted only for a local
+test server. From the repository root, run:
+
+```bash
+analysis/.venv/bin/python -I analysis/profile-receivables.py
+# Windows: analysis\.venv\Scripts\python.exe -I analysis\profile-receivables.py
+pnpm exec prettier --write analysis/reports/receivables-profile.md
+```
+
+The script downloads every title from `GET /v1/titulos` into
+`analysis/data/erp-receivables.json` and writes
+`analysis/reports/receivables-profile.md`. The report counts the file's
+problems by type with example lines, compares the October 2026 titles with the
+ERP by number and value, and sums the installments emitted before 2026-10-01
+that have no payment date. A run that fails while reading the file, the
+settings, or the ERP leaves the previous outputs untouched and never prints the
+key.
+
+Run the tests with the same interpreter:
+
+```bash
+analysis/.venv/bin/python -I analysis/test-profile-receivables.py
+analysis/.venv/bin/python -I analysis/test-profile-receivables-cli.py
+```

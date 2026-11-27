@@ -58,3 +58,5 @@ jobs:
       # unittest discovery skips kebab-case files, so run each one directly.
       - run: python analysis/test-match-customers.py
       - run: python analysis/test-match-customers-cli.py
+      - run: python analysis/test-profile-receivables.py
+      - run: python analysis/test-profile-receivables-cli.py

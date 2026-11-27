@@ -16,4 +16,5 @@ test-results/
 # Data analysis: client files and generated data never go to Git
 analysis/data/
 analysis/.venv/
+analysis/reports/.receivables-report-*/
 __pycache__/
