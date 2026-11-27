@@ -588,6 +588,37 @@ it("records a rate limit without an invalid cooldown for an excessive delay", as
   expect(recordedOutcome).not.toHaveProperty("cooldownUntil");
 });
 
+it("caps an advertised cooldown at 24 hours", async () => {
+  const start = Date.parse("2026-11-25T12:00:00Z");
+  let recordedOutcome: unknown;
+  const client = createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "test-team-key",
+    now: () => start,
+    fetch: () =>
+      Promise.resolve(
+        new Response(null, {
+          status: 429,
+          headers: { "Retry-After": "31536000" },
+        }),
+      ),
+  });
+  const repository = store({
+    recordOutcome: (outcome: unknown) => {
+      recordedOutcome = outcome;
+      return Promise.resolve();
+    },
+  });
+
+  expect(await round(client, repository, () => start).run()).toEqual({
+    status: "failed",
+    kind: "rate_limited",
+  });
+  expect(recordedOutcome).toMatchObject({
+    cooldownUntil: new Date(start + 24 * 60 * 60 * 1000),
+  });
+});
+
 interface LogEntry {
   level: "info" | "warn";
   fields: Record<string, unknown>;
