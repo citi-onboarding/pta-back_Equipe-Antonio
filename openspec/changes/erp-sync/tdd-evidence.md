@@ -878,3 +878,11 @@ Run with Node 24.12.0 after merging `develop` (`2e762b1`, merge `05fe9d6`). Base
 ### Gates after the third review
 
 On `02c21f3`: `format:check`, `verify` (`209 passed`), `test:coverage` (94.88 / 92.99 / 94.84 / 96.28), `build`, `test:integration` (`69 passed`) and `test:container` (12 migrations, smoke test passed) all exited 0.
+
+### Addendum: three points from an independent review of `f590d80`
+
+- Trigger while a page is being written. Red `40b3264`: the service integration file with `-t "second trigger"` reported `1 failed | 15 skipped (16)` with PostgreSQL `55P03`. Green `9dc9501`: the whole file `16 passed (16)`. No refactor.
+- Cooldown cap. Red `90af608`: `-t "caps an advertised cooldown"` reported `1 failed | 23 skipped (24)`. Green `5ca2df9`: the whole file `24 passed (24)`. No refactor.
+- ERP address with a path. Red `8b13f65`: `env.test.ts` reported `2 failed | 36 passed (38)`. Green `04716f9`: `38 passed (38)`; the sync command integration test `6 passed (6)`. No refactor.
+
+On `04716f9`: `format:check`, `verify` (`212 passed`), `test:coverage` (94.9 / 92.99 / 94.89 / 96.3), `build`, `test:integration` (`70 passed`) and `test:container` (12 migrations, smoke test passed) all exited 0.

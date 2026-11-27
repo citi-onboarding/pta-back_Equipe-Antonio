@@ -10,12 +10,12 @@ contract lives in `openspec/changes/erp-sync/`, and the ERP listing contract in
 Set these variables in the server environment only. Never commit them, place them
 in the web or mobile apps, or paste them into chats or screenshots.
 
-| Variable                         | Purpose                                                                                                                 |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `ERP_API_URL`                    | ERP base URL, for example `https://pta-erp-api.onrender.com`; `https` only, except `localhost`, `127.0.0.1` and `[::1]` |
-| `ERP_API_KEY`                    | Team key sent to the ERP as `X-Api-Key`                                                                                 |
-| `SYNC_CRON_SECRET`               | Secret the scheduler sends as `X-Sync-Secret`; at least 32 random characters                                            |
-| `DATABASE_CONNECTION_TIMEOUT_MS` | Wait for a database connection, for the whole API; positive integer, default 5000                                       |
+| Variable                         | Purpose                                                                                                                          |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `ERP_API_URL`                    | ERP base URL, for example `https://pta-erp-api.onrender.com`; `https` only, except `localhost`, `127.0.0.1` and `[::1]`; no path |
+| `ERP_API_KEY`                    | Team key sent to the ERP as `X-Api-Key`                                                                                          |
+| `SYNC_CRON_SECRET`               | Secret the scheduler sends as `X-Sync-Secret`; at least 32 random characters                                                     |
+| `DATABASE_CONNECTION_TIMEOUT_MS` | Wait for a database connection, for the whole API; positive integer, default 5000                                                |
 
 Generate a scheduler secret with
 `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`.
@@ -118,7 +118,9 @@ meant for development or administration machines, not for the production image.
 - **Rate limit:** rounds are skipped until `cooldownUntil`; nothing to do.
   `Retry-After` accepts delay seconds or a valid HTTP date. An impossible delay
   is reported as `rate_limited` without storing an invalid cooldown; investigate
-  repeated impossible values with the ERP owner.
+  repeated impossible values with the ERP owner. A cooldown lasts at most 24
+  hours. To clear a wrong one, whoever operates the database runs
+  `UPDATE erp_sync_status SET cooldown_until = NULL WHERE id = 1;`.
 - **`rejected_credentials`:** ask Lucas, through the PM, to confirm or rotate the
   team key, then update `ERP_API_KEY`.
 - **`already_running` after a crash:** the lease expires 30 s after the round

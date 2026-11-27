@@ -172,16 +172,16 @@ records.
 
 ## Validations executed
 
-Run on 2026-11-26 on `02c21f3` (third review; `develop` at `2e762b1` merged),
+Run on 2026-11-26 on `04716f9` (third review; `develop` at `2e762b1` merged),
 with Node 24.12.0 on Windows; CI uses Node 22.23.2. No live ERP calls were made.
 
 | Command                          | Result                                                                                                                                          |
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pnpm format:check`              | exit 0                                                                                                                                          |
-| `pnpm verify`                    | exit 0; `Tests 209 passed (209)`, architecture `3 passed (3)`, OpenSpec `Totals: 3 passed, 0 failed (3 items)`, OpenAPI and skill checks passed |
-| `pnpm test:coverage`             | exit 0; `Tests 209 passed (209)`; 94.88% statements, 92.99% branches, 94.84% functions, 96.28% lines                                            |
+| `pnpm verify`                    | exit 0; `Tests 212 passed (212)`, architecture `3 passed (3)`, OpenSpec `Totals: 3 passed, 0 failed (3 items)`, OpenAPI and skill checks passed |
+| `pnpm test:coverage`             | exit 0; `Tests 212 passed (212)`; 94.9% statements, 92.99% branches, 94.89% functions, 96.3% lines                                              |
 | `pnpm build`                     | exit 0                                                                                                                                          |
-| `pnpm test:integration`          | exit 0; `Test Files 6 passed (6)`, `Tests 69 passed (69)`                                                                                       |
+| `pnpm test:integration`          | exit 0; `Test Files 6 passed (6)`, `Tests 70 passed (70)`                                                                                       |
 | `pnpm test:container`            | exit 0; `12 migrations found`, all applied, production smoke test passed                                                                        |
 | `git diff --check 05fe9d6..HEAD` | no output; the warnings against `develop` are in applied migrations and the generated client, unchanged by this round                           |
 
