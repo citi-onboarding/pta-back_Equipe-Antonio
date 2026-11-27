@@ -117,6 +117,19 @@ function customerData(customer: ErpCustomer) {
   };
 }
 
+/** PostgreSQL 55P03 (lock_not_available), as Prisma 7 reports it through the pg adapter. */
+function isLockTimeout(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const { code, meta } = error as {
+    code?: unknown;
+    meta?: { driverAdapterError?: { cause?: { originalCode?: unknown } } };
+  };
+  return (
+    code === "P2010" &&
+    meta?.driverAdapterError?.cause?.originalCode === "55P03"
+  );
+}
+
 export function createErpSyncRepository(
   database: Database,
   now: () => number = Date.now,
@@ -186,19 +199,26 @@ export function createErpSyncRepository(
       until: Date,
       deadlineMs?: number,
     ): Promise<boolean> {
-      const taken = await bounded(
-        deadlineMs,
-        (client) =>
-          client.$queryRaw<{ owner: string }[]>`
-          INSERT INTO erp_sync_lease (id, owner, expires_at)
-          VALUES (1, ${owner}, ${until})
-          ON CONFLICT (id) DO UPDATE
-            SET owner = EXCLUDED.owner, expires_at = EXCLUDED.expires_at
-            WHERE erp_sync_lease.expires_at <= ${at}
-          RETURNING owner
-        `,
-      );
-      return taken.length === 1;
+      try {
+        const taken = await bounded(
+          deadlineMs,
+          (client) =>
+            client.$queryRaw<{ owner: string }[]>`
+            INSERT INTO erp_sync_lease (id, owner, expires_at)
+            VALUES (1, ${owner}, ${until})
+            ON CONFLICT (id) DO UPDATE
+              SET owner = EXCLUDED.owner, expires_at = EXCLUDED.expires_at
+              WHERE erp_sync_lease.expires_at <= ${at}
+            RETURNING owner
+          `,
+        );
+        return taken.length === 1;
+      } catch (error) {
+        // The running round locks the lease row while it writes a page. A
+        // trigger that outwaits the lock wait meets a lease that is held.
+        if (isLockTimeout(error)) return false;
+        throw error;
+      }
     },
     async releaseLease(owner: string, deadlineMs?: number): Promise<void> {
       if (deadlineMs === undefined) {
