@@ -886,3 +886,18 @@ On `02c21f3`: `format:check`, `verify` (`209 passed`), `test:coverage` (94.88 / 
 - ERP address with a path. Red `8b13f65`: `env.test.ts` reported `2 failed | 36 passed (38)`. Green `04716f9`: `38 passed (38)`; the sync command integration test `6 passed (6)`. No refactor.
 
 On `04716f9`: `format:check`, `verify` (`212 passed`), `test:coverage` (94.9 / 92.99 / 94.89 / 96.3), `build`, `test:integration` (`70 passed`) and `test:container` (12 migrations, smoke test passed) all exited 0.
+
+## Follow-up after the merge (2026-11-26)
+
+Run with Node 24.12.0 from `b7a0f12`. Baseline: 213 unit and 78 integration tests. Specification first (`54cfc27`).
+
+- Exact round results (`642e84a`): the two incomplete scan tests assert `interrupted`; the unit file reported `24 passed` and the integration file `16 passed`. Test only, so no Red.
+- Request cut after saved pages. Red `df86250`: `erp-sync.service.test.ts` reported `1 failed | 24 passed (25)`, receiving `failed` with `timeout`.
+- Integers outside the PostgreSQL range. Red `d6a3954`: the same file reported `3 failed | 24 passed (27)`, the two new cases receiving `completed` and the test of the previous item still failing.
+- Early abort timer. The first Green draft also required `now() >= deadlineMs`. A script comparing `setTimeout` with `Date.now()` on Linux (`node:22-alpine`, v22.23.5) saw the timer fire early 0, 2 and 13 times in three runs of 600, and 0 in 600 on Windows. Red `facccb0`, run with that draft in the working tree: `3 failed | 25 passed (28)`, the new test receiving `failed` with `timeout`.
+- Green `32940fb` (without the clock comparison): `2 failed | 26 passed (28)`, the remaining failures being the integer cases; "ERP request stalls" passed and typecheck passed.
+- Green `faacbb8`: `erp-sync.service.test.ts` and `erp-client.test.ts` reported `80 passed (80)`, and typecheck passed.
+
+No refactor.
+
+On `faacbb8`: `format:check`, `verify` (`217 passed`), `test:coverage` (94.97 / 93.12 / 94.89 / 96.35), `build`, `test:integration` (`78 passed`) and `test:container` (13 migrations, smoke test passed) all exited 0.

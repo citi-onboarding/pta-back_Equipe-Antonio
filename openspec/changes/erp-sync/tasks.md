@@ -96,6 +96,6 @@
 
 ## 14. Follow-up after the merge (2026-11-26)
 
-- [ ] 14.1 Red, Green and Refactor: report a request cut by the deadline after saved pages as interrupted.
-- [ ] 14.2 Red, Green and Refactor: reject ERP integers outside the PostgreSQL integer range.
-- [ ] 14.3 Assert the exact round result in the incomplete scan tests.
+- [x] 14.1 Red, Green and Refactor: report a request cut by the deadline after saved pages as interrupted.
+- [x] 14.2 Red, Green and Refactor: reject ERP integers outside the PostgreSQL integer range.
+- [x] 14.3 Assert the exact round result in the incomplete scan tests.
