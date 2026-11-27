@@ -176,7 +176,7 @@ Every round SHALL report whether it completed, was interrupted, failed or was sk
 
 #### Scenario: Round runs out of time
 
-- **WHEN** a round reaches its deadline before every resource is saved, including a deadline that cuts an ERP request after at least one page was saved in the round
+- **WHEN** a round reaches its deadline before every resource is saved, either between ERP requests or by cutting a request for a resource of which the round has already saved a page
 - **THEN** the round reports interrupted and the most recent fully successful synchronization time is unchanged
 
 #### Scenario: ERP rejects the round
@@ -216,8 +216,13 @@ Every round SHALL report whether it completed, was interrupted, failed or was sk
 
 #### Scenario: ERP request stalls
 
-- **WHEN** an ERP request does not answer before the round deadline and the round has saved no page
-- **THEN** the request is cancelled and reported as a timeout without the team key
+- **WHEN** an ERP request does not answer before the round deadline and the round has saved no page of the requested resource
+- **THEN** the request is cancelled and the round reports failed with the timeout kind, without the team key
+
+#### Scenario: Listing stalls after other resources were saved
+
+- **WHEN** a round has saved the customers and the first products request does not answer before the round deadline
+- **THEN** the round reports failed with the timeout kind, the saved customer pages are kept and the most recent fully successful synchronization time is unchanged
 
 #### Scenario: Round result is logged
 
