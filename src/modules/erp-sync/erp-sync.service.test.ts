@@ -186,6 +186,40 @@ it("reports interrupted when the deadline cuts a request after saved pages", asy
   expect(checkpoint?.nextPage).toBe(2);
 });
 
+it.each([
+  { saved: "nothing", path: "/v1/clientes", expected: [] },
+  {
+    saved: "only customers",
+    path: "/v1/produtos",
+    expected: ["customers", "customers"],
+  },
+  {
+    saved: "only customers and products",
+    path: "/v1/titulos",
+    expected: ["customers", "customers", "products"],
+  },
+])(
+  "fails as a timeout when the first request to $path stalls with $saved saved",
+  async ({ path, expected }) => {
+    const saved: string[] = [];
+    const save = (resource: string) => () => {
+      saved.push(resource);
+      return Promise.resolve();
+    };
+    const repository = store({
+      saveCustomers: save("customers"),
+      saveProducts: save("products"),
+      saveReceivables: save("receivables"),
+    });
+
+    expect(await runPastDeadline(erpStallingAt(path, 1), repository)).toEqual({
+      status: "failed",
+      kind: "timeout",
+    });
+    expect(saved).toEqual(expected);
+  },
+);
+
 // On Linux the abort timer can fire a millisecond before the clock reaches the
 // deadline.
 it("reports interrupted when the request is cut just before the clock reaches the deadline", async () => {
