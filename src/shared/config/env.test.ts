@@ -56,6 +56,15 @@ describe("parseEnvironment", () => {
     },
   );
 
+  it.each(["https://erp.example.test/api", "https://erp.example.test/v1/"])(
+    "rejects an ERP address with a path, which the client would drop: %s",
+    (url) => {
+      expect(() =>
+        parseEnvironment({ ...validEnvironment, ERP_API_URL: url }),
+      ).toThrow("ERP_API_URL must not include a path");
+    },
+  );
+
   it("rejects a scheduler secret shorter than 32 characters without echoing it", () => {
     const secret = "s".repeat(31);
 
