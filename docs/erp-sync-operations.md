@@ -62,6 +62,11 @@ Failure kinds: `rate_limited`, `unavailable`, `rejected_credentials`,
 HTTP 502 and 504 from the ERP host count as `unavailable` and are retried within
 the round.
 
+`timeout` means the 270 s budget ended during an ERP request for a resource that
+had saved no page in that round. A listing that stopped answering shows up this
+way. A single occurrence can also be a slow ERP: the budget cut the first request
+of a resource after other resources were saved.
+
 ## Logs
 
 Logs are JSON lines: the Railway logs for the server, and stderr for

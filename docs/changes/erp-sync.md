@@ -100,10 +100,13 @@ records.
   next round resumes from the same page.
 - Data copying uses a 270-second budget, leaving 30 seconds of the five-minute
   function limit for bounded database cancellation and cleanup. When time runs
-  out between pages, or cuts an ERP request after at least one page was saved in
-  the round, the round reports `interrupted` and keeps the last full success.
-  When the deadline cuts a request before any page is saved, the round fails with
-  `timeout`. A database timeout during a page leaves its previous checkpoint.
+  out between requests, or cuts an ERP request for a resource that already saved
+  a page in the round, the round reports `interrupted` and keeps the last full
+  success. When the cut resource saved no page in the round, the round fails with
+  `timeout`, even if other resources saved pages, so a listing that stalls on its
+  first request stays visible. A deadline that legitimately cuts the first
+  request of a resource is reported the same way (accepted on 2026-11-27). A
+  database timeout during a page leaves its previous checkpoint.
 - An ERP integer outside the PostgreSQL `INTEGER` range fails the round as
   `invalid_payload` before the page is saved. One such record still stops the
   synchronization until the ERP corrects it.
@@ -177,15 +180,15 @@ records.
 
 ## Validations executed
 
-Run on 2026-11-26 on `faacbb8` (follow-up after the merge, from `develop` at
-`b7a0f12`), with Node 24.12.0 on Windows; CI uses Node 22.23.2. No live ERP
-calls were made.
+Run on 2026-11-27 on `8c14244` (review fixes of the follow-up, from `develop` at
+`b7a0f12`), with Node 24.12.0 on Windows; CI uses Node 22.23.2. No live ERP calls
+were made.
 
 | Command                 | Result                                                                                               |
 | ----------------------- | ---------------------------------------------------------------------------------------------------- |
 | `pnpm format:check`     | exit 0                                                                                               |
-| `pnpm verify`           | exit 0; `Tests 217 passed (217)`, architecture `3 passed (3)`, OpenSpec `5 passed, 0 failed`         |
-| `pnpm test:coverage`    | exit 0; `Tests 217 passed (217)`; 94.97% statements, 93.12% branches, 94.89% functions, 96.35% lines |
+| `pnpm verify`           | exit 0; `Tests 238 passed (238)`, architecture `3 passed (3)`, OpenSpec `5 passed, 0 failed`         |
+| `pnpm test:coverage`    | exit 0; `Tests 238 passed (238)`; 94.98% statements, 93.12% branches, 94.89% functions, 96.36% lines |
 | `pnpm build`            | exit 0                                                                                               |
 | `pnpm test:integration` | exit 0; `Test Files 7 passed (7)`, `Tests 78 passed (78)`                                            |
 | `pnpm test:container`   | exit 0; `13 migrations found`, all applied, production smoke test passed                             |

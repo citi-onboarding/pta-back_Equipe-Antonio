@@ -901,3 +901,62 @@ Run with Node 24.12.0 from `b7a0f12`. Baseline: 213 unit and 78 integration test
 No refactor.
 
 On `faacbb8`: `format:check`, `verify` (`217 passed`), `test:coverage` (94.97 / 93.12 / 94.89 / 96.35), `build`, `test:integration` (`78 passed`) and `test:container` (13 migrations, smoke test passed) all exited 0.
+
+## Review fixes for the follow-up (2026-11-27)
+
+Fixes for the review of `4365cae` on pull request #7. Antonio asked for this
+correction through a subagent, so the phases ran without the pause and
+confirmation that `AGENTS.md` asks for between them. Run with Node 24.12.0 on
+Windows (12 cores). No live ERP calls were made.
+
+Findings confirmed against the files of `4365cae`:
+
+- Round-wide progress: products and receivables stalling on their first request
+  ended `interrupted` (the Red below).
+- Untested condition: with `if (cutByDeadline)`, and separately with a count per
+  resource, `pnpm test` reported `217 passed (217)`.
+- Real-time test: without the fix, 400 repetitions failed 400 times on an idle
+  machine, but with 36 busy processes 101 failed and 299 passed.
+
+Phases:
+
+- Specification first (`41c0017`).
+- Fake timers (`d11f9b3`), real ERP client kept. Test only, so no Red: the unit
+  file reported `28 passed (28)`. Without the deadline branch it reported
+  `2 failed | 26 passed (28)`. Repeated 200 times, the rewritten test passed 200
+  times with the fix and failed 200 times without it.
+- Stalled first request. Red `55f85e6`: `erp-sync.service.test.ts` reported
+  `2 failed | 29 passed (31)`; the products and receivables cases received
+  `interrupted`. The case with nothing saved already passed and is covered by
+  mutation M1 below.
+- Green `08e90dc`: the saved page is tracked in a local variable of the resource
+  copy and the `Progress` interface is gone. `31 passed (31)`, typecheck and lint
+  passed. No separate refactor.
+- Fake timers under load, on `08e90dc` with 36 busy processes: 400 repetitions
+  passed 400 times with the fix and failed 400 times without it.
+
+Mutation checks on `08e90dc` (unit file, 31 tests), each applied alone:
+
+| Mutation                                 | Result                 | Failing tests                           |
+| ---------------------------------------- | ---------------------- | --------------------------------------- |
+| M1: `if (cutByDeadline)`                 | 3 failed and 28 passed | the three stalled first request cases   |
+| M2: saved page shared by the whole round | 2 failed and 29 passed | the products and receivables cases      |
+| M3: `now() >= deadlineMs` also required  | 1 failed and 30 passed | the early abort timer test              |
+| M4: deadline branch removed              | 2 failed and 29 passed | the two tests that expect `interrupted` |
+
+Integer limits and rejected values (`8c14244`). These test existing behavior, so
+there is no Red; `erp-client.test.ts` and `erp-sync.service.test.ts` reported
+`101 passed (101)`. Each mutation below was applied alone and then reverted:
+
+| Mutation                                          | Failing tests                                                              |
+| ------------------------------------------------- | -------------------------------------------------------------------------- |
+| each of the nine fields back to `z.int()`         | that field's rejection, plus the service case for the two fields it covers |
+| limits `-1000000000` and `1000000000`             | 9: every acceptance case                                                   |
+| limits one short on both ends                     | 9: every acceptance case                                                   |
+| limits one wide on both ends                      | 11: every rejection case and both service cases                            |
+| invalid payload message quoting the body          | 17, including every rejection case and both service cases                  |
+| an empty page and checkpoint saved before failing | 5: both service cases and the three stalled first request cases            |
+
+On `8c14244`: `format:check`, `verify` (`238 passed`), `test:coverage` (94.98 /
+93.12 / 94.89 / 96.36), `build`, `test:integration` (`78 passed`) and
+`test:container` (13 migrations, smoke test passed) all exited 0.

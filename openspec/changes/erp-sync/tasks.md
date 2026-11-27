@@ -102,9 +102,9 @@
 
 ## 15. Review fixes for the follow-up (2026-11-27)
 
-- [ ] 15.1 SDD: judge a request cut by the deadline per resource, in the specification and design.
-- [ ] 15.2 Drive the cut request test with fake timers, keeping the real ERP client.
-- [ ] 15.3 Red: write the tests for a listing that stalls on its first request, with nothing saved and with only other resources saved.
-- [ ] 15.4 Green: track the saved page per resource and remove the round-wide progress state.
-- [ ] 15.5 Write the tests for the `INTEGER` limits of the nine ERP integers, and for a rejected value being neither saved, quoted nor logged.
-- [ ] 15.6 Consolidation: run the tests, typecheck, strict OpenSpec validation and every gate; update the evidence, change summary and pull request.
+- [x] 15.1 SDD: judge a request cut by the deadline per resource, in the specification and design.
+- [x] 15.2 Drive the cut request test with fake timers, keeping the real ERP client.
+- [x] 15.3 Red: write the tests for a listing that stalls on its first request, with nothing saved and with only other resources saved.
+- [x] 15.4 Green: track the saved page per resource and remove the round-wide progress state.
+- [x] 15.5 Write the tests for the `INTEGER` limits of the nine ERP integers, and for a rejected value being neither saved, quoted nor logged.
+- [x] 15.6 Consolidation: run the tests, typecheck, strict OpenSpec validation and every gate; update the evidence, change summary and pull request.
