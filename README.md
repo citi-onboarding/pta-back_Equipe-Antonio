@@ -38,8 +38,8 @@ The initializer updates project metadata, creates `.env`, removes the example mo
 ## Seed test users
 
 Copy `.env.example` to `.env` if needed. Point `DATABASE_URL` at the test or
-demo database and set `SEED_DEFAULT_PASSWORD` to the password for the new test
-accounts. Start PostgreSQL if needed, then run:
+demo database and set `SEED_DEFAULT_PASSWORD` to the password for the new test accounts (at least
+16 characters; the accounts include ADMIN). Start PostgreSQL if needed, then run:
 
 ```bash
 pnpm db:migrate:deploy

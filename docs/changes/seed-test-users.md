@@ -32,7 +32,7 @@ additive migration stores the ERP assignment in `users.seller_code`.
 - Mixed-case emails in the account list are stored in lowercase and can be
   entered in either case at sign-in.
 - A repeat run preserves existing accounts and their credentials.
-- A missing or blank `SEED_DEFAULT_PASSWORD` fails before any account writes.
+- A missing, blank, or shorter than 16 characters `SEED_DEFAULT_PASSWORD` fails before any account writes.
 - The demo seller stores the confirmed ERP `vendedor` value. The other three
   accounts have no seller code.
 
@@ -66,6 +66,10 @@ additive migration stores the ERP assignment in `users.seller_code`.
 - `pnpm test:integration src/app/seed-users.integration.test.ts --hookTimeout=240000` reported `6 passed (6)` after the fix and again after sharing the test app setup.
 - `pnpm test:integration` reported `33 passed (33)` across 3 files.
 - `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, and `pnpm build` exited successfully. Coverage remained at 96.45% lines and 90.62% branches.
+
+Minimum seed password length (review of 2026-11-26): Red `2 failed | 6 passed
+(8)`, because the seed accepted a 15-character password and exited 0. Green
+`8 passed (8)`; the full integration suite reported `35 passed (35)`.
 
 ## Related artifacts
 
