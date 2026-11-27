@@ -267,24 +267,34 @@ const syntheticReceivable = {
 it.each([
   {
     path: "/v1/clientes",
-    item: {
-      ...syntheticCustomer("C0001"),
-      limiteCreditoCentavos: 2_147_483_648,
-    },
+    item: syntheticCustomer("C0001"),
+    field: "limiteCreditoCentavos",
+    value: 2_147_483_648,
+    savedBefore: [],
   },
   {
     path: "/v1/titulos",
-    item: { ...syntheticReceivable, valorCentavos: -2_147_483_649 },
+    item: syntheticReceivable,
+    field: "valorCentavos",
+    value: -2_147_483_649,
+    savedBefore: ["customers", "products"],
   },
 ])(
-  "rejects an integer outside the stored range from $path",
-  async ({ path, item }) => {
+  "rejects an integer outside the stored range from $path without saving or quoting it",
+  async ({ path, item, field, value, savedBefore }) => {
+    const saved: string[] = [];
+    const outcomes: unknown[] = [];
+    const entries: LogEntry[] = [];
+    const save = (resource: string) => () => {
+      saved.push(resource);
+      return Promise.resolve();
+    };
     const client = createErpClient({
       baseUrl: "https://erp.example.test",
       apiKey: "synthetic-key",
       fetch: (input) => {
         const url = new URL(new Request(input).url);
-        const data = url.pathname === path ? [item] : [];
+        const data = url.pathname === path ? [{ ...item, [field]: value }] : [];
         return Promise.resolve(
           Response.json({
             dados: data,
@@ -296,11 +306,36 @@ it.each([
         );
       },
     });
+    const service = createErpSyncService({
+      client,
+      repository: store({
+        saveCustomers: save("customers"),
+        saveProducts: save("products"),
+        saveReceivables: save("receivables"),
+        recordOutcome: (outcome: unknown) => {
+          outcomes.push(outcome);
+          return Promise.resolve();
+        },
+      }),
+      now: Date.now,
+      maxDurationMs: 290_000,
+      overlapMs: 1_000,
+      pageSize: 1,
+      log: recordingLog(entries),
+    });
 
-    expect(await round(client, store()).run()).toEqual({
+    expect(await service.run()).toEqual({
       status: "failed",
       kind: "invalid_payload",
     });
+    expect(saved).toEqual(savedBefore);
+    expect(entries.map((entry) => entry.fields.event)).toEqual([
+      "round_failed",
+    ]);
+    expect(outcomes).toHaveLength(1);
+    expect(JSON.stringify({ entries, outcomes })).not.toContain(
+      String(Math.abs(value)),
+    );
   },
 );
 
