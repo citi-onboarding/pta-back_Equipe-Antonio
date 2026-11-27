@@ -110,6 +110,8 @@ type SyncResource = "customers" | "products" | "receivables";
 type ScanMode = "incremental" | "full";
 type SyncState = Awaited<ReturnType<ErpSyncStore["findSyncState"]>>;
 const CLEANUP_GRACE_MS = 5_000;
+/** A wrong Retry-After (years, or milliseconds sent as seconds) must not stop the sync for longer than a day. */
+const MAX_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 export interface ErpSyncServiceOptions {
   client: ErpListingClient;
@@ -348,7 +350,9 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
         ? error.retryAfterMs
         : undefined;
     const cooldownMs =
-      retryAfterMs === undefined ? undefined : now() + retryAfterMs;
+      retryAfterMs === undefined
+        ? undefined
+        : now() + Math.min(retryAfterMs, MAX_COOLDOWN_MS);
     await repository.recordOutcome(
       {
         outcome: "failed",
