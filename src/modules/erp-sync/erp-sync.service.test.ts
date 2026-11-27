@@ -169,6 +169,37 @@ it("reports interrupted when the deadline cuts a request after saved pages", asy
   expect(checkpoint?.nextPage).toBeGreaterThan(1);
 });
 
+// On Linux the abort timer can fire a millisecond before the clock reaches the
+// deadline.
+it("reports interrupted when the request is cut just before the clock reaches the deadline", async () => {
+  const startedAt = Date.parse("2026-11-26T12:00:00Z");
+  let clock = startedAt;
+  const client = listingClient({
+    listCustomers: (query: { page: number }) => {
+      if (query.page === 1) {
+        return Promise.resolve({
+          ...emptyPage(query.page),
+          dados: [syntheticCustomer("C0001")],
+          total: 2,
+          totalPaginas: 2,
+        });
+      }
+      clock = startedAt + 289_999;
+      return Promise.reject(
+        new ErpRequestError("Synthetic deadline cut.", {
+          kind: "timeout",
+          status: undefined,
+          retryAfterMs: undefined,
+        }),
+      );
+    },
+  });
+
+  expect(await round(client, store(), () => clock).run()).toEqual({
+    status: "interrupted",
+  });
+});
+
 const syntheticReceivable = {
   numero: 1,
   cliente: "C0001",
