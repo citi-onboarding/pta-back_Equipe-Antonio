@@ -16,20 +16,28 @@ import {
   createSessionRouter,
 } from "../modules/auth/auth.router.js";
 import { createAuthService } from "../modules/auth/auth.service.js";
+import {
+  createErpSyncRunRouter,
+  createErpSyncStatusRouter,
+  type ErpSyncHttpDependencies,
+} from "../modules/erp-sync/erp-sync.router.js";
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
 import { notFoundHandler, problemHandler } from "../shared/http/problem.js";
 import { createLogger } from "../shared/logging/logger.js";
 import { createApiContract } from "./create-api-contract.js";
+import { createErpSyncHttpDependencies } from "./create-erp-sync-http.js";
 
 interface CreateAppOptions {
   database: Database;
   environment: Environment;
+  erpSync?: Partial<ErpSyncHttpDependencies>;
 }
 
 export function createApp({
   database,
   environment,
+  erpSync = {},
 }: CreateAppOptions): Express {
   const app = express();
   const logger = createLogger(environment);
@@ -101,9 +109,23 @@ export function createApp({
     environment.SESSION_TTL_HOURS,
     Date.now,
   );
+  const authenticate = createAuthenticate(authService);
+  const erpSyncDependencies: ErpSyncHttpDependencies = {
+    ...createErpSyncHttpDependencies(
+      database,
+      environment,
+      authenticate,
+      logger.child({ module: "erp-sync" }),
+    ),
+    ...erpSync,
+  };
   app.use("/api/v1/auth", createLoginRouter(authService));
-  app.use("/api/v1", createAuthenticate(authService));
+  // The scheduler authenticates with X-Sync-Secret, not a session, so the run
+  // route mounts before the session middleware rejects anonymous requests.
+  app.use("/api/v1/erp-sync", createErpSyncRunRouter(erpSyncDependencies));
+  app.use("/api/v1", authenticate);
   app.use("/api/v1/auth", createSessionRouter(authService));
+  app.use("/api/v1/erp-sync", createErpSyncStatusRouter(erpSyncDependencies));
   app.use(notFoundHandler);
   app.use(problemHandler);
 

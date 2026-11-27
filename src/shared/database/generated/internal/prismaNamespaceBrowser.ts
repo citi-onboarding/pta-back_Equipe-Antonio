@@ -51,6 +51,13 @@ export const AnyNull = runtime.AnyNull
 
 
 export const ModelName = {
+  Customer: 'Customer',
+  CustomerSellerChange: 'CustomerSellerChange',
+  Product: 'Product',
+  Receivable: 'Receivable',
+  SyncState: 'SyncState',
+  ErpSyncStatus: 'ErpSyncStatus',
+  ErpSyncLease: 'ErpSyncLease',
   User: 'User',
   Session: 'Session',
   LoginAttempt: 'LoginAttempt'
@@ -70,6 +77,97 @@ export const TransactionIsolationLevel = runtime.makeStrictEnum({
 } as const)
 
 export type TransactionIsolationLevel = (typeof TransactionIsolationLevel)[keyof typeof TransactionIsolationLevel]
+
+
+export const CustomerScalarFieldEnum = {
+  erpCode: 'erpCode',
+  companyName: 'companyName',
+  cnpj: 'cnpj',
+  city: 'city',
+  state: 'state',
+  segment: 'segment',
+  creditLimitCents: 'creditLimitCents',
+  sellerCode: 'sellerCode',
+  registeredOn: 'registeredOn',
+  status: 'status',
+  erpUpdatedAt: 'erpUpdatedAt'
+} as const
+
+export type CustomerScalarFieldEnum = (typeof CustomerScalarFieldEnum)[keyof typeof CustomerScalarFieldEnum]
+
+
+export const CustomerSellerChangeScalarFieldEnum = {
+  id: 'id',
+  customerCode: 'customerCode',
+  previousSellerCode: 'previousSellerCode',
+  newSellerCode: 'newSellerCode',
+  erpChangedAt: 'erpChangedAt',
+  detectedAt: 'detectedAt'
+} as const
+
+export type CustomerSellerChangeScalarFieldEnum = (typeof CustomerSellerChangeScalarFieldEnum)[keyof typeof CustomerSellerChangeScalarFieldEnum]
+
+
+export const ProductScalarFieldEnum = {
+  erpCode: 'erpCode',
+  description: 'description',
+  category: 'category',
+  unit: 'unit',
+  listPriceCents: 'listPriceCents',
+  active: 'active',
+  erpUpdatedAt: 'erpUpdatedAt'
+} as const
+
+export type ProductScalarFieldEnum = (typeof ProductScalarFieldEnum)[keyof typeof ProductScalarFieldEnum]
+
+
+export const ReceivableScalarFieldEnum = {
+  erpNumber: 'erpNumber',
+  customerCode: 'customerCode',
+  erpOrderNumber: 'erpOrderNumber',
+  installment: 'installment',
+  amountCents: 'amountCents',
+  issuedOn: 'issuedOn',
+  dueOn: 'dueOn',
+  paidOn: 'paidOn',
+  status: 'status',
+  erpUpdatedAt: 'erpUpdatedAt'
+} as const
+
+export type ReceivableScalarFieldEnum = (typeof ReceivableScalarFieldEnum)[keyof typeof ReceivableScalarFieldEnum]
+
+
+export const SyncStateScalarFieldEnum = {
+  resource: 'resource',
+  updatedSince: 'updatedSince',
+  nextPage: 'nextPage',
+  completedSince: 'completedSince',
+  activeStartedAt: 'activeStartedAt',
+  scanTotal: 'scanTotal'
+} as const
+
+export type SyncStateScalarFieldEnum = (typeof SyncStateScalarFieldEnum)[keyof typeof SyncStateScalarFieldEnum]
+
+
+export const ErpSyncStatusScalarFieldEnum = {
+  id: 'id',
+  lastSucceededAt: 'lastSucceededAt',
+  lastAttemptAt: 'lastAttemptAt',
+  lastOutcome: 'lastOutcome',
+  lastFailureKind: 'lastFailureKind',
+  cooldownUntil: 'cooldownUntil'
+} as const
+
+export type ErpSyncStatusScalarFieldEnum = (typeof ErpSyncStatusScalarFieldEnum)[keyof typeof ErpSyncStatusScalarFieldEnum]
+
+
+export const ErpSyncLeaseScalarFieldEnum = {
+  id: 'id',
+  owner: 'owner',
+  expiresAt: 'expiresAt'
+} as const
+
+export type ErpSyncLeaseScalarFieldEnum = (typeof ErpSyncLeaseScalarFieldEnum)[keyof typeof ErpSyncLeaseScalarFieldEnum]
 
 
 export const UserScalarFieldEnum = {

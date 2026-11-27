@@ -1,0 +1,864 @@
+import { expect, it } from "vitest";
+
+import { createErpClient } from "../../shared/erp/erp-client.js";
+import { ErpRequestError } from "../../shared/erp/erp-request-error.js";
+import {
+  createErpSyncRepository,
+  type PageCheckpoint,
+} from "./erp-sync.repository.js";
+import {
+  createErpSyncService,
+  type ErpListingClient,
+  type ErpSyncStore,
+} from "./erp-sync.service.js";
+
+it("does not complete when changing pages omit an older customer", async () => {
+  const start = Date.now();
+  const observedCustomers: string[] = [];
+  let checkpoint: PageCheckpoint | null = null;
+  let requests = 0;
+  let recordedOutcome: string | undefined;
+  const customer = {
+    codigo: "C0071",
+    razaoSocial: "Synthetic Customer",
+    cnpj: "00000000000191",
+    cidade: "Recife",
+    uf: "PE",
+    segmento: "Revenda",
+    limiteCreditoCentavos: 10_000,
+    vendedor: "V01",
+    dataCadastro: "2026-10-01",
+    status: "ATIVO",
+    atualizadoEm: "2026-11-24T12:00:00Z",
+  };
+  const client = createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "synthetic-key",
+    fetch: (input) => {
+      const url = new URL(new Request(input).url);
+      if (url.pathname !== "/v1/clientes") {
+        return Promise.resolve(
+          Response.json({
+            dados: [],
+            pagina: 1,
+            tamanho: 1,
+            total: 0,
+            totalPaginas: 0,
+          }),
+        );
+      }
+      requests += 1;
+      const data = {
+        ...customer,
+        codigo: requests === 1 ? "C0071" : requests === 3 ? "C0072" : "C0073",
+      };
+      const pageNumber = Number(url.searchParams.get("pagina"));
+      return Promise.resolve(
+        Response.json({
+          dados: [data],
+          pagina: pageNumber,
+          tamanho: 1,
+          total: requests === 1 ? 3 : 2,
+          totalPaginas: requests === 1 ? 3 : 2,
+        }),
+      );
+    },
+  });
+  const repository = {
+    findStatus: () => Promise.resolve(null),
+    acquireLease: () => Promise.resolve(true),
+    releaseLease: () => Promise.resolve(),
+    findSyncState: () => Promise.resolve(checkpoint),
+    saveCustomers: (
+      items: readonly { codigo: string }[],
+      next: PageCheckpoint,
+    ) => {
+      observedCustomers.push(...items.map((item) => item.codigo));
+      checkpoint = next;
+      return Promise.resolve();
+    },
+    saveProducts: () => Promise.resolve(),
+    saveReceivables: () => Promise.resolve(),
+    recordOutcome: (outcome: { outcome: string }) => {
+      recordedOutcome = outcome.outcome;
+      return Promise.resolve();
+    },
+  } as unknown as ErpSyncStore;
+  const service = createErpSyncService({
+    client,
+    repository,
+    now: () => start,
+    maxDurationMs: 290_000,
+    overlapMs: 1_000,
+    pageSize: 1,
+  });
+
+  expect((await service.run()).status).not.toBe("completed");
+  expect(requests).toBe(2);
+  expect(observedCustomers).toEqual(["C0071"]);
+  expect(recordedOutcome).not.toBe("completed");
+  expect(checkpoint).toMatchObject({
+    nextPage: 1,
+    updatedSince: null,
+    completedSince: null,
+    scanTotal: null,
+  });
+
+  expect(await service.run()).toEqual({ status: "completed" });
+  expect(observedCustomers).toEqual(["C0071", "C0072", "C0073"]);
+});
+
+function emptyPage(page = 1) {
+  return { dados: [], pagina: page, tamanho: 1, total: 0, totalPaginas: 0 };
+}
+
+function listingClient(
+  overrides: Record<string, unknown> = {},
+): ErpListingClient {
+  const list = (query: { page: number }) =>
+    Promise.resolve(emptyPage(query.page));
+  return {
+    listCustomers: list,
+    listProducts: list,
+    listReceivables: list,
+    ...overrides,
+  };
+}
+
+function store(overrides: Record<string, unknown> = {}): ErpSyncStore {
+  return {
+    findStatus: () => Promise.resolve(null),
+    acquireLease: () => Promise.resolve(true),
+    releaseLease: () => Promise.resolve(),
+    findSyncState: () => Promise.resolve(null),
+    saveCustomers: () => Promise.resolve(),
+    saveProducts: () => Promise.resolve(),
+    saveReceivables: () => Promise.resolve(),
+    recordOutcome: () => Promise.resolve(),
+    ...overrides,
+  };
+}
+
+function round(
+  client: ErpListingClient,
+  repository: ErpSyncStore,
+  now = Date.now,
+) {
+  return createErpSyncService({
+    client,
+    repository,
+    now,
+    maxDurationMs: 290_000,
+    overlapMs: 1_000,
+    pageSize: 1,
+  });
+}
+
+it.each([
+  { name: "a later page", nextPage: 2, scanTotal: 2 },
+  { name: "page one after drift", nextPage: 1, scanTotal: null },
+])(
+  "resumes pending receivables from $name before new scans",
+  async ({ nextPage, scanTotal }) => {
+    const previous = new Date("2026-11-24T12:00:00Z");
+    const requests: string[] = [];
+    const client = listingClient({
+      listCustomers: (query: { page: number }) => {
+        requests.push(`customers:${String(query.page)}`);
+        return Promise.resolve(emptyPage(query.page));
+      },
+      listProducts: (query: { page: number }) => {
+        requests.push(`products:${String(query.page)}`);
+        return Promise.resolve(emptyPage(query.page));
+      },
+      listReceivables: (query: { page: number; updatedSince?: string }) => {
+        requests.push(
+          `receivables:${String(query.page)}:${String(query.updatedSince)}`,
+        );
+        return Promise.resolve({
+          ...emptyPage(query.page),
+          total: 2,
+          totalPaginas: 2,
+        });
+      },
+    });
+    const repository = store({
+      findSyncState: (resource: string) =>
+        Promise.resolve(
+          resource === "receivables"
+            ? {
+                resource,
+                updatedSince: previous,
+                nextPage,
+                completedSince: previous,
+                activeStartedAt: previous,
+                scanTotal,
+              }
+            : null,
+        ),
+    });
+
+    expect(await round(client, repository).run()).toEqual({
+      status: "completed",
+    });
+    expect(requests).toEqual([
+      ...(nextPage === 1 ? [`receivables:1:${previous.toISOString()}`] : []),
+      `receivables:2:${previous.toISOString()}`,
+      "customers:1",
+      "products:1",
+    ]);
+  },
+);
+
+it("reads every customer without a modification filter after a completed round", async () => {
+  const previous = new Date("2026-11-24T12:00:00Z");
+  const requests: string[] = [];
+  const customerCheckpoints: PageCheckpoint[] = [];
+  const recordingList =
+    (resource: string) => (query: { page: number; updatedSince?: string }) => {
+      requests.push(
+        `${resource}:${String(query.page)}:${String(query.updatedSince)}`,
+      );
+      return Promise.resolve(emptyPage(query.page));
+    };
+  const client = listingClient({
+    listCustomers: recordingList("customers"),
+    listProducts: recordingList("products"),
+    listReceivables: recordingList("receivables"),
+  });
+  const repository = store({
+    findSyncState: (resource: string) =>
+      Promise.resolve({
+        resource,
+        updatedSince: previous,
+        nextPage: 1,
+        completedSince: previous,
+        activeStartedAt: null,
+        scanTotal: null,
+      }),
+    saveCustomers: (_items: readonly unknown[], checkpoint: PageCheckpoint) => {
+      customerCheckpoints.push(checkpoint);
+      return Promise.resolve();
+    },
+  });
+
+  expect(await round(client, repository).run()).toEqual({
+    status: "completed",
+  });
+  expect(requests).toEqual([
+    "customers:1:undefined",
+    `products:1:${previous.toISOString()}`,
+    `receivables:1:${previous.toISOString()}`,
+  ]);
+  expect(customerCheckpoints).toEqual([
+    expect.objectContaining({ nextPage: 1, updatedSince: null }),
+  ]);
+});
+
+it("restarts a resumed scan whose listing total changed since the saved page", async () => {
+  const previous = new Date("2026-11-24T12:00:00Z");
+  const requests: string[] = [];
+  const saved: { codes: string[]; checkpoint: PageCheckpoint }[] = [];
+  let recordedOutcome: string | undefined;
+  const client = listingClient({
+    listCustomers: (query: { page: number }) => {
+      requests.push(`customers:${String(query.page)}`);
+      return Promise.resolve({
+        dados: [{ codigo: "C0073" }],
+        pagina: query.page,
+        tamanho: 1,
+        total: 2,
+        totalPaginas: 2,
+      });
+    },
+  });
+  const repository = store({
+    findSyncState: (resource: string) =>
+      Promise.resolve(
+        resource === "customers"
+          ? {
+              resource,
+              updatedSince: null,
+              nextPage: 2,
+              completedSince: previous,
+              activeStartedAt: previous,
+              scanTotal: 3,
+            }
+          : null,
+      ),
+    saveCustomers: (
+      items: readonly { codigo: string }[],
+      checkpoint: PageCheckpoint,
+    ) => {
+      saved.push({ codes: items.map((item) => item.codigo), checkpoint });
+      return Promise.resolve();
+    },
+    recordOutcome: (outcome: { outcome: string }) => {
+      recordedOutcome = outcome.outcome;
+      return Promise.resolve();
+    },
+  });
+
+  expect(await round(client, repository).run()).toEqual({
+    status: "interrupted",
+  });
+  expect(requests).toEqual(["customers:2"]);
+  expect(saved).toEqual([
+    {
+      codes: [],
+      checkpoint: {
+        nextPage: 1,
+        updatedSince: null,
+        completedSince: previous,
+        activeStartedAt: previous,
+        scanTotal: null,
+      },
+    },
+  ]);
+  expect(recordedOutcome).toBe("interrupted");
+});
+
+it("replays a legacy pending scan from page one with its original filter", async () => {
+  const previous = new Date("2026-11-24T12:00:00Z");
+  const queries: { page: number; updatedSince?: string }[] = [];
+  const client = listingClient({
+    listReceivables: (query: { page: number; updatedSince?: string }) => {
+      queries.push(query);
+      return Promise.resolve({
+        ...emptyPage(query.page),
+        total: 2,
+        totalPaginas: 2,
+      });
+    },
+  });
+  const repository = store({
+    findSyncState: (resource: string) =>
+      Promise.resolve(
+        resource === "receivables"
+          ? {
+              resource,
+              updatedSince: previous,
+              nextPage: 2,
+              completedSince: previous,
+              activeStartedAt: previous,
+              scanTotal: null,
+            }
+          : null,
+      ),
+  });
+
+  expect(await round(client, repository).run()).toEqual({
+    status: "completed",
+  });
+  expect(queries.map(({ page }) => page)).toEqual([1, 2]);
+  expect(queries.map(({ updatedSince }) => updatedSince)).toEqual([
+    previous.toISOString(),
+    previous.toISOString(),
+  ]);
+});
+
+it("checks a cooldown recorded while acquiring the lease and releases the lease", async () => {
+  const start = Date.now();
+  const until = new Date(start + 600_000);
+  let cooldown: Date | null = null;
+  let requests = 0;
+  let releases = 0;
+  const client = listingClient({
+    listCustomers: () => {
+      requests += 1;
+      return Promise.resolve(emptyPage());
+    },
+  });
+  const repository = store({
+    findStatus: () =>
+      Promise.resolve(cooldown ? { cooldownUntil: cooldown } : null),
+    acquireLease: () => {
+      cooldown = until;
+      return Promise.resolve(true);
+    },
+    releaseLease: () => {
+      releases += 1;
+      return Promise.resolve();
+    },
+  });
+
+  expect(await round(client, repository, () => start).run()).toEqual({
+    status: "cooling_down",
+    until,
+  });
+  expect(requests).toBe(0);
+  expect(releases).toBe(1);
+});
+
+it.each([
+  {
+    name: "ERP unavailability",
+    error: new ErpRequestError("ERP temporarily unavailable.", {
+      kind: "unavailable",
+      status: 503,
+      retryAfterMs: undefined,
+    }),
+  },
+  { name: "a transport failure", error: new TypeError("fetch failed") },
+])("retries $name without saving an unsuccessful page", async ({ error }) => {
+  let calls = 0;
+  let savedPages = 0;
+  const client = listingClient({
+    listCustomers: (query: { page: number }) => {
+      calls += 1;
+      if (calls === 1) return Promise.reject(error);
+      return Promise.resolve(emptyPage(query.page));
+    },
+  });
+  const repository = store({
+    saveCustomers: () => {
+      savedPages += 1;
+      return Promise.resolve();
+    },
+  });
+
+  expect(await round(client, repository).run()).toEqual({
+    status: "completed",
+  });
+  expect(calls).toBe(2);
+  expect(savedPages).toBe(1);
+});
+
+it.each([502, 504])(
+  "retries a listing after HTTP %i from the ERP host within the round",
+  async (status) => {
+    let clock = 1_000_000;
+    let customerRequests = 0;
+    const waits: number[] = [];
+    const client = createErpClient({
+      baseUrl: "https://erp.example.test",
+      apiKey: "synthetic-key",
+      now: () => clock,
+      fetch: (input) => {
+        const url = new URL(new Request(input).url);
+        if (url.pathname === "/v1/clientes") {
+          customerRequests += 1;
+          if (customerRequests === 1) {
+            return Promise.resolve(new Response(null, { status }));
+          }
+        }
+        return Promise.resolve(
+          Response.json(emptyPage(Number(url.searchParams.get("pagina")))),
+        );
+      },
+    });
+    const service = createErpSyncService({
+      client,
+      repository: store(),
+      now: () => clock,
+      wait: (ms: number) => {
+        waits.push(ms);
+        clock += ms;
+        return Promise.resolve();
+      },
+      maxDurationMs: 290_000,
+      overlapMs: 1_000,
+      pageSize: 1,
+    });
+
+    expect(await service.run()).toEqual({ status: "completed" });
+    expect(customerRequests).toBe(2);
+    expect(waits).toEqual([1_000]);
+  },
+);
+
+it("waits for an advertised transient retry delay within the round budget", async () => {
+  let clock = 1_000_000;
+  let calls = 0;
+  const waits: number[] = [];
+  const client = listingClient({
+    listCustomers: (query: { page: number }) => {
+      calls += 1;
+      if (calls === 1) {
+        return Promise.reject(
+          new ErpRequestError("ERP temporarily unavailable.", {
+            kind: "unavailable",
+            status: 503,
+            retryAfterMs: 2_000,
+          }),
+        );
+      }
+      return Promise.resolve(emptyPage(query.page));
+    },
+  });
+  const options = {
+    client,
+    repository: store(),
+    now: () => clock,
+    wait: (ms: number) => {
+      waits.push(ms);
+      clock += ms;
+      return Promise.resolve();
+    },
+    maxDurationMs: 5_000,
+    overlapMs: 1_000,
+    pageSize: 1,
+  };
+
+  expect(await createErpSyncService(options).run()).toEqual({
+    status: "completed",
+  });
+  expect(calls).toBe(2);
+  expect(waits).toEqual([2_000]);
+});
+
+it("retains an HTTP-date cooldown across service invocations", async () => {
+  const start = Date.parse("2026-11-25T12:00:00Z");
+  const until = new Date(start + 600_000);
+  let clock = start;
+  let requests = 0;
+  let cooldown: Date | null = null;
+  const client = createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "test-team-key",
+    now: () => clock,
+    fetch: () => {
+      requests += 1;
+      return Promise.resolve(
+        requests === 1
+          ? new Response(null, {
+              status: 429,
+              headers: { "Retry-After": until.toUTCString() },
+            })
+          : Response.json(emptyPage()),
+      );
+    },
+  });
+  const repository = store({
+    findStatus: () =>
+      Promise.resolve(cooldown ? { cooldownUntil: cooldown } : null),
+    recordOutcome: (outcome: { cooldownUntil?: Date }) => {
+      cooldown = outcome.cooldownUntil ?? null;
+      return Promise.resolve();
+    },
+  });
+  const service = round(client, repository, () => clock);
+
+  expect(await service.run()).toEqual({
+    status: "failed",
+    kind: "rate_limited",
+  });
+  expect(cooldown).toEqual(until);
+  expect(requests).toBe(1);
+
+  clock = start + 60_000;
+  expect(await service.run()).toEqual({ status: "cooling_down", until });
+  expect(requests).toBe(1);
+
+  clock = until.getTime();
+  expect(await service.run()).toEqual({ status: "completed" });
+  expect(requests).toBe(4);
+});
+
+it("records a rate limit without an invalid cooldown for an excessive delay", async () => {
+  const start = Date.parse("2026-11-25T12:00:00Z");
+  let recordedOutcome: unknown;
+  const client = createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "test-team-key",
+    now: () => start,
+    fetch: () =>
+      Promise.resolve(
+        new Response(null, {
+          status: 429,
+          headers: { "Retry-After": "9".repeat(400) },
+        }),
+      ),
+  });
+  const repository = store({
+    recordOutcome: (outcome: unknown) => {
+      recordedOutcome = outcome;
+      return Promise.resolve();
+    },
+  });
+
+  expect(await round(client, repository, () => start).run()).toEqual({
+    status: "failed",
+    kind: "rate_limited",
+  });
+  expect(recordedOutcome).toMatchObject({
+    outcome: "failed",
+    failureKind: "rate_limited",
+  });
+  expect(recordedOutcome).not.toHaveProperty("cooldownUntil");
+});
+
+it("caps an advertised cooldown at 24 hours", async () => {
+  const start = Date.parse("2026-11-25T12:00:00Z");
+  let recordedOutcome: unknown;
+  const client = createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "test-team-key",
+    now: () => start,
+    fetch: () =>
+      Promise.resolve(
+        new Response(null, {
+          status: 429,
+          headers: { "Retry-After": "31536000" },
+        }),
+      ),
+  });
+  const repository = store({
+    recordOutcome: (outcome: unknown) => {
+      recordedOutcome = outcome;
+      return Promise.resolve();
+    },
+  });
+
+  expect(await round(client, repository, () => start).run()).toEqual({
+    status: "failed",
+    kind: "rate_limited",
+  });
+  expect(recordedOutcome).toMatchObject({
+    cooldownUntil: new Date(start + 24 * 60 * 60 * 1000),
+  });
+});
+
+interface LogEntry {
+  level: "info" | "warn";
+  fields: Record<string, unknown>;
+  message: string;
+}
+
+function recordingLog(entries: LogEntry[]) {
+  return {
+    info: (fields: Record<string, unknown>, message: string) => {
+      entries.push({ level: "info", fields, message });
+    },
+    warn: (fields: Record<string, unknown>, message: string) => {
+      entries.push({ level: "warn", fields, message });
+    },
+  };
+}
+
+/** Stands in for a Prisma error whose message quotes record data. */
+class PrismaClientKnownRequestError extends Error {
+  override readonly name = "PrismaClientKnownRequestError";
+  readonly code = "P2002";
+}
+
+function erpAnswering(status: number, clock: () => number): ErpListingClient {
+  return createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "synthetic-key",
+    now: clock,
+    fetch: () =>
+      Promise.resolve(
+        Response.json(
+          { title: "Rejected", detail: "sent with synthetic-key" },
+          { status },
+        ),
+      ),
+  });
+}
+
+it.each([
+  {
+    name: "the ERP rejects the team key",
+    client: (clock: () => number) => erpAnswering(401, clock),
+    repository: () => store(),
+    expected: {
+      kind: "rejected_credentials",
+      errorName: "ErpRequestError",
+      httpStatus: 401,
+      message: "ERP customer listing failed with HTTP 401.",
+    },
+  },
+  {
+    name: "the ERP answers an undocumented status",
+    client: (clock: () => number) => erpAnswering(500, clock),
+    repository: () => store(),
+    expected: {
+      kind: "unexpected",
+      errorName: "ErpUnexpectedStatusError",
+      httpStatus: 500,
+      message: "ERP customer listing failed with HTTP 500.",
+    },
+  },
+  {
+    name: "the ERP answers another page",
+    client: () =>
+      listingClient({
+        listCustomers: () => Promise.resolve(emptyPage(2)),
+      }),
+    repository: () => store(),
+    expected: {
+      kind: "unexpected",
+      errorName: "ErpPaginationError",
+      message: "ERP pagination is inconsistent.",
+    },
+  },
+  {
+    name: "the database rejects a page",
+    client: () => listingClient(),
+    repository: () =>
+      store({
+        saveCustomers: () =>
+          Promise.reject(
+            new PrismaClientKnownRequestError(
+              "Unique constraint failed for CNPJ 12.345.678/0001-90",
+            ),
+          ),
+      }),
+    expected: {
+      kind: "unexpected",
+      errorName: "PrismaClientKnownRequestError",
+      errorCode: "P2002",
+    },
+  },
+  {
+    name: "the connection to the ERP keeps failing",
+    client: () =>
+      listingClient({
+        listCustomers: () =>
+          Promise.reject(
+            new TypeError("fetch failed", {
+              cause: Object.assign(new Error("connect refused"), {
+                code: "ECONNREFUSED",
+              }),
+            }),
+          ),
+      }),
+    repository: () => store(),
+    expected: {
+      kind: "unexpected",
+      errorName: "TypeError",
+      causeCode: "ECONNREFUSED",
+    },
+  },
+])(
+  "logs a failed round when $name, with safe details only",
+  async ({ client, repository, expected }) => {
+    let clock = 1_000_000;
+    const entries: LogEntry[] = [];
+    const service = createErpSyncService({
+      client: client(() => clock),
+      repository: repository(),
+      now: () => clock,
+      wait: (ms: number) => {
+        clock += ms;
+        return Promise.resolve();
+      },
+      log: recordingLog(entries),
+      maxDurationMs: 290_000,
+      overlapMs: 1_000,
+      pageSize: 1,
+    });
+
+    expect(await service.run()).toMatchObject({ status: "failed" });
+
+    expect(entries).toEqual([
+      {
+        level: "warn",
+        fields: {
+          event: "round_failed",
+          durationMs: expect.any(Number) as number,
+          ...expected,
+        },
+        message: "ERP synchronization round failed",
+      },
+    ]);
+    const logged = JSON.stringify(entries);
+    expect(logged).not.toContain("synthetic-key");
+    expect(logged).not.toContain("12.345.678/0001-90");
+  },
+);
+
+it.each([
+  { status: "completed", acquired: true },
+  { status: "already_running", acquired: false },
+])("logs a round that ends as $status", async ({ status, acquired }) => {
+  const entries: LogEntry[] = [];
+  const service = createErpSyncService({
+    client: listingClient(),
+    repository: store({ acquireLease: () => Promise.resolve(acquired) }),
+    now: Date.now,
+    log: recordingLog(entries),
+    maxDurationMs: 290_000,
+    overlapMs: 1_000,
+    pageSize: 1,
+  });
+
+  expect(await service.run()).toEqual({ status });
+
+  expect(entries).toEqual([
+    {
+      level: "info",
+      fields: {
+        event: "round_finished",
+        status,
+        durationMs: expect.any(Number) as number,
+      },
+      message: "ERP synchronization round finished",
+    },
+  ]);
+});
+
+it("logs and rethrows an error raised before the round has a result", async () => {
+  const entries: LogEntry[] = [];
+  // The repository's clock is past every deadline, so its first read fails
+  // before touching the database.
+  const repository = createErpSyncRepository(
+    {} as never,
+    () => Number.MAX_SAFE_INTEGER,
+  );
+  const service = createErpSyncService({
+    client: listingClient(),
+    repository,
+    now: Date.now,
+    log: recordingLog(entries),
+    maxDurationMs: 290_000,
+    overlapMs: 1_000,
+    pageSize: 1,
+  });
+
+  await expect(service.run()).rejects.toThrow(
+    "ERP sync database deadline exceeded.",
+  );
+
+  expect(entries).toEqual([
+    {
+      level: "warn",
+      fields: {
+        event: "round_error",
+        durationMs: expect.any(Number) as number,
+        errorName: "SyncDeadlineError",
+        message: "ERP sync database deadline exceeded.",
+      },
+      message: "ERP synchronization round raised an error",
+    },
+  ]);
+});
+
+it("keeps the round result when the lease cannot be released", async () => {
+  const entries: LogEntry[] = [];
+  const service = createErpSyncService({
+    client: listingClient(),
+    repository: store({
+      releaseLease: () =>
+        Promise.reject(new Error("timeout exceeded when trying to connect")),
+    }),
+    now: Date.now,
+    log: recordingLog(entries),
+    maxDurationMs: 290_000,
+    overlapMs: 1_000,
+    pageSize: 1,
+  });
+
+  expect(await service.run()).toEqual({ status: "completed" });
+
+  expect(entries).toContainEqual({
+    level: "warn",
+    fields: {
+      event: "lease_release_failed",
+      errorName: "Error",
+      message: "timeout exceeded when trying to connect",
+    },
+    message: "ERP synchronization lease was not released",
+  });
+});

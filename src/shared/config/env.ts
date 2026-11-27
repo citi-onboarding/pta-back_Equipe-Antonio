@@ -1,5 +1,19 @@
 import { z } from "zod";
 
+function emptyAsUndefined(value: unknown) {
+  return value === "" ? undefined : value;
+}
+
+/** Hosts that may use plain http, compared with `URL.hostname` (IPv6 keeps brackets). */
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** The ERP key travels in a header, so only the local machine may skip TLS. */
+function isHttpsOrLocal(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return url.protocol === "https:" || LOCAL_HOSTS.has(url.hostname);
+}
+
 const envSchema = z.object({
   NODE_ENV: z
     .enum(["development", "test", "production"])
@@ -13,6 +27,34 @@ const envSchema = z.object({
   SESSION_TTL_HOURS: z.coerce.number().int().positive().default(2),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
   DATABASE_URL: z.url().startsWith("postgresql://"),
+  // Bounds every wait for a pooled connection, including callers queued
+  // behind a full pool. Zero is rejected: the driver reads it as "wait forever".
+  DATABASE_CONNECTION_TIMEOUT_MS: z.preprocess(
+    emptyAsUndefined,
+    z.coerce.number().int().positive().default(5_000),
+  ),
+  ERP_API_URL: z.preprocess(
+    emptyAsUndefined,
+    z
+      .url({ protocol: /^https?$/ })
+      .refine(isHttpsOrLocal, {
+        error: "ERP_API_URL must use https; http is allowed only for localhost",
+      })
+      // The ERP client resolves absolute paths such as "/v1/clientes", which
+      // would silently drop a base path.
+      .refine((value) => new URL(value).pathname === "/", {
+        error: "ERP_API_URL must not include a path",
+      })
+      .optional(),
+  ),
+  ERP_API_KEY: z.preprocess(emptyAsUndefined, z.string().optional()),
+  SYNC_CRON_SECRET: z.preprocess(
+    emptyAsUndefined,
+    z
+      .string()
+      .min(32, { error: "SYNC_CRON_SECRET must have at least 32 characters" })
+      .optional(),
+  ),
 });
 
 export type Environment = z.infer<typeof envSchema> & { corsOrigins: string[] };

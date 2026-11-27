@@ -115,6 +115,7 @@ Zod schemas validate inputs and serialized responses and generate OpenAPI. Never
 | `pnpm test:integration`           | Run PostgreSQL integration tests with Testcontainers         |
 | `pnpm test:container`             | Build and smoke-test the production image                    |
 | `pnpm spec:validate`              | Validate every OpenSpec artifact strictly                    |
+| `pnpm sync:erp`                   | Run one ERP synchronization round from the operator machine  |
 | `pnpm skills:sync`                | Regenerate the Claude Code mirror of the CITi agent skills   |
 | `pnpm gen:module team-members`    | Generate a module starter                                    |
 | `pnpm remove:example`             | Safely remove the demonstration module                       |
@@ -142,6 +143,9 @@ use `Not applicable` with a reason when a section does not apply.
 
 ADRs capture durable decisions and their alternatives and consequences. Do not
 create an ADR for a local, reversible change without a relevant trade-off.
+
+ERP synchronization setup, scheduling, the local command and recovery are
+described in [`docs/erp-sync-operations.md`](docs/erp-sync-operations.md).
 
 ## Agent skills
 

@@ -1,0 +1,1076 @@
+import { assert, expect, it, vi } from "vitest";
+
+import { createErpClient } from "./erp-client.js";
+
+const emptyPage = {
+  dados: [],
+  pagina: 1,
+  tamanho: 20,
+  total: 0,
+  totalPaginas: 0,
+};
+
+function createTestClient(
+  transport: typeof fetch,
+  wait?: (ms: number) => Promise<void>,
+) {
+  return createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "test-team-key",
+    fetch: transport,
+    ...(wait === undefined ? {} : { wait }),
+  });
+}
+
+function recordingWait(events: string[], waits: number[] = []) {
+  return (ms: number) => {
+    events.push("wait");
+    waits.push(ms);
+    return Promise.resolve();
+  };
+}
+
+function captureRejection(promise: Promise<unknown>): Promise<unknown> {
+  return promise.then(
+    () => undefined,
+    (reason: unknown) => reason,
+  );
+}
+
+type TestClient = ReturnType<typeof createTestClient>;
+
+const firstPageQuery = { page: 1, pageSize: 20 };
+
+const listingResources = [
+  {
+    resource: "customer",
+    path: "/v1/clientes",
+    list: (client: TestClient): Promise<unknown> =>
+      client.listCustomers(firstPageQuery),
+  },
+  {
+    resource: "product",
+    path: "/v1/produtos",
+    list: (client: TestClient): Promise<unknown> =>
+      client.listProducts(firstPageQuery),
+  },
+  {
+    resource: "receivable",
+    path: "/v1/titulos",
+    list: (client: TestClient): Promise<unknown> =>
+      client.listReceivables(firstPageQuery),
+  },
+];
+
+it("reads an incremental customer page using the team key", async () => {
+  const updatedSince = "2026-11-05T09:00:00-03:00";
+  const page = {
+    dados: [
+      {
+        codigo: "C0002",
+        razaoSocial: "Example Customer",
+        cnpj: "00000000000191",
+        cidade: "Recife",
+        uf: "PE",
+        segmento: "Comercial",
+        limiteCreditoCentavos: 12345,
+        vendedor: "V01",
+        dataCadastro: "2026-10-01",
+        status: "ATIVO",
+        atualizadoEm: "2026-11-05T10:00:00-03:00",
+      },
+    ],
+    pagina: 2,
+    tamanho: 1,
+    total: 3,
+    totalPaginas: 3,
+  };
+  const requests: Request[] = [];
+  const transport: typeof fetch = (input, init) => {
+    requests.push(new Request(input, init));
+    return Promise.resolve(Response.json(page));
+  };
+  const client = createTestClient(transport);
+
+  const result = await client.listCustomers({
+    page: 2,
+    pageSize: 1,
+    updatedSince,
+  });
+
+  expect(requests).toHaveLength(1);
+  const [request] = requests;
+  assert.isDefined(request);
+  const url = new URL(request.url);
+  expect(request.method).toBe("GET");
+  expect(url.origin).toBe("https://erp.example.test");
+  expect(url.pathname).toBe("/v1/clientes");
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    pagina: "2",
+    tamanho: "1",
+    atualizadoDesde: updatedSince,
+  });
+  expect(request.headers.get("X-Api-Key")).toBe("test-team-key");
+  expect(result).toEqual(page);
+});
+
+it.each([503, 429])(
+  "retries the same customer page after the %i Retry-After delay",
+  async (status) => {
+    vi.useFakeTimers();
+    try {
+      const requests: Request[] = [];
+      const transport: typeof fetch = (input, init) => {
+        requests.push(new Request(input, init));
+        return Promise.resolve(
+          requests.length === 1
+            ? new Response(null, { status, headers: { "Retry-After": "2" } })
+            : Response.json(emptyPage),
+        );
+      };
+      const client = createTestClient(transport);
+      const outcome = Promise.allSettled([
+        client.listCustomers({
+          page: 1,
+          pageSize: 20,
+          updatedSince: "2026-11-05T09:00:00-03:00",
+        }),
+      ]);
+
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(requests).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(requests).toHaveLength(2);
+
+      const [first, retry] = requests;
+      assert.isDefined(first);
+      assert.isDefined(retry);
+      expect(retry.method).toBe(first.method);
+      expect(retry.url).toBe(first.url);
+      expect(retry.headers.get("X-Api-Key")).toBe("test-team-key");
+      expect(await outcome).toEqual([
+        { status: "fulfilled", value: emptyPage },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it.each([
+  {
+    format: "IMF-fixdate",
+    header: "Wed, 25 Nov 2026 12:00:02 GMT",
+  },
+  {
+    format: "RFC 850 date",
+    header: "Wednesday, 25-Nov-26 12:00:02 GMT",
+  },
+  {
+    format: "asctime date",
+    header: "Wed Nov 25 12:00:02 2026",
+  },
+])("retries after an HTTP-date in $format", async ({ header }) => {
+  const start = Date.parse("2026-11-25T12:00:00Z");
+  const events: string[] = [];
+  const waits: number[] = [];
+  const transport: typeof fetch = () => {
+    events.push("request");
+    return Promise.resolve(
+      events.length === 1
+        ? new Response(null, {
+            status: 429,
+            headers: { "Retry-After": header },
+          })
+        : Response.json(emptyPage),
+    );
+  };
+  const client = createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "test-team-key",
+    fetch: transport,
+    now: () => start,
+    wait: recordingWait(events, waits),
+  });
+
+  expect(await client.listCustomers(firstPageQuery)).toEqual(emptyPage);
+  expect(events).toEqual(["request", "wait", "request"]);
+  expect(waits).toEqual([2_000]);
+});
+
+it.each([
+  {
+    format: "IMF-fixdate",
+    header: "Sat, 31 Dec 2016 23:59:60 GMT",
+  },
+  {
+    format: "RFC 850 date",
+    header: "Saturday, 31-Dec-16 23:59:60 GMT",
+  },
+  {
+    format: "asctime date",
+    header: "Sat Dec 31 23:59:60 2016",
+  },
+])("retries after a leap second in $format", async ({ header }) => {
+  const start = Date.parse("2016-12-31T23:59:59Z");
+  const events: string[] = [];
+  const waits: number[] = [];
+  const transport: typeof fetch = () => {
+    events.push("request");
+    return Promise.resolve(
+      events.length === 1
+        ? new Response(null, {
+            status: 429,
+            headers: { "Retry-After": header },
+          })
+        : Response.json(emptyPage),
+    );
+  };
+  const client = createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "test-team-key",
+    fetch: transport,
+    now: () => start,
+    wait: recordingWait(events, waits),
+  });
+
+  expect(await client.listCustomers(firstPageQuery)).toEqual(emptyPage);
+  expect(events).toEqual(["request", "wait", "request"]);
+  expect(waits).toEqual([1_000]);
+});
+
+it("retains a future HTTP-date as a retry delay beyond the round deadline", async () => {
+  const start = Date.parse("2026-11-25T12:00:00Z");
+  const events: string[] = [];
+  const transport: typeof fetch = () => {
+    events.push("request");
+    return Promise.resolve(
+      new Response(null, {
+        status: 429,
+        headers: { "Retry-After": "Wed, 25 Nov 2026 12:10:00 GMT" },
+      }),
+    );
+  };
+  const client = createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "test-team-key",
+    fetch: transport,
+    now: () => start,
+    wait: recordingWait(events),
+  });
+
+  await expect(
+    client.listCustomers({ ...firstPageQuery, deadlineMs: start + 290_000 }),
+  ).rejects.toMatchObject({
+    kind: "rate_limited",
+    retryAfterMs: 600_000,
+  });
+  expect(events).toEqual(["request"]);
+});
+
+it("interprets an RFC 850 two-digit year within fifty years as future", async () => {
+  const start = Date.parse("2026-11-26T12:00:00Z");
+  const target = Date.parse("2076-11-25T12:00:00Z");
+  const transport: typeof fetch = () =>
+    Promise.resolve(
+      new Response(null, {
+        status: 429,
+        headers: {
+          "Retry-After": "Wednesday, 25-Nov-76 12:00:00 GMT",
+        },
+      }),
+    );
+  const client = createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "test-team-key",
+    fetch: transport,
+    now: () => start,
+  });
+
+  await expect(client.listCustomers(firstPageQuery)).rejects.toMatchObject({
+    kind: "rate_limited",
+    retryAfterMs: target - start,
+  });
+});
+
+it.each([429, 503])(
+  "retries immediately when HTTP %i advertises an elapsed HTTP-date",
+  async (status) => {
+    const start = Date.parse("2026-11-25T12:00:00Z");
+    const events: string[] = [];
+    const waits: number[] = [];
+    const transport: typeof fetch = () => {
+      events.push("request");
+      return Promise.resolve(
+        events.length === 1
+          ? new Response(null, {
+              status,
+              headers: { "Retry-After": "Wed, 25 Nov 2026 11:59:59 GMT" },
+            })
+          : Response.json(emptyPage),
+      );
+    };
+    const client = createErpClient({
+      baseUrl: "https://erp.example.test",
+      apiKey: "test-team-key",
+      fetch: transport,
+      now: () => start,
+      wait: recordingWait(events, waits),
+    });
+
+    expect(await client.listCustomers(firstPageQuery)).toEqual(emptyPage);
+    expect(events).toEqual(["request", "wait", "request"]);
+    expect(waits).toEqual([0]);
+  },
+);
+
+it.each([
+  { status: 429, header: "not-a-date" },
+  { status: 429, header: "2026-11-25T12:00:02Z" },
+  { status: 429, header: "-1" },
+  { status: 429, header: "Thu, 25 Nov 2026 12:00:02 GMT" },
+  { status: 429, header: "Mon, 30 Feb 2026 12:00:02 GMT" },
+  { status: 429, header: "Wed, 25 Nov 2026 12:00:60 GMT" },
+  { status: 503, header: "Wed, 25 Nov 2026 12:00:02 PST" },
+])(
+  "does not invent a delay for malformed Retry-After $header on HTTP $status",
+  async ({ status, header }) => {
+    const events: string[] = [];
+    const transport: typeof fetch = () => {
+      events.push("request");
+      return Promise.resolve(
+        new Response(null, { status, headers: { "Retry-After": header } }),
+      );
+    };
+    const client = createErpClient({
+      baseUrl: "https://erp.example.test",
+      apiKey: "test-team-key",
+      fetch: transport,
+      now: () => Date.parse("2026-11-25T12:00:00Z"),
+      wait: recordingWait(events),
+    });
+
+    await expect(client.listCustomers(firstPageQuery)).rejects.toMatchObject({
+      kind: status === 429 ? "rate_limited" : "unavailable",
+      retryAfterMs: undefined,
+    });
+    expect(events).toEqual(["request"]);
+  },
+);
+
+it.each(listingResources)(
+  "backs off and retries a $resource page when 503 has no Retry-After",
+  async ({ path, list }) => {
+    const events: string[] = [];
+    const requests: Request[] = [];
+    const waits: number[] = [];
+    const transport: typeof fetch = (input, init) => {
+      events.push("request");
+      requests.push(new Request(input, init));
+      return Promise.resolve(
+        requests.length === 1
+          ? new Response(null, { status: 503 })
+          : Response.json(emptyPage),
+      );
+    };
+    const wait = recordingWait(events, waits);
+    const client = createTestClient(transport, wait);
+
+    const outcome = await Promise.allSettled([list(client)]);
+
+    expect(events).toEqual(["request", "wait", "request"]);
+    expect(waits).toHaveLength(1);
+    const [delayMs] = waits;
+    assert.isDefined(delayMs);
+    expect(Number.isFinite(delayMs)).toBe(true);
+    expect(delayMs).toBeGreaterThan(0);
+    const [first, retry] = requests;
+    assert.isDefined(first);
+    assert.isDefined(retry);
+    expect(new URL(first.url).pathname).toBe(path);
+    expect(retry.method).toBe(first.method);
+    expect(retry.url).toBe(first.url);
+    expect(retry.headers.get("X-Api-Key")).toBe("test-team-key");
+    expect(outcome).toEqual([{ status: "fulfilled", value: emptyPage }]);
+  },
+);
+
+it("stops after one backoff retry when the ERP stays unavailable", async () => {
+  const events: string[] = [];
+  const transport: typeof fetch = () => {
+    events.push("request");
+    return Promise.resolve(new Response(null, { status: 503 }));
+  };
+  const wait = recordingWait(events);
+  const client = createTestClient(transport, wait);
+
+  await expect(client.listCustomers({ page: 1, pageSize: 20 })).rejects.toThrow(
+    "HTTP 503",
+  );
+  expect(events).toEqual(["request", "wait", "request"]);
+});
+
+it("reports a quota delay longer than the round instead of waiting", async () => {
+  const events: string[] = [];
+  const transport: typeof fetch = () => {
+    events.push("request");
+    return Promise.resolve(
+      new Response(null, { status: 429, headers: { "Retry-After": "600" } }),
+    );
+  };
+  const wait = recordingWait(events);
+  const client = createTestClient(transport, wait);
+
+  const error = await captureRejection(
+    client.listCustomers({ page: 1, pageSize: 20 }),
+  );
+
+  expect(events).toEqual(["request"]);
+  expect(error).toBeInstanceOf(Error);
+  expect(error).toMatchObject({
+    name: "ErpRequestError",
+    kind: "rate_limited",
+    status: 429,
+    retryAfterMs: 600_000,
+  });
+  expect((error as Error).message).not.toContain("test-team-key");
+});
+
+it("cancels a stalled request when the round deadline expires", async () => {
+  vi.useFakeTimers();
+  let releaseRequest: (() => void) | undefined;
+  try {
+    const start = Date.parse("2026-11-25T12:00:00Z");
+    vi.setSystemTime(start);
+    const requests: Request[] = [];
+    const transport: typeof fetch = (input, init) => {
+      const request = new Request(input, init);
+      requests.push(request);
+      return new Promise<Response>((resolve, reject) => {
+        releaseRequest = () => {
+          resolve(Response.json(emptyPage));
+        };
+        request.signal.addEventListener(
+          "abort",
+          () => {
+            const reason: unknown = request.signal.reason;
+            reject(
+              reason instanceof Error ? reason : new Error("Request aborted."),
+            );
+          },
+          { once: true },
+        );
+      });
+    };
+    const client = createTestClient(transport);
+    let settled = false;
+    const outcome = captureRejection(
+      client.listCustomers({ ...firstPageQuery, deadlineMs: start + 10_000 }),
+    ).then((error) => {
+      settled = true;
+      return error;
+    });
+
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(settled).toBe(false);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.signal.aborted).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(requests[0]?.signal.aborted).toBe(true);
+    expect(settled).toBe(true);
+    const error = await outcome;
+    expect(error).toMatchObject({ name: "ErpRequestError", kind: "timeout" });
+    expect((error as Error).message).not.toContain("test-team-key");
+    expect(requests).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    releaseRequest?.();
+    vi.useRealTimers();
+  }
+});
+
+it("cancels a stalled response body at the round deadline", async () => {
+  vi.useFakeTimers();
+  try {
+    const start = Date.now();
+    const transport: typeof fetch = (input, init) => {
+      const request = new Request(input, init);
+      const body = new ReadableStream({
+        start(controller) {
+          request.signal.addEventListener(
+            "abort",
+            () => {
+              controller.error(request.signal.reason);
+            },
+            { once: true },
+          );
+        },
+      });
+      return Promise.resolve(new Response(body));
+    };
+    const outcome = captureRejection(
+      createTestClient(transport).listCustomers({
+        ...firstPageQuery,
+        deadlineMs: start + 1_000,
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await outcome).toMatchObject({
+      name: "ErpRequestError",
+      kind: "timeout",
+    });
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("rejects an expired deadline before contacting the ERP", async () => {
+  let calls = 0;
+  const transport: typeof fetch = () => {
+    calls += 1;
+    return Promise.resolve(Response.json(emptyPage));
+  };
+  await expect(
+    createTestClient(transport).listCustomers({
+      ...firstPageQuery,
+      deadlineMs: Date.now() - 1,
+    }),
+  ).rejects.toMatchObject({ name: "ErpRequestError", kind: "timeout" });
+  expect(calls).toBe(0);
+});
+
+it("reports a quota delay beyond the remaining round time without retrying", async () => {
+  vi.useFakeTimers();
+  try {
+    const start = Date.parse("2026-11-25T12:00:00Z");
+    const deadlineMs = start + 300_000;
+    vi.setSystemTime(start);
+    const events: string[] = [];
+    const transport: typeof fetch = () => {
+      events.push("request");
+      vi.setSystemTime(deadlineMs - 10_000);
+      return Promise.resolve(
+        new Response(null, { status: 429, headers: { "Retry-After": "30" } }),
+      );
+    };
+    const client = createTestClient(transport, recordingWait(events));
+    const query = { ...firstPageQuery, deadlineMs };
+    const error = await captureRejection(client.listCustomers(query));
+
+    expect(events).toEqual(["request"]);
+    expect(error).toMatchObject({
+      kind: "rate_limited",
+      status: 429,
+      retryAfterMs: 30_000,
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("retries a quota delay just below five minutes", async () => {
+  const events: string[] = [];
+  const waits: number[] = [];
+  let calls = 0;
+  const transport: typeof fetch = () => {
+    events.push("request");
+    calls += 1;
+    return Promise.resolve(
+      calls === 1
+        ? new Response(null, { status: 429, headers: { "Retry-After": "299" } })
+        : Response.json(emptyPage),
+    );
+  };
+  const wait = recordingWait(events, waits);
+  const client = createTestClient(transport, wait);
+
+  const result = await client.listCustomers({ page: 1, pageSize: 20 });
+
+  expect(events).toEqual(["request", "wait", "request"]);
+  expect(waits).toEqual([299_000]);
+  expect(result).toEqual(emptyPage);
+});
+
+it("reports a quota delay of exactly five minutes without waiting", async () => {
+  const events: string[] = [];
+  const transport: typeof fetch = () => {
+    events.push("request");
+    return Promise.resolve(
+      new Response(null, { status: 429, headers: { "Retry-After": "300" } }),
+    );
+  };
+  const wait = recordingWait(events);
+  const client = createTestClient(transport, wait);
+
+  await expect(
+    client.listCustomers({ page: 1, pageSize: 20 }),
+  ).rejects.toMatchObject({
+    name: "ErpRequestError",
+    kind: "rate_limited",
+    status: 429,
+    retryAfterMs: 300_000,
+  });
+  expect(events).toEqual(["request"]);
+});
+
+it.each([
+  { caseName: "an overflowing decimal", header: "9".repeat(400) },
+  { caseName: "a delay beyond the Date range", header: "9007199254740991" },
+])("does not use $caseName as a Retry-After delay", async ({ header }) => {
+  const events: string[] = [];
+  const transport: typeof fetch = () => {
+    events.push("request");
+    return Promise.resolve(
+      new Response(null, { status: 429, headers: { "Retry-After": header } }),
+    );
+  };
+  const client = createTestClient(transport, recordingWait(events));
+
+  await expect(client.listCustomers(firstPageQuery)).rejects.toMatchObject({
+    kind: "rate_limited",
+    retryAfterMs: undefined,
+  });
+  expect(events).toEqual(["request"]);
+});
+
+it.each([
+  {
+    scenario: "a sustained outage without Retry-After",
+    headers: {},
+    expectedEvents: ["request", "wait", "request"],
+    retryAfterMs: undefined,
+  },
+  {
+    scenario: "an outage longer than the round",
+    headers: { "Retry-After": "600" },
+    expectedEvents: ["request"],
+    retryAfterMs: 600_000,
+  },
+])(
+  "reports $scenario as an unavailable ERP",
+  async ({ headers, expectedEvents, retryAfterMs }) => {
+    const events: string[] = [];
+    const transport: typeof fetch = () => {
+      events.push("request");
+      return Promise.resolve(new Response(null, { status: 503, headers }));
+    };
+    const wait = recordingWait(events);
+    const client = createTestClient(transport, wait);
+
+    const error = await captureRejection(
+      client.listCustomers({ page: 1, pageSize: 20 }),
+    );
+
+    expect(events).toEqual(expectedEvents);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).toMatchObject({
+      name: "ErpRequestError",
+      kind: "unavailable",
+      status: 503,
+      retryAfterMs,
+    });
+    expect((error as Error).message).not.toContain("test-team-key");
+  },
+);
+
+it.each([
+  { status: 401, kind: "rejected_credentials" },
+  { status: 422, kind: "invalid_request" },
+  { status: 502, kind: "unavailable" },
+  { status: 504, kind: "unavailable" },
+])(
+  "reports HTTP $status as $kind without retrying",
+  async ({ status, kind }) => {
+    const erpDetail = "Rejected request sent with key test-team-key";
+    const events: string[] = [];
+    const transport: typeof fetch = () => {
+      events.push("request");
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            title: "Request rejected",
+            status,
+            detail: erpDetail,
+          }),
+          {
+            status,
+            headers: { "Content-Type": "application/problem+json" },
+          },
+        ),
+      );
+    };
+    const wait = recordingWait(events);
+    const client = createTestClient(transport, wait);
+
+    const error = await captureRejection(
+      client.listCustomers({ page: 1, pageSize: 20 }),
+    );
+
+    expect(events).toEqual(["request"]);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).toMatchObject({
+      name: "ErpRequestError",
+      kind,
+      status,
+      retryAfterMs: undefined,
+    });
+    const { message } = error as Error;
+    expect(message).not.toContain("test-team-key");
+    expect(message).not.toContain(erpDetail);
+  },
+);
+
+const invalidCustomerPage = {
+  dados: [
+    {
+      codigo: "C0099",
+      razaoSocial: "Synthetic Private Customer",
+      cnpj: "11222333000181",
+      cidade: "Recife",
+      uf: "PE",
+      segmento: "Comercial",
+      limiteCreditoCentavos: "12345",
+      vendedor: "V01",
+      dataCadastro: "2026-10-01",
+      status: "ATIVO",
+      atualizadoEm: "2026-11-05T10:00:00-03:00",
+    },
+  ],
+  pagina: 1,
+  tamanho: 20,
+  total: 1,
+  totalPaginas: 1,
+};
+
+const invalidProductPage = {
+  dados: [
+    {
+      codigo: "P00099",
+      descricao: "Synthetic Private Product",
+      categoria: "Cabos",
+      unidade: "RL",
+      precoTabelaCentavos: 18990,
+      ativo: "sim",
+      atualizadoEm: "2026-11-05T10:00:00-03:00",
+    },
+  ],
+  pagina: 1,
+  tamanho: 20,
+  total: 1,
+  totalPaginas: 1,
+};
+
+const invalidReceivablePage = {
+  dados: [
+    {
+      numero: 900998,
+      cliente: "C0099",
+      pedidoErp: 41002,
+      parcela: "2/3",
+      valorCentavos: 654321,
+      emissao: "2026-10-05",
+      vencimento: "2026-12-04",
+      pagamento: null,
+      status: "QUITADO",
+      atualizadoEm: "2026-11-05T06:00:00-03:00",
+    },
+  ],
+  pagina: 1,
+  tamanho: 20,
+  total: 1,
+  totalPaginas: 1,
+};
+
+const [customerListing, productListing, receivableListing] = listingResources;
+assert.isDefined(customerListing);
+assert.isDefined(productListing);
+assert.isDefined(receivableListing);
+const htmlBody = "<html>gateway page</html>";
+
+it.each([
+  {
+    ...customerListing,
+    scenario: "a page outside the contract",
+    body: JSON.stringify(invalidCustomerPage),
+    contentType: "application/json",
+    bodyFragments: ["Synthetic Private Customer", "11222333000181"],
+  },
+  {
+    ...customerListing,
+    scenario: "a body that is not JSON",
+    body: htmlBody,
+    contentType: "text/html",
+    bodyFragments: ["<html"],
+  },
+  {
+    ...productListing,
+    scenario: "a page outside the contract",
+    body: JSON.stringify(invalidProductPage),
+    contentType: "application/json",
+    bodyFragments: ["Synthetic Private Product", "sim"],
+  },
+  {
+    ...productListing,
+    scenario: "a body that is not JSON",
+    body: htmlBody,
+    contentType: "text/html",
+    bodyFragments: ["<html"],
+  },
+  {
+    ...receivableListing,
+    scenario: "a page outside the contract",
+    body: JSON.stringify(invalidReceivablePage),
+    contentType: "application/json",
+    bodyFragments: ["QUITADO", "654321", "C0099"],
+  },
+  {
+    ...receivableListing,
+    scenario: "a body that is not JSON",
+    body: htmlBody,
+    contentType: "text/html",
+    bodyFragments: ["<html"],
+  },
+  {
+    ...customerListing,
+    scenario: "a malformed modification time",
+    body: JSON.stringify({
+      ...invalidCustomerPage,
+      dados: [
+        {
+          ...invalidCustomerPage.dados[0],
+          limiteCreditoCentavos: 12_345,
+          atualizadoEm: "yesterday",
+        },
+      ],
+    }),
+    contentType: "application/json",
+    bodyFragments: ["yesterday", "Synthetic Private Customer"],
+  },
+  {
+    ...productListing,
+    scenario: "a modification time without an offset",
+    body: JSON.stringify({
+      ...invalidProductPage,
+      dados: [
+        {
+          ...invalidProductPage.dados[0],
+          ativo: true,
+          atualizadoEm: "2026-11-10 09:00",
+        },
+      ],
+    }),
+    contentType: "application/json",
+    bodyFragments: ["2026-11-10 09:00", "Synthetic Private Product"],
+  },
+  {
+    ...receivableListing,
+    scenario: "a due date in day/month/year form",
+    body: JSON.stringify({
+      ...invalidReceivablePage,
+      dados: [
+        {
+          ...invalidReceivablePage.dados[0],
+          status: "EM_ABERTO",
+          vencimento: "04/12/2026",
+        },
+      ],
+    }),
+    contentType: "application/json",
+    bodyFragments: ["04/12/2026", "654321"],
+  },
+])(
+  "reports $scenario from the $resource listing as an invalid payload",
+  async ({ body, contentType, list, bodyFragments }) => {
+    const events: string[] = [];
+    const transport: typeof fetch = () => {
+      events.push("request");
+      return Promise.resolve(
+        new Response(body, {
+          status: 200,
+          headers: { "Content-Type": contentType },
+        }),
+      );
+    };
+    const wait = recordingWait(events);
+    const client = createTestClient(transport, wait);
+
+    const error = await captureRejection(list(client));
+
+    expect(events).toEqual(["request"]);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).toMatchObject({
+      name: "ErpRequestError",
+      kind: "invalid_payload",
+      status: 200,
+      retryAfterMs: undefined,
+    });
+    const { message } = error as Error;
+    expect(message).not.toContain("test-team-key");
+    for (const fragment of bodyFragments) {
+      expect(message).not.toContain(fragment);
+    }
+  },
+);
+
+it("reads an incremental product page using the team key", async () => {
+  const updatedSince = "2026-11-05T09:00:00-03:00";
+  const page = {
+    dados: [
+      {
+        codigo: "P00042",
+        descricao: "Synthetic cable 2.5 mm",
+        categoria: "Cabos",
+        unidade: "RL",
+        precoTabelaCentavos: 18990,
+        ativo: false,
+        atualizadoEm: "2026-11-05T10:00:00-03:00",
+      },
+    ],
+    pagina: 2,
+    tamanho: 1,
+    total: 3,
+    totalPaginas: 3,
+  };
+  const requests: Request[] = [];
+  const transport: typeof fetch = (input, init) => {
+    requests.push(new Request(input, init));
+    return Promise.resolve(Response.json(page));
+  };
+  const client = createTestClient(transport);
+
+  const result = await client.listProducts({
+    page: 2,
+    pageSize: 1,
+    updatedSince,
+  });
+
+  expect(requests).toHaveLength(1);
+  const [request] = requests;
+  assert.isDefined(request);
+  const url = new URL(request.url);
+  expect(request.method).toBe("GET");
+  expect(url.origin).toBe("https://erp.example.test");
+  expect(url.pathname).toBe("/v1/produtos");
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    pagina: "2",
+    tamanho: "1",
+    atualizadoDesde: updatedSince,
+  });
+  expect(request.headers.get("X-Api-Key")).toBe("test-team-key");
+  expect(result).toEqual(page);
+});
+
+it("reads an incremental receivable page using the team key", async () => {
+  const updatedSince = "2026-11-05T09:00:00-03:00";
+  const page = {
+    dados: [
+      {
+        numero: 900999,
+        cliente: "C0099",
+        pedidoErp: 41001,
+        parcela: "1/3",
+        valorCentavos: 123456,
+        emissao: "2026-10-05",
+        vencimento: "2026-11-04",
+        pagamento: null,
+        status: "EM_ABERTO",
+        atualizadoEm: "2026-11-05T06:00:00-03:00",
+      },
+    ],
+    pagina: 2,
+    tamanho: 1,
+    total: 3,
+    totalPaginas: 3,
+  };
+  const requests: Request[] = [];
+  const transport: typeof fetch = (input, init) => {
+    requests.push(new Request(input, init));
+    return Promise.resolve(Response.json(page));
+  };
+  const client = createTestClient(transport);
+
+  const result = await client.listReceivables({
+    page: 2,
+    pageSize: 1,
+    updatedSince,
+  });
+
+  expect(requests).toHaveLength(1);
+  const [request] = requests;
+  assert.isDefined(request);
+  const url = new URL(request.url);
+  expect(request.method).toBe("GET");
+  expect(url.origin).toBe("https://erp.example.test");
+  expect(url.pathname).toBe("/v1/titulos");
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    pagina: "2",
+    tamanho: "1",
+    atualizadoDesde: updatedSince,
+  });
+  expect(request.headers.get("X-Api-Key")).toBe("test-team-key");
+  expect(result).toEqual(page);
+});
+
+it("reads a paid receivable with its payment date", async () => {
+  const page = {
+    dados: [
+      {
+        numero: 900997,
+        cliente: "C0099",
+        pedidoErp: 41003,
+        parcela: "3/3",
+        valorCentavos: 50000,
+        emissao: "2026-10-05",
+        vencimento: "2026-11-04",
+        pagamento: "2026-11-03",
+        status: "PAGO",
+        atualizadoEm: "2026-11-03T15:00:00-03:00",
+      },
+    ],
+    pagina: 1,
+    tamanho: 20,
+    total: 1,
+    totalPaginas: 1,
+  };
+  const client = createTestClient(() => Promise.resolve(Response.json(page)));
+
+  await expect(client.listReceivables(firstPageQuery)).resolves.toEqual(page);
+});
+
+it("decides on a retry wait with the injected clock instead of the wall clock", async () => {
+  vi.useFakeTimers();
+  try {
+    const roundStart = Date.parse("2026-11-25T12:00:00Z");
+    vi.setSystemTime(roundStart + 3_600_000);
+    const events: string[] = [];
+    let calls = 0;
+    const transport: typeof fetch = () => {
+      calls += 1;
+      events.push("request");
+      return Promise.resolve(
+        calls === 1
+          ? new Response(null, { status: 503, headers: { "Retry-After": "2" } })
+          : Response.json(emptyPage),
+      );
+    };
+    const client = createErpClient({
+      baseUrl: "https://erp.example.test",
+      apiKey: "test-team-key",
+      fetch: transport,
+      wait: recordingWait(events),
+      now: () => roundStart,
+    });
+
+    await expect(
+      client.listCustomers({
+        ...firstPageQuery,
+        deadlineMs: roundStart + 10_000,
+      }),
+    ).resolves.toEqual(emptyPage);
+    expect(events).toEqual(["request", "wait", "request"]);
+  } finally {
+    vi.useRealTimers();
+  }
+});

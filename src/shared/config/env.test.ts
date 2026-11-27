@@ -19,6 +19,71 @@ describe("parseEnvironment", () => {
     ]);
   });
 
+  it("reads ERP synchronization settings from the server environment", () => {
+    const syncSettings = {
+      ERP_API_URL: "https://erp.example.test",
+      ERP_API_KEY: "test-erp-key",
+      SYNC_CRON_SECRET: "test-scheduler-secret-with-32-chars",
+    };
+
+    const environment = parseEnvironment({
+      ...validEnvironment,
+      ...syncSettings,
+    });
+
+    expect(environment).toMatchObject(syncSettings);
+  });
+
+  it.each([
+    "https://erp.example.test",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://[::1]:3000",
+  ])("accepts the ERP address %s", (url) => {
+    expect(
+      parseEnvironment({ ...validEnvironment, ERP_API_URL: url }),
+    ).toHaveProperty("ERP_API_URL", url);
+  });
+
+  it.each(["http://erp.example.com", "http://127.0.0.1.example.com"])(
+    "rejects plain http for the ERP address %s",
+    (url) => {
+      expect(() =>
+        parseEnvironment({ ...validEnvironment, ERP_API_URL: url }),
+      ).toThrow(
+        "ERP_API_URL must use https; http is allowed only for localhost",
+      );
+    },
+  );
+
+  it.each(["https://erp.example.test/api", "https://erp.example.test/v1/"])(
+    "rejects an ERP address with a path, which the client would drop: %s",
+    (url) => {
+      expect(() =>
+        parseEnvironment({ ...validEnvironment, ERP_API_URL: url }),
+      ).toThrow("ERP_API_URL must not include a path");
+    },
+  );
+
+  it("rejects a scheduler secret shorter than 32 characters without echoing it", () => {
+    const secret = "s".repeat(31);
+
+    expect(() =>
+      parseEnvironment({ ...validEnvironment, SYNC_CRON_SECRET: secret }),
+    ).toThrow("SYNC_CRON_SECRET must have at least 32 characters");
+    expect(() =>
+      parseEnvironment({ ...validEnvironment, SYNC_CRON_SECRET: secret }),
+    ).not.toThrow(secret);
+  });
+
+  it("accepts a scheduler secret of 32 characters", () => {
+    const secret = "s".repeat(32);
+
+    expect(
+      parseEnvironment({ ...validEnvironment, SYNC_CRON_SECRET: secret }),
+    ).toHaveProperty("SYNC_CRON_SECRET", secret);
+  });
+
   it("defaults the session idle timeout to two hours", () => {
     expect(parseEnvironment(validEnvironment)).toHaveProperty(
       "SESSION_TTL_HOURS",
@@ -95,6 +160,39 @@ describe("parseEnvironment", () => {
       expect(() =>
         parseEnvironment({ ...validEnvironment, SESSION_TTL_HOURS: value }),
       ).toThrow(/SESSION_TTL_HOURS/);
+    },
+  );
+
+  it.each([
+    ["absent", {}],
+    ["empty", { DATABASE_CONNECTION_TIMEOUT_MS: "" }],
+  ])(
+    "defaults the database connection wait to five seconds when %s",
+    (_case, value) => {
+      expect(
+        parseEnvironment({ ...validEnvironment, ...value }),
+      ).toHaveProperty("DATABASE_CONNECTION_TIMEOUT_MS", 5_000);
+    },
+  );
+
+  it("parses a database connection wait in milliseconds", () => {
+    expect(
+      parseEnvironment({
+        ...validEnvironment,
+        DATABASE_CONNECTION_TIMEOUT_MS: "250",
+      }),
+    ).toHaveProperty("DATABASE_CONNECTION_TIMEOUT_MS", 250);
+  });
+
+  it.each(["0", "-1", "1.5", "invalid"])(
+    "rejects a database connection wait of %j",
+    (value) => {
+      expect(() =>
+        parseEnvironment({
+          ...validEnvironment,
+          DATABASE_CONNECTION_TIMEOUT_MS: value,
+        }),
+      ).toThrow(/DATABASE_CONNECTION_TIMEOUT_MS/);
     },
   );
 

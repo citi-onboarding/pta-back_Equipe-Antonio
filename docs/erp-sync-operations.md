@@ -1,0 +1,153 @@
+# Operating the ERP synchronization
+
+The API keeps a local copy of ERP customers, products and receivables. This guide
+covers configuration, scheduling, the local command and recovery. The behavior
+contract lives in `openspec/changes/erp-sync/`, and the ERP listing contract in
+[`erp-api-contract.md`](erp-api-contract.md).
+
+## Configuration
+
+Set these variables in the server environment only. Never commit them, place them
+in the web or mobile apps, or paste them into chats or screenshots.
+
+| Variable                         | Purpose                                                                                                                          |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `ERP_API_URL`                    | ERP base URL, for example `https://pta-erp-api.onrender.com`; `https` only, except `localhost`, `127.0.0.1` and `[::1]`; no path |
+| `ERP_API_KEY`                    | Team key sent to the ERP as `X-Api-Key`                                                                                          |
+| `SYNC_CRON_SECRET`               | Secret the scheduler sends as `X-Sync-Secret`; at least 32 random characters                                                     |
+| `DATABASE_CONNECTION_TIMEOUT_MS` | Wait for a database connection, for the whole API; positive integer, default 5000                                                |
+
+Generate a scheduler secret with
+`node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`.
+A server with a shorter secret or a plain `http` ERP address does not start.
+
+With `ERP_API_URL` or `ERP_API_KEY` missing, the run route answers `503` and the
+local command exits with code 1 without contacting the ERP. With
+`SYNC_CRON_SECRET` unset, no scheduler call is accepted.
+
+Apply migrations before the first round: `pnpm db:migrate:deploy`, or the
+`migration` image target used by Docker Compose.
+
+## Hourly scheduler
+
+Configure the external scheduler to call, at least once an hour:
+
+```http
+POST /api/v1/erp-sync/run
+X-Sync-Secret: <SYNC_CRON_SECRET>
+```
+
+The secret travels in `X-Sync-Secret`, never in `Authorization` or in the URL.
+After S1-01, `Authorization: Bearer` carries user sessions on every `/api/v1`
+route. A scheduler that can only send `Authorization: Bearer` (for example Vercel
+Cron) needs a design change before use.
+
+An administrator signed in through S1-01 can also start a round without the
+secret, by sending the session as `Authorization: Bearer <token>`. Any other
+signed-in role gets `403`.
+
+| HTTP  | Body `status`            | Meaning                                             |
+| ----- | ------------------------ | --------------------------------------------------- |
+| `200` | `completed`              | All three resources finished; freshness updated     |
+| `200` | `interrupted`            | The 270 s budget ended; the next call resumes       |
+| `200` | `cooling_down` + `until` | The ERP rate limit is active; no ERP call was made  |
+| `409` | `already_running`        | Another round holds the lease; no ERP call was made |
+| `502` | `failed` + `kind`        | The round failed; progress already saved is kept    |
+| `401` | Problem Details          | Missing or wrong secret, and no valid session       |
+| `403` | Problem Details          | Signed-in user without the `ADMIN` role, no secret  |
+| `503` | Problem Details          | ERP address or key missing                          |
+
+Failure kinds: `rate_limited`, `unavailable`, `rejected_credentials`,
+`invalid_request`, `invalid_payload`, `timeout`, `unexpected` and `lease_lost`.
+HTTP 502 and 504 from the ERP host count as `unavailable` and are retried within
+the round.
+
+## Logs
+
+Logs are JSON lines: the Railway logs for the server, and stderr for
+`pnpm sync:erp`.
+
+| `event`                | When                                                                                           |
+| ---------------------- | ---------------------------------------------------------------------------------------------- |
+| `round_finished`       | The round completed, was interrupted, was skipped in a cooldown or found another round running |
+| `round_failed`         | The round failed                                                                               |
+| `round_error`          | An error was raised before the round had a result                                              |
+| `lease_release_failed` | The result stands, but the lease was not released; it expires on its own                       |
+
+Fields: `status`, `until`, `kind`, `durationMs`, `errorName`, `errorCode`,
+`causeCode`, `httpStatus` and `message`. The team key, the scheduler secret,
+record data and database error messages are never written in these events. One
+limit: when a round raises before it has a result (`round_error`), the API's
+global error handler also logs the original error of the `POST /run` request,
+message included.
+
+A `SIGTERM` from Railway can cut a round short. This is safe: the page in
+progress rolls back and the next round resumes.
+
+## Freshness status
+
+`GET /api/v1/erp-sync/status` returns `lastSucceededAt`, `lastAttemptAt`,
+`lastOutcome`, `lastFailureKind` and `cooldownUntil` to any user signed in
+through S1-01 (`Authorization: Bearer <token>`), whatever the role. Without a
+valid session it answers `401`.
+
+## Local command
+
+```bash
+pnpm sync:erp
+```
+
+The command loads `.env`, runs the same round as the scheduler route, prints one
+line and disconnects. It exits with 0 for completed, interrupted or cooling down,
+and with 1 for failed, already running or not configured. It needs `tsx` and is
+meant for development or administration machines, not for the production image.
+
+## Recovery
+
+- **Interrupted or failed round:** run it again, or wait for the next trigger. Each
+  page was saved together with its checkpoint, so the next round resumes from the
+  first unsaved page. A pending resource is resumed before new scans of the other
+  resources. If the ERP changed the listing total or repeated an identifier,
+  that resource is replayed from page 1 with its original incremental filter.
+- **Database wait or lock timeout:** the current page transaction rolls back and
+  its prior checkpoint remains. Check PostgreSQL availability or contention and
+  trigger the next round after it clears. The driver limits connection waits to
+  `DATABASE_CONNECTION_TIMEOUT_MS` (default 5 s); each sync transaction has separate pool-wait and execution limits,
+  each capped at five seconds or the shorter time left in the round. Blocked
+  locks receive a shorter server-side limit.
+- **Rate limit:** rounds are skipped until `cooldownUntil`; nothing to do.
+  `Retry-After` accepts delay seconds or a valid HTTP date. An impossible delay
+  is reported as `rate_limited` without storing an invalid cooldown; investigate
+  repeated impossible values with the ERP owner. A cooldown lasts at most 24
+  hours. To clear a wrong one, whoever operates the database runs
+  `UPDATE erp_sync_status SET cooldown_until = NULL WHERE id = 1;`.
+- **`rejected_credentials`:** ask Lucas, through the PM, to confirm or rotate the
+  team key, then update `ERP_API_KEY`.
+- **`already_running` after a crash:** the lease expires 30 s after the round
+  budget (300 s in total). Then a new trigger proceeds on its own.
+- **Full reload of one resource:** delete its row in `sync_state`. The next round
+  reads every page again, and the upserts do not duplicate records. Customers
+  are already read in full on every round.
+
+## Rollback
+
+1. Disable the scheduler call to `POST /api/v1/erp-sync/run`.
+2. Deploy the previous application version. The synchronization migrations only add tables, so the previous version runs beside them unchanged.
+3. Keep the tables: they hold the copy, checkpoints, status, lease and the seller change history (`customer_seller_changes`) for a later redeploy. Removing them, if ever required, needs a new corrective migration, never an edit to an applied one.
+
+## Open points
+
+- Whether unpaid receivables issued before 2026-10-01 count toward credit is open
+  with Sérgio. The ERP lists titles issued since that date only.
+- The numerical quota per key is open with Lucas, through the PM.
+- Swagger 3.3.0 does not document a stable ordering, snapshot or cursor for the
+  paginated listings. The sync detects changed totals and repeated identifiers,
+  but an unchanged total can still hide an omitted record during concurrent
+  changes. Confirm the listing guarantee with the ERP owner before relying on a
+  completed round as proof of complete coverage.
+- Every round reads all customers (about 120 records, six pages) without
+  `atualizadoDesde`, so seller changes reach `customer_seller_changes` even if
+  the ERP keeps the customer's `atualizadoEm`. Products and receivables stay
+  incremental. Whether the ERP updates `atualizadoEm` with the seller is open
+  with Lucas, through the PM; if it does, customers could return to incremental
+  reads to save quota.

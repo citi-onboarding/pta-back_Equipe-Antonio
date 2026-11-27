@@ -7,6 +7,115 @@ datasource db {
   provider = "postgresql"
 }
 
+enum CustomerStatus {
+  ATIVO
+  BLOQUEADO
+  INATIVO
+}
+
+model Customer {
+  erpCode          String         @id @map("erp_code")
+  companyName      String         @map("company_name")
+  cnpj             String
+  city             String
+  state            String
+  segment          String
+  creditLimitCents Int            @map("credit_limit_cents")
+  sellerCode       String         @map("seller_code")
+  registeredOn     DateTime       @map("registered_on") @db.Date
+  status           CustomerStatus
+  erpUpdatedAt     DateTime       @map("erp_updated_at") @db.Timestamptz(3)
+
+  @@map("customers")
+}
+
+model CustomerSellerChange {
+  id                 Int      @id @default(autoincrement())
+  customerCode       String   @map("customer_code")
+  previousSellerCode String   @map("previous_seller_code")
+  newSellerCode      String   @map("new_seller_code")
+  erpChangedAt       DateTime @map("erp_changed_at") @db.Timestamptz(3)
+  detectedAt         DateTime @map("detected_at") @db.Timestamptz(3)
+
+  @@index([customerCode])
+  @@map("customer_seller_changes")
+}
+
+model Product {
+  erpCode        String   @id @map("erp_code")
+  description    String
+  category       String
+  unit           String
+  listPriceCents Int      @map("list_price_cents")
+  active         Boolean
+  erpUpdatedAt   DateTime @map("erp_updated_at") @db.Timestamptz(3)
+
+  @@map("products")
+}
+
+enum ReceivableStatus {
+  PAGO
+  EM_ABERTO
+  VENCIDO
+}
+
+model Receivable {
+  erpNumber      Int              @id @map("erp_number")
+  customerCode   String           @map("customer_code")
+  erpOrderNumber Int              @map("erp_order_number")
+  installment    String
+  amountCents    Int              @map("amount_cents")
+  issuedOn       DateTime         @map("issued_on") @db.Date
+  dueOn          DateTime         @map("due_on") @db.Date
+  paidOn         DateTime?        @map("paid_on") @db.Date
+  status         ReceivableStatus
+  erpUpdatedAt   DateTime         @map("erp_updated_at") @db.Timestamptz(3)
+
+  @@map("receivables")
+}
+
+enum SyncResource {
+  customers
+  products
+  receivables
+}
+
+model SyncState {
+  resource        SyncResource @id
+  updatedSince    DateTime?    @map("updated_since") @db.Timestamptz(3)
+  nextPage        Int          @map("next_page")
+  completedSince  DateTime?    @map("completed_since") @db.Timestamptz(3)
+  activeStartedAt DateTime?    @map("active_started_at") @db.Timestamptz(3)
+  scanTotal       Int?         @map("scan_total")
+
+  @@map("sync_state")
+}
+
+enum SyncOutcome {
+  completed
+  interrupted
+  failed
+}
+
+model ErpSyncStatus {
+  id              Int         @id @default(1)
+  lastSucceededAt DateTime?   @map("last_succeeded_at") @db.Timestamptz(3)
+  lastAttemptAt   DateTime    @map("last_attempt_at") @db.Timestamptz(3)
+  lastOutcome     SyncOutcome @map("last_outcome")
+  lastFailureKind String?     @map("last_failure_kind")
+  cooldownUntil   DateTime?   @map("cooldown_until") @db.Timestamptz(3)
+
+  @@map("erp_sync_status")
+}
+
+model ErpSyncLease {
+  id        Int      @id @default(1)
+  owner     String
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@map("erp_sync_lease")
+}
+
 enum Role {
   SELLER
   MANAGER

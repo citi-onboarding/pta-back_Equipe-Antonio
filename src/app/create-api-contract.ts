@@ -1,6 +1,7 @@
 import { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 
 import { registerAuthOpenApi } from "../modules/auth/auth.openapi.js";
+import { registerErpSyncOpenApi } from "../modules/erp-sync/erp-sync.openapi.js";
 import {
   createOpenApiDocument,
   openApiRegistry,
@@ -9,5 +10,7 @@ import {
 export function createApiContract() {
   const registry = new OpenAPIRegistry([openApiRegistry]);
   registerAuthOpenApi(registry);
+  // The bearer scheme registered by the authentication module.
+  registerErpSyncOpenApi(registry, "bearerAuth");
   return createOpenApiDocument(registry);
 }

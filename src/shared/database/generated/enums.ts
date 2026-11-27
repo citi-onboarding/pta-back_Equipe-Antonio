@@ -9,6 +9,42 @@
 * 🟢 You can import this file directly.
 */
 
+export const CustomerStatus = {
+  ATIVO: 'ATIVO',
+  BLOQUEADO: 'BLOQUEADO',
+  INATIVO: 'INATIVO'
+} as const
+
+export type CustomerStatus = (typeof CustomerStatus)[keyof typeof CustomerStatus]
+
+
+export const ReceivableStatus = {
+  PAGO: 'PAGO',
+  EM_ABERTO: 'EM_ABERTO',
+  VENCIDO: 'VENCIDO'
+} as const
+
+export type ReceivableStatus = (typeof ReceivableStatus)[keyof typeof ReceivableStatus]
+
+
+export const SyncResource = {
+  customers: 'customers',
+  products: 'products',
+  receivables: 'receivables'
+} as const
+
+export type SyncResource = (typeof SyncResource)[keyof typeof SyncResource]
+
+
+export const SyncOutcome = {
+  completed: 'completed',
+  interrupted: 'interrupted',
+  failed: 'failed'
+} as const
+
+export type SyncOutcome = (typeof SyncOutcome)[keyof typeof SyncOutcome]
+
+
 export const Role = {
   SELLER: 'SELLER',
   MANAGER: 'MANAGER',

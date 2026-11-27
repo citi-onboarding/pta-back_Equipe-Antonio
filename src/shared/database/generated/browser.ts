@@ -18,6 +18,41 @@ export { Prisma }
 export * as $Enums from './enums.js'
 export * from './enums.js';
 /**
+ * Model Customer
+ * 
+ */
+export type Customer = Prisma.CustomerModel
+/**
+ * Model CustomerSellerChange
+ * 
+ */
+export type CustomerSellerChange = Prisma.CustomerSellerChangeModel
+/**
+ * Model Product
+ * 
+ */
+export type Product = Prisma.ProductModel
+/**
+ * Model Receivable
+ * 
+ */
+export type Receivable = Prisma.ReceivableModel
+/**
+ * Model SyncState
+ * 
+ */
+export type SyncState = Prisma.SyncStateModel
+/**
+ * Model ErpSyncStatus
+ * 
+ */
+export type ErpSyncStatus = Prisma.ErpSyncStatusModel
+/**
+ * Model ErpSyncLease
+ * 
+ */
+export type ErpSyncLease = Prisma.ErpSyncLeaseModel
+/**
  * Model User
  * 
  */
