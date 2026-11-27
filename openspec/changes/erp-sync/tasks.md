@@ -89,4 +89,7 @@
 - [x] 13.4 Red, Green and Refactor: retry HTTP 502 and 504 as ERP unavailability.
 - [x] 13.5 Red, Green and Refactor: log every round result with safe error details.
 - [x] 13.6 Red, Green and Refactor: keep the round result when the lease cannot be released.
+- [ ] 13.8 Red, Green and Refactor: report a trigger that outwaits the lease row lock as already running.
+- [ ] 13.9 Red, Green and Refactor: cap an advertised cooldown at 24 hours.
+- [ ] 13.10 Red, Green and Refactor: reject an ERP address with a path.
 - [x] 13.7 Documentation: ADR-0003, ADR-0004, operations guide, ERP contract, change summary and evidence; rerun every gate.

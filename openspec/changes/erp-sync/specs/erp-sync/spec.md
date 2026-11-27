@@ -18,6 +18,11 @@ The server SHALL read the ERP base URL, team key and scheduler secret from its e
 - **WHEN** ERP_API_URL uses http and its host is not localhost, 127.0.0.1 or [::1]
 - **THEN** the server refuses to start with a message that names ERP_API_URL
 
+#### Scenario: ERP address with a path
+
+- **WHEN** ERP_API_URL includes a path, such as `https://erp.example.com/api`
+- **THEN** startup fails and names ERP_API_URL, because the client resolves the ERP routes from the host root
+
 #### Scenario: Short scheduler secret
 
 - **WHEN** SYNC_CRON_SECRET has fewer than 32 characters
@@ -184,6 +189,11 @@ Every round SHALL report whether it completed, was interrupted, failed or was sk
 - **WHEN** the ERP answers 429 with a Retry-After longer than the time left in the round
 - **THEN** the round reports failed with the rate-limited kind and the end of the advertised delay is retained across invocations
 
+#### Scenario: Rate-limit delay is longer than a day
+
+- **WHEN** the ERP advertises a Retry-After longer than 24 hours
+- **THEN** the cooldown is recorded for 24 hours, so a wrong header cannot stop the synchronization for longer
+
 #### Scenario: Trigger during the cooldown
 
 - **WHEN** a round is triggered before a retained rate-limit delay has ended
@@ -232,6 +242,11 @@ The service SHALL let only one round write synchronized data at a time, includin
 
 - **WHEN** a round is triggered while another round is still running
 - **THEN** the new trigger makes no ERP request, changes no data and reports that a round is already running
+
+#### Scenario: Trigger while the running round writes a page
+
+- **WHEN** a second trigger waits for the lease longer than the lock wait because the running round is writing a page
+- **THEN** the second trigger reports that a round is already running and does not contact the ERP
 
 #### Scenario: Abandoned round expires
 
