@@ -176,7 +176,7 @@ Every round SHALL report whether it completed, was interrupted, failed or was sk
 
 #### Scenario: Round runs out of time
 
-- **WHEN** a round reaches its deadline before every resource is saved
+- **WHEN** a round reaches its deadline before every resource is saved, including a deadline that cuts an ERP request after at least one page was saved in the round
 - **THEN** the round reports interrupted and the most recent fully successful synchronization time is unchanged
 
 #### Scenario: ERP rejects the round
@@ -209,9 +209,14 @@ Every round SHALL report whether it completed, was interrupted, failed or was sk
 - **WHEN** a round is triggered after the retained rate-limit delay has ended
 - **THEN** the round contacts the ERP again and can complete
 
+#### Scenario: ERP value outside the stored range
+
+- **WHEN** an integer from the ERP is outside the PostgreSQL `INTEGER` range (-2147483648 to 2147483647)
+- **THEN** the round fails as an invalid payload without saving that page or quoting the value
+
 #### Scenario: ERP request stalls
 
-- **WHEN** an ERP request does not answer before the round deadline
+- **WHEN** an ERP request does not answer before the round deadline and the round has saved no page
 - **THEN** the request is cancelled and reported as a timeout without the team key
 
 #### Scenario: Round result is logged

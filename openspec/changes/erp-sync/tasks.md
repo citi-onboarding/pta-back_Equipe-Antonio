@@ -93,3 +93,9 @@
 - [x] 13.9 Red, Green and Refactor: cap an advertised cooldown at 24 hours.
 - [x] 13.10 Red, Green and Refactor: reject an ERP address with a path.
 - [x] 13.7 Documentation: ADR-0003, ADR-0004, operations guide, ERP contract, change summary and evidence; rerun every gate.
+
+## 14. Follow-up after the merge (2026-11-26)
+
+- [ ] 14.1 Red, Green and Refactor: report a request cut by the deadline after saved pages as interrupted.
+- [ ] 14.2 Red, Green and Refactor: reject ERP integers outside the PostgreSQL integer range.
+- [ ] 14.3 Assert the exact round result in the incomplete scan tests.
