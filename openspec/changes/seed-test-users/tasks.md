@@ -63,3 +63,5 @@ hashes in the expected format.
 
 Refactor evidence: the same focused command reported `6 passed (6)` with a
 shared test app setup. The full integration suite reported `33 passed (33)`.
+
+- [x] Reject seed passwords shorter than 16 non-blank characters (review of 2026-11-26)

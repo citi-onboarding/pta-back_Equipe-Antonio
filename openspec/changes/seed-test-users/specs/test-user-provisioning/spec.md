@@ -29,17 +29,18 @@ credentials.
 
 ### Requirement: Environment-supplied test credentials
 
-The seed SHALL require a nonblank `SEED_DEFAULT_PASSWORD` and persist only salted
-hashes that the existing sign-in flow can verify.
+The seed SHALL require a `SEED_DEFAULT_PASSWORD` with at least 16 non-blank
+characters and persist only salted hashes that the existing sign-in flow can
+verify.
 
 #### Scenario: Sign in with the configured password
 
 - **WHEN** a newly seeded user supplies the configured password
 - **THEN** sign-in succeeds with the assigned role and each new account stores a distinct salted scrypt hash
 
-#### Scenario: Password is missing or blank
+#### Scenario: Password is missing, blank, or too short
 
-- **WHEN** an operator runs the seed with `SEED_DEFAULT_PASSWORD` unset or blank
+- **WHEN** an operator runs the seed with `SEED_DEFAULT_PASSWORD` unset, blank, or shorter than 16 non-blank characters
 - **THEN** the command fails without creating any test accounts and identifies the missing configuration by name
 
 ### Requirement: Demo seller portfolio assignment

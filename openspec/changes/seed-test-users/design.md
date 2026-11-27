@@ -32,6 +32,9 @@ implement portfolio authorization.
   or demo database and provide the password outside version control.
 - ERP assignments can change. Confirm the chosen seller has at least one assigned
   customer using an authorized source before marking the demo checklist item.
+- The seeded accounts include ADMIN and are used on the public staging portal.
+  The seed rejects passwords shorter than 16 non-blank characters, because
+  sign-in only requires a non-empty password.
 
 ## Migration Plan
 
