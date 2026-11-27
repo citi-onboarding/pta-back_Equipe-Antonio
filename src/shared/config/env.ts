@@ -40,6 +40,11 @@ const envSchema = z.object({
       .refine(isHttpsOrLocal, {
         error: "ERP_API_URL must use https; http is allowed only for localhost",
       })
+      // The ERP client resolves absolute paths such as "/v1/clientes", which
+      // would silently drop a base path.
+      .refine((value) => new URL(value).pathname === "/", {
+        error: "ERP_API_URL must not include a path",
+      })
       .optional(),
   ),
   ERP_API_KEY: z.preprocess(emptyAsUndefined, z.string().optional()),
