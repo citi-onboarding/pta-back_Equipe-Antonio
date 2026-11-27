@@ -93,10 +93,10 @@ it("does not complete when changing pages omit an older customer", async () => {
     pageSize: 1,
   });
 
-  expect((await service.run()).status).not.toBe("completed");
+  expect(await service.run()).toEqual({ status: "interrupted" });
   expect(requests).toBe(2);
   expect(observedCustomers).toEqual(["C0071"]);
-  expect(recordedOutcome).not.toBe("completed");
+  expect(recordedOutcome).toBe("interrupted");
   expect(checkpoint).toMatchObject({
     nextPage: 1,
     updatedSince: null,
