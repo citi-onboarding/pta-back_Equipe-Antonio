@@ -144,7 +144,7 @@ it("does not complete a scan whose changing pages omit a customer", async () => 
 
   const result = await (await service(transport, Date.now)).run();
 
-  expect(result.status).not.toBe("completed");
+  expect(result).toEqual({ status: "interrupted" });
   expect(requests).toEqual([1, 2]);
   expect(
     await database.customer.findUnique({ where: { erpCode: omitted.codigo } }),

@@ -100,8 +100,16 @@ records.
   next round resumes from the same page.
 - Data copying uses a 270-second budget, leaving 30 seconds of the five-minute
   function limit for bounded database cancellation and cleanup. When time runs
-  out between pages, the round reports `interrupted` and keeps the last full
-  success. A database timeout during a page leaves its previous checkpoint.
+  out between requests, or cuts an ERP request for a resource that already saved
+  a page in the round, the round reports `interrupted` and keeps the last full
+  success. When the cut resource saved no page in the round, the round fails with
+  `timeout`, even if other resources saved pages, so a listing that stalls on its
+  first request stays visible. A deadline that legitimately cuts the first
+  request of a resource is reported the same way (accepted on 2026-11-27). A
+  database timeout during a page leaves its previous checkpoint.
+- An ERP integer outside the PostgreSQL `INTEGER` range fails the round as
+  `invalid_payload` before the page is saved. One such record still stops the
+  synchronization until the ERP corrects it.
 - An ERP rejection or failure reports `failed` with its kind and records the
   failure time and kind. A 429 whose delay outlives the round stores the end of
   the delay, and triggers before it report `cooling_down` without contacting the
@@ -172,18 +180,18 @@ records.
 
 ## Validations executed
 
-Run on 2026-11-26 on `04716f9` (third review; `develop` at `2e762b1` merged),
-with Node 24.12.0 on Windows; CI uses Node 22.23.2. No live ERP calls were made.
+Run on 2026-11-27 on `8c14244` (review fixes of the follow-up, from `develop` at
+`b7a0f12`), with Node 24.12.0 on Windows; CI uses Node 22.23.2. No live ERP calls
+were made.
 
-| Command                          | Result                                                                                                                                          |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm format:check`              | exit 0                                                                                                                                          |
-| `pnpm verify`                    | exit 0; `Tests 212 passed (212)`, architecture `3 passed (3)`, OpenSpec `Totals: 3 passed, 0 failed (3 items)`, OpenAPI and skill checks passed |
-| `pnpm test:coverage`             | exit 0; `Tests 212 passed (212)`; 94.9% statements, 92.99% branches, 94.89% functions, 96.3% lines                                              |
-| `pnpm build`                     | exit 0                                                                                                                                          |
-| `pnpm test:integration`          | exit 0; `Test Files 6 passed (6)`, `Tests 70 passed (70)`                                                                                       |
-| `pnpm test:container`            | exit 0; `12 migrations found`, all applied, production smoke test passed                                                                        |
-| `git diff --check 05fe9d6..HEAD` | no output; the warnings against `develop` are in applied migrations and the generated client, unchanged by this round                           |
+| Command                 | Result                                                                                               |
+| ----------------------- | ---------------------------------------------------------------------------------------------------- |
+| `pnpm format:check`     | exit 0                                                                                               |
+| `pnpm verify`           | exit 0; `Tests 238 passed (238)`, architecture `3 passed (3)`, OpenSpec `5 passed, 0 failed`         |
+| `pnpm test:coverage`    | exit 0; `Tests 238 passed (238)`; 94.98% statements, 93.12% branches, 94.89% functions, 96.36% lines |
+| `pnpm build`            | exit 0                                                                                               |
+| `pnpm test:integration` | exit 0; `Test Files 7 passed (7)`, `Tests 78 passed (78)`                                            |
+| `pnpm test:container`   | exit 0; `13 migrations found`, all applied, production smoke test passed                             |
 
 Earlier runs are kept in `tdd-evidence.md`, with each Red, Green and Refactor
 phase and mutation check.

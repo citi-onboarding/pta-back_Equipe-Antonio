@@ -6,13 +6,17 @@ import {
   failureKindForStatus,
 } from "./erp-request-error.js";
 
+// The columns are PostgreSQL INTEGER. A larger value would fail at write time
+// with a database error that blocks every later round on the same page.
+const int4 = z.int().min(-2_147_483_648).max(2_147_483_647);
+
 function pageOf<ItemSchema extends z.ZodType>(itemSchema: ItemSchema) {
   return z.object({
     dados: z.array(itemSchema),
-    pagina: z.int(),
-    tamanho: z.int(),
-    total: z.int(),
-    totalPaginas: z.int(),
+    pagina: int4,
+    tamanho: int4,
+    total: int4,
+    totalPaginas: int4,
   });
 }
 
@@ -28,7 +32,7 @@ const customerSchema = z.object({
   cidade: z.string(),
   uf: z.string(),
   segmento: z.string(),
-  limiteCreditoCentavos: z.int(),
+  limiteCreditoCentavos: int4,
   vendedor: z.string(),
   dataCadastro: erpDate,
   status: z.enum(["ATIVO", "BLOQUEADO", "INATIVO"]),
@@ -44,7 +48,7 @@ const productSchema = z.object({
   descricao: z.string(),
   categoria: z.string(),
   unidade: z.string(),
-  precoTabelaCentavos: z.int(),
+  precoTabelaCentavos: int4,
   ativo: z.boolean(),
   atualizadoEm: erpDateTime,
 });
@@ -54,11 +58,11 @@ const productPageSchema = pageOf(productSchema);
 export type ErpProduct = z.output<typeof productSchema>;
 
 const receivableSchema = z.object({
-  numero: z.int(),
+  numero: int4,
   cliente: z.string(),
-  pedidoErp: z.int(),
+  pedidoErp: int4,
   parcela: z.string(),
-  valorCentavos: z.int(),
+  valorCentavos: int4,
   emissao: erpDate,
   vencimento: erpDate,
   pagamento: erpDate.nullable(),

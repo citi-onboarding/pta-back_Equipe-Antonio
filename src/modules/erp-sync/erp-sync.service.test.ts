@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import { createErpClient } from "../../shared/erp/erp-client.js";
 import { ErpRequestError } from "../../shared/erp/erp-request-error.js";
@@ -93,10 +93,10 @@ it("does not complete when changing pages omit an older customer", async () => {
     pageSize: 1,
   });
 
-  expect((await service.run()).status).not.toBe("completed");
+  expect(await service.run()).toEqual({ status: "interrupted" });
   expect(requests).toBe(2);
   expect(observedCustomers).toEqual(["C0071"]);
-  expect(recordedOutcome).not.toBe("completed");
+  expect(recordedOutcome).toBe("interrupted");
   expect(checkpoint).toMatchObject({
     nextPage: 1,
     updatedSince: null,
@@ -107,6 +107,237 @@ it("does not complete when changing pages omit an older customer", async () => {
   expect(await service.run()).toEqual({ status: "completed" });
   expect(observedCustomers).toEqual(["C0071", "C0072", "C0073"]);
 });
+
+function syntheticCustomer(code: string) {
+  return {
+    codigo: code,
+    razaoSocial: "Synthetic Customer",
+    cnpj: "00000000000191",
+    cidade: "Recife",
+    uf: "PE",
+    segmento: "Revenda",
+    limiteCreditoCentavos: 10_000,
+    vendedor: "V01",
+    dataCadastro: "2026-10-01",
+    status: "ATIVO",
+    atualizadoEm: "2026-11-24T12:00:00Z",
+  };
+}
+
+/** An ERP that answers every request at once, except one page that never does. */
+function erpStallingAt(path: string, stalledPage: number): typeof fetch {
+  return (input, init) => {
+    const url = new URL(new Request(input).url);
+    const page = Number(url.searchParams.get("pagina"));
+    if (url.pathname === path && page === stalledPage) {
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(init.signal?.reason as Error);
+        });
+      });
+    }
+    return Promise.resolve(
+      Response.json(
+        url.pathname === "/v1/clientes"
+          ? {
+              ...emptyPage(page),
+              dados: [syntheticCustomer(`C${String(page)}`)],
+              total: 2,
+              totalPaginas: 2,
+            }
+          : emptyPage(page),
+      ),
+    );
+  };
+}
+
+/** Runs a round with the real ERP client and a fake clock, past its deadline. */
+async function runPastDeadline(
+  transport: typeof fetch,
+  repository: ErpSyncStore,
+) {
+  vi.useFakeTimers();
+  try {
+    const client = createErpClient({
+      baseUrl: "https://erp.example.test",
+      apiKey: "synthetic-key",
+      fetch: transport,
+    });
+    const result = round(client, repository).run();
+    await vi.advanceTimersByTimeAsync(290_000);
+    return await result;
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
+it("reports interrupted when the deadline cuts a request after saved pages", async () => {
+  let checkpoint: PageCheckpoint | undefined;
+  const repository = store({
+    saveCustomers: (_items: unknown, next: PageCheckpoint) => {
+      checkpoint = next;
+      return Promise.resolve();
+    },
+  });
+
+  expect(
+    await runPastDeadline(erpStallingAt("/v1/clientes", 2), repository),
+  ).toEqual({ status: "interrupted" });
+  expect(checkpoint?.nextPage).toBe(2);
+});
+
+it.each([
+  { saved: "nothing", path: "/v1/clientes", expected: [] },
+  {
+    saved: "only customers",
+    path: "/v1/produtos",
+    expected: ["customers", "customers"],
+  },
+  {
+    saved: "only customers and products",
+    path: "/v1/titulos",
+    expected: ["customers", "customers", "products"],
+  },
+])(
+  "fails as a timeout when the first request to $path stalls with $saved saved",
+  async ({ path, expected }) => {
+    const saved: string[] = [];
+    const save = (resource: string) => () => {
+      saved.push(resource);
+      return Promise.resolve();
+    };
+    const repository = store({
+      saveCustomers: save("customers"),
+      saveProducts: save("products"),
+      saveReceivables: save("receivables"),
+    });
+
+    expect(await runPastDeadline(erpStallingAt(path, 1), repository)).toEqual({
+      status: "failed",
+      kind: "timeout",
+    });
+    expect(saved).toEqual(expected);
+  },
+);
+
+// On Linux the abort timer can fire a millisecond before the clock reaches the
+// deadline.
+it("reports interrupted when the request is cut just before the clock reaches the deadline", async () => {
+  const startedAt = Date.parse("2026-11-26T12:00:00Z");
+  let clock = startedAt;
+  const client = listingClient({
+    listCustomers: (query: { page: number }) => {
+      if (query.page === 1) {
+        return Promise.resolve({
+          ...emptyPage(query.page),
+          dados: [syntheticCustomer("C0001")],
+          total: 2,
+          totalPaginas: 2,
+        });
+      }
+      clock = startedAt + 289_999;
+      return Promise.reject(
+        new ErpRequestError("Synthetic deadline cut.", {
+          kind: "timeout",
+          status: undefined,
+          retryAfterMs: undefined,
+        }),
+      );
+    },
+  });
+
+  expect(await round(client, store(), () => clock).run()).toEqual({
+    status: "interrupted",
+  });
+});
+
+const syntheticReceivable = {
+  numero: 1,
+  cliente: "C0001",
+  pedidoErp: 1,
+  parcela: "1/1",
+  valorCentavos: 10_000,
+  emissao: "2026-10-01",
+  vencimento: "2026-11-01",
+  pagamento: null,
+  status: "EM_ABERTO",
+  atualizadoEm: "2026-11-24T12:00:00Z",
+};
+
+it.each([
+  {
+    path: "/v1/clientes",
+    item: syntheticCustomer("C0001"),
+    field: "limiteCreditoCentavos",
+    value: 2_147_483_648,
+    savedBefore: [],
+  },
+  {
+    path: "/v1/titulos",
+    item: syntheticReceivable,
+    field: "valorCentavos",
+    value: -2_147_483_649,
+    savedBefore: ["customers", "products"],
+  },
+])(
+  "rejects an integer outside the stored range from $path without saving or quoting it",
+  async ({ path, item, field, value, savedBefore }) => {
+    const saved: string[] = [];
+    const outcomes: unknown[] = [];
+    const entries: LogEntry[] = [];
+    const save = (resource: string) => () => {
+      saved.push(resource);
+      return Promise.resolve();
+    };
+    const client = createErpClient({
+      baseUrl: "https://erp.example.test",
+      apiKey: "synthetic-key",
+      fetch: (input) => {
+        const url = new URL(new Request(input).url);
+        const data = url.pathname === path ? [{ ...item, [field]: value }] : [];
+        return Promise.resolve(
+          Response.json({
+            dados: data,
+            pagina: 1,
+            tamanho: 1,
+            total: data.length,
+            totalPaginas: data.length,
+          }),
+        );
+      },
+    });
+    const service = createErpSyncService({
+      client,
+      repository: store({
+        saveCustomers: save("customers"),
+        saveProducts: save("products"),
+        saveReceivables: save("receivables"),
+        recordOutcome: (outcome: unknown) => {
+          outcomes.push(outcome);
+          return Promise.resolve();
+        },
+      }),
+      now: Date.now,
+      maxDurationMs: 290_000,
+      overlapMs: 1_000,
+      pageSize: 1,
+      log: recordingLog(entries),
+    });
+
+    expect(await service.run()).toEqual({
+      status: "failed",
+      kind: "invalid_payload",
+    });
+    expect(saved).toEqual(savedBefore);
+    expect(entries.map((entry) => entry.fields.event)).toEqual([
+      "round_failed",
+    ]);
+    expect(outcomes).toHaveLength(1);
+    expect(JSON.stringify({ entries, outcomes })).not.toContain(
+      String(Math.abs(value)),
+    );
+  },
+);
 
 function emptyPage(page = 1) {
   return { dados: [], pagina: page, tamanho: 1, total: 0, totalPaginas: 0 };

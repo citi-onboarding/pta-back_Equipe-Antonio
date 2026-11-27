@@ -190,6 +190,8 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
     const scanStart =
       state?.activeStartedAt?.getTime() ??
       (nextPage > 1 ? (state?.updatedSince?.getTime() ?? 0) : startedAt);
+    // A round copies each resource once, so this covers the resource's round.
+    let savedPage = false;
     while (now() < deadlineMs) {
       const query: Query = {
         page: nextPage,
@@ -197,7 +199,20 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
         deadlineMs,
       };
       if (updatedSince) query.updatedSince = updatedSince.toISOString();
-      const page = await listWithRetry(list, query, deadlineMs);
+      let page: Awaited<ReturnType<typeof list>>;
+      try {
+        page = await listWithRetry(list, query, deadlineMs);
+      } catch (error) {
+        // Only the round deadline produces a timeout: the client aborts the
+        // request in flight. After saved pages of this resource that is an
+        // interrupted round; with none, the listing may be stalled, even if
+        // other resources saved pages. The clock is not checked again because
+        // the abort timer can fire before it reaches the deadline.
+        const cutByDeadline =
+          error instanceof ErpRequestError && error.kind === "timeout";
+        if (cutByDeadline && savedPage) return false;
+        throw error;
+      }
       if (page.pagina !== nextPage || page.totalPaginas < 0) {
         throw new ErpPaginationError();
       }
@@ -238,6 +253,7 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
             scanTotal: expectedTotal,
           };
       await save(page.dados, checkpoint);
+      savedPage = true;
       if (finished) return now() < deadlineMs;
       nextPage += 1;
     }

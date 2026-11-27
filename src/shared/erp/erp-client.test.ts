@@ -1,3 +1,5 @@
+import { inspect } from "node:util";
+
 import { assert, expect, it, vi } from "vitest";
 
 import { createErpClient } from "./erp-client.js";
@@ -1074,3 +1076,109 @@ it("decides on a retry wait with the injected clock instead of the wall clock", 
     vi.useRealTimers();
   }
 });
+
+const storedCustomer = {
+  codigo: "C0001",
+  razaoSocial: "Synthetic Customer",
+  cnpj: "00000000000191",
+  cidade: "Recife",
+  uf: "PE",
+  segmento: "Revenda",
+  limiteCreditoCentavos: 10_000,
+  vendedor: "V01",
+  dataCadastro: "2026-10-01",
+  status: "ATIVO",
+  atualizadoEm: "2026-11-24T12:00:00Z",
+};
+const storedProduct = {
+  codigo: "P0001",
+  descricao: "Synthetic Product",
+  categoria: "Cabos",
+  unidade: "UN",
+  precoTabelaCentavos: 100,
+  ativo: true,
+  atualizadoEm: "2026-11-24T12:00:00Z",
+};
+const storedReceivable = {
+  numero: 1,
+  cliente: "C0001",
+  pedidoErp: 1,
+  parcela: "1/1",
+  valorCentavos: 10_000,
+  emissao: "2026-10-01",
+  vencimento: "2026-11-01",
+  pagamento: null,
+  status: "EM_ABERTO",
+  atualizadoEm: "2026-11-24T12:00:00Z",
+};
+
+/** The nine integers of the ERP listings, each in a response that carries it. */
+const integerFields = [
+  ...["pagina", "tamanho", "total", "totalPaginas"].map((field) => ({
+    field,
+    list: (client: TestClient): Promise<unknown> =>
+      client.listCustomers(firstPageQuery),
+    body: (value: number): object => ({ ...emptyPage, [field]: value }),
+  })),
+  ...[
+    {
+      field: "limiteCreditoCentavos",
+      item: storedCustomer,
+      list: (client: TestClient): Promise<unknown> =>
+        client.listCustomers(firstPageQuery),
+    },
+    {
+      field: "precoTabelaCentavos",
+      item: storedProduct,
+      list: (client: TestClient): Promise<unknown> =>
+        client.listProducts(firstPageQuery),
+    },
+    ...["numero", "pedidoErp", "valorCentavos"].map((field) => ({
+      field,
+      item: storedReceivable,
+      list: (client: TestClient): Promise<unknown> =>
+        client.listReceivables(firstPageQuery),
+    })),
+  ].map(({ field, item, list }) => ({
+    field,
+    list,
+    body: (value: number): object => ({
+      ...emptyPage,
+      dados: [{ ...item, [field]: value }],
+    }),
+  })),
+];
+
+it.each(integerFields)(
+  "accepts $field at both limits of a PostgreSQL integer",
+  async ({ list, body }) => {
+    for (const value of [-2_147_483_648, 2_147_483_647]) {
+      const client = createTestClient(() =>
+        Promise.resolve(Response.json(body(value))),
+      );
+
+      await expect(list(client)).resolves.toEqual(body(value));
+    }
+  },
+);
+
+it.each(integerFields)(
+  "rejects $field one past either limit without quoting the value",
+  async ({ list, body }) => {
+    for (const value of [-2_147_483_649, 2_147_483_648]) {
+      const client = createTestClient(() =>
+        Promise.resolve(Response.json(body(value))),
+      );
+
+      const error = await captureRejection(list(client));
+
+      expect(error).toMatchObject({
+        name: "ErpRequestError",
+        kind: "invalid_payload",
+      });
+      expect(inspect(error, { depth: Infinity })).not.toContain(
+        String(Math.abs(value)),
+      );
+    }
+  },
+);
