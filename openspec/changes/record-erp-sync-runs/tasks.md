@@ -9,7 +9,7 @@
 Each slice explains in Portuguese and waits for confirmation before Red, Green and Refactor. A Red run must fail on an assertion, not on an import or the environment.
 
 - [x] 2.1 Migration and persistence (PostgreSQL integration). The migration creates `sync_runs`, and the defaults, non-negative checks and both kinds are accepted. Opening a record closes earlier `running` `erp_sync` records as `abandoned` and leaves `history_load` ones alone. Closing only touches a `running` record, and page counts roll back with a failed page.
-- [ ] 2.2 Service lifecycle (unit tests with a fake ERP and store). These tests cover:
+- [x] 2.2 Service lifecycle (unit tests with a fake ERP and store). These tests cover:
   - the record opens before the first ERP request;
   - completed, interrupted and failed outcomes, with exact per-resource counts;
   - a 429 wait counted on a completed round;
@@ -43,7 +43,7 @@ Each slice explains in Portuguese and waits for confirmation before Red, Green a
 - [x] 3.1 Add the `SyncRun` model, its enums and the additive migration. Regenerate the Prisma client.
 - [x] 3.2 Add the repository operations: open with abandoned closing, page counts in the page transactions, closing inside `recordOutcome`, and the paginated listing.
 - [x] 3.2a Add the optional `onRetry` callback to the client's list query.
-- [ ] 3.3 Wire the service (passing `onRetry`, and adding the open operation to the fake stores in `erp-sync.service.test.ts` without changing the S1-05 assertions): open after the locked cooldown check, count waits and retries in `listWithRetry`, and pass the run to page saves and outcomes.
+- [x] 3.3 Wire the service (passing `onRetry`, and adding the open operation to the fake stores in `erp-sync.service.test.ts` without changing the S1-05 assertions): open after the locked cooldown check, count waits and retries in `listWithRetry`, and pass the run to page saves and outcomes.
 - [ ] 3.4 Add the query and response Zod schemas, the `GET /runs` route with the `requireAdminRole` dependency, the app composition and the OpenAPI registration. Regenerate `openapi.json`.
 
 ## 4. Refactor

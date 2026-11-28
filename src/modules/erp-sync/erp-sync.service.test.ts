@@ -1,9 +1,13 @@
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createErpClient } from "../../shared/erp/erp-client.js";
-import { ErpRequestError } from "../../shared/erp/erp-request-error.js";
+import {
+  ErpRequestError,
+  ErpUnexpectedStatusError,
+} from "../../shared/erp/erp-request-error.js";
 import {
   createErpSyncRepository,
+  LeaseLostError,
   type PageCheckpoint,
 } from "./erp-sync.repository.js";
 import {
@@ -67,6 +71,7 @@ it("does not complete when changing pages omit an older customer", async () => {
   const repository = {
     findStatus: () => Promise.resolve(null),
     acquireLease: () => Promise.resolve(true),
+    openRun: () => Promise.resolve(1),
     releaseLease: () => Promise.resolve(),
     findSyncState: () => Promise.resolve(checkpoint),
     saveCustomers: (
@@ -360,6 +365,7 @@ function store(overrides: Record<string, unknown> = {}): ErpSyncStore {
   return {
     findStatus: () => Promise.resolve(null),
     acquireLease: () => Promise.resolve(true),
+    openRun: () => Promise.resolve(1),
     releaseLease: () => Promise.resolve(),
     findSyncState: () => Promise.resolve(null),
     saveCustomers: () => Promise.resolve(),
@@ -1091,5 +1097,456 @@ it("keeps the round result when the lease cannot be released", async () => {
       message: "timeout exceeded when trying to connect",
     },
     message: "ERP synchronization lease was not released",
+  });
+});
+
+describe("synchronization run record", () => {
+  const start = Date.parse("2026-11-28T14:00:00Z");
+
+  interface Close {
+    outcome: { outcome: string; failureKind?: string };
+    run: unknown;
+  }
+
+  function recordingStore(
+    events: string[],
+    overrides: Record<string, unknown> = {},
+  ) {
+    const closes: Close[] = [];
+    const saves: { resource: string; count: number; runId: unknown }[] = [];
+    const save =
+      (resource: string) =>
+      (
+        items: readonly unknown[],
+        _checkpoint: unknown,
+        _lease: unknown,
+        _deadlineMs: unknown,
+        runId: unknown,
+      ) => {
+        saves.push({ resource, count: items.length, runId });
+        return Promise.resolve();
+      };
+    const repository = store({
+      findStatus: () => {
+        events.push("status");
+        return Promise.resolve(null);
+      },
+      acquireLease: () => {
+        events.push("lease");
+        return Promise.resolve(true);
+      },
+      openRun: (startedAt: Date) => {
+        events.push(`open:${startedAt.toISOString()}`);
+        return Promise.resolve(41);
+      },
+      saveCustomers: save("customers"),
+      saveProducts: save("products"),
+      saveReceivables: save("receivables"),
+      recordOutcome: (
+        outcome: Close["outcome"],
+        _lease: unknown,
+        _deadlineMs: unknown,
+        run: unknown,
+      ) => {
+        closes.push({ outcome, run });
+        return Promise.resolve();
+      },
+      ...overrides,
+    });
+    return { repository, closes, saves };
+  }
+
+  function customersPage(query: { page: number }) {
+    return Promise.resolve({
+      dados: [syntheticCustomer("C0501")],
+      pagina: query.page,
+      tamanho: 1,
+      total: 1,
+      totalPaginas: 1,
+    });
+  }
+
+  function service(
+    client: ErpListingClient,
+    repository: ErpSyncStore,
+    clock: { now: number } = { now: start },
+  ) {
+    return createErpSyncService({
+      client,
+      repository,
+      now: () => clock.now,
+      wait: (ms: number) => {
+        clock.now += ms;
+        return Promise.resolve();
+      },
+      maxDurationMs: 290_000,
+      overlapMs: 1_000,
+      pageSize: 1,
+    });
+  }
+
+  it("opens the record after the lease and the locked cooldown check, before the first ERP request", async () => {
+    const events: string[] = [];
+    const { repository } = recordingStore(events);
+    const client = listingClient({
+      listCustomers: (query: { page: number }) => {
+        events.push("erp:customers");
+        return customersPage(query);
+      },
+    });
+
+    await service(client, repository).run();
+
+    expect(events.slice(0, 5)).toEqual([
+      "status",
+      "lease",
+      "status",
+      `open:${new Date(start).toISOString()}`,
+      "erp:customers",
+    ]);
+  });
+
+  it("closes the record of a completed round and counts its pages under the record", async () => {
+    const { repository, closes, saves } = recordingStore([]);
+    const client = listingClient({ listCustomers: customersPage });
+
+    expect(await service(client, repository).run()).toEqual({
+      status: "completed",
+    });
+
+    expect(closes).toEqual([
+      {
+        outcome: { outcome: "completed", at: new Date(start) },
+        run: { id: 41, rateLimitWaits: 0, outageRetries: 0 },
+      },
+    ]);
+    expect(saves).toContainEqual({
+      resource: "customers",
+      count: 1,
+      runId: 41,
+    });
+  });
+
+  it("closes the record of a round that runs out of time", async () => {
+    const clock = { now: start };
+    const { repository, closes } = recordingStore([], {
+      saveCustomers: () => {
+        clock.now = start + 300_000;
+        return Promise.resolve();
+      },
+    });
+    const client = listingClient({ listCustomers: customersPage });
+
+    expect(await service(client, repository, clock).run()).toEqual({
+      status: "interrupted",
+    });
+    expect(closes).toMatchObject([
+      {
+        outcome: { outcome: "interrupted" },
+        run: { id: 41, rateLimitWaits: 0, outageRetries: 0 },
+      },
+    ]);
+  });
+
+  it("counts the rate-limit waits of the ERP client and of the round", async () => {
+    let calls = 0;
+    const { repository, closes } = recordingStore([]);
+    const client = listingClient({
+      listCustomers: (query: {
+        page: number;
+        onRetry?: (kind: string) => void;
+      }) => {
+        calls += 1;
+        if (calls === 1) {
+          query.onRetry?.("rate_limited");
+          return Promise.reject(
+            new ErpRequestError("ERP quota reached.", {
+              kind: "rate_limited",
+              status: 429,
+              retryAfterMs: 1_000,
+            }),
+          );
+        }
+        return customersPage(query);
+      },
+    });
+
+    expect(await service(client, repository).run()).toEqual({
+      status: "completed",
+    });
+    expect(closes).toMatchObject([
+      {
+        outcome: { outcome: "completed" },
+        run: { id: 41, rateLimitWaits: 2, outageRetries: 0 },
+      },
+    ]);
+  });
+
+  it("counts the outage retries of the ERP client and of the round", async () => {
+    let calls = 0;
+    const { repository, closes } = recordingStore([]);
+    const client = listingClient({
+      listCustomers: (query: {
+        page: number;
+        onRetry?: (kind: string) => void;
+      }) => {
+        calls += 1;
+        if (calls === 1) {
+          query.onRetry?.("unavailable");
+          return Promise.reject(
+            new ErpRequestError("ERP unavailable.", {
+              kind: "unavailable",
+              status: 503,
+              retryAfterMs: undefined,
+            }),
+          );
+        }
+        if (calls === 2) return Promise.reject(new TypeError("fetch failed"));
+        return customersPage(query);
+      },
+    });
+
+    expect(await service(client, repository).run()).toEqual({
+      status: "completed",
+    });
+    expect(closes).toMatchObject([
+      {
+        outcome: { outcome: "completed" },
+        run: { id: 41, rateLimitWaits: 0, outageRetries: 3 },
+      },
+    ]);
+  });
+
+  it.each([
+    {
+      name: "a rate limit outlives the round",
+      error: () =>
+        new ErpRequestError("ERP quota reached.", {
+          kind: "rate_limited",
+          status: 429,
+          retryAfterMs: 36_000_000,
+        }),
+      kind: "rate_limited",
+      run: {
+        id: 41,
+        rateLimitWaits: 0,
+        outageRetries: 0,
+        failureHttpStatus: 429,
+      },
+    },
+    {
+      name: "an outage persists through every retry",
+      error: () =>
+        new ErpRequestError("ERP unavailable.", {
+          kind: "unavailable",
+          status: 503,
+          retryAfterMs: undefined,
+        }),
+      kind: "unavailable",
+      run: {
+        id: 41,
+        rateLimitWaits: 0,
+        outageRetries: 2,
+        failureHttpStatus: 503,
+      },
+    },
+    {
+      name: "the ERP answers an undocumented server error",
+      error: () =>
+        new ErpUnexpectedStatusError(
+          "ERP customer listing failed with HTTP 500.",
+          500,
+        ),
+      kind: "unexpected",
+      run: {
+        id: 41,
+        rateLimitWaits: 0,
+        outageRetries: 0,
+        failureHttpStatus: 500,
+      },
+    },
+    {
+      name: "a page cannot be saved",
+      error: undefined,
+      kind: "unexpected",
+      run: { id: 41, rateLimitWaits: 0, outageRetries: 0 },
+    },
+  ])(
+    "closes the record as failed with a fixed code when $name",
+    async ({ error, kind, run }) => {
+      const { repository, closes } = recordingStore(
+        [],
+        error === undefined
+          ? {
+              saveCustomers: () => Promise.reject(new Error("db write failed")),
+            }
+          : {},
+      );
+      const client = listingClient({
+        listCustomers: (query: { page: number }) =>
+          error === undefined ? customersPage(query) : Promise.reject(error()),
+      });
+
+      expect(await service(client, repository).run()).toEqual({
+        status: "failed",
+        kind,
+      });
+      expect(closes).toHaveLength(1);
+      expect(closes[0]?.outcome).toMatchObject({
+        outcome: "failed",
+        failureKind: kind,
+      });
+      expect(closes[0]?.run).toEqual(run);
+    },
+  );
+
+  it("does not count the records of a page discarded on a scan restart", async () => {
+    const previous = new Date("2026-11-24T12:00:00Z");
+    const { repository, saves } = recordingStore([], {
+      findSyncState: (resource: string) =>
+        Promise.resolve(
+          resource === "customers"
+            ? {
+                resource,
+                updatedSince: null,
+                nextPage: 2,
+                completedSince: previous,
+                activeStartedAt: previous,
+                scanTotal: 3,
+              }
+            : null,
+        ),
+    });
+    const client = listingClient({
+      listCustomers: (query: { page: number }) =>
+        Promise.resolve({
+          dados: [syntheticCustomer("C0073")],
+          pagina: query.page,
+          tamanho: 1,
+          total: 2,
+          totalPaginas: 2,
+        }),
+    });
+
+    expect(await service(client, repository).run()).toEqual({
+      status: "interrupted",
+    });
+    expect(saves).toEqual([{ resource: "customers", count: 0, runId: 41 }]);
+  });
+
+  it.each([
+    {
+      name: "a cooldown is active before the lease",
+      overrides: () => ({
+        findStatus: () =>
+          Promise.resolve({ cooldownUntil: new Date(start + 60_000) }),
+      }),
+      status: "cooling_down",
+    },
+    {
+      name: "another round holds the lease",
+      overrides: () => ({ acquireLease: () => Promise.resolve(false) }),
+      status: "already_running",
+    },
+    {
+      name: "a cooldown is recorded while the lease is acquired",
+      overrides: () => {
+        let reads = 0;
+        return {
+          findStatus: () => {
+            reads += 1;
+            return Promise.resolve(
+              reads === 1 ? null : { cooldownUntil: new Date(start + 60_000) },
+            );
+          },
+        };
+      },
+      status: "cooling_down",
+    },
+  ])("opens no record when $name", async ({ overrides, status }) => {
+    let opened = 0;
+    const { repository } = recordingStore([], {
+      ...overrides(),
+      openRun: () => {
+        opened += 1;
+        return Promise.resolve(41);
+      },
+    });
+
+    expect((await service(listingClient(), repository).run()).status).toBe(
+      status,
+    );
+    expect(opened).toBe(0);
+  });
+
+  it("makes no ERP request and fails the round when the record cannot be opened", async () => {
+    let requests = 0;
+    const { repository, closes } = recordingStore([], {
+      openRun: () => Promise.reject(new Error("db unavailable")),
+    });
+    const client = listingClient({
+      listCustomers: (query: { page: number }) => {
+        requests += 1;
+        return customersPage(query);
+      },
+    });
+
+    expect(await service(client, repository).run()).toEqual({
+      status: "failed",
+      kind: "unexpected",
+    });
+    expect(requests).toBe(0);
+    expect(closes).toEqual([
+      {
+        outcome: {
+          outcome: "failed",
+          at: new Date(start),
+          failureKind: "unexpected",
+        },
+        run: undefined,
+      },
+    ]);
+  });
+
+  it("leaves the record open when the round loses its lease", async () => {
+    const events: string[] = [];
+    const { repository, closes } = recordingStore(events, {
+      saveCustomers: () => Promise.reject(new LeaseLostError()),
+    });
+    const client = listingClient({ listCustomers: customersPage });
+
+    expect(await service(client, repository).run()).toEqual({
+      status: "failed",
+      kind: "lease_lost",
+    });
+    expect(events).toContain(`open:${new Date(start).toISOString()}`);
+    expect(closes).toEqual([]);
+  });
+
+  it("tries to close the record with both results when recording them fails", async () => {
+    const closes: Close[] = [];
+    const { repository } = recordingStore([], {
+      recordOutcome: (
+        outcome: Close["outcome"],
+        _lease: unknown,
+        _deadlineMs: unknown,
+        run: unknown,
+      ) => {
+        closes.push({ outcome, run });
+        return Promise.reject(new Error("db unavailable"));
+      },
+    });
+
+    await expect(service(listingClient(), repository).run()).rejects.toThrow(
+      "db unavailable",
+    );
+    expect(closes.map(({ outcome }) => outcome.outcome)).toEqual([
+      "completed",
+      "failed",
+    ]);
+    expect(closes.map(({ run }) => run)).toEqual([
+      { id: 41, rateLimitWaits: 0, outageRetries: 0 },
+      { id: 41, rateLimitWaits: 0, outageRetries: 0 },
+    ]);
   });
 });

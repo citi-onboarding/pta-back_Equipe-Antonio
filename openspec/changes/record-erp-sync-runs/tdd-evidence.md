@@ -70,3 +70,42 @@ After Prettier, these checks passed:
 - `pnpm typecheck`;
 - `vitest run src/modules/erp-sync src/shared/erp`: `Tests  144 passed (144)`;
 - the repository integration file: `Tests  25 passed (25)`.
+
+## Slice 3 — run record lifecycle in the service (T02 to T06b, T09, T14, T16, T17, T18 and lease loss, at service level)
+
+Command: `pnpm exec vitest run src/modules/erp-sync/erp-sync.service.test.ts`. The tests use fake ERP listings, a fake store and an injected clock and `wait`.
+
+**Red.** The existing fakes (`store()` and the cast store of the first test) gained an `openRun` that resolves to `1`, and their S1-05 assertions did not change (design §7). The new `synchronization run record` block has 16 tests. They check that:
+
+- the record opens after the lease and the locked cooldown check, before the first ERP request;
+- a completed round closes the record with its counts, and its page saves carry the run id;
+- a round that runs out of time closes the record as interrupted;
+- the client and service waits are both counted, giving 2 rate-limit waits, or 3 outage retries for a client 503, a service 503 and a network error;
+- a failed round closes the record with a fixed code and HTTP status, for a 429 longer than the round, a persistent 503, a 500 and a failing page save;
+- a page discarded on a scan restart is passed with zero records;
+- a round that cannot open its record makes no ERP request and fails, and the outcome carries no run;
+- a lost lease leaves the record open;
+- a round whose outcome cannot be recorded attempts to close the record with both outcomes;
+- no record opens during a cooldown before or after the lease, or when the lease is held.
+
+Vitest reported `Tests  13 failed | 34 passed (47)`, and all 13 failures were assertions. Examples:
+
+- `expected [ 'status', 'lease', 'status', …(1) ] to deeply equal [ 'status', 'lease', 'status', …(2) ]`;
+- `expected undefined to deeply equal { id: 41, rateLimitWaits: +0, …(2) }`;
+- `expected { status: 'completed' } to deeply equal { Object (status, kind) }`.
+
+The three "opens no record" cases passed already. They state an absence that the service without records trivially satisfies, so they are kept as guards for D1, not as Red evidence.
+
+**Green.** The service changes are:
+
+- `ErpSyncStore` now includes `openRun`;
+- the round opens its record inside `runWithLease`, before `copyAll`;
+- `listWithRetry` passes `onRetry` to the client and counts its own waits;
+- the page saves receive the run id;
+- `recordOutcome` and `recordFailure` pass the close, which carries the counters and, on failure, the ERP HTTP status.
+
+The unit file reported `Tests  47 passed (47)`.
+
+Running the integration suites (`vitest run --config vitest.integration.config.ts src/modules/erp-sync src/app`) then exposed two S1-05 regressions: "stops before requesting a page when the round budget is exhausted" and "keeps the last success when a later round runs out of time". Both failed with `expected { Object (status, kind) } to deeply equal { status: 'interrupted' }`. Opening the record was bounded by the already-spent round deadline, so it failed with `SyncDeadlineError`. Following SDD, design §2 was updated first: the record opens bounded by `Math.max(deadline, now + cleanup grace)`, like the outcome write. The code then followed, and the suites reported `Tests  160 passed (160)` (unit) and `Tests  60 passed (60)` (integration, 5 files).
+
+**Refactor.** Prettier, plus spacing after the new helpers (`RetryCounts`, `countRetry`, `erpStatus` and `runClose`). The unit suites reported `Tests  160 passed (160)` and the integration suites `Tests  60 passed (60)`. `eslint src/modules/erp-sync src/shared/erp` and `pnpm typecheck` passed.

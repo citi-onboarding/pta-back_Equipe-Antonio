@@ -53,7 +53,7 @@ An index on `(started_at DESC, id DESC)` serves the listing.
 
 ### 2. Opening the record: inside the lease, before the first ERP request
 
-After the locked cooldown re-check, one bounded transaction does three things:
+After the locked cooldown re-check, one bounded transaction does three things. It is bounded by `Math.max(round deadline, now + cleanup grace)`, like the outcome write. A round whose budget is already spent still opens its record and then ends `interrupted`, as the S1-05 scenario "Round runs out of time" requires, instead of failing on the database deadline. The three steps are:
 
 1. it asserts the lease;
 2. it closes every `erp_sync` record still `running` as `interrupted`/`abandoned`, with `ended_at` set to now;

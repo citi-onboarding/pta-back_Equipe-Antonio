@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 
-import type { createErpClient } from "../../shared/erp/erp-client.js";
+import type {
+  createErpClient,
+  ErpRetryKind,
+} from "../../shared/erp/erp-client.js";
 import {
   ErpRequestError,
   ErpUnexpectedStatusError,
@@ -12,6 +15,7 @@ import {
   type createErpSyncRepository,
   type Lease,
   type PageCheckpoint,
+  type RunClose,
 } from "./erp-sync.repository.js";
 
 /** Where a round reports what happened; a pino logger satisfies it. */
@@ -96,6 +100,7 @@ export type ErpListingClient = Pick<
 export type ErpSyncStore = Pick<
   ReturnType<typeof createErpSyncRepository>,
   | "acquireLease"
+  | "openRun"
   | "releaseLease"
   | "findStatus"
   | "recordOutcome"
@@ -106,6 +111,26 @@ export type ErpSyncStore = Pick<
 >;
 
 type SyncResource = "customers" | "products" | "receivables";
+
+/** Waits a round performed before repeating an ERP request. */
+interface RetryCounts {
+  rateLimitWaits: number;
+  outageRetries: number;
+}
+
+function countRetry(retries: RetryCounts, kind: ErpRetryKind): void {
+  if (kind === "rate_limited") retries.rateLimitWaits += 1;
+  else retries.outageRetries += 1;
+}
+
+/** The HTTP status the ERP answered, when the error carries one. */
+function erpStatus(error: unknown): number | undefined {
+  return error instanceof ErpRequestError ||
+    error instanceof ErpUnexpectedStatusError
+    ? error.status
+    : undefined;
+}
+
 /** Incremental scans filter by `atualizadoDesde`; full scans read every record. */
 type ScanMode = "incremental" | "full";
 type SyncState = Awaited<ReturnType<ErpSyncStore["findSyncState"]>>;
@@ -142,10 +167,17 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
     list: (query: Query) => Promise<Page>,
     query: Query,
     deadlineMs: number,
+    retries: RetryCounts,
   ): Promise<Page> {
+    const counted: Query = {
+      ...query,
+      onRetry: (kind) => {
+        countRetry(retries, kind);
+      },
+    };
     for (let retry = 0; ; retry += 1) {
       try {
-        return await list(query);
+        return await list(counted);
       } catch (error) {
         const transient =
           error instanceof TypeError ||
@@ -159,6 +191,12 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
             ? error.retryAfterMs
             : 1_000 * (retry + 1);
         if (delayMs >= deadlineMs - now()) throw error;
+        countRetry(
+          retries,
+          error instanceof ErpRequestError && error.kind === "rate_limited"
+            ? "rate_limited"
+            : "unavailable",
+        );
         await wait(delayMs);
         if (now() >= deadlineMs) throw error;
       }
@@ -178,6 +216,7 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
     startedAt: number,
     deadlineMs: number,
     scan: ScanMode,
+    retries: RetryCounts,
   ): Promise<boolean> {
     let nextPage = state?.nextPage ?? 1;
     if (nextPage > 1 && state?.scanTotal === null) nextPage = 1;
@@ -201,7 +240,7 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
       if (updatedSince) query.updatedSince = updatedSince.toISOString();
       let page: Awaited<ReturnType<typeof list>>;
       try {
-        page = await listWithRetry(list, query, deadlineMs);
+        page = await listWithRetry(list, query, deadlineMs, retries);
       } catch (error) {
         // Only the round deadline produces a timeout: the client aborts the
         // request in flight. After saved pages of this resource that is an
@@ -264,6 +303,9 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
     startedAt: number;
     deadlineMs: number;
     lease: () => Lease;
+    /** Set once the run record is open. */
+    runId?: number;
+    retries: RetryCounts;
   }
 
   async function copyOne(
@@ -271,7 +313,7 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
     state: SyncState,
     round: Round,
   ): Promise<boolean> {
-    const { startedAt, deadlineMs, lease } = round;
+    const { startedAt, deadlineMs, lease, runId, retries } = round;
     switch (resource) {
       case "customers":
         // Every round reads all customers, so a seller change is compared even
@@ -280,33 +322,54 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
           state,
           client.listCustomers,
           (items, checkpoint) =>
-            repository.saveCustomers(items, checkpoint, lease(), deadlineMs),
+            repository.saveCustomers(
+              items,
+              checkpoint,
+              lease(),
+              deadlineMs,
+              runId,
+            ),
           (item) => item.codigo,
           startedAt,
           deadlineMs,
           "full",
+          retries,
         );
       case "products":
         return copyResource(
           state,
           client.listProducts,
           (items, checkpoint) =>
-            repository.saveProducts(items, checkpoint, lease(), deadlineMs),
+            repository.saveProducts(
+              items,
+              checkpoint,
+              lease(),
+              deadlineMs,
+              runId,
+            ),
           (item) => item.codigo,
           startedAt,
           deadlineMs,
           "incremental",
+          retries,
         );
       case "receivables":
         return copyResource(
           state,
           client.listReceivables,
           (items, checkpoint) =>
-            repository.saveReceivables(items, checkpoint, lease(), deadlineMs),
+            repository.saveReceivables(
+              items,
+              checkpoint,
+              lease(),
+              deadlineMs,
+              runId,
+            ),
           (item) => String(item.numero),
           startedAt,
           deadlineMs,
           "incremental",
+          retries,
         );
     }
   }
@@ -381,14 +444,35 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
       },
       round.lease(),
       Math.max(round.deadlineMs, now() + CLEANUP_GRACE_MS),
+      runClose(round, erpStatus(error)),
     );
     return { status: "failed", kind };
   }
 
   const leaseLost: RoundResult = { status: "failed", kind: "lease_lost" };
 
+  /** What closes the run record, or nothing when the record never opened. */
+  function runClose(
+    round: Round,
+    failureHttpStatus?: number,
+  ): RunClose | undefined {
+    if (round.runId === undefined) return undefined;
+    return {
+      id: round.runId,
+      ...round.retries,
+      ...(failureHttpStatus === undefined ? {} : { failureHttpStatus }),
+    };
+  }
+
   async function runWithLease(round: Round): Promise<RoundResult> {
     try {
+      // Like the outcome, the record opens even when the budget is spent, so
+      // such a round still ends interrupted rather than failing to open it.
+      round.runId = await repository.openRun(
+        new Date(round.startedAt),
+        round.lease(),
+        Math.max(round.deadlineMs, now() + CLEANUP_GRACE_MS),
+      );
       const outcome =
         (await copyAll(round)) && now() < round.deadlineMs
           ? "completed"
@@ -397,6 +481,7 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
         { outcome, at: new Date(now()) },
         round.lease(),
         Math.max(round.deadlineMs, now() + CLEANUP_GRACE_MS),
+        runClose(round),
       );
       return { status: outcome };
     } catch (error) {
@@ -443,6 +528,7 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
         startedAt,
         deadlineMs,
         lease: () => ({ owner, at: new Date(now()) }),
+        retries: { rateLimitWaits: 0, outageRetries: 0 },
       });
     } finally {
       await releaseLease(owner);
