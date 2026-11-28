@@ -2,7 +2,7 @@
 
 The API keeps a local copy of ERP customers, products and receivables. This guide
 covers configuration, scheduling, the local command and recovery. The behavior
-contract lives in `openspec/changes/erp-sync/`, and the ERP listing contract in
+contract lives in `openspec/specs/erp-sync/spec.md`, and the ERP listing contract in
 [`erp-api-contract.md`](erp-api-contract.md).
 
 ## Configuration

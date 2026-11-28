@@ -1,11 +1,11 @@
 ---
 change_id: erp-sync
 date: 2026-11-25
-status: in-progress
+status: shipped
 owners: [Kaio Ruan da Silva Barros]
 tags: [erp, synchronization, integration, s1-05]
 related_adrs: [ADR-0003, ADR-0004]
-openspec_change: openspec/changes/erp-sync/
+openspec_change: openspec/changes/archive/2026-11-28-erp-sync/
 ---
 
 # Synchronize ERP customers, products and receivables
@@ -198,11 +198,12 @@ phase and mutation check.
 
 ## Related artifacts
 
-- Proposal: `openspec/changes/erp-sync/proposal.md`
-- Specification: `openspec/changes/erp-sync/specs/erp-sync/spec.md`
-- Design: `openspec/changes/erp-sync/design.md`
-- Tasks: `openspec/changes/erp-sync/tasks.md`
-- TDD evidence: `openspec/changes/erp-sync/tdd-evidence.md`
+- Main specification after archive: `openspec/specs/erp-sync/spec.md`
+- Proposal: `openspec/changes/archive/2026-11-28-erp-sync/proposal.md`
+- Specification: `openspec/changes/archive/2026-11-28-erp-sync/specs/erp-sync/spec.md`
+- Design: `openspec/changes/archive/2026-11-28-erp-sync/design.md`
+- Tasks: `openspec/changes/archive/2026-11-28-erp-sync/tasks.md`
+- TDD evidence: `openspec/changes/archive/2026-11-28-erp-sync/tdd-evidence.md`
 - ERP listing contract: `docs/erp-api-contract.md`
 - Operations guide: `docs/erp-sync-operations.md`
 - ADR: [ADR-0003](../adr/0003-erp-integration-boundaries.md) (proposed). This change sets a durable boundary for the shared ERP client that the orders module will reuse, and a credential rule tied to S1-01. Both meet the ADR criteria in `docs/adr/README.md`.
@@ -250,3 +251,5 @@ See `docs/erp-sync-operations.md`: configure `ERP_API_URL`, `ERP_API_KEY` and
 - **Tooling:** the pre-commit hook (`lint-staged`, `prettier --write`) stalled on
   Windows during this change, and one commit was made with `--no-verify` after
   equivalent checks. This should become a separate tooling task.
+
+- Archived on 2026-11-28, during S1-13, so that `openspec/specs/erp-sync/spec.md` holds the S1-05 requirements before the S1-13 delta. Kaio confirmed the archive. Two tasks stayed open in the archived `tasks.md`. Task 5.3 (the pull request) is done through PRs #2 and #7. Task 6.2 (the ERP ordering guarantee) is still pending with the ERP owner, and it is tracked above and in the operations guide's open points.
