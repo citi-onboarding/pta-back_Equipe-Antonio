@@ -397,6 +397,42 @@ it.each(listingResources)(
   },
 );
 
+it.each([
+  {
+    failure: "a 429 with Retry-After",
+    response: () =>
+      new Response(null, { status: 429, headers: { "Retry-After": "1" } }),
+    kind: "rate_limited",
+  },
+  {
+    failure: "a 503 without Retry-After",
+    response: () => new Response(null, { status: 503 }),
+    kind: "unavailable",
+  },
+])(
+  "reports its own retry after $failure before waiting",
+  async ({ response, kind }) => {
+    const events: string[] = [];
+    let calls = 0;
+    const transport: typeof fetch = () => {
+      calls += 1;
+      return Promise.resolve(
+        calls === 1 ? response() : Response.json(emptyPage),
+      );
+    };
+    const client = createTestClient(transport, recordingWait(events));
+
+    const page = await client.listCustomers({
+      page: 1,
+      pageSize: 20,
+      onRetry: (retryKind: string) => events.push(`onRetry:${retryKind}`),
+    });
+
+    expect(page).toEqual(emptyPage);
+    expect(events).toEqual([`onRetry:${kind}`, "wait"]);
+  },
+);
+
 it("stops after one backoff retry when the ERP stays unavailable", async () => {
   const events: string[] = [];
   const transport: typeof fetch = () => {

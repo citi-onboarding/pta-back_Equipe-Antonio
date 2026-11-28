@@ -20,7 +20,7 @@ Each slice explains in Portuguese and waits for confirmation before Red, Green a
   - no record when the round is cooling down (before or after the lease) or already running;
   - no ERP request when the record cannot be opened;
   - a lost lease leaves the record open.
-- [ ] 2.2a Shared client (unit tests in `src/shared/erp/erp-client.test.ts`). With the callback, the client calls `onRetry("rate_limited")` before its single 429 wait and `onRetry("unavailable")` before its single 503 wait. Without the callback, behavior is unchanged.
+- [x] 2.2a Shared client (unit tests in `src/shared/erp/erp-client.test.ts`). With the callback, the client calls `onRetry("rate_limited")` before its single 429 wait and `onRetry("unavailable")` before its single 503 wait. Without the callback, behavior is unchanged.
 - [ ] 2.3 Sanitization. A failing ERP response carrying a sentinel key, token and customer data leaves none of them in the stored record or in the HTTP response.
 - [ ] 2.4 Round integration (PostgreSQL with the real `createErpClient`, a fake ERP over HTTP and an injected `wait`). This covers:
   - rounds in sequence;
@@ -42,7 +42,7 @@ Each slice explains in Portuguese and waits for confirmation before Red, Green a
 
 - [ ] 3.1 Add the `SyncRun` model, its enums and the additive migration. Regenerate the Prisma client.
 - [ ] 3.2 Add the repository operations: open with abandoned closing, page counts in the page transactions, closing inside `recordOutcome`, and the paginated listing.
-- [ ] 3.2a Add the optional `onRetry` callback to the client's list query.
+- [x] 3.2a Add the optional `onRetry` callback to the client's list query.
 - [ ] 3.3 Wire the service (passing `onRetry`, and adding the open operation to the fake stores in `erp-sync.service.test.ts` without changing the S1-05 assertions): open after the locked cooldown check, count waits and retries in `listWithRetry`, and pass the run to page saves and outcomes.
 - [ ] 3.4 Add the query and response Zod schemas, the `GET /runs` route with the `requireAdminRole` dependency, the app composition and the OpenAPI registration. Regenerate `openapi.json`.
 
