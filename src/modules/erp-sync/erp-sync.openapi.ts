@@ -1,9 +1,14 @@
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 
-import { problemSchema } from "../../shared/http/problem.js";
+import {
+  problemSchema,
+  validationProblemSchema,
+} from "../../shared/http/problem.js";
 import {
   SYNC_SECRET_HEADER,
+  syncRunListResponseSchema,
   syncRunResponseSchema,
+  syncRunsQuerySchema,
   syncStatusResponseSchema,
 } from "./erp-sync.schemas.js";
 
@@ -59,6 +64,31 @@ export function registerErpSyncOpenApi(
       409: roundResult("Another round is already running."),
       502: roundResult("The round failed; the body carries the failure kind."),
       503: problem("ERP synchronization is not configured."),
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/v1/erp-sync/runs",
+    summary: "Read the history of synchronization runs",
+    description:
+      "Administrators only. Records are listed newest first; the scheduler secret does not grant access.",
+    security: [session],
+    request: { query: syncRunsQuerySchema },
+    responses: {
+      200: {
+        description: "One page of run records and the total count.",
+        content: {
+          "application/json": { schema: syncRunListResponseSchema },
+        },
+      },
+      400: {
+        description: "Invalid paging parameters.",
+        content: {
+          "application/problem+json": { schema: validationProblemSchema },
+        },
+      },
+      401: problem("A valid session is required."),
+      403: problem("The signed-in user is not an administrator."),
     },
   });
 }

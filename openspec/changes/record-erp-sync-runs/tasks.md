@@ -21,7 +21,7 @@ Each slice explains in Portuguese and waits for confirmation before Red, Green a
   - no ERP request when the record cannot be opened;
   - a lost lease leaves the record open.
 - [x] 2.2a Shared client (unit tests in `src/shared/erp/erp-client.test.ts`). With the callback, the client calls `onRetry("rate_limited")` before its single 429 wait and `onRetry("unavailable")` before its single 503 wait. Without the callback, behavior is unchanged.
-- [ ] 2.3 Sanitization. A failing ERP response carrying a sentinel key, token and customer data leaves none of them in the stored record or in the HTTP response.
+- [x] 2.3 Sanitization. A failing ERP response carrying a sentinel key, token and customer data leaves none of them in the stored record or in the HTTP response.
 - [x] 2.4 Round integration (PostgreSQL with the real `createErpClient`, a fake ERP over HTTP and an injected `wait`). This covers:
   - rounds in sequence;
   - a failure after saved pages keeping the data and the counts;
@@ -29,14 +29,14 @@ Each slice explains in Portuguese and waits for confirmation before Red, Green a
   - an abandoned record closed by the next round;
   - a 429 with `Retry-After: 1` then 200, giving `completed` with one rate-limit wait;
   - a 503 without Retry-After then 200, giving `completed` with one outage retry.
-- [ ] 2.5 HTTP route (Supertest with the real S1-01 guard). This covers:
+- [x] 2.5 HTTP route (Supertest with the real S1-01 guard). This covers:
   - ADMIN: 200, ordering, defaults, paging past the end, an empty list and a running record;
   - invalid `page`/`pageSize`: 400;
   - SELLER, MANAGER and FINANCE: 403;
   - anonymous, invalid and expired sessions: 401;
   - the scheduler secret alone: 401;
   - no record read on any refusal.
-- [ ] 2.6 Contract and command. The generated OpenAPI lists `/api/v1/erp-sync/runs` with only the session scheme. `pnpm sync:erp` leaves a record.
+- [x] 2.6 Contract and command. The generated OpenAPI lists `/api/v1/erp-sync/runs` with only the session scheme. `pnpm sync:erp` leaves a record.
 
 ## 3. Green
 
@@ -44,11 +44,11 @@ Each slice explains in Portuguese and waits for confirmation before Red, Green a
 - [x] 3.2 Add the repository operations: open with abandoned closing, page counts in the page transactions, closing inside `recordOutcome`, and the paginated listing.
 - [x] 3.2a Add the optional `onRetry` callback to the client's list query.
 - [x] 3.3 Wire the service (passing `onRetry`, and adding the open operation to the fake stores in `erp-sync.service.test.ts` without changing the S1-05 assertions): open after the locked cooldown check, count waits and retries in `listWithRetry`, and pass the run to page saves and outcomes.
-- [ ] 3.4 Add the query and response Zod schemas, the `GET /runs` route with the `requireAdminRole` dependency, the app composition and the OpenAPI registration. Regenerate `openapi.json`.
+- [x] 3.4 Add the query and response Zod schemas, the `GET /runs` route with the `requireAdminRole` dependency, the app composition and the OpenAPI registration. Regenerate `openapi.json`.
 
 ## 4. Refactor
 
-- [ ] 4.1 After each Green slice, simplify with the same tests green and record the phase result in `tdd-evidence.md`.
+- [x] 4.1 After each Green slice, simplify with the same tests green and record the phase result in `tdd-evidence.md`.
 
 ## 5. Consolidation
 

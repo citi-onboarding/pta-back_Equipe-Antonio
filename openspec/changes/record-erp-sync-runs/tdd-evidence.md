@@ -140,3 +140,54 @@ After Prettier, these checks passed:
 - `eslint src/modules/erp-sync src/app`;
 - `pnpm typecheck`;
 - the integration suites (`src/modules/erp-sync src/app`): `Tests  68 passed (68)`.
+
+## Slice 5 — `GET /api/v1/erp-sync/runs` (T10, T10b, T10c, T11, T11b, T12, T13 HTTP side, T15, T15a, T07 HTTP side)
+
+Commands:
+
+- `pnpm exec vitest run --config vitest.integration.config.ts src/app/erp-sync-access.integration.test.ts`: real S1-01 sessions, PostgreSQL and `createApp`;
+- `pnpm exec vitest run src/app/create-app.test.ts -t "run history route"`: the published contract.
+
+**Red.** The integration `run history route` block covers:
+
+- ADMIN reads three records newest first, with defaults, `recordsSaved` totals and exactly the contract fields;
+- paging returns page 2 of 2, and a page past the end is empty with `total 5`;
+- a running sync record and a running history load are listed;
+- an empty history returns `items: []` and `total 0`;
+- `page=0`, `pageSize=0`, `pageSize=101`, `page=1.5` and `page=abc` get 400;
+- SELLER, MANAGER and FINANCE get 403;
+- no session, an invalid token, an expired session and the scheduler secret alone each get 401.
+
+Every refusal runs on an app whose `readRuns` is a spy, and the tests assert that the spy was not called.
+
+Separately, `create-app.test.ts` covers the contract of `/runs`: `bearerAuth`-only security, the `page` and `pageSize` query parameters, the 200/400/401/403 responses and the `ErpSyncRun.kind` enum.
+
+The Red results were:
+
+- the integration file reported `Tests  12 failed | 9 passed (21)`, with failures such as `expected 200 "OK", got 404 "Not Found"`, `expected 400 "Bad Request", got 404` and `expected 403 "Forbidden", got 404`;
+- the contract test reported `expected undefined to deeply equal [ { bearerAuth: [] } ]`.
+
+The four 401 cases passed from the start, because the global session middleware already rejects them. They are kept as guards for the "no access without a session" rule.
+
+The full-record test's exact `toEqual` is also the HTTP side of T07: the response holds only fixed codes, numbers and times.
+
+**Green.** This phase added:
+
+- `syncRunsQuerySchema`, with coerced integers, defaults 1 and 20, and a maximum of 100;
+- `syncRunSchema` (`ErpSyncRun`) and `syncRunListResponseSchema` (`ErpSyncRunList`);
+- the route `GET /runs` on the session-protected router, guarded by the new `requireAdminRole` dependency, which reuses the existing `requireRole("ADMIN")`;
+- the `readRuns` dependency, composed in `src/app/create-erp-sync-http.ts`;
+- the registration in `erp-sync.openapi.ts`;
+- a regenerated `openapi.json` (`pnpm openapi:generate`).
+
+The `/runs` query is parsed with Zod, and a `ZodError` becomes the existing 400 validation problem.
+
+The Green results were `Tests  21 passed (21)` (integration), `Tests  34 passed (34)` (`create-app.test.ts`), and `pnpm openapi:check` passed.
+
+**Refactor.** Prettier formatted the touched files. The checks were:
+
+- `eslint src`;
+- `pnpm typecheck`;
+- `pnpm test`: `Test Files  19 passed (19)`, `Tests  257 passed (257)`;
+- integration of `src/modules/erp-sync src/app`: `Tests  84 passed (84)`;
+- `pnpm openapi:check` passed.

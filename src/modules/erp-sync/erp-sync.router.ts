@@ -4,9 +4,12 @@ import { Router } from "express";
 import type { RequestHandler } from "express";
 
 import { HttpProblem } from "../../shared/http/problem.js";
+import type { RunPaging, StoredSyncRun } from "./erp-sync.repository.js";
 import {
   SYNC_SECRET_HEADER,
+  syncRunListResponseSchema,
   syncRunResponseSchema,
+  syncRunsQuerySchema,
   syncStatusResponseSchema,
 } from "./erp-sync.schemas.js";
 import type { RoundResult } from "./erp-sync.service.js";
@@ -27,6 +30,32 @@ export interface ErpSyncHttpDependencies {
   requireSession: RequestHandler;
   /** Administrator guard for the run route; without it only the secret works. */
   requireAdmin?: RequestHandler | undefined;
+  /** Reads one page of run records, newest first. */
+  readRuns: (
+    paging: RunPaging,
+  ) => Promise<{ items: StoredSyncRun[]; total: number }>;
+  /** Role guard for the run history, mounted after the session middleware. */
+  requireAdminRole: RequestHandler;
+}
+
+function runView(run: StoredSyncRun) {
+  return {
+    id: run.id,
+    kind: run.kind,
+    startedAt: run.startedAt.toISOString(),
+    endedAt: run.endedAt?.toISOString() ?? null,
+    result: run.result,
+    failureKind: run.failureKind,
+    failureHttpStatus: run.failureHttpStatus,
+    recordsSaved: {
+      customers: run.customersSaved,
+      products: run.productsSaved,
+      receivables: run.receivablesSaved,
+      total: run.customersSaved + run.productsSaved + run.receivablesSaved,
+    },
+    rateLimitWaits: run.rateLimitWaits,
+    outageRetries: run.outageRetries,
+  };
 }
 
 function unauthorized(): HttpProblem {
@@ -105,6 +134,21 @@ export function createErpSyncStatusRouter(
           lastOutcome: status?.lastOutcome ?? null,
           lastFailureKind: status?.lastFailureKind ?? null,
           cooldownUntil: status?.cooldownUntil?.toISOString() ?? null,
+        }),
+      );
+    },
+  );
+  router.get(
+    "/runs",
+    dependencies.requireAdminRole,
+    async (request, response) => {
+      const paging = syncRunsQuerySchema.parse(request.query);
+      const { items, total } = await dependencies.readRuns(paging);
+      response.json(
+        syncRunListResponseSchema.parse({
+          items: items.map(runView),
+          ...paging,
+          total,
         }),
       );
     },
