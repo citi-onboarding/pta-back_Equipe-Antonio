@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { Client } from "pg";
 
 import {
@@ -30,6 +38,7 @@ beforeEach(async () => {
     database.syncState.deleteMany(),
     database.erpSyncStatus.deleteMany(),
     database.erpSyncLease.deleteMany(),
+    database.syncRun.deleteMany(),
   ]);
 });
 
@@ -616,4 +625,255 @@ it("lets a round take over an expired lease and stops the abandoned round from w
   expect(
     await createErpSyncRepository(database).findCheckpoint("customers"),
   ).toMatchObject({ nextPage: 1 });
+});
+
+describe("synchronization run records with the real ERP client", () => {
+  const sentinelKey = "sentinel-team-key-7781";
+  const sentinelToken = "sentinel-session-token-7781";
+  const sentinelCustomer = "Sentinel Customer Name 7781";
+
+  /** A round whose client and service share a fake clock and wait. */
+  function recordedRound(
+    transport: typeof fetch,
+    clock: { now: number },
+    apiKey = "synthetic-key",
+  ) {
+    const now = () => clock.now;
+    const wait = (ms: number) => {
+      clock.now += ms;
+      return Promise.resolve();
+    };
+    return createErpSyncService({
+      client: createErpClient({
+        baseUrl: "https://erp.example.test",
+        apiKey,
+        fetch: transport,
+        now,
+        wait,
+      }),
+      repository: createErpSyncRepository(database, now),
+      now,
+      wait,
+      maxDurationMs: 290_000,
+      overlapMs: 1_000,
+      pageSize: 1,
+    });
+  }
+
+  async function runRecords() {
+    return (
+      await createErpSyncRepository(database).listRuns({
+        page: 1,
+        pageSize: 20,
+      })
+    ).items;
+  }
+
+  /** Customers come from `customerAnswer`; products and receivables are empty. */
+  function erp(
+    customerAnswer: (page: number, call: number) => Response,
+  ): typeof fetch {
+    let calls = 0;
+    return (input) => {
+      const url = new URL(new Request(input).url);
+      if (url.pathname !== "/v1/clientes") return Promise.resolve(page([]));
+      calls += 1;
+      return Promise.resolve(
+        customerAnswer(Number(url.searchParams.get("pagina")), calls),
+      );
+    };
+  }
+
+  it("records a completed round after waiting for the rate limit", async () => {
+    const clock = { now: Date.parse("2026-11-28T14:00:00Z") };
+    const transport = erp((_page, call) =>
+      call === 1
+        ? new Response(null, { status: 429, headers: { "Retry-After": "1" } })
+        : page([customer]),
+    );
+
+    expect(await recordedRound(transport, clock).run()).toEqual({
+      status: "completed",
+    });
+    expect(await runRecords()).toMatchObject([
+      {
+        kind: "erp_sync",
+        result: "completed",
+        failureKind: null,
+        failureHttpStatus: null,
+        customersSaved: 1,
+        rateLimitWaits: 1,
+        outageRetries: 0,
+        startedAt: new Date("2026-11-28T14:00:00Z"),
+        endedAt: new Date("2026-11-28T14:00:01Z"),
+      },
+    ]);
+  });
+
+  it("records a completed round after an outage clears", async () => {
+    const clock = { now: Date.parse("2026-11-28T14:00:00Z") };
+    const transport = erp((_page, call) =>
+      call === 1 ? new Response(null, { status: 503 }) : page([customer]),
+    );
+
+    expect(await recordedRound(transport, clock).run()).toEqual({
+      status: "completed",
+    });
+    expect(await runRecords()).toMatchObject([
+      {
+        result: "completed",
+        customersSaved: 1,
+        rateLimitWaits: 0,
+        outageRetries: 1,
+      },
+    ]);
+  });
+
+  it("records a failed round with the outage code and keeps the pages saved before it", async () => {
+    const clock = { now: Date.parse("2026-11-28T14:00:00Z") };
+    const transport = erp((number) =>
+      number === 1
+        ? page([customer], 1, 2)
+        : new Response(null, { status: 503 }),
+    );
+
+    expect(await recordedRound(transport, clock).run()).toEqual({
+      status: "failed",
+      kind: "unavailable",
+    });
+    // Each of the service's three attempts includes the client's own retry.
+    expect(await runRecords()).toMatchObject([
+      {
+        result: "failed",
+        failureKind: "unavailable",
+        failureHttpStatus: 503,
+        customersSaved: 1,
+        outageRetries: 5,
+      },
+    ]);
+    expect(
+      (await database.customer.findMany()).map((row) => row.erpCode),
+    ).toEqual([customer.codigo]);
+  });
+
+  it("records a failed round when the rate limit outlives it and keeps the cooldown", async () => {
+    const clock = { now: Date.parse("2026-11-28T14:00:00Z") };
+    const transport = erp((number) =>
+      number === 1
+        ? page([customer], 1, 2)
+        : new Response(null, {
+            status: 429,
+            headers: { "Retry-After": "36000" },
+          }),
+    );
+
+    expect(await recordedRound(transport, clock).run()).toEqual({
+      status: "failed",
+      kind: "rate_limited",
+    });
+    expect(await runRecords()).toMatchObject([
+      {
+        result: "failed",
+        failureKind: "rate_limited",
+        failureHttpStatus: 429,
+        customersSaved: 1,
+        rateLimitWaits: 0,
+      },
+    ]);
+    expect(
+      (await createErpSyncRepository(database).findStatus())?.cooldownUntil,
+    ).toEqual(new Date(Date.parse("2026-11-28T14:00:00Z") + 36_000_000));
+  });
+
+  it("keeps one record per round and leaves the earlier one unchanged", async () => {
+    const clock = { now: Date.parse("2026-11-28T14:00:00Z") };
+    const transport = erp(() => page([customer]));
+
+    await recordedRound(transport, clock).run();
+    const [first] = await runRecords();
+    clock.now = Date.parse("2026-11-28T15:00:00Z");
+    await recordedRound(transport, clock).run();
+
+    const records = await runRecords();
+    expect(records).toHaveLength(2);
+    expect(records[1]).toEqual(first);
+    expect(records[0]).toMatchObject({
+      result: "completed",
+      startedAt: new Date("2026-11-28T15:00:00Z"),
+    });
+  });
+
+  it("closes the record left open by a crashed round when the next round starts", async () => {
+    const crashedAt = new Date("2026-11-28T13:00:00Z");
+    const repository = createErpSyncRepository(database);
+    expect(
+      await repository.acquireLease(
+        "crashed-round",
+        crashedAt,
+        new Date(crashedAt.getTime() + 1_000),
+      ),
+    ).toBe(true);
+    const crashed = await repository.openRun(crashedAt, {
+      owner: "crashed-round",
+      at: crashedAt,
+    });
+    const clock = { now: Date.parse("2026-11-28T14:00:00Z") };
+
+    expect(
+      await recordedRound(
+        erp(() => page([customer])),
+        clock,
+      ).run(),
+    ).toEqual({ status: "completed" });
+
+    expect(await runRecords()).toMatchObject([
+      { result: "completed" },
+      {
+        id: crashed,
+        result: "interrupted",
+        failureKind: "abandoned",
+        endedAt: new Date("2026-11-28T14:00:00Z"),
+      },
+    ]);
+  });
+
+  it("keeps no key, token, body or customer data in the record of a failed round", async () => {
+    const clock = { now: Date.parse("2026-11-28T14:00:00Z") };
+    const transport = erp(
+      () =>
+        new Response(
+          JSON.stringify({
+            title: "Rejected",
+            detail: `key ${sentinelKey} token ${sentinelToken} for ${sentinelCustomer}`,
+          }),
+          {
+            status: 401,
+            headers: {
+              "Content-Type": "application/problem+json",
+              "X-Echo": sentinelToken,
+            },
+          },
+        ),
+    );
+
+    expect(await recordedRound(transport, clock, sentinelKey).run()).toEqual({
+      status: "failed",
+      kind: "rejected_credentials",
+    });
+
+    const records = await runRecords();
+    expect(records).toMatchObject([
+      {
+        result: "failed",
+        failureKind: "rejected_credentials",
+        failureHttpStatus: 401,
+      },
+    ]);
+    const stored = JSON.stringify(
+      await database.$queryRaw`SELECT * FROM sync_runs`,
+    );
+    for (const sentinel of [sentinelKey, sentinelToken, sentinelCustomer]) {
+      expect(stored).not.toContain(sentinel);
+    }
+  });
 });

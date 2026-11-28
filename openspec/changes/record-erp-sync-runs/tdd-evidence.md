@@ -109,3 +109,34 @@ The unit file reported `Tests  47 passed (47)`.
 Running the integration suites (`vitest run --config vitest.integration.config.ts src/modules/erp-sync src/app`) then exposed two S1-05 regressions: "stops before requesting a page when the round budget is exhausted" and "keeps the last success when a later round runs out of time". Both failed with `expected { Object (status, kind) } to deeply equal { status: 'interrupted' }`. Opening the record was bounded by the already-spent round deadline, so it failed with `SyncDeadlineError`. Following SDD, design §2 was updated first: the record opens bounded by `Math.max(deadline, now + cleanup grace)`, like the outcome write. The code then followed, and the suites reported `Tests  160 passed (160)` (unit) and `Tests  60 passed (60)` (integration, 5 files).
 
 **Refactor.** Prettier, plus spacing after the new helpers (`RetryCounts`, `countRetry`, `erpStatus` and `runClose`). The unit suites reported `Tests  160 passed (160)` and the integration suites `Tests  60 passed (60)`. `eslint src/modules/erp-sync src/shared/erp` and `pnpm typecheck` passed.
+
+## Slice 4 — rounds against PostgreSQL with the real ERP client (T05, T05a, T06, T06a, T07 record side, T08, T19, T20)
+
+Command: `pnpm exec vitest run --config vitest.integration.config.ts src/modules/erp-sync/erp-sync.service.integration.test.ts`. The round uses the real `createErpClient` and a fake ERP transport, and the client and the service share an injected clock and `wait`.
+
+Tests added to the `synchronization run records with the real ERP client` block:
+
+- a 429 with `Retry-After: 1` followed by a page gives `completed`, `rateLimitWaits = 1`, one customer saved, and an end one second after the start;
+- a 503 followed by a page gives `completed` with `outageRetries = 1`;
+- a persistent 503 after page 1 gives `failed`, `unavailable`/503 and `customersSaved = 1`, the saved customer stays, and `outageRetries = 5` (three service attempts, each with the client's own retry, plus two service waits);
+- a 429 of 10 hours after page 1 gives `failed`, `rate_limited`/429, `customersSaved = 1`, and the cooldown is kept in the status;
+- two rounds in sequence give two records, and the first is unchanged;
+- a record left open by a crashed round is closed as `interrupted`/`abandoned` at the next round's start time;
+- an ERP 401 whose body and headers carry a sentinel key, token and customer name gives a record with only `rejected_credentials`/401, and none of the sentinels appears in `SELECT * FROM sync_runs`.
+
+The command suite gained "keeps a run record for a round started from the command line": `pnpm sync:erp` adds one `erp_sync` `completed` record with one customer, one product and one receivable.
+
+**These are not Red evidence.** Slices 2 and 3 had already implemented the behavior, so the new tests passed on their first run: `Tests  23 passed (23)` for the service file and `Tests  7 passed (7)` for the command file. To show that the required Red-note scenarios cannot pass without the behavior, two temporary mutations were applied and then reverted with `git checkout`:
+
+- the client's `onRetry` call was replaced by a no-op;
+- the abandoned-record update matched no row (`id: -1`).
+
+Under the mutations, `-t "real ERP client"` reported `Tests  4 failed | 3 passed | 16 skipped (23)`, all on assertions: the rate-limit wait, the outage-cleared retry, the persistent-outage count and the abandoned record. The two files were then confirmed identical to the commit.
+
+T07 stays weak by construction, as noted at gate 1. The record has no free-text column, and the client's error messages are fixed, so there is no realistic path for a sentinel to reach it. The test guards against a future text column.
+
+After Prettier, these checks passed:
+
+- `eslint src/modules/erp-sync src/app`;
+- `pnpm typecheck`;
+- the integration suites (`src/modules/erp-sync src/app`): `Tests  68 passed (68)`.

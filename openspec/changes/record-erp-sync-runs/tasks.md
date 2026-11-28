@@ -22,7 +22,7 @@ Each slice explains in Portuguese and waits for confirmation before Red, Green a
   - a lost lease leaves the record open.
 - [x] 2.2a Shared client (unit tests in `src/shared/erp/erp-client.test.ts`). With the callback, the client calls `onRetry("rate_limited")` before its single 429 wait and `onRetry("unavailable")` before its single 503 wait. Without the callback, behavior is unchanged.
 - [ ] 2.3 Sanitization. A failing ERP response carrying a sentinel key, token and customer data leaves none of them in the stored record or in the HTTP response.
-- [ ] 2.4 Round integration (PostgreSQL with the real `createErpClient`, a fake ERP over HTTP and an injected `wait`). This covers:
+- [x] 2.4 Round integration (PostgreSQL with the real `createErpClient`, a fake ERP over HTTP and an injected `wait`). This covers:
   - rounds in sequence;
   - a failure after saved pages keeping the data and the counts;
   - the outcome and record staying consistent;
