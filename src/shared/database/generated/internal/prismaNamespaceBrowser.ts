@@ -57,6 +57,7 @@ export const ModelName = {
   Receivable: 'Receivable',
   SyncState: 'SyncState',
   ErpSyncStatus: 'ErpSyncStatus',
+  SyncRun: 'SyncRun',
   ErpSyncLease: 'ErpSyncLease',
   User: 'User',
   Session: 'Session',
@@ -159,6 +160,24 @@ export const ErpSyncStatusScalarFieldEnum = {
 } as const
 
 export type ErpSyncStatusScalarFieldEnum = (typeof ErpSyncStatusScalarFieldEnum)[keyof typeof ErpSyncStatusScalarFieldEnum]
+
+
+export const SyncRunScalarFieldEnum = {
+  id: 'id',
+  kind: 'kind',
+  startedAt: 'startedAt',
+  endedAt: 'endedAt',
+  result: 'result',
+  failureKind: 'failureKind',
+  failureHttpStatus: 'failureHttpStatus',
+  customersSaved: 'customersSaved',
+  productsSaved: 'productsSaved',
+  receivablesSaved: 'receivablesSaved',
+  rateLimitWaits: 'rateLimitWaits',
+  outageRetries: 'outageRetries'
+} as const
+
+export type SyncRunScalarFieldEnum = (typeof SyncRunScalarFieldEnum)[keyof typeof SyncRunScalarFieldEnum]
 
 
 export const ErpSyncLeaseScalarFieldEnum = {

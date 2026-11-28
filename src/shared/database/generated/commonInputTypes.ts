@@ -270,6 +270,40 @@ export type StringNullableWithAggregatesFilter<$PrismaModel = never> = {
   _max?: Prisma.NestedStringNullableFilter<$PrismaModel>
 }
 
+export type EnumSyncRunKindFilter<$PrismaModel = never> = {
+  equals?: $Enums.SyncRunKind | Prisma.EnumSyncRunKindFieldRefInput<$PrismaModel>
+  in?: $Enums.SyncRunKind[] | Prisma.ListEnumSyncRunKindFieldRefInput<$PrismaModel>
+  notIn?: $Enums.SyncRunKind[] | Prisma.ListEnumSyncRunKindFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumSyncRunKindFilter<$PrismaModel> | $Enums.SyncRunKind
+}
+
+export type EnumSyncRunResultFilter<$PrismaModel = never> = {
+  equals?: $Enums.SyncRunResult | Prisma.EnumSyncRunResultFieldRefInput<$PrismaModel>
+  in?: $Enums.SyncRunResult[] | Prisma.ListEnumSyncRunResultFieldRefInput<$PrismaModel>
+  notIn?: $Enums.SyncRunResult[] | Prisma.ListEnumSyncRunResultFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumSyncRunResultFilter<$PrismaModel> | $Enums.SyncRunResult
+}
+
+export type EnumSyncRunKindWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.SyncRunKind | Prisma.EnumSyncRunKindFieldRefInput<$PrismaModel>
+  in?: $Enums.SyncRunKind[] | Prisma.ListEnumSyncRunKindFieldRefInput<$PrismaModel>
+  notIn?: $Enums.SyncRunKind[] | Prisma.ListEnumSyncRunKindFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumSyncRunKindWithAggregatesFilter<$PrismaModel> | $Enums.SyncRunKind
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumSyncRunKindFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumSyncRunKindFilter<$PrismaModel>
+}
+
+export type EnumSyncRunResultWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.SyncRunResult | Prisma.EnumSyncRunResultFieldRefInput<$PrismaModel>
+  in?: $Enums.SyncRunResult[] | Prisma.ListEnumSyncRunResultFieldRefInput<$PrismaModel>
+  notIn?: $Enums.SyncRunResult[] | Prisma.ListEnumSyncRunResultFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumSyncRunResultWithAggregatesFilter<$PrismaModel> | $Enums.SyncRunResult
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumSyncRunResultFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumSyncRunResultFilter<$PrismaModel>
+}
+
 export type UuidFilter<$PrismaModel = never> = {
   equals?: string | Prisma.StringFieldRefInput<$PrismaModel>
   in?: string[] | Prisma.ListStringFieldRefInput<$PrismaModel>
@@ -581,6 +615,40 @@ export type NestedStringNullableWithAggregatesFilter<$PrismaModel = never> = {
   _count?: Prisma.NestedIntNullableFilter<$PrismaModel>
   _min?: Prisma.NestedStringNullableFilter<$PrismaModel>
   _max?: Prisma.NestedStringNullableFilter<$PrismaModel>
+}
+
+export type NestedEnumSyncRunKindFilter<$PrismaModel = never> = {
+  equals?: $Enums.SyncRunKind | Prisma.EnumSyncRunKindFieldRefInput<$PrismaModel>
+  in?: $Enums.SyncRunKind[] | Prisma.ListEnumSyncRunKindFieldRefInput<$PrismaModel>
+  notIn?: $Enums.SyncRunKind[] | Prisma.ListEnumSyncRunKindFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumSyncRunKindFilter<$PrismaModel> | $Enums.SyncRunKind
+}
+
+export type NestedEnumSyncRunResultFilter<$PrismaModel = never> = {
+  equals?: $Enums.SyncRunResult | Prisma.EnumSyncRunResultFieldRefInput<$PrismaModel>
+  in?: $Enums.SyncRunResult[] | Prisma.ListEnumSyncRunResultFieldRefInput<$PrismaModel>
+  notIn?: $Enums.SyncRunResult[] | Prisma.ListEnumSyncRunResultFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumSyncRunResultFilter<$PrismaModel> | $Enums.SyncRunResult
+}
+
+export type NestedEnumSyncRunKindWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.SyncRunKind | Prisma.EnumSyncRunKindFieldRefInput<$PrismaModel>
+  in?: $Enums.SyncRunKind[] | Prisma.ListEnumSyncRunKindFieldRefInput<$PrismaModel>
+  notIn?: $Enums.SyncRunKind[] | Prisma.ListEnumSyncRunKindFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumSyncRunKindWithAggregatesFilter<$PrismaModel> | $Enums.SyncRunKind
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumSyncRunKindFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumSyncRunKindFilter<$PrismaModel>
+}
+
+export type NestedEnumSyncRunResultWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.SyncRunResult | Prisma.EnumSyncRunResultFieldRefInput<$PrismaModel>
+  in?: $Enums.SyncRunResult[] | Prisma.ListEnumSyncRunResultFieldRefInput<$PrismaModel>
+  notIn?: $Enums.SyncRunResult[] | Prisma.ListEnumSyncRunResultFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumSyncRunResultWithAggregatesFilter<$PrismaModel> | $Enums.SyncRunResult
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumSyncRunResultFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumSyncRunResultFilter<$PrismaModel>
 }
 
 export type NestedUuidFilter<$PrismaModel = never> = {

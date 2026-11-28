@@ -25,3 +25,48 @@ Green: the list query in `src/shared/erp/erp-client.ts` gained the optional `onR
 - `pnpm typecheck` and `eslint src/shared/erp` passed.
 
 Refactor: the callback's argument is named `ErpRetryKind`, defined as an `Extract` of `ErpFailureKind`. This ties it to the existing failure vocabulary, and the service can reuse it. Prettier formatted the touched files. The same two files reported `Tests  103 passed (103)`, and the typecheck and lint stayed clean.
+
+## Slice 2 — `sync_runs` migration and repository operations (T01, T09, T13, T18 and T19 at repository level, plus T10b ordering)
+
+Command: `pnpm exec vitest run --config vitest.integration.config.ts src/modules/erp-sync/erp-sync.repository.integration.test.ts -t "synchronization run records"`. The tests run against PostgreSQL 17 in Testcontainers, with every migration applied.
+
+**Red.** The operations did not exist yet, so a minimal stub was added first. `openRun` resolved to `0`, `listRuns` resolved to an empty page, and the new `runId` and `run` parameters were ignored. The stub had no table and no logic, so every failure is an assertion failure and none comes from an import. Nine tests in the new `synchronization run records` block cover:
+
+- the table exists;
+- an opened record is `running`, with no end and zero counts;
+- per-resource counts are written in the page transaction, and a failed page rolls its count back;
+- the close is written with the status, and keeps the per-resource counts;
+- a failing close (negative count) leaves both the record and the status unwritten;
+- a new round closes an earlier sync record as `interrupted`/`abandoned` at its own clock time, and a later close of that record does not reopen it;
+- a running `history_load` record is not closed and is listed;
+- negative counts are rejected;
+- records are ordered newest first and then by id, with paging and a page beyond the end.
+
+Vitest reported `Tests  9 failed | 16 skipped (25)`. The assertion failures included:
+
+- `expected false to be true`, for the table checks;
+- `expected { items: [], total: +0 } to deeply equal { items: [ { id: +0, …(11) } ], …(1) }`;
+- `expected [] to match object [ { id: +0, customersSaved: 2, …(2) } ]`;
+- `promise resolved "undefined" instead of rejecting`.
+
+**Green.** This phase added:
+
+- the `SyncRunKind` and `SyncRunResult` enums and the `SyncRun` model in `prisma/schema.prisma`;
+- the additive migration `prisma/migrations/20261128000000_add_sync_runs/`, with its table, the `(started_at DESC, id DESC)` index and the non-negative check;
+- `openRun`, which asserts the lease, closes the open `erp_sync` records and inserts the new record;
+- the per-resource increment inside `savePage`;
+- the conditional close inside the `recordOutcome` transaction;
+- `listRuns`, which reads one page and the count in one `RepeatableRead` transaction.
+
+`pnpm db:generate` regenerated the client. The whole file then reported `Tests  25 passed (25)`: the 16 S1-05 tests and the 9 new ones.
+
+**Refactor.** The stub comments are gone. The column for each resource comes from a typed `savedColumn` map, and `StoredSyncRun` uses the generated enums.
+
+Drift check: a disposable `postgres:17-alpine` received `prisma migrate deploy` ("All migrations have been successfully applied."). Then `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma` reported "No difference detected."
+
+After Prettier, these checks passed:
+
+- `eslint src/modules/erp-sync`;
+- `pnpm typecheck`;
+- `vitest run src/modules/erp-sync src/shared/erp`: `Tests  144 passed (144)`;
+- the repository integration file: `Tests  25 passed (25)`.

@@ -108,6 +108,37 @@ model ErpSyncStatus {
   @@map("erp_sync_status")
 }
 
+enum SyncRunKind {
+  erp_sync
+  history_load
+}
+
+enum SyncRunResult {
+  running
+  completed
+  interrupted
+  failed
+}
+
+/// One record per started synchronization round (or, from S2, history load).
+model SyncRun {
+  id                Int           @id @default(autoincrement())
+  kind              SyncRunKind
+  startedAt         DateTime      @map("started_at") @db.Timestamptz(3)
+  endedAt           DateTime?     @map("ended_at") @db.Timestamptz(3)
+  result            SyncRunResult
+  failureKind       String?       @map("failure_kind")
+  failureHttpStatus Int?          @map("failure_http_status")
+  customersSaved    Int           @default(0) @map("customers_saved")
+  productsSaved     Int           @default(0) @map("products_saved")
+  receivablesSaved  Int           @default(0) @map("receivables_saved")
+  rateLimitWaits    Int           @default(0) @map("rate_limit_waits")
+  outageRetries     Int           @default(0) @map("outage_retries")
+
+  @@index([startedAt(sort: Desc), id(sort: Desc)])
+  @@map("sync_runs")
+}
+
 model ErpSyncLease {
   id        Int      @id @default(1)
   owner     String

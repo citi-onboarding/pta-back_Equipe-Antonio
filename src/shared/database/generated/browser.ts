@@ -48,6 +48,11 @@ export type SyncState = Prisma.SyncStateModel
  */
 export type ErpSyncStatus = Prisma.ErpSyncStatusModel
 /**
+ * Model SyncRun
+ * One record per started synchronization round (or, from S2, history load).
+ */
+export type SyncRun = Prisma.SyncRunModel
+/**
  * Model ErpSyncLease
  * 
  */
