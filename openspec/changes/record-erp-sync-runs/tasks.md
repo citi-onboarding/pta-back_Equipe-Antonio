@@ -2,7 +2,7 @@
 
 - [x] 1.1 Record decisions D1–D7 (Kaio, 2026-11-28) and the card's example ("completed with a wait, 118 customers read") in the task file and the proposal.
 - [x] 1.2 Write the delta spec for run records and the administrator run history, with failure and authorization scenarios.
-- [ ] 1.3 Pass gate 1 (independent review of the task, prompt and this change) before any test or production code.
+- [x] 1.3 Pass gate 1 (independent review of the task, prompt and this change) before any test or production code.
 
 ## 2. Red: the developer writes failing tests, one slice at a time
 

@@ -202,3 +202,15 @@ The Green results were `Tests  21 passed (21)` (integration), `Tests  34 passed 
 | `pnpm build`            | exit 0                                                                                                                                                                      |
 | `pnpm test:integration` | exit 0. `Test Files  7 passed (7)`, `Tests  111 passed (111)`                                                                                                               |
 | `pnpm test:container`   | First run: exit 13. The migrations applied, and then the readiness `fetch` never settled. Immediate rerun: "Production container smoke test passed."                        |
+
+## Gate 2 fix — interrupted record (scenario "Round runs out of time", T04)
+
+The gate 2 review (round 1) found the unit test "closes the record of a round that runs out of time" too weak. Its `toMatchObject` would accept an extra failure code, and its page-save override dropped the run id.
+
+The test now records each customer page save (`count`, `runId`) and asserts the close with `toEqual`: `{ outcome: "interrupted", at: <cut time> }` with the exact run and no failure code or HTTP status. It also asserts that the page saved before the cut was passed with `runId: 41`.
+
+- Correct code: `Tests  1 passed | 46 skipped (47)`.
+- Mutation 1 (an interrupted close gets `failureKind: "deadline"`): `expected [ { outcome: { …(3) }, …(1) } ] to deeply equal [ { outcome: { …(2) }, …(1) } ]`.
+- Mutation 2 (`saveCustomers` without the run id): `expected [ { count: 1, runId: undefined } ] to deeply equal [ { count: 1, runId: 41 } ]`.
+
+Both mutations were reverted with `git checkout`, and the file was confirmed identical to the commit.

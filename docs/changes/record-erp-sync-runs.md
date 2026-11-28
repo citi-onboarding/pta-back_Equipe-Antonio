@@ -84,4 +84,5 @@ curl -H "Authorization: Bearer <admin session token>" \
 
 - **Archive order:** the `erp-sync` capability is still introduced by the unarchived `erp-sync` change. Archive that change before this one.
 - **History load:** the S2 load must open and close its own `history_load` records. Sync rounds never close them.
+- **Retry counts at the deadline:** the service counts its own wait just before waiting. If the round deadline passes during that wait, the round fails without repeating the request, and the wait still counts in `outageRetries` or `rateLimitWaits`. This only affects `failed` records. It is recorded rather than changed (gate 2 suggestion).
 - **Retention:** records are never deleted. Revisit retention if the table grows past operational needs.

@@ -1229,9 +1229,18 @@ describe("synchronization run record", () => {
 
   it("closes the record of a round that runs out of time", async () => {
     const clock = { now: start };
+    const cutAt = start + 300_000;
+    const saved: { count: number; runId: unknown }[] = [];
     const { repository, closes } = recordingStore([], {
-      saveCustomers: () => {
-        clock.now = start + 300_000;
+      saveCustomers: (
+        items: readonly unknown[],
+        _checkpoint: unknown,
+        _lease: unknown,
+        _deadlineMs: unknown,
+        runId: unknown,
+      ) => {
+        saved.push({ count: items.length, runId });
+        clock.now = cutAt;
         return Promise.resolve();
       },
     });
@@ -1240,9 +1249,12 @@ describe("synchronization run record", () => {
     expect(await service(client, repository, clock).run()).toEqual({
       status: "interrupted",
     });
-    expect(closes).toMatchObject([
+    // The page saved before the cut is counted under the record, and the
+    // interrupted close carries no failure code and no HTTP status.
+    expect(saved).toEqual([{ count: 1, runId: 41 }]);
+    expect(closes).toEqual([
       {
-        outcome: { outcome: "interrupted" },
+        outcome: { outcome: "interrupted", at: new Date(cutAt) },
         run: { id: 41, rateLimitWaits: 0, outageRetries: 0 },
       },
     ]);
