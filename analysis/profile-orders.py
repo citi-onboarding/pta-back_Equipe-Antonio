@@ -184,21 +184,35 @@ class Findings:
         return f"| {label} | {local_number(self.counts[label])} | {examples} | {rule} |"
 
 
+def is_total_row(cells):
+    markers = {
+        column for column in "ACEFK"
+        if re.match(r"^(?:sub\s*total|total)(?:\s|:|$)", normalize(cells.get(column, Cell()).value))
+    }
+    return bool(markers) and all(
+        not cells.get(column, Cell()).value.strip() or column in markers
+        for column in "ABEK"
+    )
+
+
 def diagnose(rows, base):
     issues, dates, prices, totals = (Findings() for _ in range(4))
     raw_seen = set()
     normalized_groups = defaultdict(list)
     quantities = defaultdict(list)
+    canceled_orders = set()
     for number, cells in rows:
         order, date, customer, seller, product, description, quantity, unit, price, total, status = (
             cells.get(column, Cell()) for column in "ABCDEFGHIJK"
         )
-        markers = {normalize(cells.get(column, Cell()).value) for column in "ACEFK"}
-        if any(re.match(r"^(?:sub\s*total|total)(?:\s|:|$)", marker) for marker in markers):
+        if is_total_row(cells):
             issues.add("Linha de total ou subtotal", number)
             continue
+        order_id = normalize(order.value)
         if normalize(status.value) in {"cancelado", "cancelada"}:
             issues.add("Linha com pedido cancelado", number)
+            if order_id:
+                canceled_orders.add(order_id)
         customer_code = re.fullmatch(r"C[0-9]{4}", customer.value.strip(), re.IGNORECASE)
         if not customer.value.strip():
             issues.add("Cliente ausente", number)
@@ -236,9 +250,9 @@ def diagnose(rows, base):
             issues.add("Duplicata exata", number)
             continue
         raw_seen.add(raw)
-        if order.value and product_code and parsed_date and parsed_quantity is not None and parsed_price is not None:
+        if order_id and product_code and parsed_date and parsed_quantity is not None and parsed_price is not None:
             key = (
-                normalize(order.value), parsed_date, normalize(customer.value), normalize(seller.value),
+                order_id, parsed_date, normalize(customer.value), normalize(seller.value),
                 normalize(product.value), normalize(description.value), parsed_quantity, unit_key,
                 parsed_price, normalize(status.value),
             )
@@ -258,7 +272,7 @@ def diagnose(rows, base):
         for number, quantity in items:
             if quantity > limit:
                 issues.add("Quantidade alta para a unidade", number)
-    return issues, dates, prices, totals, thresholds
+    return issues, dates, prices, totals, thresholds, len(canceled_orders)
 
 
 def local_number(value):
@@ -268,7 +282,7 @@ def local_number(value):
 def render(header, rows, base):
     data = [(number, cells) for number, cells in rows if number > header and cells]
     columns = set().union(*(cells.keys() for number, cells in rows if number >= header))
-    issues, dates, prices, totals, thresholds = diagnose(data, base)
+    issues, dates, prices, totals, thresholds, canceled_orders = diagnose(data, base)
     volume = len(data)
     difference = volume - 9700
     table = [
@@ -307,7 +321,11 @@ def render(header, rows, base):
         "",
         "As contagens representam linhas e podem se sobrepor. A duplicata exata repete as dez colunas de entrada com os mesmos tipos e formatos. Quase duplicatas são linhas distintas na origem que coincidem nessas colunas após normalização e têm pedido, produto válido, data, quantidade e preço interpretáveis. Ambas as contagens excluem a primeira ocorrência de cada grupo. A coluna calculada Total fica fora da comparação.",
         "",
-        "O padrão observado é `C` seguido de quatro dígitos para clientes e `P` seguido de cinco dígitos para produtos. São verificações de formato. A conferência de existência fica para o cadastro da S2. Totais são detectados por rótulo textual de total ou subtotal. Cancelamentos usam o status normalizado e são contados por linha.",
+        "O padrão observado é `C` seguido de quatro dígitos para clientes e `P` seguido de cinco dígitos para produtos. São verificações de formato. A conferência de existência fica para o cadastro da S2.",
+        "",
+        "Uma linha de total ou subtotal tem um rótulo correspondente e nenhum número de pedido, data, código de produto ou status de uma linha de item.",
+        "",
+        f"Há **{local_number(issues.counts['Linha com pedido cancelado'])} linhas com status cancelado** e **{local_number(canceled_orders)} pedidos distintos** entre essas linhas. A contagem por pedido considera somente números preenchidos e conta cada identificador uma vez.",
         "",
         "O limite de quantidade alta por unidade usa Q3 + 1,5 × (Q3 − Q1) entre quantidades positivas interpretáveis. Os limites são indicadores para revisão.",
         "",
@@ -327,10 +345,22 @@ def render(header, rows, base):
         output.extend(["", f"## {title}", "", *table])
         output.extend(findings.row(label, rule) for label in labels)
     output.extend(["", "Os exemplos indicam coordenadas locais. O relatório contém contagens agregadas.", ""])
-    output.extend([
-        "Exemplos sintéticos de formato: `2025-02-03`, `03/02/2025`, `03.02.2025` e `3/fev/25` para datas, e `1.234,56` para um preço exibido com separador de milhar e duas casas decimais.",
-        "",
-    ])
+    samples = (
+        (dates, "Data nativa do Excel", "Data nativa exibida como `03/02/2025`."),
+        (dates, "Texto aaaa-mm-dd", "Data em texto com ano primeiro, como `2025-02-03`."),
+        (dates, "Texto dd/mm/aaaa", "Data em texto com barras, como `03/02/2025`."),
+        (dates, "Texto dd.mm.aaaa", "Data em texto com pontos, como `03.02.2025`."),
+        (dates, "Texto d/mmm/aa ou d/mmm/aaaa", "Data em texto com mês abreviado, como `3/fev/25`."),
+        (prices, "Número com formato decimal do Excel", "Preço numérico exibido como `1.234,56`."),
+        (prices, "Texto com vírgula decimal", "Preço em texto com vírgula decimal, como `1.234,56`."),
+        (prices, "Texto numérico com ponto ou inteiro", "Preço em texto com ponto decimal, como `1234.56`."),
+        (totals, "Fórmula sem valor em cache", "Total calculado por uma fórmula como `=G5*I5`."),
+    )
+    examples = [f"- {example}" for findings, label, example in samples if findings.counts[label]]
+    if examples:
+        output.extend(["Exemplos sintéticos dos formatos observados:", "", *examples, ""])
+    if not dates.counts["Texto d/mmm/aa ou d/mmm/aaaa"]:
+        output.extend(["O exemplo sintético `3/fev/25` ilustra um formato com zero ocorrências na planilha.", ""])
     return "\n".join(output)
 
 

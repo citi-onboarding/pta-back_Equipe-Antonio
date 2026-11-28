@@ -27,7 +27,11 @@ O volume esperado na tarefa é 15.359 linhas. A diferença em relação às cerc
 
 As contagens representam linhas e podem se sobrepor. A duplicata exata repete as dez colunas de entrada com os mesmos tipos e formatos. Quase duplicatas são linhas distintas na origem que coincidem nessas colunas após normalização e têm pedido, produto válido, data, quantidade e preço interpretáveis. Ambas as contagens excluem a primeira ocorrência de cada grupo. A coluna calculada Total fica fora da comparação.
 
-O padrão observado é `C` seguido de quatro dígitos para clientes e `P` seguido de cinco dígitos para produtos. São verificações de formato. A conferência de existência fica para o cadastro da S2. Totais são detectados por rótulo textual de total ou subtotal. Cancelamentos usam o status normalizado e são contados por linha.
+O padrão observado é `C` seguido de quatro dígitos para clientes e `P` seguido de cinco dígitos para produtos. São verificações de formato. A conferência de existência fica para o cadastro da S2.
+
+Uma linha de total ou subtotal tem um rótulo correspondente e nenhum número de pedido, data, código de produto ou status de uma linha de item.
+
+Há **580 linhas com status cancelado** e **174 pedidos distintos** entre essas linhas. A contagem por pedido considera somente números preenchidos e conta cada identificador uma vez.
 
 O limite de quantidade alta por unidade usa Q3 + 1,5 × (Q3 − Q1) entre quantidades positivas interpretáveis. Os limites são indicadores para revisão.
 
@@ -62,4 +66,13 @@ O limite de quantidade alta por unidade usa Q3 + 1,5 × (Q3 − Q1) entre quanti
 
 Os exemplos indicam coordenadas locais. O relatório contém contagens agregadas.
 
-Exemplos sintéticos de formato: `2025-02-03`, `03/02/2025`, `03.02.2025` e `3/fev/25` para datas, e `1.234,56` para um preço exibido com separador de milhar e duas casas decimais.
+Exemplos sintéticos dos formatos observados:
+
+- Data nativa exibida como `03/02/2025`.
+- Data em texto com ano primeiro, como `2025-02-03`.
+- Data em texto com barras, como `03/02/2025`.
+- Data em texto com pontos, como `03.02.2025`.
+- Preço numérico exibido como `1.234,56`.
+- Total calculado por uma fórmula como `=G5*I5`.
+
+O exemplo sintético `3/fev/25` ilustra um formato com zero ocorrências na planilha.
