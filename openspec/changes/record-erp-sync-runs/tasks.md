@@ -52,13 +52,13 @@ Each slice explains in Portuguese and waits for confirmation before Red, Green a
 
 ## 5. Consolidation
 
-- [ ] 5.1 On Node 22, run and record the observed output of:
+- [x] 5.1 On Node 22, run and record the observed output of:
   - `pnpm format:check`;
   - `pnpm verify`, which includes the typecheck, lint, unit tests, architecture, `openspec validate --all --strict`, `openapi:check` and `skills:check`;
   - `pnpm test:coverage`;
   - `pnpm build`;
   - `pnpm test:integration`;
   - `pnpm test:container`.
-- [ ] 5.1a Confirm the typecheck (`pnpm typecheck`) and `pnpm exec openspec validate record-erp-sync-runs --strict --no-interactive` lines in that output.
-- [ ] 5.2 Update `docs/erp-sync-operations.md` (reading the history, the abandoned records and the fields). Write `docs/changes/record-erp-sync-runs.md` from the template, assess the ADR criteria, and describe rollout and rollback.
+- [x] 5.1a Confirm the typecheck (`pnpm typecheck`) and `pnpm exec openspec validate record-erp-sync-runs --strict --no-interactive` lines in that output.
+- [x] 5.2 Update `docs/erp-sync-operations.md` (reading the history, the abandoned records and the fields). Write `docs/changes/record-erp-sync-runs.md` from the template, assess the ADR criteria, and describe rollout and rollback.
 - [ ] 5.3 Pass gate 2 (independent diff review), then prepare the pull request for Kaio and Antônio when Kaio asks. Archive only with separate confirmation, after `erp-sync` is archived.

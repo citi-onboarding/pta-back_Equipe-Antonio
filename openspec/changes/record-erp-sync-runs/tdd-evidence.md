@@ -191,3 +191,14 @@ The Green results were `Tests  21 passed (21)` (integration), `Tests  34 passed 
 - `pnpm test`: `Test Files  19 passed (19)`, `Tests  257 passed (257)`;
 - integration of `src/modules/erp-sync src/app`: `Tests  84 passed (84)`;
 - `pnpm openapi:check` passed.
+
+## Consolidation — gates on 2026-11-28 (Node 22.23.2, after `e2cbfe0`)
+
+| Command                 | Result                                                                                                                                                                      |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check`     | "All matched files use Prettier code style!"                                                                                                                                |
+| `pnpm verify`           | exit 0. Unit `Tests  257 passed (257)`, architecture `Tests  3 passed (3)`, `spec:validate` "Totals: 6 passed, 0 failed (6 items)", plus `openapi:check` and `skills:check` |
+| `pnpm test:coverage`    | exit 0. `Tests  257 passed (257)`, All files 95.21 % statements                                                                                                             |
+| `pnpm build`            | exit 0                                                                                                                                                                      |
+| `pnpm test:integration` | exit 0. `Test Files  7 passed (7)`, `Tests  111 passed (111)`                                                                                                               |
+| `pnpm test:container`   | First run: exit 13. The migrations applied, and then the readiness `fetch` never settled. Immediate rerun: "Production container smoke test passed."                        |
