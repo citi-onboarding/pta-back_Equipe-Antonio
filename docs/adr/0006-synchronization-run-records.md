@@ -1,6 +1,6 @@
 ---
 title: ADR-0006
-status: proposed
+status: accepted
 date: 2026-11-28
 owners: [Kaio Ruan da Silva Barros]
 tags: [erp-sync, history-load, observability, security]
@@ -52,6 +52,8 @@ This would give each feature an independent schema. It was rejected because PRD 
 This favors availability. It was rejected by decision D6 (Kaio, 2026-11-28): no round goes unrecorded.
 
 ## References
+
+- Accepted on 2026-11-28 by Kaio Ruan da Silva Barros and Antônio Albuquerque (task reviewers), as Kaio relayed in the S1-13 session.
 
 - `openspec/changes/record-erp-sync-runs/`
 - `docs/changes/record-erp-sync-runs.md`
