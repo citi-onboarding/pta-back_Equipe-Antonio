@@ -5,7 +5,7 @@ status: in-progress
 owners: [Kaio Ruan da Silva Barros]
 tags: [erp-sync, migration, admin]
 related_adrs: [ADR-0003, ADR-0006]
-openspec_change: openspec/changes/record-erp-sync-runs/
+openspec_change: openspec/changes/archive/2026-11-28-record-erp-sync-runs/
 ---
 
 # Record every synchronization round (S1-13)
@@ -65,11 +65,12 @@ All validations ran on 2026-11-28 with Node 22.23.2 and Docker Desktop, after co
 - Drift: after `prisma migrate deploy` on a disposable PostgreSQL 17, `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma` reported "No difference detected."
 - `openspec validate record-erp-sync-runs --strict`: "Change 'record-erp-sync-runs' is valid".
 
-The Red, Green and Refactor evidence per slice is in `openspec/changes/record-erp-sync-runs/tdd-evidence.md`.
+The Red, Green and Refactor evidence per slice is in `openspec/changes/archive/2026-11-28-record-erp-sync-runs/tdd-evidence.md`.
 
 ## Related artifacts
 
-- [Proposal](../../openspec/changes/record-erp-sync-runs/proposal.md), [spec](../../openspec/changes/record-erp-sync-runs/specs/erp-sync/spec.md), [design](../../openspec/changes/record-erp-sync-runs/design.md), [tasks](../../openspec/changes/record-erp-sync-runs/tasks.md)
+- Main specification after archive: [`openspec/specs/erp-sync/spec.md`](../../openspec/specs/erp-sync/spec.md)
+- [Proposal](../../openspec/changes/archive/2026-11-28-record-erp-sync-runs/proposal.md), [spec](../../openspec/changes/archive/2026-11-28-record-erp-sync-runs/specs/erp-sync/spec.md), [design](../../openspec/changes/archive/2026-11-28-record-erp-sync-runs/design.md), [tasks](../../openspec/changes/archive/2026-11-28-record-erp-sync-runs/tasks.md)
 - [ADR-0006](../adr/0006-synchronization-run-records.md), [ADR-0003](../adr/0003-erp-integration-boundaries.md)
 - [Operations guide](../erp-sync-operations.md#run-history)
 
@@ -82,7 +83,7 @@ curl -H "Authorization: Bearer <admin session token>" \
 
 ## Implementation notes
 
-- **Archive order:** the `erp-sync` capability is still introduced by the unarchived `erp-sync` change. Archive that change before this one.
+- **Archive:** archived on 2026-11-28 with Kaio's confirmation, right after the `erp-sync` change (S1-05). That order keeps `openspec/specs/erp-sync/spec.md` with the S1-05 purpose and all 9 requirements: 7 from S1-05 and 2 from S1-13.
 - **History load:** the S2 load must open and close its own `history_load` records. Sync rounds never close them.
 - **Retry counts at the deadline:** the service counts its own wait just before waiting. If the round deadline passes during that wait, the round fails without repeating the request, and the wait still counts in `outageRetries` or `rateLimitWaits`. This only affects `failed` records. It is recorded rather than changed (gate 2 suggestion).
 - **Retention:** records are never deleted. Revisit retention if the table grows past operational needs.

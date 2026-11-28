@@ -98,7 +98,7 @@ valid session it answers `401`.
 
 ## Run history
 
-Each round that starts keeps one record in `sync_runs`: the scheduler, an administrator and `pnpm sync:erp` all count. A round starts when it holds the lease and finds no cooldown. Triggers that report `cooling_down` or `already_running`, or that answer 503 because the ERP is not configured, leave no record. The behavior contract is `openspec/changes/record-erp-sync-runs/`.
+Each round that starts keeps one record in `sync_runs`: the scheduler, an administrator and `pnpm sync:erp` all count. A round starts when it holds the lease and finds no cooldown. Triggers that report `cooling_down` or `already_running`, or that answer 503 because the ERP is not configured, leave no record. The behavior contract is in `openspec/specs/erp-sync/spec.md` (requirements "Run record for every started round" and "Run history for administrators").
 
 `GET /api/v1/erp-sync/runs` lists the records newest first, for the ADMIN role only.
 

@@ -55,7 +55,7 @@ This favors availability. It was rejected by decision D6 (Kaio, 2026-11-28): no 
 
 - Accepted on 2026-11-28 by Kaio Ruan da Silva Barros and Antônio Albuquerque (task reviewers), as Kaio relayed in the S1-13 session.
 
-- `openspec/changes/record-erp-sync-runs/`
+- `openspec/changes/archive/2026-11-28-record-erp-sync-runs/`
 - `docs/changes/record-erp-sync-runs.md`
 - [ADR-0003](0003-erp-integration-boundaries.md): the client retries once, and the round handles the rest. The run record counts both layers.
 - PRD US-002, §4.2 and §7.1. DocuData task S1-13.
