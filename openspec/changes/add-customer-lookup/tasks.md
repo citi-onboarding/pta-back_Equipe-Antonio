@@ -1,0 +1,39 @@
+Every slice below runs one Red, Green and Refactor cycle with `/citi-tdd-cycle add-customer-lookup`, with the user's confirmation between phases. Run commands from the repository root with Node.js 22 and `VITEST_MAX_WORKERS=2`. Test ids (T01 to T27) refer to the test table of `prompts/S1-18.md`.
+
+## 1. SDD
+
+- [x] 1.1 Read the proposal, the spec scenarios and `design.md`; confirm `develop` still has no `src/shared/time/business-date.ts` and no other reader of `users.seller_code` outside `auth`, the seed and `erp-sync`.
+- [x] 1.2 Run `pnpm gen:module customers` (creates only the placeholder schemas, service and test; production files are written in the Green phase of the slice that has their failing test).
+- [x] 1.3 Run `openspec validate add-customer-lookup --strict --no-interactive`.
+
+## 2. Red
+
+- [ ] 2.1 Slice 1: write `src/shared/time/business-date.test.ts` (T04, T26): day in Recife around 03:00 UTC, whole-day difference across month and leap-year boundaries, database date to `YYYY-MM-DD` under `TZ=America/Recife` and `TZ=UTC`. Run it and record the failure.
+- [ ] 2.2 Slice 2: write `customers.service.test.ts` with a fake repository for the credit and new-order rules (T06, T07), the due-today and due-yesterday boundary (T04), and the scope calls (T19). Run it and record the failure.
+- [ ] 2.3 Slice 3: add the matching, ordering and cap tests to the service tests (unit halves of T02, T10, T11 and T25). Record the failure.
+- [ ] 2.4 Slice 4: write `customers.schemas.test.ts` and `customers.router.test.ts` with a fake service and the real problem handler (T09, T20, ADMIN not reaching the service in T16, no service call on invalid input). Record the failure.
+- [ ] 2.5 Slice 5: write `src/app/customers-access.integration.test.ts` and `customers.repository.integration.test.ts` over PostgreSQL, starting with T01 and then T02, T03, T05, T08, T09, T10, T11, T12, T25, T27, T15, T16, T17, T18, T13 and T14, T21. Record the failure.
+- [ ] 2.6 Slice 6: write the OpenAPI assertions of T22 (both paths, bearer scheme, parameters, responses 200, 400, 401 and 403, and 404 only on the record). Record the failure.
+
+## 3. Green
+
+- [ ] 3.1 Slice 1: add `src/shared/time/business-date.ts` with the minimum code for T04 and T26; rerun its test.
+- [ ] 3.2 Slice 2: add the pure credit and eligibility functions and the scope handling in `customers.service.ts`; rerun the service tests.
+- [ ] 3.3 Slice 3: add the normalization, matching, ordering and cap; rerun the service tests.
+- [ ] 3.4 Slice 4: add `customers.schemas.ts` and `customers.router.ts` (query and params parsed inside the handler, response parsed before sending, generic `HttpProblem` details); rerun the router and schema tests.
+- [ ] 3.5 Slice 5: add `customers.repository.ts`, wire repository, service and router in `src/app/create-app.ts` after `authenticate`; rerun the integration tests (Docker must be running).
+- [ ] 3.6 Slice 6: add `customers.openapi.ts`, register it in `src/app/create-api-contract.ts`, run `pnpm openapi:generate`; rerun the OpenAPI assertions.
+
+## 4. Refactor
+
+- [ ] 4.1 Remove duplication between the search and the record paths, keep the credit functions pure and reusable, delete the placeholder `customers.test.ts`, and confirm no module, `src/shared/erp/` or `src/app` import exists in `src/modules/customers/`.
+- [ ] 4.2 Rerun every test of the module and the app wiring and confirm they stay green.
+
+## 5. Consolidation
+
+- [ ] 5.1 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage` (thresholds kept), `pnpm test:integration`, `pnpm build`, `pnpm openapi:check`, `pnpm spec:validate` and `openspec validate add-customer-lookup --strict --no-interactive`; keep the real output.
+- [ ] 5.2 Time one search and one record read (T21) and capture the `EXPLAIN ANALYZE` of the query that reads the customers in scope, for the pull request.
+- [ ] 5.3 Run `/citi-verify-scope`, then `/citi-close-change`: write `docs/changes/add-customer-lookup.md` from the template with the real validation output, add its row to `docs/changes/README.md`, and record the ADR-0007 decision (created, or `Not applicable` with the reason).
+- [ ] 5.4 Gate 2: a new session runs `/citi-review-change` against the task and the prompt; a PASS is required before the pull request.
+- [ ] 5.5 Run `/citi-prepare-pr`: pull request to `develop` titled `S1-18 · Busca e ficha do cliente no servidor (back)`, commits tagged `[task:S1-18]`, with the research plan, the chosen search technique, the T21 timing, the `EXPLAIN ANALYZE`, both gate verdicts and the note that S1-16 should reuse `src/shared/time/business-date.ts`.
+- [ ] 5.6 Archive the change only after the user's explicit confirmation immediately before moving it.
