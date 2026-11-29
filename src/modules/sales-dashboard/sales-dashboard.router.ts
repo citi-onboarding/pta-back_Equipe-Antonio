@@ -1,7 +1,7 @@
-import { type RequestHandler, type Response, Router } from "express";
-import type { ZodType } from "zod";
+import { type RequestHandler, Router } from "express";
 
 import { HttpProblem } from "../../shared/http/problem.js";
+import { sendValidated } from "../../shared/http/send-validated.js";
 import {
   overdueCustomersResponseSchema,
   weeklyRevenueQuerySchema,
@@ -18,22 +18,6 @@ export interface SalesDashboardHttpDependencies {
   requireRevenueRole: RequestHandler;
   /** Role guard for the overdue customers, mounted after the session middleware. */
   requireOverdueRole: RequestHandler;
-}
-
-/**
- * Sends a body only when it matches its schema. A mismatch is a server fault,
- * so it must not surface as a ZodError, which the problem handler reports as
- * a client validation error.
- */
-function sendValidated(
-  response: Response,
-  schema: ZodType,
-  body: unknown,
-): void {
-  const result = schema.safeParse(body);
-  if (!result.success)
-    throw new Error("A sales dashboard response did not match its schema.");
-  response.json(result.data);
 }
 
 export function createSalesDashboardRouter({
