@@ -1,26 +1,62 @@
-const millisecondsPerDay = 86_400_000;
+/** A civil date on Recife's calendar, formatted as `YYYY-MM-DD`. */
+export type CivilDate = string;
 
-const recifeDayFormat = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "America/Recife",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
-
-export function todayInRecife(now: Date): string {
-  return recifeDayFormat.format(now);
+export interface BusinessWeek {
+  start: CivilDate;
+  end: CivilDate;
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Recife keeps UTC−3 all year (client decision of 2026-11-26). */
+const RECIFE_UTC_OFFSET_MS = 3 * 60 * 60 * 1000;
 
 // Pinned to UTC midnight so a day count never depends on the server's zone.
-function isoDayToUtcMilliseconds(day: string): number {
-  return Date.parse(`${day}T00:00:00Z`);
+function toUtcMidnight(date: CivilDate): number {
+  return Date.parse(`${date}T00:00:00Z`);
 }
 
-export function daysBetween(from: string, to: string): number {
-  return (
-    (isoDayToUtcMilliseconds(to) - isoDayToUtcMilliseconds(from)) /
-    millisecondsPerDay
-  );
+function formatUtcDate(instantMs: number): CivilDate {
+  return new Date(instantMs).toISOString().slice(0, 10);
+}
+
+function weekday(date: CivilDate): number {
+  return new Date(toUtcMidnight(date)).getUTCDay();
+}
+
+function addDays(date: CivilDate, days: number): CivilDate {
+  return formatUtcDate(toUtcMidnight(date) + days * DAY_MS);
+}
+
+/** Today's civil date in Recife for an instant, independent of the server's time zone. */
+export function todayInRecife(now: Date): CivilDate {
+  return formatUtcDate(now.getTime() - RECIFE_UTC_OFFSET_MS);
+}
+
+export function weekStartingOn(monday: CivilDate): BusinessWeek {
+  return { start: monday, end: addDays(monday, 6) };
+}
+
+export function previousWeek(week: BusinessWeek): BusinessWeek {
+  return weekStartingOn(addDays(week.start, -7));
+}
+
+export function lastClosedWeek(today: CivilDate): BusinessWeek {
+  const daysSinceMonday = (weekday(today) + 6) % 7;
+  return weekStartingOn(addDays(today, -daysSinceMonday - 7));
+}
+
+export function isMonday(date: CivilDate): boolean {
+  return weekday(date) === 1;
+}
+
+export function daysBetween(from: CivilDate, to: CivilDate): number {
+  return Math.round((toUtcMidnight(to) - toUtcMidnight(from)) / DAY_MS);
+}
+
+export function isCivilDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const instant = toUtcMidnight(value);
+  return !Number.isNaN(instant) && formatUtcDate(instant) === value;
 }
 
 // A `@db.Date` value arrives as UTC midnight: read its UTC parts, never local time.

@@ -3,7 +3,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   databaseDateToIsoDay,
   daysBetween,
+  isCivilDate,
+  isMonday,
+  lastClosedWeek,
+  previousWeek,
   todayInRecife,
+  weekStartingOn,
 } from "./business-date.js";
 
 describe("todayInRecife", () => {
@@ -60,4 +65,67 @@ describe("databaseDateToIsoDay", () => {
       );
     },
   );
+});
+
+describe("lastClosedWeek", () => {
+  it("excludes the week whose Sunday is today", () => {
+    expect(lastClosedWeek("2026-11-29")).toEqual({
+      start: "2026-11-16",
+      end: "2026-11-22",
+    });
+  });
+
+  it("returns the week that ended yesterday on a Monday", () => {
+    expect(lastClosedWeek("2026-11-30")).toEqual({
+      start: "2026-11-23",
+      end: "2026-11-29",
+    });
+  });
+});
+
+describe("weekStartingOn and previousWeek", () => {
+  it("runs from Monday to Sunday", () => {
+    expect(weekStartingOn("2026-11-23")).toEqual({
+      start: "2026-11-23",
+      end: "2026-11-29",
+    });
+  });
+
+  it("crosses a month boundary", () => {
+    expect(weekStartingOn("2026-10-26")).toEqual({
+      start: "2026-10-26",
+      end: "2026-11-01",
+    });
+    expect(previousWeek(weekStartingOn("2026-11-02"))).toEqual({
+      start: "2026-10-26",
+      end: "2026-11-01",
+    });
+  });
+
+  it("returns the week before", () => {
+    expect(previousWeek(weekStartingOn("2026-11-23"))).toEqual({
+      start: "2026-11-16",
+      end: "2026-11-22",
+    });
+  });
+});
+
+describe("isMonday", () => {
+  it("accepts a Monday and rejects a Wednesday", () => {
+    expect(isMonday("2026-11-23")).toBe(true);
+    expect(isMonday("2026-11-25")).toBe(false);
+  });
+});
+
+describe("isCivilDate", () => {
+  it("accepts a real YYYY-MM-DD date and rejects anything else", () => {
+    expect(isCivilDate("2026-11-23")).toBe(true);
+    expect(isCivilDate("2028-02-29")).toBe(true);
+    expect(isCivilDate("2026-02-30")).toBe(false);
+    expect(isCivilDate("2026-13-01")).toBe(false);
+    expect(isCivilDate("2026-11-2")).toBe(false);
+    expect(isCivilDate("23/11/2026")).toBe(false);
+    expect(isCivilDate("abc")).toBe(false);
+    expect(isCivilDate("")).toBe(false);
+  });
 });
