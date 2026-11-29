@@ -166,6 +166,45 @@ describe("createApp", () => {
     ]);
   });
 
+  it("documents both sales dashboard routes with their parameter and responses", async () => {
+    const app = createApp({ database: createDatabaseDouble(), environment });
+    const contract = await request(app).get("/openapi.json").expect(200);
+    const revenue =
+      contract.body.paths["/api/v1/sales-dashboard/weekly-revenue"]?.get;
+    const overdue =
+      contract.body.paths["/api/v1/sales-dashboard/overdue-customers"]?.get;
+
+    expect(revenue?.security).toEqual([{ bearerAuth: [] }]);
+    expect(
+      (
+        revenue?.parameters as
+          { name: string; in: string; required?: boolean }[] | undefined
+      )?.map(({ name, in: location, required }) => ({
+        name,
+        location,
+        required: required ?? false,
+      })),
+    ).toEqual([{ name: "weekStart", location: "query", required: false }]);
+    expect(Object.keys(revenue?.responses ?? {}).sort()).toEqual([
+      "200",
+      "400",
+      "401",
+      "403",
+    ]);
+    expect(
+      revenue?.responses["200"].content["application/json"].schema,
+    ).toEqual({ $ref: "#/components/schemas/WeeklyRevenue" });
+    expect(overdue?.security).toEqual([{ bearerAuth: [] }]);
+    expect(Object.keys(overdue?.responses ?? {}).sort()).toEqual([
+      "200",
+      "401",
+      "403",
+    ]);
+    expect(
+      overdue?.responses["200"].content["application/json"].schema,
+    ).toEqual({ $ref: "#/components/schemas/OverdueCustomers" });
+  });
+
   it("documents the run history route with session security only and both run kinds", async () => {
     const app = createApp({ database: createDatabaseDouble(), environment });
     const contract = await request(app).get("/openapi.json").expect(200);

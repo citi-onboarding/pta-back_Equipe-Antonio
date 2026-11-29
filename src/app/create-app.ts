@@ -24,23 +24,30 @@ import {
   createErpSyncStatusRouter,
   type ErpSyncHttpDependencies,
 } from "../modules/erp-sync/erp-sync.router.js";
+import { createSalesDashboardRouter } from "../modules/sales-dashboard/sales-dashboard.router.js";
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
 import { notFoundHandler, problemHandler } from "../shared/http/problem.js";
 import { createLogger } from "../shared/logging/logger.js";
 import { createApiContract } from "./create-api-contract.js";
 import { createErpSyncHttpDependencies } from "./create-erp-sync-http.js";
+import {
+  createSalesDashboardHttpDependencies,
+  type SalesDashboardOptions,
+} from "./create-sales-dashboard-http.js";
 
 interface CreateAppOptions {
   database: Database;
   environment: Environment;
   erpSync?: Partial<ErpSyncHttpDependencies>;
+  salesDashboard?: SalesDashboardOptions;
 }
 
 export function createApp({
   database,
   environment,
   erpSync = {},
+  salesDashboard = {},
 }: CreateAppOptions): Express {
   const app = express();
   const logger = createLogger(environment);
@@ -134,6 +141,12 @@ export function createApp({
     () => new Date(),
   );
   app.use("/api/v1/customers", createCustomersRouter(customersService));
+  app.use(
+    "/api/v1/sales-dashboard",
+    createSalesDashboardRouter(
+      createSalesDashboardHttpDependencies(database, salesDashboard),
+    ),
+  );
   app.use(notFoundHandler);
   app.use(problemHandler);
 

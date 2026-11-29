@@ -399,6 +399,172 @@
           "allowed",
           "reasons"
         ]
+      },
+      "WeeklyRevenue": {
+        "type": "object",
+        "properties": {
+          "week": {
+            "$ref": "#/components/schemas/BusinessWeek"
+          },
+          "previousWeek": {
+            "$ref": "#/components/schemas/BusinessWeek"
+          },
+          "totalCents": {
+            "type": "integer"
+          },
+          "previousTotalCents": {
+            "type": "integer"
+          },
+          "bySeller": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "seller": {
+                  "type": "string",
+                  "description": "The customer's seller as copied from the ERP."
+                },
+                "totalCents": {
+                  "type": "integer"
+                },
+                "previousTotalCents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "seller",
+                "totalCents",
+                "previousTotalCents"
+              ]
+            }
+          },
+          "byState": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string"
+                },
+                "totalCents": {
+                  "type": "integer"
+                },
+                "previousTotalCents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "state",
+                "totalCents",
+                "previousTotalCents"
+              ]
+            }
+          }
+        },
+        "required": [
+          "week",
+          "previousWeek",
+          "totalCents",
+          "previousTotalCents",
+          "bySeller",
+          "byState"
+        ]
+      },
+      "BusinessWeek": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-11-23"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-11-23"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ]
+      },
+      "OverdueCustomers": {
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-11-23"
+          },
+          "customers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "customerCode": {
+                  "type": "string"
+                },
+                "companyName": {
+                  "type": "string"
+                },
+                "seller": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "overdueCents": {
+                  "type": "integer"
+                },
+                "maxDaysOverdue": {
+                  "type": "integer"
+                },
+                "receivables": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "number": {
+                        "type": "integer"
+                      },
+                      "amountCents": {
+                        "type": "integer"
+                      },
+                      "dueOn": {
+                        "type": "string",
+                        "format": "date",
+                        "example": "2026-11-23"
+                      },
+                      "daysOverdue": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "number",
+                      "amountCents",
+                      "dueOn",
+                      "daysOverdue"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "customerCode",
+                "companyName",
+                "seller",
+                "state",
+                "overdueCents",
+                "maxDaysOverdue",
+                "receivables"
+              ]
+            }
+          }
+        },
+        "required": [
+          "asOf",
+          "customers"
+        ]
       }
     },
     "parameters": {}
@@ -1504,6 +1670,309 @@
           },
           "404": {
             "description": "No customer has this code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sales-dashboard/weekly-revenue": {
+      "get": {
+        "summary": "Read the revenue of a closed week",
+        "description": "MANAGER and FINANCE only. Sums the receivables issued from Monday to Sunday in Recife time, compared with the previous week, by the customer's current seller and by state, in cents. Weeks are available from 2026-10-12.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Monday that starts a closed week, in Recife time. Defaults to the last closed week.",
+              "example": "2026-11-23"
+            },
+            "required": false,
+            "description": "Monday that starts a closed week, in Recife time. Defaults to the last closed week.",
+            "name": "weekStart",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revenue of the chosen or last closed week.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeeklyRevenue"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "weekStart is not a Monday date, the week is not closed, or the ERP does not cover it or its previous week.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "integer"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "instance": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "errors": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "message"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "title",
+                        "status",
+                        "detail",
+                        "instance",
+                        "errors"
+                      ],
+                      "additionalProperties": {}
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "integer"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "instance": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "title",
+                        "status",
+                        "detail",
+                        "instance"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid session is required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The signed-in user is not a manager or finance user.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sales-dashboard/overdue-customers": {
+      "get": {
+        "summary": "List customers with overdue receivables",
+        "description": "SELLER sees only the portfolio of their user record; MANAGER and FINANCE see every portfolio. A receivable is overdue when it is unpaid and due before today in Recife.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Customers ordered by largest delay, then largest overdue amount.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverdueCustomers"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid session is required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The signed-in user is an administrator.",
             "content": {
               "application/problem+json": {
                 "schema": {
