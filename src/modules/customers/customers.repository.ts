@@ -35,6 +35,25 @@ function toSummary(customer: {
   };
 }
 
+class CustomersStorageError extends Error {
+  override readonly name = "CustomersStorageError";
+
+  constructor() {
+    super("Customer data could not be read.");
+  }
+}
+
+// A database error message can carry the values of the query (a company name,
+// a CNPJ), and the shared error handler logs it. Rethrow a generic error with
+// no message of the original and no cause.
+async function readOrFail<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch {
+    throw new CustomersStorageError();
+  }
+}
+
 export function createCustomersRepository(
   database: Database,
 ): CustomersRepository {
@@ -43,7 +62,7 @@ export function createCustomersRepository(
   const inPortfolio = (portfolio: string | undefined) =>
     portfolio === undefined ? {} : { sellerCode: portfolio };
 
-  return {
+  const reads: CustomersRepository = {
     async findSellerCode(userId) {
       const user = await database.user.findUnique({
         where: { id: userId },
@@ -95,5 +114,16 @@ export function createCustomersRepository(
         dueOn: databaseDateToIsoDay(receivable.dueOn),
       }));
     },
+  };
+
+  return {
+    findSellerCode: (userId) => readOrFail(() => reads.findSellerCode(userId)),
+    listCustomers: (portfolio) =>
+      readOrFail(() => reads.listCustomers(portfolio)),
+    findCustomer: (code, portfolio) =>
+      readOrFail(() => reads.findCustomer(code, portfolio)),
+    customerExists: (code) => readOrFail(() => reads.customerExists(code)),
+    listUnpaidReceivables: (customerCode) =>
+      readOrFail(() => reads.listUnpaidReceivables(customerCode)),
   };
 }

@@ -94,9 +94,21 @@ the router as `app.use(middleware, "/customers", router)`; the test now mounts
 the session middleware, the router at `/customers` and the problem handler in
 three `app.use` calls. No assertion changed.
 
-- [ ] 3.5 Slice 5: add `customers.repository.ts`, wire repository, service and router in `src/app/create-app.ts` after `authenticate`; rerun the integration tests (Docker must be running).
+- [x] 3.5 Slice 5: add `customers.repository.ts`, wire repository, service and router in `src/app/create-app.ts` after `authenticate`; rerun the integration tests (Docker must be running).
   - [x] 3.5a Repository.
-  - [ ] 3.5b Wiring in `src/app/create-app.ts`.
+  - [x] 3.5b Wiring in `src/app/create-app.ts`.
+
+Green evidence (slice 5b): after mounting the customers router in
+`src/app/create-app.ts`, `vitest run --config vitest.integration.config.ts
+src/app/customers-access.integration.test.ts` reported `54 passed | 1 failed (55)`.
+The failure was the database-failure log test: the log contained the company
+name and the CNPJ, because the shared error handler logs the message of the
+original database error. The repository now rethrows a generic error without the
+original message or cause; the same command reported `55 passed (55)` and, with
+the repository integration test, `70 passed (70)`. `vitest run --exclude
+'**/*.integration.test.ts'` reported `377 passed (377)`, `pnpm test:architecture`
+`3 passed (3)`, and `tsc --noEmit`, `eslint` and `prettier --check` report nothing.
+T14 (no ERP call) and T21 (under 2 seconds) passed as soon as the routes existed.
 
 Green evidence (slice 5a): `vitest run --config vitest.integration.config.ts src/modules/customers/customers.repository.integration.test.ts`
 reported `15 passed (15)` on Node.js 22 against a migrated PostgreSQL container.
