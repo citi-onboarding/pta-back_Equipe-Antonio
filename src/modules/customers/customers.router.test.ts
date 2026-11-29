@@ -1,6 +1,7 @@
 import express from "express";
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
+import { ZodError } from "zod";
 
 import { HttpProblem, problemHandler } from "../../shared/http/problem.js";
 import type { CustomerRecord } from "./customers.service.js";
@@ -52,7 +53,13 @@ function fakeService(overrides: Partial<Service> = {}): Service {
   };
 }
 
-function appWith(service: Service, user: SessionUser | undefined) {
+type LogError = (payload: { err: unknown }, message: string) => void;
+
+function appWith(
+  service: Service,
+  user: SessionUser | undefined,
+  logError = vi.fn<LogError>(),
+) {
   const app = express();
   app.use(
     (
@@ -60,7 +67,7 @@ function appWith(service: Service, user: SessionUser | undefined) {
       res: express.Response,
       next: express.NextFunction,
     ) => {
-      Object.assign(req, { log: { error: vi.fn() } });
+      Object.assign(req, { log: { error: logError } });
       res.locals.authenticatedUser = user;
       next();
     },
@@ -287,6 +294,92 @@ describe("customers router access", () => {
 
       expect(search.status).toBe(200);
       expect(opened.status).toBe(200);
+    },
+  );
+});
+
+describe("customers router server faults", () => {
+  const genericProblem = {
+    type: "about:blank",
+    title: "Internal Server Error",
+    status: 500,
+    detail: "An unexpected error occurred.",
+  };
+
+  function expectLoggedWithoutData(
+    logError: ReturnType<typeof vi.fn<LogError>>,
+  ) {
+    expect(logError).toHaveBeenCalledOnce();
+    const logged = logError.mock.calls[0]?.[0].err;
+    expect(logged).toBeInstanceOf(Error);
+    expect(logged).not.toBeInstanceOf(ZodError);
+    expect((logged as Error).cause).toBeUndefined();
+    for (const value of ["Maracatu", "12.345.678", "juliana@example.com"]) {
+      expect((logged as Error).message).not.toContain(value);
+    }
+  }
+
+  it.each([
+    {
+      name: "search",
+      url: "/customers?search=maracatu",
+      service: () =>
+        fakeService({
+          search: vi.fn(() =>
+            Promise.resolve({
+              customers: [{ ...summary, status: "SUSPENSO" as "ATIVO" }],
+            }),
+          ),
+        }),
+    },
+    {
+      name: "record",
+      url: "/customers/C0001",
+      service: () =>
+        fakeService({
+          getRecord: vi.fn(() =>
+            Promise.resolve({ ...record, availableCents: 0.5 }),
+          ),
+        }),
+    },
+  ])(
+    "answers a generic 500 and logs once without customer data when the $name answer breaks its schema",
+    async ({ url, service }) => {
+      const logError = vi.fn<LogError>();
+
+      const response = await request(appWith(service(), seller, logError)).get(
+        url,
+      );
+
+      expect(response.status).toBe(500);
+      expect(response.type).toBe("application/problem+json");
+      expect(response.body).toEqual({ ...genericProblem, instance: url });
+      expectLoggedWithoutData(logError);
+    },
+  );
+
+  it.each([
+    { name: "search", url: "/customers?search=maracatu" },
+    { name: "record", url: "/customers/C0001" },
+  ])(
+    "answers a generic 500 on the $name route, logs once and does not call the service when the session has no id",
+    async ({ url }) => {
+      const service = fakeService();
+      const logError = vi.fn<LogError>();
+      const sessionWithoutId = {
+        email: "juliana@example.com",
+        role: "SELLER",
+      } as unknown as SessionUser;
+
+      const response = await request(
+        appWith(service, sessionWithoutId, logError),
+      ).get(url);
+
+      expect(response.status).toBe(500);
+      expect(response.body).toEqual({ ...genericProblem, instance: url });
+      expect(service.search).not.toHaveBeenCalled();
+      expect(service.getRecord).not.toHaveBeenCalled();
+      expectLoggedWithoutData(logError);
     },
   );
 });

@@ -254,3 +254,19 @@ tests and `spec:validate` `6 passed, 0 failed` after the documents were added.
 - [ ] 5.4 Gate 2: a new session runs `/citi-review-change` against the task and the prompt; a PASS is required before the pull request.
 - [ ] 5.5 Run `/citi-prepare-pr`: pull request to `develop` titled `S1-18 · Busca e ficha do cliente no servidor (back)`, commits tagged `[task:S1-18]`, with the research plan, the chosen search technique, the T21 timing, the `EXPLAIN ANALYZE`, both gate verdicts and the note that S1-16 should reuse `src/shared/time/business-date.ts`.
 - [ ] 5.6 Archive the change only after the user's explicit confirmation immediately before moving it.
+
+## 6. Review fixes
+
+Antonio (`AntonioNetoG`), the project manager, reviewed the pull request on 2026-11-29 and made these fixes on the branch himself.
+
+- [x] 6.1 Merge `develop` (`a5bd655`, S1-10 and S1-13) into the branch. The only conflict was the index of `docs/changes/README.md`: the `develop` rows stay and the `add-customer-lookup` row goes on top.
+- [x] 6.2 Specify that an answer or a session that breaks its schema is a server failure: requirement "Response contract and speed" and design D12.
+- [x] 6.3 Red: write `src/shared/http/send-validated.test.ts` and the "customers router server faults" tests in `customers.router.test.ts`. Run them and record the failure.
+
+Red evidence (review fix): `vitest run src/shared/http/send-validated.test.ts src/modules/customers/customers.router.test.ts`
+reported `7 failed | 25 passed (32)` on Node.js 22. The four router tests fail with
+`expected 400 to be 500`: `.parse` turns a broken answer or session into a `ZodError`, which the problem
+handler answers with 400, naming internal fields, and does not log. The three helper tests fail with
+`expected 500 to be 200` or `expected 'Not implemented.' to be 'A response did not match its schema.'`;
+`send-validated.ts` holds only the typed signature, which throws `Not implemented.`, so the imports and
+the types resolve.
