@@ -103,6 +103,14 @@ the receivable read selects only the number, the amount and the due date.
 - [ ] 4.1 Remove duplication between the search and the record paths, keep the credit functions pure and reusable, delete the placeholder `customers.test.ts`, and confirm no module, `src/shared/erp/` or `src/app` import exists in `src/modules/customers/`.
 - [ ] 4.2 Rerun every test of the module and the app wiring and confirm they stay green.
 
+Refactor evidence (slice 5a): `listCustomers` and `findCustomer` share one
+column selection (`summarySelect`) and one projection (`toSummary`); the queries,
+the portfolio condition and the selected columns are unchanged. `vitest run
+--config vitest.integration.config.ts src/modules/customers/customers.repository.integration.test.ts`
+reported `15 passed (15)` before and after, and `vitest run --exclude
+'**/*.integration.test.ts' src/modules/customers src/shared/time` reported
+`120 passed (120)`; `tsc --noEmit`, `eslint` and `prettier --check` report nothing.
+
 Refactor evidence (slice 4): the router reads the session through one internal
 `sessionOf`. Making the record schema extend the summary schema was tried and
 dropped: it changed the generated OpenAPI component for `CustomerRecord` into an

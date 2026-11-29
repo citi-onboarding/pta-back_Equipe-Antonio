@@ -1,6 +1,39 @@
 import type { Database } from "../../shared/database/create-database.js";
 import { databaseDateToIsoDay } from "../../shared/time/business-date.js";
-import type { CustomersRepository } from "./customers.service.js";
+import type {
+  CustomerSummary,
+  CustomersRepository,
+} from "./customers.service.js";
+
+const summarySelect = {
+  erpCode: true,
+  companyName: true,
+  cnpj: true,
+  city: true,
+  state: true,
+  sellerCode: true,
+  status: true,
+} as const;
+
+function toSummary(customer: {
+  erpCode: string;
+  companyName: string;
+  cnpj: string;
+  city: string;
+  state: string;
+  sellerCode: string;
+  status: CustomerSummary["status"];
+}): CustomerSummary {
+  return {
+    code: customer.erpCode,
+    companyName: customer.companyName,
+    cnpj: customer.cnpj,
+    city: customer.city,
+    state: customer.state,
+    seller: customer.sellerCode,
+    status: customer.status,
+  };
+}
 
 export function createCustomersRepository(
   database: Database,
@@ -22,54 +55,22 @@ export function createCustomersRepository(
     async listCustomers(portfolio) {
       const customers = await database.customer.findMany({
         where: inPortfolio(portfolio),
-        select: {
-          erpCode: true,
-          companyName: true,
-          cnpj: true,
-          city: true,
-          state: true,
-          sellerCode: true,
-          status: true,
-        },
+        select: summarySelect,
       });
-      return customers.map((customer) => ({
-        code: customer.erpCode,
-        companyName: customer.companyName,
-        cnpj: customer.cnpj,
-        city: customer.city,
-        state: customer.state,
-        seller: customer.sellerCode,
-        status: customer.status,
-      }));
+      return customers.map(toSummary);
     },
 
     async findCustomer(code, portfolio) {
       const customer = await database.customer.findFirst({
         where: { erpCode: code, ...inPortfolio(portfolio) },
-        select: {
-          erpCode: true,
-          companyName: true,
-          cnpj: true,
-          city: true,
-          state: true,
-          segment: true,
-          sellerCode: true,
-          status: true,
-          creditLimitCents: true,
-        },
+        select: { ...summarySelect, segment: true, creditLimitCents: true },
       });
       if (customer === null) {
         return null;
       }
       return {
-        code: customer.erpCode,
-        companyName: customer.companyName,
-        cnpj: customer.cnpj,
-        city: customer.city,
-        state: customer.state,
+        ...toSummary(customer),
         segment: customer.segment,
-        seller: customer.sellerCode,
-        status: customer.status,
         creditLimitCents: customer.creditLimitCents,
       };
     },
