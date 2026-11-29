@@ -41,6 +41,14 @@ Empty `customers.schemas.ts` and `customers.router.ts` (`export {};`) only let t
 imports resolve.
 
 - [ ] 2.5 Slice 5: write `src/app/customers-access.integration.test.ts` and `customers.repository.integration.test.ts` over PostgreSQL, starting with T01 and then T02, T03, T05, T08, T09, T10, T11, T12, T25, T27, T15, T16, T17, T18, T13 and T14, T21. Record the failure.
+  - [x] 2.5a Repository integration test (`customers.repository.integration.test.ts`).
+  - [ ] 2.5b HTTP integration tests over the real app (`customers-access.integration.test.ts`).
+
+Red evidence (slice 5a): `vitest run --config vitest.integration.config.ts src/modules/customers/customers.repository.integration.test.ts`
+reported `15 failed (15)` on Node.js 22 against a migrated PostgreSQL container,
+each with `createCustomersRepository is not a function`. An empty
+`customers.repository.ts` (`export {};`) only lets the import resolve.
+
 - [ ] 2.6 Slice 6: write the OpenAPI assertions of T22 (both paths, bearer scheme, parameters, responses 200, 400, 401 and 403, and 404 only on the record). Record the failure.
 
 ## 3. Green
