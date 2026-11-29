@@ -21,13 +21,17 @@ Give the sales manager and finance the revenue of the last closed week with its 
   - the query schema validates `weekStart` as a single real Monday date;
   - the service picks the week from the injected clock and refuses weeks that are open, or whose week or previous week starts before 2026-10-01 (earliest `weekStart` 2026-10-12);
   - the repository runs two parameterized queries. Revenue is aggregated by seller code and state for both weeks with an inner join to customers. Overdue rows are `paid_on IS NULL AND due_on < asOf`, and for a seller the same statement adds `customers.seller_code = (SELECT seller_code FROM users WHERE id = $id)`;
-  - the router parses `request.query` without replacing it (Express 5), maps a refused week to 400 and sends only bodies that match their schemas.
+  - the router parses `request.query` without replacing it (Express 5), maps a refused week to 400 with a `reason` member (`open` or `not_covered`) and sends bodies through the shared `sendValidated` (`src/shared/http/send-validated.ts`, from S1-18), so a body outside its schema is a logged 500.
 - **Composition:** `src/app/create-sales-dashboard-http.ts` builds the role guards (`MANAGER`/`FINANCE` for revenue, plus `SELLER` for overdue). `createApp` mounts the routes after the session middleware and accepts a `salesDashboard.now` clock override.
 - **Contract:** `sales-dashboard.openapi.ts` is registered in `create-api-contract.ts`, and `openapi.json` was regenerated.
 - **Decisions recorded** (Kaio, 2026-11-29, answering gate 1):
   - `seller` is `customers.seller_code` as copied from the ERP `vendedor` field, which holds the seller's name;
   - receivables without a local customer are left out of both routes;
   - the earliest `weekStart` is 2026-10-12.
+- **Decisions of Antonio (reviewer and approver, 2026-11-29):**
+  - ADR-0008 is accepted;
+  - revenue by seller goes to the customer's current seller, so a portfolio transfer moves past revenue; attributing it through the seller history of ADR-0004 is a Sprint 2 task;
+  - weeks before 2026-10-12 keep answering 400 for now. This is a flag to revisit when the historical load (F11) arrives; the `reason` member lets the web tell an open week from an uncovered one without reading the text.
 - **PRD deviation:** US-013 says "current week"; the client decision of 2026-11-26 on the task card asks for the last closed week. Revenue goes to the customer's current seller, and the region is the state, provisionally.
 
 ## Resulting behavior
@@ -36,7 +40,7 @@ Give the sales manager and finance the revenue of the last closed week with its 
   - Each receivable issued from Monday to Sunday counts once, paid or not.
   - Breakdown entries are ordered by `totalCents` desc, then name. A week without receivables gives zeros and empty lists.
 - Without `weekStart`, the week is the last one closed in Recife: at Sunday 22:00 in Recife (Monday 01:00 UTC) it is still the week before.
-- `weekStart` answers 400 Problem Details when it is malformed, empty, repeated, non-existent, not a Monday, in an open or future week, or before 2026-10-12. The coverage refusal names 2026-10-12.
+- `weekStart` answers 400 Problem Details when it is malformed, empty, repeated, non-existent, not a Monday, in an open or future week, or before 2026-10-12. The coverage refusal names 2026-10-12. An open or future week carries `reason: "open"`, and a week the ERP does not cover carries `reason: "not_covered"`; format errors carry no `reason`.
 - `GET /api/v1/sales-dashboard/overdue-customers` answers `SELLER`, `MANAGER` and `FINANCE`.
   - It lists unpaid receivables due before today in Recife, whatever their ERP status, grouped by customer with `overdueCents`, `maxDaysOverdue` and each receivable's `daysOverdue`.
   - Customers are ordered by largest delay, then largest amount, then code.

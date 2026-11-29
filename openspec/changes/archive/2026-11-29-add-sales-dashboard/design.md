@@ -25,7 +25,7 @@ The session middleware puts `{ id, email, role }` in `response.locals.authentica
 
 3. **Recife calendar.** `src/shared/time/business-date.ts` converts an instant to a civil date by subtracting three hours and reading the UTC date, and derives Monday-to-Sunday weeks from civil dates represented as `YYYY-MM-DD` strings. The fixed offset follows the client decision of 26/11/2026 recorded on the card; Brazil has no daylight saving time since 2019, so it matches `America/Recife` today. _Alternative rejected:_ `Intl` with `America/Recife`, which depends on the runtime's time-zone data for no current gain. S1-18 (pull request #11) added the same helper first, so this change extends it: `todayInRecife` is its single "today", implemented with the fixed offset. Recorded as ADR-0008, because the rule is shared by more than one feature.
 
-4. **`weekStart` validation in two layers.** The Zod query schema rejects a value that is not a single string, does not match `YYYY-MM-DD`, is not a real date or is not a Monday; `problemHandler` turns that into 400. The service, which owns the clock, rejects a week that is not closed or that starts before `2026-10-12` (week or previous week before `2026-10-01`), and the router maps that domain result to a 400 `HttpProblem` whose detail names the earliest covered week. The coverage start is one named constant, so the historical load (F11) can move it later.
+4. **`weekStart` validation in two layers.** The Zod query schema rejects a value that is not a single string, does not match `YYYY-MM-DD`, is not a real date or is not a Monday; `problemHandler` turns that into 400. The service, which owns the clock, rejects a week that is not closed or that starts before `2026-10-12` (week or previous week before `2026-10-01`), and the router maps that domain result to a 400 `HttpProblem` whose detail names the earliest covered week and whose `reason` member is `open` or `not_covered`, so a client never reads the detail text. Refusing the weeks before `2026-10-12` stays for now by Antonio's decision of 2026-11-29; it is a flag to revisit when the historical load (F11) arrives. The coverage start is one named constant, so the historical load (F11) can move it later.
 
 5. **Queries.** The repository uses parameterized `$queryRaw` with an inner join from `receivables` to `customers`, which drops receivables without a local customer. Revenue is aggregated in SQL for both weeks at once (`SUM` with `CASE` on `issued_on` ranges, grouped by seller code and by state); the service derives totals from the breakdown so totals always equal the sum of entries. Overdue rows are selected with `due_on < $asOf AND paid_on IS NULL`; for a seller, the same statement adds `customers.seller_code = (SELECT seller_code FROM users WHERE id = $userId)`, which matches nothing when the user has no seller code. Dates are passed as `YYYY-MM-DD` cast to `date`, so the server time zone never shifts them. `SUM` results arrive as `bigint` and are converted to numbers after a safe-integer check. _Alternatives rejected:_ loading all customers and filtering in memory (forbidden by the card and RN-08); reading the seller code in a separate query (an extra round trip and a window where the code changes between reads).
 
@@ -33,15 +33,15 @@ The session middleware puts `{ id, email, role }` in `response.locals.authentica
 
 7. **Seller matching.** Seller codes are compared exactly as stored, without case or accent normalization, consistent with S1-05 and the S1-06 seed. `seller` in both responses is that stored value.
 
-8. **Contract.** Response schemas are Zod objects registered for OpenAPI, and every response is parsed before it is sent. `openapi.json` is regenerated with `pnpm openapi:generate`.
+8. **Contract.** Response schemas are Zod objects registered for OpenAPI, and every response goes through the shared `sendValidated` of `src/shared/http/send-validated.ts` (added by S1-18), so a body outside its schema is a logged 500, never a 400. `openapi.json` is regenerated with `pnpm openapi:generate`.
 
 ## Risks / Trade-offs
 
 - [A receivable whose customer is created in the ERP during a round is hidden until the next round] → accepted by decision B2; documented in the change summary.
-- [Revenue follows the current seller, so a portfolio transfer moves past revenue] → provisional convention of the card; ADR-0004 keeps the seller history for a later change.
+- [Revenue follows the current seller, so a portfolio transfer moves past revenue] → accepted by Antonio on 2026-11-29. Attributing revenue through the seller history of ADR-0004 is a Sprint 2 task.
 - [No index on `receivables.issued_on` or `due_on`] → about 300 receivables per month today; measure before adding a migration in another change.
 - [A seller code typed with different case on the user record matches no customer] → exact matching is the current rule; the seller sees an empty list rather than another portfolio.
-- [S1-18 created the same helper in parallel] → this branch is stacked on S1-18 (#11) and extends its helper; it merges after #11.
+- [S1-18 created the same helper in parallel] → S1-18 (#11) merged first; this branch was rebuilt on `develop` with only the S1-16 diff and extends its helper.
 
 ## Migration Plan
 
@@ -49,4 +49,4 @@ No migration. Deploy the API; rollback is removing the routes. Clients that do n
 
 ## Open Questions
 
-None that change the specs. The identity of the reviewer named "Alan" on the card is a process question for Kaio and Antônio.
+None that change the specs. The reviewer and approver of this change is Antonio (`AntonioNetoG`), as the task card says.

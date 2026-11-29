@@ -41,7 +41,7 @@ Each slice explains in Portuguese and waits for confirmation before Red, Green a
 
 ## 4. Refactor
 
-- [x] 4.1 After each Green slice, simplify with the same tests green and record the phase result in `tdd-evidence.md`.
+- [x] 4.1 After each Green slice, simplify with the same tests green and record the phase result in the Red, Green and Refactor evidence fields of the pull request description. No separate evidence file is kept in the repository.
 
 ## 5. Consolidation
 
@@ -53,3 +53,10 @@ Each slice explains in Portuguese and waits for confirmation before Red, Green a
   - `pnpm test:integration`.
 - [x] 5.2 Write `docs/changes/add-sales-dashboard.md` from the template, with the PRD US-013 deviation (closed week), the provisional seller and state conventions, and decisions B1–B3. Evaluate an ADR for the shared Recife calendar.
 - [x] 5.3 Pass gate 2 (independent review of the diff) and prepare the pull request body with the research plan (card item C7) when Kaio authorizes it.
+
+## 6. Review follow-up (Antonio, 2026-11-29)
+
+- [x] 6.1 Rebuild the branch on `develop` after the S1-18 squash (#11), carrying only the S1-16 diff.
+- [x] 6.2 Send both responses through the shared `sendValidated` of `src/shared/http/send-validated.ts`; the tests of a body outside the contract also assert the error log.
+- [x] 6.3 Give the 400 of a refused week a `reason` member, `open` or `not_covered`, with the spec scenarios, tests and `openapi.json`.
+- [x] 6.4 Record Antonio's acceptance of ADR-0008 and his decisions on the revenue seller and on the weeks before 2026-10-12.

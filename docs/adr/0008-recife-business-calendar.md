@@ -43,6 +43,7 @@ It hides the rule in deployment configuration, breaks when tests or another host
 
 ## References
 
+- Accepted on 2026-11-29 by Antonio (`AntonioNetoG`) in the review of PR #12.
 - Specification `openspec/specs/sales-dashboard/spec.md`, requirement "Recife business calendar" (change `add-sales-dashboard`, archived).
 - `docs/changes/add-sales-dashboard.md`.
 - S1-16 task card, client decision of 2026-11-26.
