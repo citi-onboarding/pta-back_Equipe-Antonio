@@ -253,7 +253,7 @@ tests and `spec:validate` `6 passed, 0 failed` after the documents were added.
 
 - [x] 5.4 Gate 2: a new session runs `/citi-review-change` against the task; a PASS is required before the pull request. Round 1: PASS on `5279963` (1 reviewer, 2026-11-29). Round 2, after the review fixes: PASS on `2e14d44` (1 reviewer, 2026-11-29).
 - [x] 5.5 Run `/citi-prepare-pr`: pull request to `develop` titled `S1-18 · Busca e ficha do cliente no servidor (back)`, commits tagged `[task:S1-18]`, with the research plan, the chosen search technique, the T21 timing, the `EXPLAIN ANALYZE`, both gate verdicts and the note that S1-16 should reuse `src/shared/time/business-date.ts`. Opened as pull request #11.
-- [ ] 5.6 Archive the change only after the user's explicit confirmation immediately before moving it.
+- [x] 5.6 Archive the change only after the user's explicit confirmation immediately before moving it.
 
 ## 6. Review fixes
 

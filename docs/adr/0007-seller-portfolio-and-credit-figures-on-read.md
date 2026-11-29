@@ -77,7 +77,7 @@ Rejected for this change: it is a cross-cutting change outside the task. Wrappin
 
 - Accepted on 2026-11-29 by Antonio (`AntonioNetoG`) in the review of PR #11.
 - Change summary: `docs/changes/add-customer-lookup.md`
-- OpenSpec change: `openspec/changes/add-customer-lookup/` (capability `customer-lookup`)
+- OpenSpec change: `openspec/changes/archive/2026-11-29-add-customer-lookup/` (capability `customer-lookup`)
 - ADR-0004: Seller assignment history
 - ADR-0003: ERP integration boundaries
 - PRD US-004 and RN-01, RN-02, RN-08, RN-13, RN-14, RN-15

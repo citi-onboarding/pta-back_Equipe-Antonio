@@ -5,7 +5,7 @@ status: in-progress
 owners: [Bruno Rodrigues]
 tags: [customers, credit, security, openapi]
 related_adrs: [ADR-0007]
-openspec_change: openspec/changes/add-customer-lookup/
+openspec_change: openspec/changes/archive/2026-11-29-add-customer-lookup/
 ---
 
 # Customer search and customer record (S1-18)
@@ -63,14 +63,15 @@ Node.js 22.23.2, `VITEST_MAX_WORKERS=2`, on 2026-11-29, after merging `origin/de
 
 Timing, 20 runs over a local PostgreSQL 17 container with 150 customers and 600 receivables (the PRD limit is 2000 ms; hosted-network latency is not included): search median 6.9 ms, p95 9.2 ms, max 9.8 ms; record median 6.9 ms, p95 9.4 ms, max 12.5 ms. `EXPLAIN (ANALYZE, BUFFERS)` of the SQL equivalent to the four repository reads, after `ANALYZE`, shows a sequential scan in each, with execution times from 0.009 ms to 0.056 ms; the SQL was written by hand, not captured from Prisma.
 
-The Red, Green and Refactor commands and results of each slice are in `openspec/changes/add-customer-lookup/tasks.md`.
+The Red, Green and Refactor commands and results of each slice are in `openspec/changes/archive/2026-11-29-add-customer-lookup/tasks.md`.
 
 ## Related artifacts
 
-- Proposal: `openspec/changes/add-customer-lookup/proposal.md`
-- Specification: `openspec/changes/add-customer-lookup/specs/customer-lookup/spec.md`
-- Design: `openspec/changes/add-customer-lookup/design.md`
-- Tasks: `openspec/changes/add-customer-lookup/tasks.md`
+- Proposal: `openspec/changes/archive/2026-11-29-add-customer-lookup/proposal.md`
+- Specification: `openspec/changes/archive/2026-11-29-add-customer-lookup/specs/customer-lookup/spec.md`
+- Design: `openspec/changes/archive/2026-11-29-add-customer-lookup/design.md`
+- Tasks: `openspec/changes/archive/2026-11-29-add-customer-lookup/tasks.md`
+- Consolidated specification: `openspec/specs/customer-lookup/spec.md`
 - ADR: [ADR-0007](../adr/0007-seller-portfolio-and-credit-figures-on-read.md) (accepted). Evaluated against `docs/adr/README.md`: the security invariant trigger fires, because the change sets the seller visibility rule that ADR-0004 left open and that F05 and F09 will reuse, and the credit figures that F05 and F06 reuse.
 - Related: ADR-0003 (ERP boundaries), ADR-0004 (seller assignment history)
 
