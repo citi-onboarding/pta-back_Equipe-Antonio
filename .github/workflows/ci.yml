@@ -60,3 +60,4 @@ jobs:
       - run: python analysis/test-match-customers-cli.py
       - run: python analysis/test-profile-receivables.py
       - run: python analysis/test-profile-receivables-cli.py
+      - run: python analysis/test-profile-orders.py -v
