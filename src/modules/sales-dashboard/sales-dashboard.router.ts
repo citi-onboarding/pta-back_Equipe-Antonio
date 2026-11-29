@@ -37,7 +37,13 @@ export function createSalesDashboardRouter({
         sendValidated(response, weeklyRevenueResponseSchema, revenue);
       } catch (error) {
         if (error instanceof WeekNotAvailableError)
-          throw new HttpProblem(400, "Bad Request", error.message);
+          throw new HttpProblem(
+            400,
+            "Bad Request",
+            error.message,
+            "about:blank",
+            { reason: error.reason },
+          );
         throw error;
       }
     },

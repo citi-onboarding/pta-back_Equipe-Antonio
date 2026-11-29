@@ -1,5 +1,6 @@
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 
+import { z } from "../../shared/http/openapi-zod.js";
 import {
   problemSchema,
   validationProblemSchema,
@@ -9,6 +10,15 @@ import {
   weeklyRevenueQuerySchema,
   weeklyRevenueResponseSchema,
 } from "./sales-dashboard.schemas.js";
+
+const weekNotAvailableProblemSchema = problemSchema
+  .extend({
+    reason: z.enum(["open", "not_covered"]).openapi({
+      description:
+        "open: the week has not closed yet in Recife time or is in the future. not_covered: the ERP does not cover the week or its previous week.",
+    }),
+  })
+  .openapi("WeekNotAvailableProblem");
 
 /**
  * Documents the sales dashboard routes. `sessionScheme` names the security
@@ -45,7 +55,7 @@ export function registerSalesDashboardOpenApi(
           "weekStart is not a Monday date, the week is not closed, or the ERP does not cover it or its previous week.",
         content: {
           "application/problem+json": {
-            schema: validationProblemSchema.or(problemSchema),
+            schema: validationProblemSchema.or(weekNotAvailableProblemSchema),
           },
         },
       },

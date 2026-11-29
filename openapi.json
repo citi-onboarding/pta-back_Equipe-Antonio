@@ -489,6 +489,46 @@
           "end"
         ]
       },
+      "WeekNotAvailableProblem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "open",
+              "not_covered"
+            ],
+            "description": "open: the week has not closed yet in Recife time or is in the future. not_covered: the ERP does not cover the week or its previous week."
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "instance",
+          "reason"
+        ],
+        "additionalProperties": {}
+      },
       "OverdueCustomers": {
         "type": "object",
         "properties": {
@@ -1799,35 +1839,7 @@
                       "additionalProperties": {}
                     },
                     {
-                      "type": "object",
-                      "properties": {
-                        "type": {
-                          "type": "string"
-                        },
-                        "title": {
-                          "type": "string"
-                        },
-                        "status": {
-                          "type": "integer"
-                        },
-                        "detail": {
-                          "type": "string"
-                        },
-                        "instance": {
-                          "type": "string"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "type",
-                        "title",
-                        "status",
-                        "detail",
-                        "instance"
-                      ],
-                      "additionalProperties": {}
+                      "$ref": "#/components/schemas/WeekNotAvailableProblem"
                     }
                   ]
                 }
