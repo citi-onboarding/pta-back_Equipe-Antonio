@@ -129,15 +129,11 @@ export function createApp({
   app.use("/api/v1", authenticate);
   app.use("/api/v1/auth", createSessionRouter(authService));
   app.use("/api/v1/erp-sync", createErpSyncStatusRouter(erpSyncDependencies));
-  app.use(
-    "/api/v1/customers",
-    createCustomersRouter(
-      createCustomersService(
-        createCustomersRepository(database),
-        () => new Date(),
-      ),
-    ),
+  const customersService = createCustomersService(
+    createCustomersRepository(database),
+    () => new Date(),
   );
+  app.use("/api/v1/customers", createCustomersRouter(customersService));
   app.use(notFoundHandler);
   app.use(problemHandler);
 

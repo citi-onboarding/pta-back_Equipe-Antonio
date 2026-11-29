@@ -124,6 +124,16 @@ the receivable read selects only the number, the amount and the due date.
 - [ ] 4.1 Remove duplication between the search and the record paths, keep the credit functions pure and reusable, delete the placeholder `customers.test.ts`, and confirm no module, `src/shared/erp/` or `src/app` import exists in `src/modules/customers/`.
 - [ ] 4.2 Rerun every test of the module and the app wiring and confirm they stay green.
 
+Refactor evidence (slice 5b): `create-app.ts` names the customers service before
+mounting the router, and the log tests of the HTTP integration file share
+`appLoggingInfo` and `managerAuth`. The repository keeps its five explicit
+wrappers: a generic mapping would lose the typing. `vitest run --config
+vitest.integration.config.ts src/app/customers-access.integration.test.ts
+src/modules/customers/customers.repository.integration.test.ts` reported
+`70 passed (70)` before and after; `vitest run --exclude
+'**/*.integration.test.ts'` reported `377 passed (377)`, `pnpm test:architecture`
+`3 passed (3)`; `tsc --noEmit`, `eslint` and `prettier --check` report nothing.
+
 Refactor evidence (slice 5a): `listCustomers` and `findCustomer` share one
 column selection (`summarySelect`) and one projection (`toSummary`); the queries,
 the portfolio condition and the selected columns are unchanged. `vitest run

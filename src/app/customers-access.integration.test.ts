@@ -791,6 +791,17 @@ describe("logs and failures", () => {
     };
   }
 
+  function appLoggingInfo(database: Database) {
+    return createApp({
+      database,
+      environment: environmentFor(postgres?.url ?? "", "info"),
+    });
+  }
+
+  function managerAuth() {
+    return { Authorization: `Bearer ${sessions.manager.token}` };
+  }
+
   function failingDatabase(real: Database, message: string): Database {
     const failingCustomer = new Proxy(
       {},
@@ -811,11 +822,8 @@ describe("logs and failures", () => {
     await insertCustomer({ erpCode: "C0001" });
     const logs = captureLogs();
     try {
-      const logged = createApp({
-        database: db(),
-        environment: environmentFor(postgres?.url ?? "", "info"),
-      });
-      const auth = { Authorization: `Bearer ${sessions.manager.token}` };
+      const logged = appLoggingInfo(db());
+      const auth = managerAuth();
       await request(logged)
         .get("/api/v1/customers")
         .query({ search: "Construtora Maracatu" })
@@ -845,14 +853,13 @@ describe("logs and failures", () => {
     await insertCustomer({ erpCode: "C0001" });
     const logs = captureLogs();
     try {
-      const failing = createApp({
-        database: failingDatabase(
+      const failing = appLoggingInfo(
+        failingDatabase(
           db(),
           "relation failed for Construtora Maracatu 12.345.678/0001-90",
         ),
-        environment: environmentFor(postgres?.url ?? "", "info"),
-      });
-      const auth = { Authorization: `Bearer ${sessions.manager.token}` };
+      );
+      const auth = managerAuth();
 
       const searched = await request(failing)
         .get("/api/v1/customers")
