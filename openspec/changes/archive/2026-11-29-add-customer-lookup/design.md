@@ -46,7 +46,7 @@ Cost: the read is at most the customer base, about 120 rows of nine short column
 
 **Module layout.** `customers.router.ts` (HTTP only, parses the query and the path with Zod, sends every answer through `sendValidated` (D12), takes the user from `response.locals.authenticatedUser`, guards with `requireRole("SELLER", "MANAGER", "FINANCE")` from `src/shared/http/require-role.ts`), `customers.service.ts` (`createCustomersService(repository, now)`: scope, matching, credit rules), `customers.repository.ts` (`createCustomersRepository(database)`: Prisma reads only; excluded from unit coverage and proved by integration tests), `customers.schemas.ts`, `customers.openapi.ts`. Wiring in `src/app/create-app.ts` after `authenticate`; contract in `src/app/create-api-contract.ts`. The module imports nothing from `src/shared/erp/`, from `auth`, from `erp-sync` or from `src/app`.
 
-**ADR.** Decided at close with `/citi-close-change`: ADR-0007 only if the on-read computation of available credit and eligibility is judged cross-cutting; otherwise `Not applicable` with the reason in the change summary.
+**ADR.** Decided at close with `/citi-close-change`: ADR-0007 was created (security invariant trigger) and accepted by Antonio on 2026-11-29.
 
 ## Risks / Trade-offs
 
