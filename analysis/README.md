@@ -95,8 +95,9 @@ The script reads the `Pedidos` sheet and writes
 comparing lines for items entered twice, it treats seller spellings that share an
 order number as one person, completes a name-only customer from the same order
 and completes a missing product code from the description. It leaves a value
-unresolved when there are two candidates. The report holds counts, row numbers
-and recognized status spellings only.
+unresolved when there are two candidates. Lines with a product code are compared
+by the code, whatever the description spelling. The report holds counts, row
+numbers, quantity review limits per unit and recognized status spellings.
 
 Run the tests with the same interpreter:
 

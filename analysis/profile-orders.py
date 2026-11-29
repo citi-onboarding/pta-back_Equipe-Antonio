@@ -373,7 +373,8 @@ def diagnose(rows, base, identities):
             person = identities.person_of.get(normalize(seller.value))
             key = (
                 order_id, parsed_date, customer_key, person, product_key,
-                normalize(description.value), parsed_quantity, unit_key, parsed_price,
+                # With a code, the description is only one of its spellings.
+                "" if product_key else normalize(description.value), parsed_quantity, unit_key, parsed_price,
                 normalize(status.value),
             )
             normalized_groups[key].append(number)
@@ -520,7 +521,7 @@ def render(header, rows, base):
         f"Itens lançados em dobro: **{local_number(exact + near)}** ({local_number(exact)} por duplicata exata e "
         f"{local_number(near)} por quase duplicata). São candidatos a conferir antes de consolidar.",
         "",
-        "As contagens representam linhas e podem se sobrepor. A duplicata exata repete as dez colunas de entrada com os mesmos tipos e formatos. Quase duplicatas são linhas distintas na origem que coincidem nessas colunas depois de normalizar o texto, agrupar as grafias de vendedor e completar o código de cliente e de produto; exigem pedido, data, quantidade e preço interpretáveis e um código de produto, ou a descrição quando o código está vazio. Ambas as contagens excluem a primeira ocorrência de cada grupo. A coluna calculada Total fica fora da comparação.",
+        "As contagens representam linhas e podem se sobrepor. A duplicata exata repete as dez colunas de entrada com os mesmos tipos e formatos. Quase duplicatas são linhas distintas na origem que coincidem nessas colunas depois de normalizar o texto, agrupar as grafias de vendedor e completar o código de cliente e de produto; exigem pedido, data, quantidade e preço interpretáveis e um código de produto, ou a descrição quando o código está vazio. Quando há código de produto, a grafia da descrição não separa duas linhas. Ambas as contagens excluem a primeira ocorrência de cada grupo. A coluna calculada Total fica fora da comparação.",
         "",
         "O padrão observado é `C` seguido de quatro dígitos para clientes e `P` seguido de cinco dígitos para produtos. São verificações de formato. A conferência de existência fica para o cadastro da S2.",
         "",

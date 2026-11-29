@@ -260,6 +260,17 @@ class OrdersProfileTests(unittest.TestCase):
         self.assert_count(report, "Produto resolvido pela descrição", 0, "—")
         self.assert_count(report, "Quase duplicata", 0, "—")
 
+    def test_matches_a_coded_line_despite_another_description_spelling(self):
+        report = self.run_profile([
+            self.order_row(description="Item A 10 mm"),
+            self.order_row(description="ITEM A 10MM"),
+            self.order_row(order="102", description="ITEM A 10MM"),
+            self.order_row(order="102", product=None, description="ITEM A 10MM"),
+            self.order_row(order="102", product=None, description="Item A 10 mm"),
+        ])
+
+        self.assert_count(report, "Quase duplicata", 3, "6, 8, 9")
+
     def test_lists_known_status_spellings_and_hides_unknown_values(self):
         statuses = ("Faturado", "Faturado", "FATURADO", "faturado ", "Cancelado",
                     "cancelado ", "CANCELADO", "Synthetic Person", None)

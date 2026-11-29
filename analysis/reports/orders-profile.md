@@ -27,7 +27,7 @@ O PRD cita cerca de 9.700 linhas; a diferença para esta contagem é de 5.659 li
 
 Itens lançados em dobro: **30** (5 por duplicata exata e 25 por quase duplicata). São candidatos a conferir antes de consolidar.
 
-As contagens representam linhas e podem se sobrepor. A duplicata exata repete as dez colunas de entrada com os mesmos tipos e formatos. Quase duplicatas são linhas distintas na origem que coincidem nessas colunas depois de normalizar o texto, agrupar as grafias de vendedor e completar o código de cliente e de produto; exigem pedido, data, quantidade e preço interpretáveis e um código de produto, ou a descrição quando o código está vazio. Ambas as contagens excluem a primeira ocorrência de cada grupo. A coluna calculada Total fica fora da comparação.
+As contagens representam linhas e podem se sobrepor. A duplicata exata repete as dez colunas de entrada com os mesmos tipos e formatos. Quase duplicatas são linhas distintas na origem que coincidem nessas colunas depois de normalizar o texto, agrupar as grafias de vendedor e completar o código de cliente e de produto; exigem pedido, data, quantidade e preço interpretáveis e um código de produto, ou a descrição quando o código está vazio. Quando há código de produto, a grafia da descrição não separa duas linhas. Ambas as contagens excluem a primeira ocorrência de cada grupo. A coluna calculada Total fica fora da comparação.
 
 O padrão observado é `C` seguido de quatro dígitos para clientes e `P` seguido de cinco dígitos para produtos. São verificações de formato. A conferência de existência fica para o cadastro da S2.
 
