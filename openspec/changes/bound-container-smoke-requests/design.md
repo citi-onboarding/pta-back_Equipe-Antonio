@@ -27,7 +27,7 @@ See [proposal.md](proposal.md) for the motivation. `scripts/test-container.mjs` 
 ## Risks / Trade-offs
 
 - **A slower machine could exceed 2 seconds on a healthy API** → The readiness loop retries a timed-out attempt, so only the final four-path check depends on a single attempt, and it runs after readiness succeeded.
-- **A failing readiness wait is slower** → About 90 seconds instead of about 30 seconds, which is still bounded. Accepted.
+- **A readiness wait that never succeeds is now bounded** → At most about 90 seconds, 30 × (2 s + 1 s), when every attempt times out. A refused connection still fails at once, so that wait stays at about 30 seconds. The deadline only shortens an attempt.
 
 ## Open Questions
 
