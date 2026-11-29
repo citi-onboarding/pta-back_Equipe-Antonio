@@ -40,6 +40,12 @@ Green evidence (slice 1): `vitest run src/shared/time/business-date.test.ts` rep
 - [ ] 4.1 Remove duplication between the search and the record paths, keep the credit functions pure and reusable, delete the placeholder `customers.test.ts`, and confirm no module, `src/shared/erp/` or `src/app` import exists in `src/modules/customers/`.
 - [ ] 4.2 Rerun every test of the module and the app wiring and confirm they stay green.
 
+Refactor evidence (slice 1): `databaseDateToIsoDay` now reads the UTC date from
+`toISOString().slice(0, 10)` and the UTC pinning is commented.
+`vitest run src/shared/time/business-date.test.ts` reported `19 passed (19)`
+before and after; `tsc --noEmit`, `eslint src/shared/time` and
+`prettier --check src/shared/time` report nothing.
+
 ## 5. Consolidation
 
 - [ ] 5.1 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage` (thresholds kept), `pnpm test:integration`, `pnpm build`, `pnpm openapi:check`, `pnpm spec:validate` and `openspec validate add-customer-lookup --strict --no-interactive`; keep the real output.
