@@ -124,7 +124,18 @@ The unit tests of `src/modules/customers` and `src/shared/time` stay green
 The portfolio condition is part of the `findMany` and `findFirst` queries, and
 the receivable read selects only the number, the amount and the due date.
 
-- [ ] 3.6 Slice 6: add `customers.openapi.ts`, register it in `src/app/create-api-contract.ts`, run `pnpm openapi:generate`; rerun the OpenAPI assertions.
+- [x] 3.6 Slice 6: add `customers.openapi.ts`, register it in `src/app/create-api-contract.ts`, run `pnpm openapi:generate`; rerun the OpenAPI assertions.
+
+Green evidence (slice 6): `vitest run src/modules/customers/customers.openapi.test.ts src/app/create-app.test.ts`
+reported `41 passed (41)` on Node.js 22. `pnpm openapi:check` failed with
+`openapi.json is stale` before `pnpm openapi:generate` and passed after it; the
+regenerated `openapi.json` only adds lines (556 added, none removed) and lists
+`GET /api/v1/customers` (responses 200, 400, 401, 403) and
+`GET /api/v1/customers/{code}` (responses 200, 400, 401, 403, 404), with the
+`search` parameter as `minLength` 2 and `maxLength` 100. `vitest run --exclude
+'**/*.integration.test.ts'` reported `384 passed (384)`, `pnpm test:architecture`
+`3 passed (3)`, and `tsc --noEmit`, `eslint src` and `prettier --check` report
+nothing.
 
 ## 4. Refactor
 
