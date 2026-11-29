@@ -14,7 +14,7 @@
 
 - No migration, index, extension, dependency or environment variable.
 - No change to `auth`, `erp-sync`, `AuthRepository` or the type of `response.locals.authenticatedUser`.
-- No ERP call, no order total comparison (RN-03), no former-seller visibility (ADR-0004).
+- No ERP call, no order total comparison (RN-03), no former-seller visibility (ADR-0004; deferred to a Sprint 2 task by Antonio on 2026-11-29).
 
 ## Decisions
 
@@ -26,7 +26,7 @@
 
 **D9. Portfolio.** The repository reads `users.seller_code` by the session user id on every request. The seller sees customers whose `seller_code` equals it exactly (same case, no trimming). A null code gives an empty search and 403 on the record, even for a code that does not exist, so a seller without a portfolio learns nothing. MANAGER and FINANCE have no filter and ADMIN is rejected by the role guard. The portfolio condition is in the repository query of both routes, not a post-filter in the service. Rejected: carrying `sellerCode` in the session (it would change `auth`, and a reassignment would apply only after a new sign-in); reading the code once and caching it (the requirement is "next request").
 
-**D10. 403 versus 404.** For a SELLER with a portfolio, a missing code is 404 and an existing customer of another seller is 403. The task requires 403 for the foreign customer, so a seller can tell an existing code from a missing one. This is accepted: the code is a short ERP key, the 403 body carries no customer data, and hiding it with 404 would contradict the task. The service reads the customer first; receivables are read only after the customer is in scope, so no title of an out-of-scope customer is ever read.
+**D10. 403 versus 404.** For a SELLER with a portfolio, a missing code is 404 and an existing customer of another seller is 403. The task requires 403 for the foreign customer, so a seller can tell an existing code from a missing one. This is accepted: the code is a short ERP key, the 403 body carries no customer data, and hiding it with 404 would contradict the task. Antonio (`AntonioNetoG`), the project manager, confirmed 403 for a foreign customer and 404 for a missing code on 2026-11-29. The service reads the customer first; receivables are read only after the customer is in scope, so no title of an out-of-scope customer is ever read.
 
 **D11. Ordering and caps.** Search: company name ignoring accents and case, then `erp_code`, at most 20. Overdue receivables: `due_on` ascending, then number. The search text is trimmed first, then must have 2 to 100 characters. The path `code` has 1 to 64 characters and is matched exactly. Express 5 does not allow assigning `request.query`, so `validate({ query })` is not used: the handler parses `request.query` and `request.params` with the Zod schemas, as the `erp-sync` router does, and a test through a real route proves it. A repeated `search` arrives as an array and fails the schema with 400.
 

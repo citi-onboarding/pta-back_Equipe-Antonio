@@ -4,7 +4,7 @@ Today a seller phones Finance to learn whether a customer may buy and how much c
 
 ## What Changes
 
-- Add `GET /api/v1/customers?search=` for the roles SELLER, MANAGER and FINANCE: find customers by part of the company name, by the ERP code or by the CNPJ, ignoring case, accents and punctuation, with at most 20 results in alphabetical order.
+- Add `GET /api/v1/customers?search=` for the roles SELLER, MANAGER and FINANCE: find customers by part of the company name or of the ERP code, ignoring case and accents, or by the CNPJ digits, with or without the CNPJ punctuation, with at most 20 results in alphabetical order.
 - Add `GET /api/v1/customers/:code` for the same roles: the customer record with status, segment, city, state, seller, credit limit, open amount, overdue amount and available credit (RN-01), all in cents (RN-13), plus the overdue receivables with amount, due date and days overdue.
 - The record states whether a new order is allowed and, when it is not, every applicable reason: overdue receivable, customer blocked, customer inactive (RN-02 and the kickoff rule of 2026-11-25).
 - A seller finds and opens only customers whose seller code equals their own (RN-08); another seller's customer is a 403 on the record and is absent from the search. ADMIN receives 403 on both routes.
@@ -44,6 +44,6 @@ None. `erp-sync` keeps its behavior; this change only reads what it stores.
 - Churn risk on the record (F28), orders and order history, building or sending orders (F05 to F07), and comparing an order total with the available credit (RN-03, F06).
 - The screens (S1-19) and any change to the web or mobile repositories.
 - Finance's pending decisions (titles issued before 2026-10-01, reversals).
-- Former sellers keeping visibility of customers they served (ADR-0004).
+- Former sellers keeping visibility of customers they served (ADR-0004). Antonio (`AntonioNetoG`), the project manager, deferred it to a Sprint 2 task on 2026-11-29.
 - A migration, an index, a Postgres extension, a dependency or an environment variable.
 - Pagination or a configurable page size for the search, caching, and extra rate limiting.

@@ -19,7 +19,7 @@ A signed-in SELLER, MANAGER or FINANCE user SHALL be able to search customers wi
 - **WHEN** a manager searches `maracatu`
 - **THEN** both customers are listed, "Construtora Maracatu" before "Maracatu Norte Ltda"
 
-#### Scenario: Case, accents and punctuation are ignored
+#### Scenario: Case and accents are ignored, and CNPJ punctuation is ignored
 
 - **GIVEN** customers "Elétrica São João" with CNPJ stored as `12.345.678/0001-90`, "Cabos Ltda" with CNPJ stored as `98765432000110`, "Eletrica Norte" and "Construção Ltda", and a customer with code `C0007`
 - **WHEN** the user searches `eletrica sao`, `ELÉTRICA`, `c0007`, `12345678000190`, `12.345.678/0001-90`, `345.678` or `98.765.432/0001-10`

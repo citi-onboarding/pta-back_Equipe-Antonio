@@ -1,4 +1,4 @@
-Every slice below runs one Red, Green and Refactor cycle with `/citi-tdd-cycle add-customer-lookup`, with the user's confirmation between phases. Run commands from the repository root with Node.js 22 and `VITEST_MAX_WORKERS=2`. Test ids (T01 to T27) refer to the test table of `prompts/S1-18.md`.
+Every slice below runs one Red, Green and Refactor cycle with `/citi-tdd-cycle add-customer-lookup`, with the user's confirmation between phases. Run commands from the repository root with Node.js 22 and `VITEST_MAX_WORKERS=2`. Test ids (T01 to T27) are labels from the author's planning notes, which are not in the repository; each slice below names its test files, and the pull request maps every requirement to them.
 
 ## 1. SDD
 
@@ -251,7 +251,7 @@ the seller visibility rule that ADR-0004 left open, which later features reuse.
 `pnpm verify` reported `384 passed (384)` unit tests, `3 passed (3)` architecture
 tests and `spec:validate` `6 passed, 0 failed` after the documents were added.
 
-- [ ] 5.4 Gate 2: a new session runs `/citi-review-change` against the task and the prompt; a PASS is required before the pull request.
+- [ ] 5.4 Gate 2: a new session runs `/citi-review-change` against the task; a PASS is required before the pull request.
 - [ ] 5.5 Run `/citi-prepare-pr`: pull request to `develop` titled `S1-18 · Busca e ficha do cliente no servidor (back)`, commits tagged `[task:S1-18]`, with the research plan, the chosen search technique, the T21 timing, the `EXPLAIN ANALYZE`, both gate verdicts and the note that S1-16 should reuse `src/shared/time/business-date.ts`.
 - [ ] 5.6 Archive the change only after the user's explicit confirmation immediately before moving it.
 
