@@ -293,12 +293,24 @@ Both routes SHALL answer from the portal's stored data and SHALL NOT call the ER
 
 ### Requirement: Response contract and speed
 
-Every successful answer SHALL contain exactly the documented keys and no other field, even if an internal layer produces more. A search and a record read SHALL each answer within 2000 milliseconds with about 150 customers and 600 receivables stored (US-004).
+Every successful answer SHALL contain exactly the documented keys and no other field, even if an internal layer produces more. An answer, or the session data read after the role guard, that does not satisfy its schema SHALL be treated as a server failure (500), never as a client validation error (400). A search and a record read SHALL each answer within 2000 milliseconds with about 150 customers and 600 receivables stored (US-004).
 
 #### Scenario: Internal fields do not leak
 
 - **WHEN** a successful answer is produced from data that carries extra internal fields, such as the seller's e-mail
 - **THEN** the body contains only the documented keys
+
+#### Scenario: An answer that breaks its schema is a server failure
+
+- **WHEN** an internal layer produces a search result or a record that does not satisfy the documented schema, such as a status outside the enum or a fractional amount in cents
+- **THEN** the answer is 500 `application/problem+json` with the generic detail, without the schema's field names, the offending values or any customer data
+- **AND** the failure is logged once, with a fixed message that carries no part of the produced data
+
+#### Scenario: A session that breaks the module's contract is a server failure
+
+- **GIVEN** the role guard accepted the caller
+- **WHEN** the session data read by the customers routes does not satisfy the module's session schema, such as a session without a user id
+- **THEN** the answer is 500 `application/problem+json` with the generic detail, the service is not called and the failure is logged once with a fixed message that carries no session data
 
 #### Scenario: Answer time
 
