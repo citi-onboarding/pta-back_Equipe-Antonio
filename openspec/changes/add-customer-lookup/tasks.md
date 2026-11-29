@@ -207,8 +207,39 @@ before and after; `tsc --noEmit`, `eslint src/shared/time` and
 
 ## 5. Consolidation
 
-- [ ] 5.1 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage` (thresholds kept), `pnpm test:integration`, `pnpm build`, `pnpm openapi:check`, `pnpm spec:validate` and `openspec validate add-customer-lookup --strict --no-interactive`; keep the real output.
-- [ ] 5.2 Time one search and one record read (T21) and capture the `EXPLAIN ANALYZE` of the query that reads the customers in scope, for the pull request.
+- [x] 5.1 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage` (thresholds kept), `pnpm test:integration`, `pnpm build`, `pnpm openapi:check`, `pnpm spec:validate` and `openspec validate add-customer-lookup --strict --no-interactive`; keep the real output.
+- [x] 5.2 Time one search and one record read (T21) and capture the `EXPLAIN ANALYZE` of the query that reads the customers in scope, for the pull request.
+
+Gate evidence (task 5.1), Node.js 22, `VITEST_MAX_WORKERS=2`: `pnpm format:check` passed;
+`pnpm verify` passed (typecheck, lint, `384 passed (384)` unit tests, `3 passed (3)`
+architecture tests, `spec:validate` `6 passed, 0 failed`, `openapi:check`,
+`skills:check`); `pnpm test:coverage` passed with 95.97% statements, 94.11%
+branches, 94.81% functions and 97.11% lines, and every new file at 100%
+(`customers.repository.ts` is excluded from coverage by `vitest.config.ts` and
+proved by the integration tests); `pnpm test:integration` reported
+`9 passed (9)` files and `181 passed (181)` tests; `pnpm build` passed;
+`openspec validate add-customer-lookup --strict --no-interactive` reported
+`Change 'add-customer-lookup' is valid`.
+
+Timing evidence (task 5.2): 20 runs against the real app over a local PostgreSQL
+17 container with 150 customers and 600 receivables. Search (a text matching all
+150, so the cap of 20 applies): median 6.9 ms, p95 9.2 ms, max 9.8 ms. Record:
+median 6.9 ms, p95 9.4 ms, max 12.5 ms. The PRD limit is 2000 ms. These figures
+do not include the network latency of the hosted environment.
+`EXPLAIN (ANALYZE, BUFFERS)` of the SQL equivalent to the four repository reads,
+after `ANALYZE` (the SQL is written by hand; Prisma's own text was not captured):
+
+- Search in a seller portfolio, `WHERE seller_code = $1`: `Seq Scan on customers`,
+  75 rows of 150, execution 0.039 ms.
+- Search without a portfolio: `Seq Scan on customers`, 150 rows, execution 0.023 ms.
+- Record, `WHERE erp_code = $1 AND seller_code = $2 LIMIT 1`: `Seq Scan` under
+  `Limit`, execution 0.009 ms.
+- Unpaid receivables, `WHERE customer_code = $1 AND paid_on IS NULL`:
+  `Seq Scan on receivables`, 4 rows of 600, execution 0.056 ms.
+
+No index exists on `customers.seller_code` or `receivables.customer_code`; at this
+size a sequential scan is the cheapest plan, as `design.md` records.
+
 - [ ] 5.3 Run `/citi-verify-scope`, then `/citi-close-change`: write `docs/changes/add-customer-lookup.md` from the template with the real validation output, add its row to `docs/changes/README.md`, and record the ADR-0007 decision (created, or `Not applicable` with the reason).
 - [ ] 5.4 Gate 2: a new session runs `/citi-review-change` against the task and the prompt; a PASS is required before the pull request.
 - [ ] 5.5 Run `/citi-prepare-pr`: pull request to `develop` titled `S1-18 · Busca e ficha do cliente no servidor (back)`, commits tagged `[task:S1-18]`, with the research plan, the chosen search technique, the T21 timing, the `EXPLAIN ANALYZE`, both gate verdicts and the note that S1-16 should reuse `src/shared/time/business-date.ts`.
