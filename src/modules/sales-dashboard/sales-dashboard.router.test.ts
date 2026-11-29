@@ -48,9 +48,9 @@ const overdue: OverdueCustomers = {
 
 const user = { id: "user-id", email: "manager@example.com", role: "MANAGER" };
 
-function appWith(service: Partial<Service>) {
+function appWith(service: Partial<Service>, logError = vi.fn()) {
   const signedIn: RequestHandler = (request, response, next) => {
-    Object.assign(request, { id: "request-id", log: { error: vi.fn() } });
+    Object.assign(request, { id: "request-id", log: { error: logError } });
     response.locals.authenticatedUser = user as never;
     next();
   };
@@ -129,11 +129,14 @@ describe("weekly revenue route", () => {
       .fn()
       .mockResolvedValue({ ...revenue, totalCents: 1.5 });
 
-    const response = await request(appWith({ weeklyRevenue }))
+    const logError = vi.fn();
+
+    const response = await request(appWith({ weeklyRevenue }, logError))
       .get("/api/v1/sales-dashboard/weekly-revenue")
       .expect(500);
 
     expect(response.body).not.toHaveProperty("totalCents");
+    expect(logError).toHaveBeenCalledOnce();
   });
 });
 
@@ -154,11 +157,14 @@ describe("overdue customers route", () => {
       .fn()
       .mockResolvedValue({ ...overdue, asOf: undefined });
 
-    const response = await request(appWith({ overdueCustomers }))
+    const logError = vi.fn();
+
+    const response = await request(appWith({ overdueCustomers }, logError))
       .get("/api/v1/sales-dashboard/overdue-customers")
       .expect(500);
 
     expect(response.body).not.toHaveProperty("customers");
+    expect(logError).toHaveBeenCalledOnce();
   });
 });
 
