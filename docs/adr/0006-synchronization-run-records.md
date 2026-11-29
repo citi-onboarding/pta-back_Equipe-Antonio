@@ -53,7 +53,7 @@ This favors availability. It was rejected by decision D6 (Kaio, 2026-11-28): no 
 
 ## References
 
-- Accepted on 2026-11-28 by Kaio Ruan da Silva Barros and Antônio Albuquerque (task reviewers), as Kaio relayed in the S1-13 session.
+- Accepted on 2026-11-28 by Antonio Albuquerque in the review of PR #9.
 
 - `openspec/changes/archive/2026-11-28-record-erp-sync-runs/`
 - `docs/changes/record-erp-sync-runs.md`

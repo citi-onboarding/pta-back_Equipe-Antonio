@@ -11,7 +11,7 @@
 - The record kind can already say `history_load`, for the S2 legacy-data load, which this change does not implement.
 - Non-goals: the S2 history load and its pending-item details; a screen, alerts or metrics; record retention or deletion; backfilling rounds that ran before this change; changes to paging, retry, checkpoint, cooldown or lease behavior; changes to `GET /api/v1/erp-sync/status` or `POST /api/v1/erp-sync/run`.
 
-Decisions D1–D6 were taken by Kaio on 2026-11-28 (S1-13 task file), and Kaio and Antônio review the task (D7).
+Decisions D1–D6 were taken by Kaio on 2026-11-28 (S1-13 task file), and Kaio and Antonio review the task (D7).
 
 ## Capabilities
 
