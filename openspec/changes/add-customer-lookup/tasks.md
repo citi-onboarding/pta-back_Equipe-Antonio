@@ -86,6 +86,16 @@ the session middleware, the router at `/customers` and the problem handler in
 three `app.use` calls. No assertion changed.
 
 - [ ] 3.5 Slice 5: add `customers.repository.ts`, wire repository, service and router in `src/app/create-app.ts` after `authenticate`; rerun the integration tests (Docker must be running).
+  - [x] 3.5a Repository.
+  - [ ] 3.5b Wiring in `src/app/create-app.ts`.
+
+Green evidence (slice 5a): `vitest run --config vitest.integration.config.ts src/modules/customers/customers.repository.integration.test.ts`
+reported `15 passed (15)` on Node.js 22 against a migrated PostgreSQL container.
+The unit tests of `src/modules/customers` and `src/shared/time` stay green
+(`120 passed`). `tsc --noEmit`, `eslint` and `prettier --check` report nothing.
+The portfolio condition is part of the `findMany` and `findFirst` queries, and
+the receivable read selects only the number, the amount and the due date.
+
 - [ ] 3.6 Slice 6: add `customers.openapi.ts`, register it in `src/app/create-api-contract.ts`, run `pnpm openapi:generate`; rerun the OpenAPI assertions.
 
 ## 4. Refactor
