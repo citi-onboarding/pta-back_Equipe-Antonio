@@ -1,5 +1,8 @@
 import { execFileSync } from "node:child_process";
 
+import { fetchPath } from "./container-health.mjs";
+
+const apiOrigin = "http://127.0.0.1:3001";
 const image = "node-boilerplate:smoke";
 const migrationImage = "node-boilerplate:migration-smoke";
 const network = "node-boilerplate-smoke";
@@ -95,7 +98,7 @@ try {
   ]);
   for (let attempt = 0; attempt < 30; attempt += 1) {
     try {
-      const response = await fetch("http://127.0.0.1:3001/health/ready");
+      const response = await fetchPath(apiOrigin, "/health/ready");
       if (response.ok) break;
     } catch {
       // Retry until the API is ready or the bounded loop expires.
@@ -109,7 +112,7 @@ try {
     "/openapi.json",
     "/docs/",
   ]) {
-    const response = await fetch(`http://127.0.0.1:3001${path}`);
+    const response = await fetchPath(apiOrigin, path);
     if (!response.ok) throw new Error(`${path} returned ${response.status}.`);
   }
   console.log("Production container smoke test passed.");
