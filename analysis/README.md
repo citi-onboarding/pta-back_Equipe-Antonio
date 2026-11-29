@@ -78,3 +78,28 @@ Run the tests with the same interpreter:
 analysis/.venv/bin/python -I analysis/test-profile-receivables.py
 analysis/.venv/bin/python -I analysis/test-profile-receivables-cli.py
 ```
+
+## Orders diagnosis
+
+Place `Pedidos 2025-2026 - Comercial.xlsx` in `analysis/data/`. The script needs
+no ERP settings. From the repository root, run:
+
+```bash
+analysis/.venv/bin/python -I analysis/profile-orders.py
+# Windows: analysis\.venv\Scripts\python.exe -I analysis\profile-orders.py
+pnpm exec prettier --write analysis/reports/orders-profile.md
+```
+
+The script reads the `Pedidos` sheet and writes
+`analysis/reports/orders-profile.md` without changing the workbook. Before
+comparing lines for items entered twice, it treats seller spellings that share an
+order number as one person, completes a name-only customer from the same order
+and completes a missing product code from the description. It leaves a value
+unresolved when there are two candidates. The report holds counts, row numbers
+and recognized status spellings only.
+
+Run the tests with the same interpreter:
+
+```bash
+analysis/.venv/bin/python -I analysis/test-profile-orders.py
+```
