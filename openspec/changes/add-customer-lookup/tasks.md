@@ -85,6 +85,13 @@ three `app.use` calls. No assertion changed.
 - [ ] 4.1 Remove duplication between the search and the record paths, keep the credit functions pure and reusable, delete the placeholder `customers.test.ts`, and confirm no module, `src/shared/erp/` or `src/app` import exists in `src/modules/customers/`.
 - [ ] 4.2 Rerun every test of the module and the app wiring and confirm they stay green.
 
+Refactor evidence (slice 4): the router reads the session through one internal
+`sessionOf`. Making the record schema extend the summary schema was tried and
+dropped: it changed the generated OpenAPI component for `CustomerRecord` into an
+`allOf` with a reference, so the flat schema stays. `vitest run
+src/modules/customers src/shared/time` reported `120 passed (120)` before and
+after; `tsc --noEmit`, `eslint` and `prettier --check` report nothing.
+
 Refactor evidence (slice 3): `search` now reads as filter, sort, cap and
 project, using the internal `sortByNameThenCode` (normalizes each name once) and
 `toSummary` (picks the documented fields). `vitest run
