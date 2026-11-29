@@ -52,7 +52,7 @@ Each slice explains in Portuguese and waits for confirmation before Red, Green a
   - `pnpm build`;
   - `pnpm test:integration`.
 - [x] 5.2 Write `docs/changes/add-sales-dashboard.md` from the template, with the PRD US-013 deviation (closed week), the provisional seller and state conventions, and decisions B1–B3. Evaluate an ADR for the shared Recife calendar.
-- [x] 5.3 Pass gate 2 (independent review of the diff) and prepare the pull request body with the research plan (card item C7) when Kaio authorizes it.
+- [x] 5.3 Pass gate 2 (independent review of the diff) and prepare the pull request body with the research plan (card item C7) when Kaio authorizes it. Round 1: PASS on `26b44d9` (1 reviewer, 2026-11-29). Round 2, after the review follow-up: PASS on `6a467c1` (1 reviewer, 2026-11-29).
 
 ## 6. Review follow-up (Antonio, 2026-11-29)
 

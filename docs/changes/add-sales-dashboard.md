@@ -76,7 +76,7 @@ All validations ran on 2026-11-29 with Node 22.23.2 and Docker 29.4.0, at commit
 - `pnpm build`: exit 0.
 - `pnpm test:integration` (exit 0): `Test Files  11 passed (11)`, `Tests  211 passed (211)`.
 - Before archiving, `pnpm exec openspec validate add-sales-dashboard --strict --no-interactive`: "Change 'add-sales-dashboard' is valid".
-- Before the merge, at commit `c65d947`: `Tests  312 passed (312)` in `verify` and `Tests  140 passed (140)` in `test:integration`.
+- Before the merge of S1-18, on the previous branch head `fd8af94` (S1-16 alone): `Tests  312 passed (312)` in `verify` and `Tests  140 passed (140)` in `test:integration`.
 - Mutation checks, each restored afterwards:
   - without the portfolio filter, 5 portfolio tests fail;
   - with a zero Recife offset, 2 HTTP calendar tests fail;
