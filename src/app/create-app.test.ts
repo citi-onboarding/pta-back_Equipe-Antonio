@@ -194,6 +194,13 @@ describe("createApp", () => {
     expect(
       revenue?.responses["200"].content["application/json"].schema,
     ).toEqual({ $ref: "#/components/schemas/WeeklyRevenue" });
+    expect(JSON.stringify(revenue?.responses["400"])).toContain(
+      "#/components/schemas/WeekNotAvailableProblem",
+    );
+    expect(
+      contract.body.components.schemas.WeekNotAvailableProblem.properties.reason
+        .enum,
+    ).toEqual(["open", "not_covered"]);
     expect(overdue?.security).toEqual([{ bearerAuth: [] }]);
     expect(Object.keys(overdue?.responses ?? {}).sort()).toEqual([
       "200",

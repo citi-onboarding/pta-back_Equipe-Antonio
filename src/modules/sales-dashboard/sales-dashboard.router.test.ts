@@ -103,6 +103,7 @@ describe("weekly revenue route", () => {
       .expect(400);
 
     expect(response.type).toBe("application/problem+json");
+    expect(response.body).not.toHaveProperty("reason");
     expect(weeklyRevenue).not.toHaveBeenCalled();
   });
 
@@ -122,6 +123,25 @@ describe("weekly revenue route", () => {
 
     expect(response.type).toBe("application/problem+json");
     expect(response.body.detail).toContain("2026-10-12");
+    expect(response.body.reason).toBe("not_covered");
+  });
+
+  it("refuses a week that has not closed, with a stable reason", async () => {
+    const weeklyRevenue = vi
+      .fn()
+      .mockRejectedValue(
+        new WeekNotAvailableError(
+          "open",
+          "The chosen week has not closed yet in Recife time.",
+        ),
+      );
+
+    const response = await request(appWith({ weeklyRevenue }))
+      .get("/api/v1/sales-dashboard/weekly-revenue?weekStart=2026-11-23")
+      .expect(400);
+
+    expect(response.type).toBe("application/problem+json");
+    expect(response.body.reason).toBe("open");
   });
 
   it("refuses to send a body outside the contract", async () => {

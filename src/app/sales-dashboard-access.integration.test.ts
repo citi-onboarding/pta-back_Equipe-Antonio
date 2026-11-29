@@ -298,14 +298,15 @@ describe("chosen week through HTTP", () => {
 
       expect(response.type).toBe("application/problem+json");
       expect(response.body.detail).toContain("2026-10-12");
+      expect(response.body.reason).toBe("not_covered");
     },
   );
 
   it.each([
-    ["the week still open", "2026-11-23", SUNDAY_22H_RECIFE],
-    ["a future week", "2026-12-07", MONDAY_00H_RECIFE],
-    ["a Wednesday", "2026-11-25", MONDAY_00H_RECIFE],
-  ])("refuses %s with 400", async (_label, weekStart, instant) => {
+    ["the week still open", "2026-11-23", SUNDAY_22H_RECIFE, "open"],
+    ["a future week", "2026-12-07", MONDAY_00H_RECIFE, "open"],
+    ["a Wednesday", "2026-11-25", MONDAY_00H_RECIFE, undefined],
+  ])("refuses %s with 400", async (_label, weekStart, instant, reason) => {
     const response = await get(
       `/api/v1/sales-dashboard/weekly-revenue?weekStart=${weekStart}`,
       "MANAGER",
@@ -313,6 +314,7 @@ describe("chosen week through HTTP", () => {
     ).expect(400);
 
     expect(response.type).toBe("application/problem+json");
+    expect(response.body.reason).toBe(reason);
   });
 
   it("accepts the earliest covered week", async () => {
