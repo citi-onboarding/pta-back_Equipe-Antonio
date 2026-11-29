@@ -87,3 +87,4 @@ curl -H "Authorization: Bearer <admin session token>" \
 - **History load:** the S2 load must open and close its own `history_load` records. Sync rounds never close them.
 - **Retry counts at the deadline:** the service counts its own wait just before waiting. If the round deadline passes during that wait, the round fails without repeating the request, and the wait still counts in `outageRetries` or `rateLimitWaits`. This only affects `failed` records. It is recorded rather than changed (gate 2 suggestion).
 - **Retention:** records are never deleted. Revisit retention if the table grows past operational needs.
+- **Saved items, not read items:** PRD §7.1 describes the record with items read, errors and pending items. A sync record counts the items of the pages actually saved, not the items read from the ERP, and has no pending items yet. Pending items arrive with the S2 history load by additive migration (ADR-0006).
