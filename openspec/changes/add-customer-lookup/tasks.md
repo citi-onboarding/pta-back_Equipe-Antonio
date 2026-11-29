@@ -52,7 +52,14 @@ reported `23 passed (23)` on Node.js 22. `tsc --noEmit`, `eslint` and
 scope and reads the customers for now; matching, ordering and the cap of 20 are
 slice 3.
 
-- [ ] 3.3 Slice 3: add the normalization, matching, ordering and cap; rerun the service tests.
+- [x] 3.3 Slice 3: add the normalization, matching, ordering and cap; rerun the service tests.
+
+Green evidence (slice 3): `vitest run src/modules/customers/customers.service.test.ts`
+reported `46 passed (46)` on Node.js 22. `tsc --noEmit`, `eslint` and
+`prettier --check` report nothing. Matching is plain string comparison on
+normalized text, so `%` and `_` are ordinary characters; the text length rules
+(2 to 100 characters after trimming) belong to the schema of slice 4.
+
 - [ ] 3.4 Slice 4: add `customers.schemas.ts` and `customers.router.ts` (query and params parsed inside the handler, response parsed before sending, generic `HttpProblem` details); rerun the router and schema tests.
 - [ ] 3.5 Slice 5: add `customers.repository.ts`, wire repository, service and router in `src/app/create-app.ts` after `authenticate`; rerun the integration tests (Docker must be running).
 - [ ] 3.6 Slice 6: add `customers.openapi.ts`, register it in `src/app/create-api-contract.ts`, run `pnpm openapi:generate`; rerun the OpenAPI assertions.

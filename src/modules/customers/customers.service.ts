@@ -117,6 +117,41 @@ export function decideNewOrder(
   return { allowed: reasons.length === 0, reasons };
 }
 
+const maxSearchResults = 20;
+
+// Lower-case and drop accents, so "Elétrica" and "ELETRICA" compare equal.
+function normalizeText(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+function onlyDigits(text: string): string {
+  return text.replace(/\D/g, "");
+}
+
+function compareText(left: string, right: string): number {
+  if (left < right) {
+    return -1;
+  }
+  return left > right ? 1 : 0;
+}
+
+// The CNPJ is compared only when the typed text looks like a CNPJ: digits and
+// CNPJ punctuation with at least one digit. A code such as C0001 must not
+// match every head-office CNPJ that contains 0001.
+function createMatcher(text: string): (customer: CustomerSummary) => boolean {
+  const needle = normalizeText(text);
+  const digits = onlyDigits(text);
+  const comparesCnpj = /^[\d./ -]+$/.test(text) && digits.length > 0;
+
+  return (customer) =>
+    normalizeText(customer.companyName).includes(needle) ||
+    normalizeText(customer.code).includes(needle) ||
+    (comparesCnpj && onlyDigits(customer.cnpj).includes(digits));
+}
+
 // Who the caller may see: every customer, only the customers of one seller
 // code, or nothing (a seller without a seller code).
 type CustomerScope =
@@ -143,14 +178,39 @@ export function createCustomersService(
   return {
     async search(
       session: CustomerSession,
-      _text: string,
+      text: string,
     ): Promise<{ customers: CustomerSummary[] }> {
       const scope = await resolveScope(session);
       if (scope.kind === "nothing") {
         return { customers: [] };
       }
-      await repository.listCustomers(portfolioOf(scope));
-      return { customers: [] };
+
+      const matches = createMatcher(text);
+      const candidates = await repository.listCustomers(portfolioOf(scope));
+
+      return {
+        customers: candidates
+          .filter(matches)
+          .map((customer) => ({
+            customer,
+            sortName: normalizeText(customer.companyName),
+          }))
+          .sort(
+            (left, right) =>
+              compareText(left.sortName, right.sortName) ||
+              compareText(left.customer.code, right.customer.code),
+          )
+          .slice(0, maxSearchResults)
+          .map(({ customer }) => ({
+            code: customer.code,
+            companyName: customer.companyName,
+            cnpj: customer.cnpj,
+            city: customer.city,
+            state: customer.state,
+            seller: customer.seller,
+            status: customer.status,
+          })),
+      };
     },
 
     async getRecord(
