@@ -180,6 +180,129 @@ class OrdersProfileTests(unittest.TestCase):
             "The localized example must be identified as a format with no occurrences.",
         )
 
+    def order_row(self, order="101", customer="C0001", seller="Seller",
+                  product="P00001", description="Item", status="Faturado"):
+        return [order, "2025-02-03", customer, seller, product, description, 1, "UN", 1, 1, status]
+
+    def rule_of(self, report, section, label):
+        body = report.partition(f"## {section}")[2].partition("## ")[0]
+        for line in body.splitlines():
+            cells = [cell.strip() for cell in line.split("|")[1:-1]]
+            if cells and cells[0] == label:
+                return cells[-1]
+        self.fail(f"Missing {label} in {section}")
+
+    def test_matches_duplicates_across_seller_spellings_without_printing_names(self):
+        report = self.run_profile([
+            self.order_row(seller="Synthetic Ana"),
+            self.order_row(seller="Synthetic Aninha", product="P00002", description="Other"),
+            self.order_row(order="102", seller="Synthetic Ana"),
+            self.order_row(order="102", seller="Synthetic Aninha"),
+            self.order_row(order="103", seller="Synthetic Aninha", product="P00003", description="Third"),
+            self.order_row(order="103", seller="Synthetic A.", product="P00004", description="Fourth"),
+            self.order_row(order=None, seller="Synthetic Bruno"),
+            self.order_row(order=None, seller="Synthetic Dora", product="P00002", description="Other"),
+        ])
+
+        self.assert_count(report, "Quase duplicata", 1, "8")
+        self.assertIn("**5 grafias** de vendedor correspondem a **3 pessoas**", report)
+        self.assert_count(report, "Vendedor A", 3, "6")
+        self.assert_count(report, "Vendedor B", 1, "1")
+        self.assert_count(report, "Vendedor C", 1, "1")
+        self.assertIn("aparece junto em **1** pedido", report)
+        self.assertNotRegex(report, r"(?i)synthetic (ana|aninha|a\.|bruno|dora)")
+
+    def test_resolves_a_name_only_customer_from_the_same_order(self):
+        report = self.run_profile([
+            self.order_row(),
+            self.order_row(customer="Synthetic customer"),
+            self.order_row(order="102", customer="Synthetic customer"),
+        ])
+
+        self.assert_count(report, "Quase duplicata", 1, "6")
+        self.assert_count(report, "Cliente resolvido pelo pedido", 1, "6")
+        self.assert_count(report, "Cliente sem código no pedido", 1, "7")
+        self.assert_count(report, "Cliente com dois códigos no pedido", 0, "—")
+        self.assertNotIn("Buscar o código no cadastro", report)
+        self.assertNotIn("Synthetic customer", report)
+
+    def test_keeps_a_customer_unresolved_when_the_order_has_two_codes(self):
+        report = self.run_profile([
+            self.order_row(customer="C0001"),
+            self.order_row(customer="C0002"),
+            self.order_row(customer="Synthetic customer"),
+        ])
+
+        self.assert_count(report, "Cliente com dois códigos no pedido", 1, "7")
+        self.assert_count(report, "Cliente resolvido pelo pedido", 0, "—")
+        self.assert_count(report, "Quase duplicata", 0, "—")
+
+    def test_resolves_a_missing_product_code_from_the_description(self):
+        report = self.run_profile([
+            self.order_row(description="Item A"),
+            self.order_row(product=None, description="item  a "),
+            self.order_row(order="102", product=None, description="Unknown item"),
+        ])
+
+        self.assert_count(report, "Quase duplicata", 1, "6")
+        self.assert_count(report, "Produto resolvido pela descrição", 1, "6")
+        self.assert_count(report, "Produto sem código para a descrição", 1, "7")
+        self.assertIn("**1 código de produto** com **2 grafias de descrição**", report)
+
+    def test_leaves_a_description_shared_by_two_codes_unresolved(self):
+        report = self.run_profile([
+            self.order_row(product="P00001"),
+            self.order_row(product="P00002"),
+            self.order_row(product=None),
+        ])
+
+        self.assert_count(report, "Produto com descrição ambígua", 1, "7")
+        self.assert_count(report, "Produto resolvido pela descrição", 0, "—")
+        self.assert_count(report, "Quase duplicata", 0, "—")
+
+    def test_lists_known_status_spellings_and_hides_unknown_values(self):
+        statuses = ("Faturado", "Faturado", "FATURADO", "faturado ", "Cancelado",
+                    "cancelado ", "CANCELADO", "Synthetic Person", None)
+        report = self.run_profile([
+            self.order_row(order=str(index), status=status)
+            for index, status in enumerate(statuses, 101)
+        ])
+
+        for spelling, count, value in (
+            ("`Faturado`", 2, "faturado"),
+            ("`FATURADO`", 1, "faturado"),
+            ("`faturado ` (com espaço)", 1, "faturado"),
+            ("`Cancelado`", 1, "cancelado"),
+            ("`cancelado ` (com espaço)", 1, "cancelado"),
+            ("`CANCELADO`", 1, "cancelado"),
+            ("Outro valor", 1, "Enviar para pendências"),
+            ("Vazio", 1, "Enviar para pendências"),
+        ):
+            with self.subTest(spelling=spelling):
+                self.assert_count(report, spelling, count, value)
+        self.assertNotIn("Synthetic Person", report)
+
+    def test_summarizes_orders_doubled_items_and_date_rules(self):
+        row = self.order_row()
+        unreadable = self.order_row(order="102", product="P00002", description="Other")
+        unreadable[1] = "sometime"
+        report = self.run_profile([row, [*row], self.order_row(order="102"), unreadable])
+
+        self.assertEqual(
+            self.rule_of(report, "Formatos de data", "Data em texto não reconhecida"),
+            "Enviar para pendências.",
+        )
+        self.assertEqual(self.rule_of(report, "Formatos de data", "Data inválida ou ausente"), "—")
+
+        self.assertIn("**2 números de pedido distintos**", report)
+        self.assertIn("Itens lançados em dobro: **1** (1 por duplicata exata e 0 por quase duplicata)", report)
+        self.assertNotIn("15.359", report)
+        self.assertEqual(self.rule_of(report, "Formatos de data", "Data nativa do Excel"), "—")
+        self.assertEqual(
+            self.rule_of(report, "Formatos de data", "Texto aaaa-mm-dd"),
+            "Converter e gravar como data.",
+        )
+        self.assertNotIn("dd/mm/aaaa e enviar", report)
 
 if __name__ == "__main__":
     unittest.main()
