@@ -293,7 +293,9 @@ describe("customers service record", () => {
     });
     const service = createCustomersService(repository, now);
 
-    const failure = await service.getRecord(seller, "C0001").catch((e) => e);
+    const failure = await service
+      .getRecord(seller, "C0001")
+      .catch((e: unknown) => e);
 
     expect(failure).toBeInstanceOf(HttpProblem);
     expect(failure).toMatchObject({ status: 403 });
@@ -308,7 +310,9 @@ describe("customers service record", () => {
       });
       const service = createCustomersService(repository, now);
 
-      const failure = await service.getRecord(user, "C0001").catch((e) => e);
+      const failure = await service
+        .getRecord(user, "C0001")
+        .catch((e: unknown) => e);
 
       expect(failure).toBeInstanceOf(HttpProblem);
       expect(failure).toMatchObject({ status: 404 });
@@ -323,7 +327,9 @@ describe("customers service record", () => {
     });
     const service = createCustomersService(repository, now);
 
-    const failure = await service.getRecord(seller, "NOPE").catch((e) => e);
+    const failure = await service
+      .getRecord(seller, "NOPE")
+      .catch((e: unknown) => e);
 
     expect(failure).toBeInstanceOf(HttpProblem);
     expect(failure).toMatchObject({ status: 403 });
@@ -348,8 +354,12 @@ describe("customers service record", () => {
       now,
     );
 
-    const forbidden = await foreign.getRecord(seller, "C0001").catch((e) => e);
-    const notFound = await missing.getRecord(manager, "C0001").catch((e) => e);
+    const forbidden = await foreign
+      .getRecord(seller, "C0001")
+      .catch((e: unknown) => e);
+    const notFound = await missing
+      .getRecord(manager, "C0001")
+      .catch((e: unknown) => e);
 
     for (const failure of [forbidden, notFound]) {
       expect(failure).toBeInstanceOf(HttpProblem);
