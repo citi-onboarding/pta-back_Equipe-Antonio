@@ -15,7 +15,14 @@ Red evidence (slice 1): `vitest run src/shared/time/business-date.test.ts` repor
 `databaseDateToIsoDay is not a function`. An empty `business-date.ts`
 (`export {};`) only lets the import resolve.
 
-- [ ] 2.2 Slice 2: write `customers.service.test.ts` with a fake repository for the credit and new-order rules (T06, T07), the due-today and due-yesterday boundary (T04), and the scope calls (T19). Run it and record the failure.
+- [x] 2.2 Slice 2: write `customers.service.test.ts` with a fake repository for the credit and new-order rules (T06, T07), the due-today and due-yesterday boundary (T04), and the scope calls (T19). Run it and record the failure.
+
+Red evidence (slice 2): `vitest run src/modules/customers/customers.service.test.ts`
+reported `23 failed (23)` on Node.js 22, each with `calculateCredit`,
+`decideNewOrder` or `createCustomersService is not a function`. An empty
+`customers.service.ts` (`export {};`) only lets the import resolve; the
+placeholder `customers.test.ts` was deleted.
+
 - [ ] 2.3 Slice 3: add the matching, ordering and cap tests to the service tests (unit halves of T02, T10, T11 and T25). Record the failure.
 - [ ] 2.4 Slice 4: write `customers.schemas.test.ts` and `customers.router.test.ts` with a fake service and the real problem handler (T09, T20, ADMIN not reaching the service in T16, no service call on invalid input). Record the failure.
 - [ ] 2.5 Slice 5: write `src/app/customers-access.integration.test.ts` and `customers.repository.integration.test.ts` over PostgreSQL, starting with T01 and then T02, T03, T05, T08, T09, T10, T11, T12, T25, T27, T15, T16, T17, T18, T13 and T14, T21. Record the failure.
