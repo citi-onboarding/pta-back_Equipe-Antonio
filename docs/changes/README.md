@@ -28,13 +28,14 @@ to date as the change evolves.
 
 ## Index
 
-| Change ID                 | Title                                                   | Status      | Related ADRs                                                                                                |
-| ------------------------- | ------------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------- |
-| railway-delivery          | [S1-15 Railway delivery](railway-delivery.md)           | in-progress | [ADR-0005](../adr/0005-hosting-on-railway-and-supabase.md)                                                  |
-| seed-test-users           | [S1-06 test user provisioning](seed-test-users.md)      | in-progress | —                                                                                                           |
-| erp-sync                  | [S1-05 ERP synchronization](erp-sync.md)                | in-progress | [ADR-0003](../adr/0003-erp-integration-boundaries.md), [ADR-0004](../adr/0004-seller-assignment-history.md) |
-| add-user-authentication   | [S1-01 user authentication](add-user-authentication.md) | in-progress | [ADR-0001](../adr/0001-session-strategy.md), [ADR-0002](../adr/0002-sign-in-throttling-strategy.md)         |
-| create-backend-foundation | Create the backend foundation                           | shipped     | —                                                                                                           |
+| Change ID                 | Title                                                      | Status      | Related ADRs                                                                                                |
+| ------------------------- | ---------------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------- |
+| add-customer-lookup       | [S1-18 customer search and record](add-customer-lookup.md) | in-progress | [ADR-0007](../adr/0007-seller-portfolio-and-credit-figures-on-read.md)                                      |
+| railway-delivery          | [S1-15 Railway delivery](railway-delivery.md)              | in-progress | [ADR-0005](../adr/0005-hosting-on-railway-and-supabase.md)                                                  |
+| seed-test-users           | [S1-06 test user provisioning](seed-test-users.md)         | in-progress | —                                                                                                           |
+| erp-sync                  | [S1-05 ERP synchronization](erp-sync.md)                   | in-progress | [ADR-0003](../adr/0003-erp-integration-boundaries.md), [ADR-0004](../adr/0004-seller-assignment-history.md) |
+| add-user-authentication   | [S1-01 user authentication](add-user-authentication.md)    | in-progress | [ADR-0001](../adr/0001-session-strategy.md), [ADR-0002](../adr/0002-sign-in-throttling-strategy.md)         |
+| create-backend-foundation | Create the backend foundation                              | shipped     | —                                                                                                           |
 
 <!--
 Add one row per change doc.

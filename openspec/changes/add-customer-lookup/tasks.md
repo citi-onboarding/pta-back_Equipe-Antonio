@@ -240,7 +240,17 @@ after `ANALYZE` (the SQL is written by hand; Prisma's own text was not captured)
 No index exists on `customers.seller_code` or `receivables.customer_code`; at this
 size a sequential scan is the cheapest plan, as `design.md` records.
 
-- [ ] 5.3 Run `/citi-verify-scope`, then `/citi-close-change`: write `docs/changes/add-customer-lookup.md` from the template with the real validation output, add its row to `docs/changes/README.md`, and record the ADR-0007 decision (created, or `Not applicable` with the reason).
+- [x] 5.3 Run `/citi-verify-scope`, then `/citi-close-change`: write `docs/changes/add-customer-lookup.md` from the template with the real validation output, add its row to `docs/changes/README.md`, and record the ADR-0007 decision (created, or `Not applicable` with the reason).
+
+Close evidence (task 5.3): `/citi-verify-scope` resolved the base `origin/develop` and
+ran the gates of the CI `quality` job plus `pnpm test:integration` (database
+behavior changed); `pnpm test:container` does not apply.
+`docs/changes/add-customer-lookup.md` and its index row exist, and the ADR decision
+is written down: ADR-0007 was created (status proposed) because the change sets
+the seller visibility rule that ADR-0004 left open, which later features reuse.
+`pnpm verify` reported `384 passed (384)` unit tests, `3 passed (3)` architecture
+tests and `spec:validate` `6 passed, 0 failed` after the documents were added.
+
 - [ ] 5.4 Gate 2: a new session runs `/citi-review-change` against the task and the prompt; a PASS is required before the pull request.
 - [ ] 5.5 Run `/citi-prepare-pr`: pull request to `develop` titled `S1-18 · Busca e ficha do cliente no servidor (back)`, commits tagged `[task:S1-18]`, with the research plan, the chosen search technique, the T21 timing, the `EXPLAIN ANALYZE`, both gate verdicts and the note that S1-16 should reuse `src/shared/time/business-date.ts`.
 - [ ] 5.6 Archive the change only after the user's explicit confirmation immediately before moving it.

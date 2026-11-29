@@ -21,14 +21,15 @@ Skip it for routine implementation details, formatting choices, or a local and r
 
 ## Index
 
-| Number | Title                                                                                                                         | Status   | Superseded by |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------- | -------- | ------------- |
-| 0006   | [Synchronization run records: one shared table, fixed codes only](0006-synchronization-run-records.md)                        | Accepted | —             |
-| 0005   | [Hosting on Railway and Supabase](0005-hosting-on-railway-and-supabase.md)                                                    | Accepted | —             |
-| 0004   | [Seller assignment history: an append-only change log of customer sellers](0004-seller-assignment-history.md)                 | Proposed | —             |
-| 0003   | [ERP integration boundaries: client retries, round coordination and scheduler credential](0003-erp-integration-boundaries.md) | Proposed | —             |
-| 0002   | [Sign-in throttling strategy](0002-sign-in-throttling-strategy.md)                                                            | Accepted | —             |
-| 0001   | [Session strategy](0001-session-strategy.md)                                                                                  | Accepted | —             |
+| Number | Title                                                                                                                             | Status   | Superseded by |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------- |
+| 0007   | [Seller portfolio and credit figures decided on every read from stored data](0007-seller-portfolio-and-credit-figures-on-read.md) | Proposed | —             |
+| 0006   | [Synchronization run records: one shared table, fixed codes only](0006-synchronization-run-records.md)                            | Accepted | —             |
+| 0005   | [Hosting on Railway and Supabase](0005-hosting-on-railway-and-supabase.md)                                                        | Accepted | —             |
+| 0004   | [Seller assignment history: an append-only change log of customer sellers](0004-seller-assignment-history.md)                     | Proposed | —             |
+| 0003   | [ERP integration boundaries: client retries, round coordination and scheduler credential](0003-erp-integration-boundaries.md)     | Proposed | —             |
+| 0002   | [Sign-in throttling strategy](0002-sign-in-throttling-strategy.md)                                                                | Accepted | —             |
+| 0001   | [Session strategy](0001-session-strategy.md)                                                                                      | Accepted | —             |
 
 <!--
 Add one row per ADR, newest first.
