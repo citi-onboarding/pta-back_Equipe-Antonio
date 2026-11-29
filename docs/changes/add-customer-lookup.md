@@ -46,18 +46,18 @@ Let a signed-in seller, manager or finance user find a customer and open its rec
 
 ## Validations executed
 
-Node.js 22.23.5, `VITEST_MAX_WORKERS=2`, on 2026-11-29, against `origin/develop` at `6a0e550`.
+Node.js 22.23.2, `VITEST_MAX_WORKERS=2`, on 2026-11-29, after merging `origin/develop` at `a5bd655` and the review fixes.
 
 | Command                                                                     | Result                                                                                                                                                                             |
 | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pnpm install --frozen-lockfile`                                            | `Lockfile is up to date, resolution step is skipped`                                                                                                                               |
 | `pnpm db:generate`                                                          | `Generated Prisma Client (7.10.1)`, no diff                                                                                                                                        |
 | `pnpm format:check`                                                         | `All matched files use Prettier code style!`                                                                                                                                       |
-| `pnpm verify`                                                               | exit 0: typecheck, lint, `Test Files 24 passed (24)`, `Tests 384 passed (384)`, architecture `3 passed (3)`, `spec:validate` `6 passed, 0 failed`, `openapi:check`, `skills:check` |
-| `pnpm test:coverage`                                                        | exit 0: statements 95.97%, branches 94.11%, functions 94.81%, lines 97.11% (thresholds 90/85); every new file at 100% (the repository is excluded by `vitest.config.ts`)           |
-| `pnpm test:integration`                                                     | exit 0: `Test Files 9 passed (9)`, `Tests 181 passed (181)`, of which 55 in `customers-access.integration.test.ts` and 15 in `customers.repository.integration.test.ts`            |
+| `pnpm verify`                                                               | exit 0: typecheck, lint, `Test Files 26 passed (26)`, `Tests 394 passed (394)`, architecture `3 passed (3)`, `spec:validate` `7 passed, 0 failed`, `openapi:check`, `skills:check` |
+| `pnpm test:coverage`                                                        | exit 0: statements 96.02%, branches 94.17%, functions 94.85%, lines 97.14% (thresholds 90/85); every new file at 100% (the repository is excluded by `vitest.config.ts`)           |
+| `pnpm test:integration`                                                     | exit 0: `Test Files 9 passed (9)`, `Tests 182 passed (182)`, of which 55 in `customers-access.integration.test.ts` and 15 in `customers.repository.integration.test.ts`            |
 | `pnpm build`                                                                | exit 0                                                                                                                                                                             |
-| `pnpm openapi:check`                                                        | passes after `pnpm openapi:generate`; it failed with `openapi.json is stale` before it                                                                                             |
+| `pnpm openapi:check`                                                        | passes; the review fixes do not change the contract                                                                                                                                |
 | `pnpm exec openspec validate add-customer-lookup --strict --no-interactive` | `Change 'add-customer-lookup' is valid`                                                                                                                                            |
 | `pnpm test:container`                                                       | Not applicable: no Dockerfile, migration, health check or delivery change                                                                                                          |
 

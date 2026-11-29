@@ -252,7 +252,7 @@ the seller visibility rule that ADR-0004 left open, which later features reuse.
 tests and `spec:validate` `6 passed, 0 failed` after the documents were added.
 
 - [ ] 5.4 Gate 2: a new session runs `/citi-review-change` against the task; a PASS is required before the pull request.
-- [ ] 5.5 Run `/citi-prepare-pr`: pull request to `develop` titled `S1-18 · Busca e ficha do cliente no servidor (back)`, commits tagged `[task:S1-18]`, with the research plan, the chosen search technique, the T21 timing, the `EXPLAIN ANALYZE`, both gate verdicts and the note that S1-16 should reuse `src/shared/time/business-date.ts`.
+- [x] 5.5 Run `/citi-prepare-pr`: pull request to `develop` titled `S1-18 · Busca e ficha do cliente no servidor (back)`, commits tagged `[task:S1-18]`, with the research plan, the chosen search technique, the T21 timing, the `EXPLAIN ANALYZE`, both gate verdicts and the note that S1-16 should reuse `src/shared/time/business-date.ts`. Opened as pull request #11.
 - [ ] 5.6 Archive the change only after the user's explicit confirmation immediately before moving it.
 
 ## 6. Review fixes
@@ -278,3 +278,13 @@ Green evidence (review fix): the same command reported `32 passed (32)` on Node.
 these tests fail. The query and the path still answer 400.
 
 - [x] 6.5 Refactor: none needed. The helper is one function and the router changed only where it sends and reads the session.
+
+- [x] 6.6 Fix the texts: the search ignores punctuation only in the CNPJ (proposal and scenario title), the missing `prompts/S1-18.md` is no longer cited, and the manager's decisions are recorded (ADR-0004 deferred to Sprint 2, 403 versus 404 confirmed).
+- [x] 6.7 Rerun the gates on the final code.
+
+Gate evidence (review fixes), Node.js 22.23.2, `VITEST_MAX_WORKERS=2`, after merging `develop` at `a5bd655`:
+`pnpm format:check` passed; `pnpm verify` passed (typecheck, lint, `394 passed (394)` unit tests,
+`3 passed (3)` architecture tests, `spec:validate` `7 passed, 0 failed`, `openapi:check`, `skills:check`);
+`pnpm test:coverage` passed with 96.02% statements, 94.17% branches, 94.85% functions and 97.14% lines;
+`pnpm test:integration` reported `9 passed (9)` files and `182 passed (182)` tests; `pnpm build` passed;
+`openspec validate add-customer-lookup --strict --no-interactive` reported `Change 'add-customer-lookup' is valid`.
