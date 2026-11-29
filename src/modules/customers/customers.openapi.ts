@@ -32,6 +32,8 @@ export function registerCustomersOpenApi(
     },
   });
 
+  const unauthorized = problem("A valid session is required.");
+
   registry.registerPath({
     method: "get",
     path: "/api/v1/customers",
@@ -50,7 +52,7 @@ export function registerCustomersOpenApi(
       400: invalidInput(
         "The search text is missing or not 2 to 100 characters.",
       ),
-      401: problem("A valid session is required."),
+      401: unauthorized,
       403: problem("The signed-in user may not search customers."),
     },
   });
@@ -70,7 +72,7 @@ export function registerCustomersOpenApi(
         },
       },
       400: invalidInput("The customer code is not 1 to 64 characters."),
-      401: problem("A valid session is required."),
+      401: unauthorized,
       403: problem(
         "The signed-in user may not open this customer, for example a seller asking for a customer of another seller.",
       ),

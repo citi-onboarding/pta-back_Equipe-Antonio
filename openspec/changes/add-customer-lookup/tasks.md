@@ -142,6 +142,13 @@ nothing.
 - [ ] 4.1 Remove duplication between the search and the record paths, keep the credit functions pure and reusable, delete the placeholder `customers.test.ts`, and confirm no module, `src/shared/erp/` or `src/app` import exists in `src/modules/customers/`.
 - [ ] 4.2 Rerun every test of the module and the app wiring and confirm they stay green.
 
+Refactor evidence (slice 6): the 401 response shared by both routes is built
+once in `customers.openapi.ts`; descriptions and schemas are untouched, so
+`pnpm openapi:check` passes without regenerating `openapi.json`. `vitest run
+src/modules/customers/customers.openapi.test.ts src/app/create-app.test.ts`
+reported `41 passed (41)` before and after; `tsc --noEmit`, `eslint` and
+`prettier --check` report nothing.
+
 Refactor evidence (slice 5b): `create-app.ts` names the customers service before
 mounting the router, and the log tests of the HTTP integration file share
 `appLoggingInfo` and `managerAuth`. The repository keeps its five explicit
