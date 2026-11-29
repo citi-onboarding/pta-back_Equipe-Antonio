@@ -271,6 +271,35 @@ class OrdersProfileTests(unittest.TestCase):
 
         self.assert_count(report, "Quase duplicata", 3, "6, 8, 9")
 
+    def test_keeps_lines_that_differ_in_one_compared_value(self):
+        changes = ((1, "2025-02-04"), (6, 2), (7, "CX"), (8, 2), (10, "Cancelado"))
+        rows = [self.order_row()]
+        for column, value in changes:
+            row = self.order_row()
+            row[column] = value
+            rows.append(row)
+        report = self.run_profile(rows)
+
+        self.assert_count(report, "Duplicata exata", 0, "—")
+        self.assert_count(report, "Quase duplicata", 0, "—")
+
+    def test_matches_lines_without_any_product_code_by_description(self):
+        report = self.run_profile([
+            self.order_row(product=None, description="Unknown item"),
+            self.order_row(product=None, description="unknown  item "),
+            self.order_row(product=None, description="Another item"),
+        ])
+
+        self.assert_count(report, "Quase duplicata", 1, "6")
+
+    def test_ignores_the_seller_of_a_subtotal_line(self):
+        report = self.run_profile([
+            self.order_row(),
+            [None, None, None, "Synthetic footer", None, "Subtotal", None, None, None, 1, None],
+        ])
+
+        self.assertRegex(report, r"\*\*1 grafia\*\*.*\*\*1 pessoa\*\*")
+
     def test_lists_known_status_spellings_and_hides_unknown_values(self):
         statuses = ("Faturado", "Faturado", "FATURADO", "faturado ", "Cancelado",
                     "cancelado ", "CANCELADO", "Synthetic Person", None)
