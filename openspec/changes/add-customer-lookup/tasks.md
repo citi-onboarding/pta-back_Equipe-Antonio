@@ -270,3 +270,11 @@ handler answers with 400, naming internal fields, and does not log. The three he
 `expected 500 to be 200` or `expected 'Not implemented.' to be 'A response did not match its schema.'`;
 `send-validated.ts` holds only the typed signature, which throws `Not implemented.`, so the imports and
 the types resolve.
+
+- [x] 6.4 Green: add `sendValidated` in `src/shared/http/send-validated.ts` and send both answers through it; read the session with `safeParse` and throw a fixed-message error when it breaks the schema.
+
+Green evidence (review fix): the same command reported `32 passed (32)` on Node.js 22; `tsc --noEmit`,
+`eslint` and `prettier --check` report nothing. A mutation that keeps the `ZodError` as `cause` makes 4 of
+these tests fail. The query and the path still answer 400.
+
+- [x] 6.5 Refactor: none needed. The helper is one function and the router changed only where it sends and reads the session.
