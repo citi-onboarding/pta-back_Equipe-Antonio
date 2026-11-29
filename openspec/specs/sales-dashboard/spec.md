@@ -95,7 +95,7 @@ The response SHALL contain `week` and `previousWeek` (each with `start` and `end
 
 ### Requirement: Chosen week
 
-The client SHALL be able to choose a week with the optional `weekStart` query parameter, a `YYYY-MM-DD` calendar date that is a Monday of a closed week. The server SHALL reject with 400 Problem Details a malformed or non-existent date, a day other than Monday, a week that is not yet closed, a repeated parameter, and a week whose start or whose previous week's start falls before 2026-10-01, the first day of ERP receivables. The earliest accepted `weekStart` is `2026-10-12`.
+The client SHALL be able to choose a week with the optional `weekStart` query parameter, a `YYYY-MM-DD` calendar date that is a Monday of a closed week. The server SHALL reject with 400 Problem Details a malformed or non-existent date, a day other than Monday, a week that is not yet closed, a repeated parameter, and a week whose start or whose previous week's start falls before 2026-10-01, the first day of ERP receivables. The earliest accepted `weekStart` is `2026-10-12`. When the server refuses a well-formed Monday because its week is not yet closed or is not covered by the ERP, the Problem Details SHALL carry a `reason` member, `open` or `not_covered`, so that a client never needs to read the `detail` text.
 
 #### Scenario: Another closed week
 
@@ -110,7 +110,7 @@ The client SHALL be able to choose a week with the optional `weekStart` query pa
 #### Scenario: Week not fully covered by the ERP
 
 - **WHEN** a manager requests the weekly revenue with `weekStart=2026-10-05` or `weekStart=2026-09-28`
-- **THEN** the server responds 400 with Problem Details that explains the revenue is available only for weeks from 2026-10-12
+- **THEN** the server responds 400 with Problem Details whose `reason` is `not_covered` and whose detail explains that the revenue is available only for weeks from 2026-10-12
 
 #### Scenario: Day other than Monday
 
@@ -125,7 +125,7 @@ The client SHALL be able to choose a week with the optional `weekStart` query pa
 #### Scenario: Week still open or in the future
 
 - **WHEN** a manager requests `weekStart=2026-11-23` at Sunday 2026-11-29 22:00 in Recife, or `weekStart=2026-12-07` on 2026-11-30
-- **THEN** the server responds 400 with Problem Details
+- **THEN** the server responds 400 with Problem Details whose `reason` is `open`
 
 #### Scenario: Repeated week parameter
 
