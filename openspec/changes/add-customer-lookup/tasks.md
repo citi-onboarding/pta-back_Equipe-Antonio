@@ -139,8 +139,18 @@ nothing.
 
 ## 4. Refactor
 
-- [ ] 4.1 Remove duplication between the search and the record paths, keep the credit functions pure and reusable, delete the placeholder `customers.test.ts`, and confirm no module, `src/shared/erp/` or `src/app` import exists in `src/modules/customers/`.
-- [ ] 4.2 Rerun every test of the module and the app wiring and confirm they stay green.
+- [x] 4.1 Remove duplication between the search and the record paths, keep the credit functions pure and reusable, delete the placeholder `customers.test.ts`, and confirm no module, `src/shared/erp/` or `src/app` import exists in `src/modules/customers/`.
+- [x] 4.2 Rerun every test of the module and the app wiring and confirm they stay green.
+
+Refactor evidence (module, tasks 4.1 and 4.2): a scan of `src/modules/customers`
+found no placeholder left, no import of `src/shared/erp/`, another module or
+`src/app` (the module imports only `src/shared/*` and libraries), and the credit
+functions are pure and exported. No code changed: the only repeated code, the
+seven summary fields in the record schema, cannot be shared without either an
+`allOf` in the OpenAPI component (tried in slice 4) or a different key order in
+`openapi.json`. `vitest run --exclude '**/*.integration.test.ts'` reported
+`384 passed (384)`, `pnpm test:architecture` `3 passed (3)`, the customers
+integration files `70 passed (70)`, and `pnpm openapi:check` passes.
 
 Refactor evidence (slice 6): the 401 response shared by both routes is built
 once in `customers.openapi.ts`; descriptions and schemas are untouched, so
