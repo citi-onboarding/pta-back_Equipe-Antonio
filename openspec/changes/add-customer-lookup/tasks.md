@@ -23,7 +23,12 @@ Red evidence (slice 1): `vitest run src/shared/time/business-date.test.ts` repor
 
 ## 3. Green
 
-- [ ] 3.1 Slice 1: add `src/shared/time/business-date.ts` with the minimum code for T04 and T26; rerun its test.
+- [x] 3.1 Slice 1: add `src/shared/time/business-date.ts` with the minimum code for T04 and T26; rerun its test.
+
+Green evidence (slice 1): `vitest run src/shared/time/business-date.test.ts` reported
+`19 passed (19)` on Node.js 22. `tsc --noEmit`, `eslint src/shared/time` and
+`prettier --check src/shared/time` report nothing for the new files.
+
 - [ ] 3.2 Slice 2: add the pure credit and eligibility functions and the scope handling in `customers.service.ts`; rerun the service tests.
 - [ ] 3.3 Slice 3: add the normalization, matching, ordering and cap; rerun the service tests.
 - [ ] 3.4 Slice 4: add `customers.schemas.ts` and `customers.router.ts` (query and params parsed inside the handler, response parsed before sending, generic `HttpProblem` details); rerun the router and schema tests.
