@@ -62,17 +62,17 @@ Give the sales manager and finance the revenue of the last closed week with its 
 
 ## Validations executed
 
-All validations ran on 2026-11-29 with Node 22.23.2 and Docker Desktop 29.9.2, at commit `fdc4b8a`, after merging the S1-18 branch (#11) and archiving the change:
+All validations ran on 2026-11-29 with Node 22.23.2 and Docker 29.4.0, at commit `85c8d7c`, after rebuilding the branch on `develop` `8564e45` (S1-18 squash-merged in #11):
 
 - `pnpm format:check`: "All matched files use Prettier code style!".
 - `pnpm verify` (exit 0):
   - typecheck and lint;
-  - `Test Files  27 passed (27)`, `Tests  436 passed (436)`;
+  - `Test Files  29 passed (29)`, `Tests  447 passed (447)`;
   - architecture `Tests  3 passed (3)`;
-  - `spec:validate` "Totals: 7 passed, 0 failed (7 items)";
+  - `spec:validate` "Totals: 8 passed, 0 failed (8 items)";
   - `openapi:check`;
   - `skills:check`.
-- `pnpm test:coverage` (exit 0): `All files | 96.24 | 94.1 | 95.78 | 97.36`; `sales-dashboard | 97.59 | 93.1 | 100 | 98.73`.
+- `pnpm test:coverage` (exit 0): `All files | 96.26 | 94.13 | 95.78 | 97.37`; `sales-dashboard | 97.5 | 92.59 | 100 | 98.68`.
 - `pnpm build`: exit 0.
 - `pnpm test:integration` (exit 0): `Test Files  11 passed (11)`, `Tests  211 passed (211)`.
 - Before archiving, `pnpm exec openspec validate add-sales-dashboard --strict --no-interactive`: "Change 'add-sales-dashboard' is valid".
@@ -83,6 +83,7 @@ All validations ran on 2026-11-29 with Node 22.23.2 and Docker Desktop 29.9.2, a
   - with the seller branch disabled, the service scope test fails.
 - `pnpm test:container`: not applicable, because no migration, Docker file or health check changed.
 - Archive: archived on 2026-11-29 with Kaio's confirmation, before merge, as `2026-11-29-add-sales-dashboard`. It created `openspec/specs/sales-dashboard/spec.md` with 9 requirements and 40 scenarios.
+- Review follow-up (2026-11-29): Red for the `reason` member `Tests  3 failed | 48 passed (51)` in the unit tests and `Tests  4 failed | 20 passed (24)` in the integration test, all by assertion; Green `Tests  86 passed (86)` and `Tests  24 passed (24)`; the shared `sendValidated` refactor reran the router tests green (`Tests  14 passed (14)`), with the error log of a body outside the contract asserted before and after. `pnpm exec openspec validate --specs --strict --no-interactive`: `Totals: 4 passed, 0 failed (4 items)`.
 
 ## Related artifacts
 
