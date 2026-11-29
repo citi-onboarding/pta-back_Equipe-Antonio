@@ -372,6 +372,18 @@ describe("search", () => {
     expect(names[19]).toBe("Comercial 19");
   });
 
+  it("breaks a tie between equal company names by customer code", async () => {
+    await insertCustomer({ erpCode: "B2", companyName: "Gemea Comercial" });
+    await insertCustomer({ erpCode: "B1", companyName: "Gemea Comercial" });
+
+    const response = await search(sessions.manager.token, "gemea").expect(200);
+
+    expect(found(response).map((customer) => customer.code)).toEqual([
+      "B1",
+      "B2",
+    ]);
+  });
+
   describe("input validation through the real app", () => {
     it.each([
       { name: "missing", url: "/api/v1/customers" },
@@ -620,8 +632,13 @@ describe("access", () => {
   it("answers 401 to both routes with an expired session", async () => {
     const expired = await createSession("MANAGER", { expiresInMs: -60_000 });
 
-    expect((await search(expired.token, "maracatu")).status).toBe(401);
-    expect((await record(expired.token, "C0001")).status).toBe(401);
+    for (const response of [
+      await search(expired.token, "maracatu"),
+      await record(expired.token, "C0001"),
+    ]) {
+      expect(response.status).toBe(401);
+      expect(response.type).toBe("application/problem+json");
+    }
   });
 
   it("answers 403 problem+json to an administrator on both routes", async () => {
@@ -689,8 +706,13 @@ describe("access", () => {
     const listed = await search(sessions.noCode.token, "maracatu").expect(200);
 
     expect(found(listed)).toEqual([]);
-    expect((await record(sessions.noCode.token, "C0001")).status).toBe(403);
-    expect((await record(sessions.noCode.token, "NOPE")).status).toBe(403);
+    for (const response of [
+      await record(sessions.noCode.token, "C0001"),
+      await record(sessions.noCode.token, "NOPE"),
+    ]) {
+      expect(response.status).toBe(403);
+      expect(response.type).toBe("application/problem+json");
+    }
   });
 
   it.each(["lowerCase", "trailing"] as const)(
@@ -701,7 +723,9 @@ describe("access", () => {
       const listed = await search(sessions[who].token, "maracatu").expect(200);
 
       expect(found(listed)).toEqual([]);
-      expect((await record(sessions[who].token, "C0001")).status).toBe(403);
+      const forbidden = await record(sessions[who].token, "C0001");
+      expect(forbidden.status).toBe(403);
+      expect(forbidden.type).toBe("application/problem+json");
     },
   );
 

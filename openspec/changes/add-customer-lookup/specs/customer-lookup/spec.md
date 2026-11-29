@@ -65,7 +65,7 @@ The search SHALL require a `search` text of 2 to 100 characters after trimming s
 
 #### Scenario: Missing, empty or too short text
 
-- **WHEN** the user calls the search without `search`, with an empty text, with `a`, with `a` or with `%`
+- **WHEN** the user calls the search without `search`, with an empty text, with the single character `a`, with the single character `a` surrounded by spaces, or with `%`
 - **THEN** the answer is 400 `application/problem+json`
 
 #### Scenario: Too long text
@@ -80,7 +80,7 @@ The search SHALL require a `search` text of 2 to 100 characters after trimming s
 
 #### Scenario: Limits that are accepted
 
-- **WHEN** the user searches a text of exactly 2 characters, of exactly 100 characters, or `ab` (2 characters after trimming)
+- **WHEN** the user searches a text of exactly 2 characters, of exactly 100 characters, or the text `ab` surrounded by spaces (2 characters after trimming)
 - **THEN** each answer is 200
 
 ### Requirement: Customer record and credit figures

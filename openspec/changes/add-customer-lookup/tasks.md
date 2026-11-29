@@ -40,7 +40,7 @@ function` or `Cannot read properties of undefined (reading 'parse' | 'safeParse'
 Empty `customers.schemas.ts` and `customers.router.ts` (`export {};`) only let the
 imports resolve.
 
-- [ ] 2.5 Slice 5: write `src/app/customers-access.integration.test.ts` and `customers.repository.integration.test.ts` over PostgreSQL, starting with T01 and then T02, T03, T05, T08, T09, T10, T11, T12, T25, T27, T15, T16, T17, T18, T13 and T14, T21. Record the failure.
+- [x] 2.5 Slice 5: write `src/app/customers-access.integration.test.ts` and `customers.repository.integration.test.ts` over PostgreSQL, starting with T01 and then T02, T03, T05, T08, T09, T10, T11, T12, T25, T27, T15, T16, T17, T18, T13 and T14, T21. Record the failure.
   - [x] 2.5a Repository integration test (`customers.repository.integration.test.ts`).
   - [x] 2.5b HTTP integration tests over the real app (`customers-access.integration.test.ts`).
 
