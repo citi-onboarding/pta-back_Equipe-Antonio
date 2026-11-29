@@ -23,7 +23,15 @@ reported `23 failed (23)` on Node.js 22, each with `calculateCredit`,
 `customers.service.ts` (`export {};`) only lets the import resolve; the
 placeholder `customers.test.ts` was deleted.
 
-- [ ] 2.3 Slice 3: add the matching, ordering and cap tests to the service tests (unit halves of T02, T10, T11 and T25). Record the failure.
+- [x] 2.3 Slice 3: add the matching, ordering and cap tests to the service tests (unit halves of T02, T10, T11 and T25). Record the failure.
+
+Red evidence (slice 3): `vitest run src/modules/customers/customers.service.test.ts`
+reported `16 failed | 30 passed (46)` on Node.js 22. The 16 failures are
+assertions such as `expected [] to deeply equal [ 'Elétrica São João' ]`, because
+`search` still returns an empty list. The 7 new tests that already pass are the
+"finds nothing" cases (a non-numeric text never compares the CNPJ, `%`, `_` and
+SQL text); they guard against a match that is too wide once matching exists.
+
 - [ ] 2.4 Slice 4: write `customers.schemas.test.ts` and `customers.router.test.ts` with a fake service and the real problem handler (T09, T20, ADMIN not reaching the service in T16, no service call on invalid input). Record the failure.
 - [ ] 2.5 Slice 5: write `src/app/customers-access.integration.test.ts` and `customers.repository.integration.test.ts` over PostgreSQL, starting with T01 and then T02, T03, T05, T08, T09, T10, T11, T12, T25, T27, T15, T16, T17, T18, T13 and T14, T21. Record the failure.
 - [ ] 2.6 Slice 6: write the OpenAPI assertions of T22 (both paths, bearer scheme, parameters, responses 200, 400, 401 and 403, and 404 only on the record). Record the failure.

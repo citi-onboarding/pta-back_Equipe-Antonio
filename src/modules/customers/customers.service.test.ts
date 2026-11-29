@@ -10,6 +10,7 @@ import type {
   CustomerRow,
   CustomersRepository,
   UnpaidReceivable,
+  CustomerSummary,
 } from "./customers.service.js";
 
 const asOf = "2026-11-29";
@@ -404,5 +405,207 @@ describe("customers service search scope", () => {
     ).resolves.toEqual({ customers: [] });
 
     expect(repository.listCustomers).not.toHaveBeenCalled();
+  });
+});
+
+function summary(overrides: Partial<CustomerSummary> = {}): CustomerSummary {
+  return {
+    code: "C0001",
+    companyName: "Construtora Maracatu",
+    cnpj: "12.345.678/0001-90",
+    city: "Recife",
+    state: "PE",
+    seller: "Juliana Freitas",
+    status: "ATIVO",
+    ...overrides,
+  };
+}
+
+async function searchNames(
+  customers: CustomerSummary[],
+  text: string,
+): Promise<string[]> {
+  const service = createCustomersService(
+    fakeRepository({ listCustomers: vi.fn(() => Promise.resolve(customers)) }),
+    now,
+  );
+  const result = await service.search({ id: "m", role: "MANAGER" }, text);
+  return result.customers.map((customer) => customer.companyName);
+}
+
+describe("customers service search matching", () => {
+  const eletrica = summary({
+    code: "C0100",
+    companyName: "Elétrica São João",
+    cnpj: "12.345.678/0001-90",
+  });
+  const cabos = summary({
+    code: "C0101",
+    companyName: "Cabos Ltda",
+    cnpj: "98765432000110",
+  });
+  const fios = summary({
+    code: "C0007",
+    companyName: "Fios do Norte",
+    cnpj: "11.111.111/0001-11",
+  });
+  const eletricaNorte = summary({
+    code: "C0102",
+    companyName: "Eletrica Norte",
+    cnpj: "22.222.222/0001-22",
+  });
+  const construcao = summary({
+    code: "C0103",
+    companyName: "Construção Ltda",
+    cnpj: "33.333.333/0001-33",
+  });
+  const base = [eletrica, cabos, fios, eletricaNorte, construcao];
+
+  it.each([
+    { text: "eletrica sao", expected: ["Elétrica São João"] },
+    { text: "ELÉTRICA SÃO", expected: ["Elétrica São João"] },
+    { text: "ELÉTRICA", expected: ["Eletrica Norte", "Elétrica São João"] },
+    { text: "c0007", expected: ["Fios do Norte"] },
+    { text: "construcao", expected: ["Construção Ltda"] },
+    { text: "CONSTRUÇÃO", expected: ["Construção Ltda"] },
+    { text: "12345678000190", expected: ["Elétrica São João"] },
+    { text: "12.345.678/0001-90", expected: ["Elétrica São João"] },
+    { text: "345.678", expected: ["Elétrica São João"] },
+    { text: "98.765.432/0001-10", expected: ["Cabos Ltda"] },
+    { text: "98765432000110", expected: ["Cabos Ltda"] },
+  ])("finds $expected for the text $text", async ({ text, expected }) => {
+    await expect(searchNames(base, text)).resolves.toEqual(expected);
+  });
+
+  it.each(["Elétrica 345", "C0007 12345678"])(
+    "does not compare the CNPJ when the text %s is not purely numeric",
+    async (text) => {
+      await expect(searchNames(base, text)).resolves.toEqual([]);
+    },
+  );
+
+  it.each(["%%", "__", "m_racatu", "--", "' OR 1=1 --"])(
+    "treats %s as plain text and finds nothing",
+    async (text) => {
+      await expect(searchNames(base, text)).resolves.toEqual([]);
+    },
+  );
+
+  it("matches a short numeric text only where the name, the code or the CNPJ digits contain it", async () => {
+    const names = await searchNames(
+      [
+        summary({
+          code: "C0200",
+          companyName: "Loja 45",
+          cnpj: "55.555.555/0001-55",
+        }),
+        summary({
+          code: "C0201",
+          companyName: "Alfa",
+          cnpj: "14.500.000/0001-00",
+        }),
+        summary({
+          code: "C0245",
+          companyName: "Beta",
+          cnpj: "77.777.777/0001-77",
+        }),
+        summary({
+          code: "C0300",
+          companyName: "Gama",
+          cnpj: "66.666.666/0001-66",
+        }),
+      ],
+      "45",
+    );
+
+    expect(names).toEqual(["Alfa", "Beta", "Loja 45"]);
+  });
+
+  it("does not let a customer code be drowned by CNPJ matches", async () => {
+    const crowd = Array.from({ length: 25 }, (_, index) =>
+      summary({
+        code: `K${String(index + 1).padStart(2, "0")}`,
+        companyName: `Alfa ${String(index + 1).padStart(2, "0")}`,
+        cnpj: `10.000.000/0001-${String(index + 10)}`,
+      }),
+    );
+    const zeta = summary({
+      code: "C0001",
+      companyName: "Zeta Comercial",
+      cnpj: "99.999.999/0002-99",
+    });
+
+    await expect(searchNames([...crowd, zeta], "C0001")).resolves.toEqual([
+      "Zeta Comercial",
+    ]);
+
+    const numeric = await searchNames([...crowd, zeta], "0001");
+    expect(numeric).toHaveLength(20);
+    expect(numeric[0]).toBe("Alfa 01");
+    expect(numeric[19]).toBe("Alfa 20");
+  });
+
+  it("caps the result at 20 and orders by company name ignoring accents and case, then by code", async () => {
+    const crowd = Array.from({ length: 24 }, (_, index) =>
+      summary({
+        code: `Z${String(index + 1).padStart(2, "0")}`,
+        companyName: `Comercial ${String(index + 1).padStart(2, "0")}`,
+      }),
+    );
+    const alamo = summary({ code: "Z99", companyName: "Álamo Comercial" });
+
+    const names = await searchNames([...crowd, alamo], "comercial");
+
+    expect(names).toHaveLength(20);
+    expect(names[0]).toBe("Álamo Comercial");
+    expect(names[1]).toBe("Comercial 01");
+    expect(names[19]).toBe("Comercial 19");
+  });
+
+  it("breaks a tie between equal names by customer code", async () => {
+    const service = createCustomersService(
+      fakeRepository({
+        listCustomers: vi.fn(() =>
+          Promise.resolve([
+            summary({ code: "B2", companyName: "Gemea" }),
+            summary({ code: "B1", companyName: "Gemea" }),
+          ]),
+        ),
+      }),
+      now,
+    );
+
+    const result = await service.search({ id: "m", role: "MANAGER" }, "gemea");
+
+    expect(result.customers.map((customer) => customer.code)).toEqual([
+      "B1",
+      "B2",
+    ]);
+  });
+
+  it("returns only the documented summary fields with the stored values", async () => {
+    const service = createCustomersService(
+      fakeRepository({
+        listCustomers: vi.fn(() => Promise.resolve([eletrica])),
+      }),
+      now,
+    );
+
+    const result = await service.search(
+      { id: "m", role: "MANAGER" },
+      "eletrica",
+    );
+
+    expect(result.customers).toEqual([
+      {
+        code: "C0100",
+        companyName: "Elétrica São João",
+        cnpj: "12.345.678/0001-90",
+        city: "Recife",
+        state: "PE",
+        seller: "Juliana Freitas",
+        status: "ATIVO",
+      },
+    ]);
   });
 });
