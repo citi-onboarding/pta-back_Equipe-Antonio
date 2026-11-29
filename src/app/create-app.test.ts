@@ -188,6 +188,22 @@ describe("createApp", () => {
     ).toEqual({ type: "string", enum: ["erp_sync", "history_load"] });
   });
 
+  it("documents the customer search and record with the session security", async () => {
+    const app = createApp({ database: createDatabaseDouble(), environment });
+    const contract = await request(app).get("/openapi.json").expect(200);
+    const paths = contract.body.paths;
+
+    expect(paths["/api/v1/customers"]?.get.security).toEqual([
+      { bearerAuth: [] },
+    ]);
+    expect(paths["/api/v1/customers/{code}"]?.get.security).toEqual([
+      { bearerAuth: [] },
+    ]);
+    expect(
+      Object.keys(paths["/api/v1/customers/{code}"]?.get.responses ?? {}),
+    ).toContain("404");
+  });
+
   it("returns 503 when the database is unavailable", async () => {
     const database = createDatabaseDouble();
     vi.mocked(database.$queryRaw).mockRejectedValueOnce(

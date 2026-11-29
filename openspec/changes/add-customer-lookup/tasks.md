@@ -58,7 +58,14 @@ reported `15 failed (15)` on Node.js 22 against a migrated PostgreSQL container,
 each with `createCustomersRepository is not a function`. An empty
 `customers.repository.ts` (`export {};`) only lets the import resolve.
 
-- [ ] 2.6 Slice 6: write the OpenAPI assertions of T22 (both paths, bearer scheme, parameters, responses 200, 400, 401 and 403, and 404 only on the record). Record the failure.
+- [x] 2.6 Slice 6: write the OpenAPI assertions of T22 (both paths, bearer scheme, parameters, responses 200, 400, 401 and 403, and 404 only on the record). Record the failure.
+
+Red evidence (slice 6): `vitest run src/modules/customers/customers.openapi.test.ts src/app/create-app.test.ts`
+reported `7 failed | 34 passed (41)` on Node.js 22. Six module tests fail with
+`registerCustomersOpenApi is not a function` (an empty `customers.openapi.ts`
+only lets the import resolve) and the app test fails with
+`expected undefined to deeply equal [ { bearerAuth: [] } ]`. `pnpm openapi:check`
+still passes because the contract does not mention the routes yet.
 
 ## 3. Green
 
