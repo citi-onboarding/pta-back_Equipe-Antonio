@@ -64,10 +64,9 @@ function appWith(service: Service, user: SessionUser | undefined) {
       res.locals.authenticatedUser = user;
       next();
     },
-    "/customers",
-    createCustomersRouter(service),
-    problemHandler,
   );
+  app.use("/customers", createCustomersRouter(service));
+  app.use(problemHandler);
   return app;
 }
 

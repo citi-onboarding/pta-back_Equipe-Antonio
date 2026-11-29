@@ -67,7 +67,16 @@ reported `46 passed (46)` on Node.js 22. `tsc --noEmit`, `eslint` and
 normalized text, so `%` and `_` are ordinary characters; the text length rules
 (2 to 100 characters after trimming) belong to the schema of slice 4.
 
-- [ ] 3.4 Slice 4: add `customers.schemas.ts` and `customers.router.ts` (query and params parsed inside the handler, response parsed before sending, generic `HttpProblem` details); rerun the router and schema tests.
+- [x] 3.4 Slice 4: add `customers.schemas.ts` and `customers.router.ts` (query and params parsed inside the handler, response parsed before sending, generic `HttpProblem` details); rerun the router and schema tests.
+
+Green evidence (slice 4): `vitest run src/modules/customers` reported
+`3 passed (3)` files and `101 passed (101)` tests on Node.js 22 (46 service, 55 new).
+`tsc --noEmit`, `eslint src/modules/customers` and `prettier --check` report
+nothing. The first run showed 25 router failures caused by the test app mounting
+the router as `app.use(middleware, "/customers", router)`; the test now mounts
+the session middleware, the router at `/customers` and the problem handler in
+three `app.use` calls. No assertion changed.
+
 - [ ] 3.5 Slice 5: add `customers.repository.ts`, wire repository, service and router in `src/app/create-app.ts` after `authenticate`; rerun the integration tests (Docker must be running).
 - [ ] 3.6 Slice 6: add `customers.openapi.ts`, register it in `src/app/create-api-contract.ts`, run `pnpm openapi:generate`; rerun the OpenAPI assertions.
 
