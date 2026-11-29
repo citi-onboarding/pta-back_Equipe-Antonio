@@ -152,6 +152,33 @@ function createMatcher(text: string): (customer: CustomerSummary) => boolean {
     (comparesCnpj && onlyDigits(customer.cnpj).includes(digits));
 }
 
+function sortByNameThenCode(customers: CustomerSummary[]): CustomerSummary[] {
+  return customers
+    .map((customer) => ({
+      customer,
+      sortName: normalizeText(customer.companyName),
+    }))
+    .sort(
+      (left, right) =>
+        compareText(left.sortName, right.sortName) ||
+        compareText(left.customer.code, right.customer.code),
+    )
+    .map(({ customer }) => customer);
+}
+
+// Pick the documented fields so nothing else a repository returns can leak.
+function toSummary(customer: CustomerSummary): CustomerSummary {
+  return {
+    code: customer.code,
+    companyName: customer.companyName,
+    cnpj: customer.cnpj,
+    city: customer.city,
+    state: customer.state,
+    seller: customer.seller,
+    status: customer.status,
+  };
+}
+
 // Who the caller may see: every customer, only the customers of one seller
 // code, or nothing (a seller without a seller code).
 type CustomerScope =
@@ -189,27 +216,9 @@ export function createCustomersService(
       const candidates = await repository.listCustomers(portfolioOf(scope));
 
       return {
-        customers: candidates
-          .filter(matches)
-          .map((customer) => ({
-            customer,
-            sortName: normalizeText(customer.companyName),
-          }))
-          .sort(
-            (left, right) =>
-              compareText(left.sortName, right.sortName) ||
-              compareText(left.customer.code, right.customer.code),
-          )
+        customers: sortByNameThenCode(candidates.filter(matches))
           .slice(0, maxSearchResults)
-          .map(({ customer }) => ({
-            code: customer.code,
-            companyName: customer.companyName,
-            cnpj: customer.cnpj,
-            city: customer.city,
-            state: customer.state,
-            seller: customer.seller,
-            status: customer.status,
-          })),
+          .map(toSummary),
       };
     },
 

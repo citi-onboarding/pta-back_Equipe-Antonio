@@ -69,6 +69,13 @@ normalized text, so `%` and `_` are ordinary characters; the text length rules
 - [ ] 4.1 Remove duplication between the search and the record paths, keep the credit functions pure and reusable, delete the placeholder `customers.test.ts`, and confirm no module, `src/shared/erp/` or `src/app` import exists in `src/modules/customers/`.
 - [ ] 4.2 Rerun every test of the module and the app wiring and confirm they stay green.
 
+Refactor evidence (slice 3): `search` now reads as filter, sort, cap and
+project, using the internal `sortByNameThenCode` (normalizes each name once) and
+`toSummary` (picks the documented fields). `vitest run
+src/modules/customers/customers.service.test.ts src/shared/time/business-date.test.ts`
+reported `65 passed (65)` before and after; `tsc --noEmit`, `eslint` and
+`prettier --check` report nothing.
+
 Refactor evidence (slice 2): the service resolves the caller's scope as an
 explicit `everyone` / `portfolio` / `nothing` value, `getRecord` uses plain
 `if` statements with `forbidden()` and `notFound()` helpers, and the composed
