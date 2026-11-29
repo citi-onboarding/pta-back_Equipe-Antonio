@@ -42,7 +42,16 @@ imports resolve.
 
 - [ ] 2.5 Slice 5: write `src/app/customers-access.integration.test.ts` and `customers.repository.integration.test.ts` over PostgreSQL, starting with T01 and then T02, T03, T05, T08, T09, T10, T11, T12, T25, T27, T15, T16, T17, T18, T13 and T14, T21. Record the failure.
   - [x] 2.5a Repository integration test (`customers.repository.integration.test.ts`).
-  - [ ] 2.5b HTTP integration tests over the real app (`customers-access.integration.test.ts`).
+  - [x] 2.5b HTTP integration tests over the real app (`customers-access.integration.test.ts`).
+
+Red evidence (slice 5b): `vitest run --config vitest.integration.config.ts src/app/customers-access.integration.test.ts`
+reported `51 failed | 4 passed (55)` on Node.js 22 against a migrated PostgreSQL
+container. The failures are `expected 200 "OK", got 404 "Not Found"` and
+`expected 404 to be 400 | 403 | 500`, because the customers routes are not mounted
+yet. The 4 that pass are the three 401 cases (no token, invalid token, expired
+session), which the existing session middleware already answers, and the static
+check that the module imports nothing from the ERP client, another module or the
+app layer.
 
 Red evidence (slice 5a): `vitest run --config vitest.integration.config.ts src/modules/customers/customers.repository.integration.test.ts`
 reported `15 failed (15)` on Node.js 22 against a migrated PostgreSQL container,
