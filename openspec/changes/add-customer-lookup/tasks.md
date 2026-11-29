@@ -8,7 +8,13 @@ Every slice below runs one Red, Green and Refactor cycle with `/citi-tdd-cycle a
 
 ## 2. Red
 
-- [ ] 2.1 Slice 1: write `src/shared/time/business-date.test.ts` (T04, T26): day in Recife around 03:00 UTC, whole-day difference across month and leap-year boundaries, database date to `YYYY-MM-DD` under `TZ=America/Recife` and `TZ=UTC`. Run it and record the failure.
+- [x] 2.1 Slice 1: write `src/shared/time/business-date.test.ts` (T04, T26): day in Recife around 03:00 UTC, whole-day difference across month and leap-year boundaries, database date to `YYYY-MM-DD` under `TZ=America/Recife` and `TZ=UTC`. Run it and record the failure.
+
+Red evidence (slice 1): `vitest run src/shared/time/business-date.test.ts` reported
+`19 failed (19)` on Node.js 22, each with `todayInRecife`, `daysBetween` or
+`databaseDateToIsoDay is not a function`. An empty `business-date.ts`
+(`export {};`) only lets the import resolve.
+
 - [ ] 2.2 Slice 2: write `customers.service.test.ts` with a fake repository for the credit and new-order rules (T06, T07), the due-today and due-yesterday boundary (T04), and the scope calls (T19). Run it and record the failure.
 - [ ] 2.3 Slice 3: add the matching, ordering and cap tests to the service tests (unit halves of T02, T10, T11 and T25). Record the failure.
 - [ ] 2.4 Slice 4: write `customers.schemas.test.ts` and `customers.router.test.ts` with a fake service and the real problem handler (T09, T20, ADMIN not reaching the service in T16, no service call on invalid input). Record the failure.
