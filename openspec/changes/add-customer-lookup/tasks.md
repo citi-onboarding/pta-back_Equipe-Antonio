@@ -32,7 +32,14 @@ assertions such as `expected [] to deeply equal [ 'Elétrica São João' ]`, bec
 "finds nothing" cases (a non-numeric text never compares the CNPJ, `%`, `_` and
 SQL text); they guard against a match that is too wide once matching exists.
 
-- [ ] 2.4 Slice 4: write `customers.schemas.test.ts` and `customers.router.test.ts` with a fake service and the real problem handler (T09, T20, ADMIN not reaching the service in T16, no service call on invalid input). Record the failure.
+- [x] 2.4 Slice 4: write `customers.schemas.test.ts` and `customers.router.test.ts` with a fake service and the real problem handler (T09, T20, ADMIN not reaching the service in T16, no service call on invalid input). Record the failure.
+
+Red evidence (slice 4): `vitest run src/modules/customers/customers.router.test.ts src/modules/customers/customers.schemas.test.ts`
+reported `55 failed (55)` on Node.js 22, each with `createCustomersRouter is not a
+function` or `Cannot read properties of undefined (reading 'parse' | 'safeParse')`.
+Empty `customers.schemas.ts` and `customers.router.ts` (`export {};`) only let the
+imports resolve.
+
 - [ ] 2.5 Slice 5: write `src/app/customers-access.integration.test.ts` and `customers.repository.integration.test.ts` over PostgreSQL, starting with T01 and then T02, T03, T05, T08, T09, T10, T11, T12, T25, T27, T15, T16, T17, T18, T13 and T14, T21. Record the failure.
 - [ ] 2.6 Slice 6: write the OpenAPI assertions of T22 (both paths, bearer scheme, parameters, responses 200, 400, 401 and 403, and 404 only on the record). Record the failure.
 
