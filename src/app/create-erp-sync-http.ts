@@ -35,6 +35,8 @@ export function createErpSyncHttpDependencies(
   return {
     runRound: createErpSyncRound(database, environment, { log }),
     readStatus: () => createErpSyncRepository(database).findStatus(),
+    readRuns: (paging) => createErpSyncRepository(database).listRuns(paging),
+    requireAdminRole,
     schedulerSecret: environment.SYNC_CRON_SECRET,
     requireSession: requireSignedInUser,
     requireAdmin: (request, response, next) =>

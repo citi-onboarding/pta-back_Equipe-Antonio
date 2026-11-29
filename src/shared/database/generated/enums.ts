@@ -45,6 +45,24 @@ export const SyncOutcome = {
 export type SyncOutcome = (typeof SyncOutcome)[keyof typeof SyncOutcome]
 
 
+export const SyncRunKind = {
+  erp_sync: 'erp_sync',
+  history_load: 'history_load'
+} as const
+
+export type SyncRunKind = (typeof SyncRunKind)[keyof typeof SyncRunKind]
+
+
+export const SyncRunResult = {
+  running: 'running',
+  completed: 'completed',
+  interrupted: 'interrupted',
+  failed: 'failed'
+} as const
+
+export type SyncRunResult = (typeof SyncRunResult)[keyof typeof SyncRunResult]
+
+
 export const Role = {
   SELLER: 'SELLER',
   MANAGER: 'MANAGER',

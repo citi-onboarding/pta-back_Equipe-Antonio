@@ -166,6 +166,28 @@ describe("createApp", () => {
     ]);
   });
 
+  it("documents the run history route with session security only and both run kinds", async () => {
+    const app = createApp({ database: createDatabaseDouble(), environment });
+    const contract = await request(app).get("/openapi.json").expect(200);
+    const runs = contract.body.paths["/api/v1/erp-sync/runs"]?.get;
+
+    expect(runs?.security).toEqual([{ bearerAuth: [] }]);
+    expect(
+      (runs?.parameters as { name: string; in: string }[] | undefined)?.map(
+        ({ name, in: location }) => `${location}:${name}`,
+      ),
+    ).toEqual(["query:page", "query:pageSize"]);
+    expect(Object.keys(runs?.responses ?? {}).sort()).toEqual([
+      "200",
+      "400",
+      "401",
+      "403",
+    ]);
+    expect(
+      contract.body.components.schemas.ErpSyncRun?.properties.kind,
+    ).toEqual({ type: "string", enum: ["erp_sync", "history_load"] });
+  });
+
   it("returns 503 when the database is unavailable", async () => {
     const database = createDatabaseDouble();
     vi.mocked(database.$queryRaw).mockRejectedValueOnce(

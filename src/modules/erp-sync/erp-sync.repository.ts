@@ -3,6 +3,8 @@ import type { Prisma } from "../../shared/database/generated/client.js";
 import type {
   SyncOutcome,
   SyncResource,
+  SyncRunKind,
+  SyncRunResult,
 } from "../../shared/database/generated/enums.js";
 import type {
   ErpCustomer,
@@ -48,6 +50,40 @@ export interface RoundOutcome {
   at: Date;
   failureKind?: string;
   cooldownUntil?: Date;
+}
+
+export interface RunClose {
+  id: number;
+  rateLimitWaits: number;
+  outageRetries: number;
+  failureHttpStatus?: number | undefined;
+}
+
+export interface RunPaging {
+  page: number;
+  pageSize: number;
+}
+
+/** The run record column that counts the saved records of each resource. */
+const savedColumn = {
+  customers: "customersSaved",
+  products: "productsSaved",
+  receivables: "receivablesSaved",
+} as const satisfies Record<SyncResource, string>;
+
+export interface StoredSyncRun {
+  id: number;
+  kind: SyncRunKind;
+  startedAt: Date;
+  endedAt: Date | null;
+  result: SyncRunResult;
+  failureKind: string | null;
+  failureHttpStatus: number | null;
+  customersSaved: number;
+  productsSaved: number;
+  receivablesSaved: number;
+  rateLimitWaits: number;
+  outageRetries: number;
 }
 
 export interface StoredSellerChange {
@@ -178,6 +214,7 @@ export function createErpSyncRepository(
     checkpoint?: PageCheckpoint,
     lease?: Lease,
     deadlineMs?: number,
+    run?: { id: number; saved: number },
   ): Promise<void> {
     await bounded(deadlineMs, async (client) => {
       if (lease) await assertLease(client, lease);
@@ -187,6 +224,12 @@ export function createErpSyncRepository(
           where: { resource },
           create: { resource, ...checkpoint },
           update: checkpoint,
+        });
+      }
+      if (run && run.saved > 0) {
+        await client.syncRun.update({
+          where: { id: run.id },
+          data: { [savedColumn[resource]]: { increment: run.saved } },
         });
       }
     });
@@ -237,10 +280,55 @@ export function createErpSyncRepository(
         client.erpSyncStatus.findUnique({ where: { id: 1 } }),
       );
     },
+    /**
+     * Opens the run record of a round that holds the lease. Any sync record
+     * still running belongs to a round that no longer holds it, so it is closed
+     * as abandoned first.
+     */
+    async openRun(
+      startedAt: Date,
+      lease: Lease,
+      deadlineMs?: number,
+    ): Promise<number> {
+      return bounded(deadlineMs, async (client) => {
+        await assertLease(client, lease);
+        await client.syncRun.updateMany({
+          where: { kind: "erp_sync", result: "running" },
+          data: {
+            result: "interrupted",
+            failureKind: "abandoned",
+            endedAt: new Date(now()),
+          },
+        });
+        const run = await client.syncRun.create({
+          data: { kind: "erp_sync", startedAt, result: "running" },
+          select: { id: true },
+        });
+        return run.id;
+      });
+    },
+    async listRuns({
+      page,
+      pageSize,
+    }: RunPaging): Promise<{ items: StoredSyncRun[]; total: number }> {
+      const [items, total] = await database.$transaction(
+        [
+          database.syncRun.findMany({
+            orderBy: [{ startedAt: "desc" }, { id: "desc" }],
+            skip: (page - 1) * pageSize,
+            take: pageSize,
+          }),
+          database.syncRun.count(),
+        ],
+        { isolationLevel: "RepeatableRead" },
+      );
+      return { items, total };
+    },
     async recordOutcome(
       round: RoundOutcome,
       lease?: Lease,
       deadlineMs?: number,
+      run?: RunClose,
     ): Promise<void> {
       const data = {
         lastAttemptAt: round.at,
@@ -256,6 +344,21 @@ export function createErpSyncRepository(
           create: { id: 1, ...data },
           update: data,
         });
+        if (run) {
+          // Only a record still running is closed: one closed as abandoned
+          // by a newer round keeps that result.
+          await client.syncRun.updateMany({
+            where: { id: run.id, result: "running" },
+            data: {
+              result: round.outcome,
+              endedAt: round.at,
+              failureKind: round.failureKind ?? null,
+              failureHttpStatus: run.failureHttpStatus ?? null,
+              rateLimitWaits: run.rateLimitWaits,
+              outageRetries: run.outageRetries,
+            },
+          });
+        }
       });
     },
     async findSyncState(resource: SyncResource, deadlineMs?: number) {
@@ -279,6 +382,7 @@ export function createErpSyncRepository(
       checkpoint?: PageCheckpoint,
       lease?: Lease,
       deadlineMs?: number,
+      runId?: number,
     ): Promise<void> {
       await savePage(
         "customers",
@@ -326,6 +430,9 @@ export function createErpSyncRepository(
         checkpoint,
         lease,
         deadlineMs,
+        runId === undefined
+          ? undefined
+          : { id: runId, saved: customers.length },
       );
     },
     async findSellerChanges(
@@ -354,6 +461,7 @@ export function createErpSyncRepository(
       checkpoint?: PageCheckpoint,
       lease?: Lease,
       deadlineMs?: number,
+      runId?: number,
     ): Promise<void> {
       await savePage(
         "products",
@@ -370,6 +478,7 @@ export function createErpSyncRepository(
         checkpoint,
         lease,
         deadlineMs,
+        runId === undefined ? undefined : { id: runId, saved: products.length },
       );
     },
     async findProducts(): Promise<StoredProduct[]> {
@@ -383,6 +492,7 @@ export function createErpSyncRepository(
       checkpoint?: PageCheckpoint,
       lease?: Lease,
       deadlineMs?: number,
+      runId?: number,
     ): Promise<void> {
       await savePage(
         "receivables",
@@ -399,6 +509,9 @@ export function createErpSyncRepository(
         checkpoint,
         lease,
         deadlineMs,
+        runId === undefined
+          ? undefined
+          : { id: runId, saved: receivables.length },
       );
     },
     async findReceivables(): Promise<StoredReceivable[]> {

@@ -403,6 +403,7 @@ export const ModelName = {
   Receivable: 'Receivable',
   SyncState: 'SyncState',
   ErpSyncStatus: 'ErpSyncStatus',
+  SyncRun: 'SyncRun',
   ErpSyncLease: 'ErpSyncLease',
   User: 'User',
   Session: 'Session',
@@ -422,7 +423,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "customer" | "customerSellerChange" | "product" | "receivable" | "syncState" | "erpSyncStatus" | "erpSyncLease" | "user" | "session" | "loginAttempt"
+    modelProps: "customer" | "customerSellerChange" | "product" | "receivable" | "syncState" | "erpSyncStatus" | "syncRun" | "erpSyncLease" | "user" | "session" | "loginAttempt"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -870,6 +871,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    SyncRun: {
+      payload: Prisma.$SyncRunPayload<ExtArgs>
+      fields: Prisma.SyncRunFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.SyncRunFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncRunPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.SyncRunFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncRunPayload>
+        }
+        findFirst: {
+          args: Prisma.SyncRunFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncRunPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.SyncRunFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncRunPayload>
+        }
+        findMany: {
+          args: Prisma.SyncRunFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncRunPayload>[]
+        }
+        create: {
+          args: Prisma.SyncRunCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncRunPayload>
+        }
+        createMany: {
+          args: Prisma.SyncRunCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.SyncRunCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncRunPayload>[]
+        }
+        delete: {
+          args: Prisma.SyncRunDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncRunPayload>
+        }
+        update: {
+          args: Prisma.SyncRunUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncRunPayload>
+        }
+        deleteMany: {
+          args: Prisma.SyncRunDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.SyncRunUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.SyncRunUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncRunPayload>[]
+        }
+        upsert: {
+          args: Prisma.SyncRunUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncRunPayload>
+        }
+        aggregate: {
+          args: Prisma.SyncRunAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateSyncRun>
+        }
+        groupBy: {
+          args: Prisma.SyncRunGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.SyncRunGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.SyncRunCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.SyncRunCountAggregateOutputType> | number
+        }
+      }
+    }
     ErpSyncLease: {
       payload: Prisma.$ErpSyncLeasePayload<ExtArgs>
       fields: Prisma.ErpSyncLeaseFieldRefs
@@ -1287,6 +1362,24 @@ export const ErpSyncStatusScalarFieldEnum = {
 export type ErpSyncStatusScalarFieldEnum = (typeof ErpSyncStatusScalarFieldEnum)[keyof typeof ErpSyncStatusScalarFieldEnum]
 
 
+export const SyncRunScalarFieldEnum = {
+  id: 'id',
+  kind: 'kind',
+  startedAt: 'startedAt',
+  endedAt: 'endedAt',
+  result: 'result',
+  failureKind: 'failureKind',
+  failureHttpStatus: 'failureHttpStatus',
+  customersSaved: 'customersSaved',
+  productsSaved: 'productsSaved',
+  receivablesSaved: 'receivablesSaved',
+  rateLimitWaits: 'rateLimitWaits',
+  outageRetries: 'outageRetries'
+} as const
+
+export type SyncRunScalarFieldEnum = (typeof SyncRunScalarFieldEnum)[keyof typeof SyncRunScalarFieldEnum]
+
+
 export const ErpSyncLeaseScalarFieldEnum = {
   id: 'id',
   owner: 'owner',
@@ -1458,6 +1551,34 @@ export type EnumSyncOutcomeFieldRefInput<$PrismaModel> = FieldRefInputType<$Pris
  * Reference to a field of type 'SyncOutcome[]'
  */
 export type ListEnumSyncOutcomeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'SyncOutcome[]'>
+    
+
+
+/**
+ * Reference to a field of type 'SyncRunKind'
+ */
+export type EnumSyncRunKindFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'SyncRunKind'>
+    
+
+
+/**
+ * Reference to a field of type 'SyncRunKind[]'
+ */
+export type ListEnumSyncRunKindFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'SyncRunKind[]'>
+    
+
+
+/**
+ * Reference to a field of type 'SyncRunResult'
+ */
+export type EnumSyncRunResultFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'SyncRunResult'>
+    
+
+
+/**
+ * Reference to a field of type 'SyncRunResult[]'
+ */
+export type ListEnumSyncRunResultFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'SyncRunResult[]'>
     
 
 
@@ -1645,6 +1766,7 @@ export type GlobalOmitConfig = {
   receivable?: Prisma.ReceivableOmit
   syncState?: Prisma.SyncStateOmit
   erpSyncStatus?: Prisma.ErpSyncStatusOmit
+  syncRun?: Prisma.SyncRunOmit
   erpSyncLease?: Prisma.ErpSyncLeaseOmit
   user?: Prisma.UserOmit
   session?: Prisma.SessionOmit

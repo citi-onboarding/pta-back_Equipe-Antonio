@@ -270,3 +270,25 @@ it("exits successfully and reports the end of a retained rate-limit cooldown", a
     });
   }
 });
+
+it("keeps a run record for a round started from the command line", async () => {
+  const db = connectedDatabase();
+  const before = await db.syncRun.count();
+
+  const { code } = await runSyncCommand({
+    ERP_API_URL: erpUrl,
+    ERP_API_KEY: apiKey,
+  });
+
+  expect(code).toBe(0);
+  expect(await db.syncRun.count()).toBe(before + 1);
+  expect(
+    await db.syncRun.findFirst({ orderBy: [{ id: "desc" }] }),
+  ).toMatchObject({
+    kind: "erp_sync",
+    result: "completed",
+    customersSaved: 1,
+    productsSaved: 1,
+    receivablesSaved: 1,
+  });
+});

@@ -23,6 +23,7 @@ Skip it for routine implementation details, formatting choices, or a local and r
 
 | Number | Title                                                                                                                         | Status   | Superseded by |
 | ------ | ----------------------------------------------------------------------------------------------------------------------------- | -------- | ------------- |
+| 0006   | [Synchronization run records: one shared table, fixed codes only](0006-synchronization-run-records.md)                        | Accepted | —             |
 | 0005   | [Hosting on Railway and Supabase](0005-hosting-on-railway-and-supabase.md)                                                    | Accepted | —             |
 | 0004   | [Seller assignment history: an append-only change log of customer sellers](0004-seller-assignment-history.md)                 | Proposed | —             |
 | 0003   | [ERP integration boundaries: client retries, round coordination and scheduler credential](0003-erp-integration-boundaries.md) | Proposed | —             |

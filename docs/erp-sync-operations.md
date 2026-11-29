@@ -2,7 +2,7 @@
 
 The API keeps a local copy of ERP customers, products and receivables. This guide
 covers configuration, scheduling, the local command and recovery. The behavior
-contract lives in `openspec/changes/erp-sync/`, and the ERP listing contract in
+contract lives in `openspec/specs/erp-sync/spec.md`, and the ERP listing contract in
 [`erp-api-contract.md`](erp-api-contract.md).
 
 ## Configuration
@@ -96,6 +96,31 @@ progress rolls back and the next round resumes.
 through S1-01 (`Authorization: Bearer <token>`), whatever the role. Without a
 valid session it answers `401`.
 
+## Run history
+
+Each round that starts keeps one record in `sync_runs`: the scheduler, an administrator and `pnpm sync:erp` all count. A round starts when it holds the lease and finds no cooldown. Triggers that report `cooling_down` or `already_running`, or that answer 503 because the ERP is not configured, leave no record. The behavior contract is in `openspec/specs/erp-sync/spec.md` (requirements "Run record for every started round" and "Run history for administrators").
+
+`GET /api/v1/erp-sync/runs` lists the records newest first, for the ADMIN role only.
+
+- **Parameters:** `page` (from 1, default 1) and `pageSize` (1 to 100, default 20).
+- **Response:** `items`, `page`, `pageSize` and `total`.
+- **Refusals:** other roles get `403`. A missing, invalid or expired session gets `401`, and so does the scheduler secret alone. Invalid paging gets `400`.
+
+Each item carries:
+
+| Field                  | Meaning                                                                                                                                 |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `kind`                 | `erp_sync`; `history_load` is reserved for the S2 legacy data load                                                                      |
+| `startedAt`, `endedAt` | UTC ISO 8601; `endedAt` is `null` while the round runs                                                                                  |
+| `result`               | `running`, `completed`, `interrupted` or `failed`                                                                                       |
+| `failureKind`          | Fixed code: an ERP failure kind (`rate_limited`, `unavailable`, `rejected_credentials`, …), `unexpected`, or `abandoned` (see Recovery) |
+| `failureHttpStatus`    | The ERP's HTTP status when it answered, otherwise `null`                                                                                |
+| `recordsSaved`         | Records the round saved per resource and in total; a discarded or failed page does not count                                            |
+| `rateLimitWaits`       | Waits on 429, counting the ERP client's own single retry; a round "completed with a wait" shows `completed` with a value above zero     |
+| `outageRetries`        | Retries after a 502, 503, 504 or a network failure, counting the client's own retry                                                     |
+
+A record never stores the team key, the scheduler secret, tokens, headers, ERP bodies, exception messages or synchronized data.
+
 ## Local command
 
 ```bash
@@ -130,6 +155,13 @@ meant for development or administration machines, not for the production image.
   team key, then update `ERP_API_KEY`.
 - **`already_running` after a crash:** the lease expires 30 s after the round
   budget (300 s in total). Then a new trigger proceeds on its own.
+- **A run record stuck in `running`:** its round crashed, lost its lease or
+  could not record its result. The next round that starts closes it as
+  `interrupted` with `failureKind` `abandoned`, and its `endedAt` is the time it
+  was closed. If no round runs, the record stays `running`: check the scheduler.
+- **A round that cannot open its run record:** it makes no ERP request and
+  fails as `unexpected`, as shown in `/status`. Check PostgreSQL, then trigger
+  again.
 - **Full reload of one resource:** delete its row in `sync_state`. The next round
   reads every page again, and the upserts do not duplicate records. Customers
   are already read in full on every round.
@@ -138,7 +170,7 @@ meant for development or administration machines, not for the production image.
 
 1. Disable the scheduler call to `POST /api/v1/erp-sync/run`.
 2. Deploy the previous application version. The synchronization migrations only add tables, so the previous version runs beside them unchanged.
-3. Keep the tables: they hold the copy, checkpoints, status, lease and the seller change history (`customer_seller_changes`) for a later redeploy. Removing them, if ever required, needs a new corrective migration, never an edit to an applied one.
+3. Keep the tables: they hold the copy, checkpoints, status, lease, the seller change history (`customer_seller_changes`) and the run history (`sync_runs`) for a later redeploy. A version before S1-13 ignores `sync_runs`. Removing them, if ever required, needs a new corrective migration, never an edit to an applied one.
 
 ## Open points
 

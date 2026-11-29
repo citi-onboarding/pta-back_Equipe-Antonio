@@ -4,7 +4,14 @@ import {
   ErpRequestError,
   ErpUnexpectedStatusError,
   failureKindForStatus,
+  type ErpFailureKind,
 } from "./erp-request-error.js";
+
+/** Why the client waited to repeat a request. */
+export type ErpRetryKind = Extract<
+  ErpFailureKind,
+  "rate_limited" | "unavailable"
+>;
 
 // The columns are PostgreSQL INTEGER. A larger value would fail at write time
 // with a database error that blocks every later round on the same page.
@@ -206,6 +213,8 @@ interface ListQuery {
   updatedSince?: string;
   /** Absolute round deadline in milliseconds since the Unix epoch. */
   deadlineMs?: number;
+  /** Told just before the client waits to repeat a 429 or 503 request. */
+  onRetry?: (kind: ErpRetryKind) => void;
 }
 
 export function createErpClient(options: {
@@ -266,6 +275,9 @@ export function createErpClient(options: {
         (query.deadlineMs === undefined || delayMs < query.deadlineMs - now())
       ) {
         await response.body?.cancel();
+        query.onRetry?.(
+          response.status === 429 ? "rate_limited" : "unavailable",
+        );
         await wait(delayMs);
         response = await requestPage();
       }

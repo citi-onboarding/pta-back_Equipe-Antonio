@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
 
 import {
   startMigratedPostgres,
@@ -668,4 +676,292 @@ it("keeps seller changes without a unique key other than the primary key", async
       /^CREATE INDEX \S+ ON (?:public\.)?customer_seller_changes USING btree \(customer_code\)$/,
     ),
   );
+});
+
+describe("synchronization run records", () => {
+  const runProduct = {
+    codigo: "P00401",
+    descricao: "Synthetic run product",
+    categoria: "Cabos",
+    unidade: "UN",
+    precoTabelaCentavos: 990,
+    ativo: true,
+    atualizadoEm: "2026-11-28T12:00:00Z",
+  } as const;
+  const roundStart = new Date("2026-11-28T14:00:00.000Z");
+
+  async function runTableExists(): Promise<boolean> {
+    const rows = await connectedDatabase().$queryRaw<{ present: boolean }[]>`
+      SELECT to_regclass('public.sync_runs') IS NOT NULL AS present
+    `;
+    return rows[0]?.present === true;
+  }
+
+  async function holdLease(owner: string, at: Date) {
+    const repository = createErpSyncRepository(connectedDatabase());
+    const until = new Date(at.getTime() + 60_000);
+    expect(await repository.acquireLease(owner, at, until)).toBe(true);
+    return { owner, at };
+  }
+
+  async function clean(): Promise<void> {
+    const db = connectedDatabase();
+    if (await runTableExists()) await db.$executeRaw`DELETE FROM sync_runs`;
+    await db.$transaction([
+      db.customer.deleteMany({ where: { erpCode: { startsWith: "C04" } } }),
+      db.product.deleteMany({ where: { erpCode: "P00401" } }),
+      db.syncState.deleteMany(),
+      db.erpSyncStatus.deleteMany(),
+      db.erpSyncLease.deleteMany(),
+    ]);
+  }
+
+  beforeEach(clean);
+  afterEach(clean);
+
+  it("creates the sync_runs table", async () => {
+    expect(await runTableExists()).toBe(true);
+  });
+
+  it("opens a running synchronization record with no end and zero counts", async () => {
+    const repository = createErpSyncRepository(connectedDatabase());
+    const lease = await holdLease("round-a", roundStart);
+
+    const id = await repository.openRun(roundStart, lease);
+
+    expect(await repository.listRuns({ page: 1, pageSize: 20 })).toEqual({
+      items: [
+        {
+          id,
+          kind: "erp_sync",
+          startedAt: roundStart,
+          endedAt: null,
+          result: "running",
+          failureKind: null,
+          failureHttpStatus: null,
+          customersSaved: 0,
+          productsSaved: 0,
+          receivablesSaved: 0,
+          rateLimitWaits: 0,
+          outageRetries: 0,
+        },
+      ],
+      total: 1,
+    });
+  });
+
+  it("counts the records of each saved page and rolls the count back with a failed page", async () => {
+    const db = connectedDatabase();
+    const repository = createErpSyncRepository(db);
+    const lease = await holdLease("round-a", roundStart);
+    const id = await repository.openRun(roundStart, lease);
+    const checkpoint = { updatedSince: null, nextPage: 2 };
+
+    await repository.saveCustomers(
+      [
+        { ...customer, codigo: "C0401" },
+        { ...customer, codigo: "C0402" },
+      ],
+      checkpoint,
+      lease,
+      undefined,
+      id,
+    );
+    await repository.saveProducts(
+      [runProduct],
+      checkpoint,
+      lease,
+      undefined,
+      id,
+    );
+    await repository.saveCustomers([], checkpoint, lease, undefined, id);
+    try {
+      await db.$executeRaw`
+        ALTER TABLE sync_state ADD CONSTRAINT test_reject_run_page
+        CHECK (resource <> 'customers' OR next_page <> 3)
+      `;
+      await expect(
+        repository.saveCustomers(
+          [{ ...customer, codigo: "C0403" }],
+          { ...checkpoint, nextPage: 3 },
+          lease,
+          undefined,
+          id,
+        ),
+      ).rejects.toThrow(/test_reject_run_page/);
+    } finally {
+      await db.$executeRaw`ALTER TABLE sync_state DROP CONSTRAINT IF EXISTS test_reject_run_page`;
+    }
+
+    const { items } = await repository.listRuns({ page: 1, pageSize: 20 });
+    expect(items).toMatchObject([
+      { id, customersSaved: 2, productsSaved: 1, receivablesSaved: 0 },
+    ]);
+  });
+
+  it("closes the record with the round result in the same transaction as the status", async () => {
+    const repository = createErpSyncRepository(connectedDatabase());
+    const lease = await holdLease("round-a", roundStart);
+    const id = await repository.openRun(roundStart, lease);
+    await repository.saveProducts(
+      [runProduct],
+      { updatedSince: null, nextPage: 2 },
+      lease,
+      undefined,
+      id,
+    );
+    const endedAt = new Date("2026-11-28T14:04:00.000Z");
+
+    await repository.recordOutcome(
+      {
+        outcome: "failed",
+        at: endedAt,
+        failureKind: "rate_limited",
+        cooldownUntil: new Date("2026-11-28T15:00:00.000Z"),
+      },
+      lease,
+      undefined,
+      { id, rateLimitWaits: 2, outageRetries: 1, failureHttpStatus: 429 },
+    );
+
+    expect(
+      (await repository.listRuns({ page: 1, pageSize: 20 })).items,
+    ).toMatchObject([
+      {
+        id,
+        endedAt,
+        result: "failed",
+        failureKind: "rate_limited",
+        failureHttpStatus: 429,
+        productsSaved: 1,
+        rateLimitWaits: 2,
+        outageRetries: 1,
+      },
+    ]);
+    expect(await repository.findStatus()).toMatchObject({
+      lastOutcome: "failed",
+      lastFailureKind: "rate_limited",
+    });
+  });
+
+  it("leaves both the record and the status unchanged when closing the record fails", async () => {
+    const repository = createErpSyncRepository(connectedDatabase());
+    const lease = await holdLease("round-a", roundStart);
+    const id = await repository.openRun(roundStart, lease);
+
+    await expect(
+      repository.recordOutcome(
+        { outcome: "completed", at: new Date("2026-11-28T14:04:00.000Z") },
+        lease,
+        undefined,
+        { id, rateLimitWaits: -1, outageRetries: 0 },
+      ),
+    ).rejects.toThrow();
+
+    expect(
+      (await repository.listRuns({ page: 1, pageSize: 20 })).items,
+    ).toMatchObject([{ id, result: "running", endedAt: null }]);
+    expect(await repository.findStatus()).toBeNull();
+  });
+
+  it("closes an earlier running sync record as abandoned when a new round opens and keeps it closed", async () => {
+    const repository = createErpSyncRepository(connectedDatabase());
+    const first = await repository.openRun(
+      roundStart,
+      await holdLease("round-a", roundStart),
+    );
+    const takeoverAt = new Date("2026-11-28T15:00:00.000Z");
+    const takeoverLease = await holdLease("round-b", takeoverAt);
+    const takeoverRepository = createErpSyncRepository(
+      connectedDatabase(),
+      () => takeoverAt.getTime(),
+    );
+
+    const second = await takeoverRepository.openRun(takeoverAt, takeoverLease);
+    await takeoverRepository.recordOutcome(
+      { outcome: "completed", at: new Date("2026-11-28T15:01:00.000Z") },
+      takeoverLease,
+      undefined,
+      { id: first, rateLimitWaits: 0, outageRetries: 0 },
+    );
+
+    expect(
+      (await repository.listRuns({ page: 1, pageSize: 20 })).items,
+    ).toMatchObject([
+      { id: second, result: "running", endedAt: null },
+      {
+        id: first,
+        result: "interrupted",
+        failureKind: "abandoned",
+        endedAt: takeoverAt,
+      },
+    ]);
+  });
+
+  it("leaves a running history load untouched and lists it with sync records", async () => {
+    expect(await runTableExists()).toBe(true);
+    const db = connectedDatabase();
+    const repository = createErpSyncRepository(db);
+    await db.$executeRaw`
+      INSERT INTO sync_runs (kind, started_at, result)
+      VALUES ('history_load', ${new Date("2026-11-28T13:00:00.000Z")}, 'running')
+    `;
+
+    const id = await repository.openRun(
+      roundStart,
+      await holdLease("round-a", roundStart),
+    );
+
+    const listed = await repository.listRuns({ page: 1, pageSize: 20 });
+    expect(listed.total).toBe(2);
+    expect(listed.items).toMatchObject([
+      { id, kind: "erp_sync", result: "running" },
+      { kind: "history_load", result: "running", endedAt: null },
+    ]);
+  });
+
+  it("rejects negative counts", async () => {
+    expect(await runTableExists()).toBe(true);
+    await expect(
+      connectedDatabase().$executeRaw`
+        INSERT INTO sync_runs (kind, started_at, result, customers_saved)
+        VALUES ('erp_sync', ${roundStart}, 'running', -1)
+      `,
+    ).rejects.toThrow();
+  });
+
+  it("lists records newest first, then by creation order, one page at a time", async () => {
+    expect(await runTableExists()).toBe(true);
+    const db = connectedDatabase();
+    const repository = createErpSyncRepository(db);
+    const starts = [
+      "2026-11-28T10:00:00.000Z",
+      "2026-11-28T12:00:00.000Z",
+      "2026-11-28T11:00:00.000Z",
+      "2026-11-28T12:00:00.000Z",
+      "2026-11-28T09:00:00.000Z",
+    ];
+    for (const start of starts) {
+      await db.$executeRaw`
+        INSERT INTO sync_runs (kind, started_at, result)
+        VALUES ('erp_sync', ${new Date(start)}, 'completed')
+      `;
+    }
+    const all = await repository.listRuns({ page: 1, pageSize: 20 });
+    const ids = all.items.map((run) => run.id);
+
+    const second = await repository.listRuns({ page: 2, pageSize: 2 });
+    const beyond = await repository.listRuns({ page: 4, pageSize: 2 });
+
+    expect(all.items.map((run) => run.startedAt.toISOString())).toEqual([
+      "2026-11-28T12:00:00.000Z",
+      "2026-11-28T12:00:00.000Z",
+      "2026-11-28T11:00:00.000Z",
+      "2026-11-28T10:00:00.000Z",
+      "2026-11-28T09:00:00.000Z",
+    ]);
+    expect(ids[0]).toBeGreaterThan(ids[1] ?? Number.POSITIVE_INFINITY);
+    expect(second).toEqual({ items: all.items.slice(2, 4), total: 5 });
+    expect(beyond).toEqual({ items: [], total: 5 });
+  });
 });
