@@ -54,6 +54,14 @@ slice 3.
 - [ ] 4.1 Remove duplication between the search and the record paths, keep the credit functions pure and reusable, delete the placeholder `customers.test.ts`, and confirm no module, `src/shared/erp/` or `src/app` import exists in `src/modules/customers/`.
 - [ ] 4.2 Rerun every test of the module and the app wiring and confirm they stay green.
 
+Refactor evidence (slice 2): the service resolves the caller's scope as an
+explicit `everyone` / `portfolio` / `nothing` value, `getRecord` uses plain
+`if` statements with `forbidden()` and `notFound()` helpers, and the composed
+types are interfaces that extend each other. `vitest run
+src/modules/customers/customers.service.test.ts src/shared/time/business-date.test.ts`
+reported `42 passed (42)` before and after; `tsc --noEmit`, `eslint` and
+`prettier --check` report nothing.
+
 Refactor evidence (slice 1): `databaseDateToIsoDay` now reads the UTC date from
 `toISOString().slice(0, 10)` and the UTC pinning is commented.
 `vitest run src/shared/time/business-date.test.ts` reported `19 passed (19)`

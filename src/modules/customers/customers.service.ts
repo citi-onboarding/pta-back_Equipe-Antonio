@@ -15,10 +15,10 @@ export interface CustomerSummary {
   status: CustomerStatus;
 }
 
-export type CustomerRow = CustomerSummary & {
+export interface CustomerRow extends CustomerSummary {
   segment: string;
   creditLimitCents: number;
-};
+}
 
 export interface UnpaidReceivable {
   number: number;
@@ -26,7 +26,9 @@ export interface UnpaidReceivable {
   dueOn: string;
 }
 
-export type OverdueReceivable = UnpaidReceivable & { daysOverdue: number };
+export interface OverdueReceivable extends UnpaidReceivable {
+  daysOverdue: number;
+}
 
 export type NewOrderReason =
   "OVERDUE_RECEIVABLES" | "CUSTOMER_BLOCKED" | "CUSTOMER_INACTIVE";
@@ -43,8 +45,10 @@ export interface CustomerCredit {
   overdueReceivables: OverdueReceivable[];
 }
 
-export type CustomerRecord = CustomerRow &
-  CustomerCredit & { newOrder: NewOrder; asOf: string };
+export interface CustomerRecord extends CustomerRow, CustomerCredit {
+  newOrder: NewOrder;
+  asOf: string;
+}
 
 export interface CustomerSession {
   id: string;
@@ -113,19 +117,27 @@ export function decideNewOrder(
   return { allowed: reasons.length === 0, reasons };
 }
 
+// Who the caller may see: every customer, only the customers of one seller
+// code, or nothing (a seller without a seller code).
+type CustomerScope =
+  | { kind: "everyone" }
+  | { kind: "portfolio"; sellerCode: string }
+  | { kind: "nothing" };
+
 export function createCustomersService(
   repository: CustomersRepository,
   now: () => Date,
 ) {
-  // `portfolio` is the seller code a seller is limited to, or undefined for
-  // roles that see every customer. Null means a seller with no portfolio.
-  async function resolvePortfolio(
+  async function resolveScope(
     session: CustomerSession,
-  ): Promise<string | undefined | null> {
+  ): Promise<CustomerScope> {
     if (session.role !== "SELLER") {
-      return undefined;
+      return { kind: "everyone" };
     }
-    return repository.findSellerCode(session.id);
+    const sellerCode = await repository.findSellerCode(session.id);
+    return sellerCode === null
+      ? { kind: "nothing" }
+      : { kind: "portfolio", sellerCode };
   }
 
   return {
@@ -133,11 +145,11 @@ export function createCustomersService(
       session: CustomerSession,
       _text: string,
     ): Promise<{ customers: CustomerSummary[] }> {
-      const portfolio = await resolvePortfolio(session);
-      if (portfolio === null) {
+      const scope = await resolveScope(session);
+      if (scope.kind === "nothing") {
         return { customers: [] };
       }
-      await repository.listCustomers(portfolio);
+      await repository.listCustomers(portfolioOf(scope));
       return { customers: [] };
     },
 
@@ -145,16 +157,17 @@ export function createCustomersService(
       session: CustomerSession,
       code: string,
     ): Promise<CustomerRecord> {
-      const portfolio = await resolvePortfolio(session);
-      if (portfolio === null) {
+      const scope = await resolveScope(session);
+      if (scope.kind === "nothing") {
         throw forbidden();
       }
 
-      const customer = await repository.findCustomer(code, portfolio);
+      const customer = await repository.findCustomer(code, portfolioOf(scope));
       if (customer === null) {
-        throw (await repository.customerExists(code))
-          ? forbidden()
-          : new HttpProblem(404, "Not Found", "Customer was not found.");
+        if (await repository.customerExists(code)) {
+          throw forbidden();
+        }
+        throw notFound();
       }
 
       const asOf = todayInRecife(now());
@@ -177,10 +190,20 @@ export function createCustomersService(
   };
 }
 
+function portfolioOf(
+  scope: Exclude<CustomerScope, { kind: "nothing" }>,
+): string | undefined {
+  return scope.kind === "portfolio" ? scope.sellerCode : undefined;
+}
+
 function forbidden(): HttpProblem {
   return new HttpProblem(
     403,
     "Forbidden",
     "You do not have access to this customer.",
   );
+}
+
+function notFound(): HttpProblem {
+  return new HttpProblem(404, "Not Found", "Customer was not found.");
 }
