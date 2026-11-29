@@ -30,6 +30,7 @@ to date as the change evolves.
 
 | Change ID                      | Title                                                                                       | Status      | Related ADRs                                                                                                |
 | ------------------------------ | ------------------------------------------------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------- |
+| add-customer-lookup            | [S1-18 customer search and record](add-customer-lookup.md)                                  | in-progress | [ADR-0007](../adr/0007-seller-portfolio-and-credit-figures-on-read.md)                                      |
 | bound-container-smoke-requests | [S1-13 follow-up: bounded container smoke test requests](bound-container-smoke-requests.md) | in-progress | —                                                                                                           |
 | railway-delivery               | [S1-15 Railway delivery](railway-delivery.md)                                               | in-progress | [ADR-0005](../adr/0005-hosting-on-railway-and-supabase.md)                                                  |
 | seed-test-users                | [S1-06 test user provisioning](seed-test-users.md)                                          | in-progress | —                                                                                                           |

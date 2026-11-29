@@ -16,6 +16,9 @@ import {
   createSessionRouter,
 } from "../modules/auth/auth.router.js";
 import { createAuthService } from "../modules/auth/auth.service.js";
+import { createCustomersRepository } from "../modules/customers/customers.repository.js";
+import { createCustomersRouter } from "../modules/customers/customers.router.js";
+import { createCustomersService } from "../modules/customers/customers.service.js";
 import {
   createErpSyncRunRouter,
   createErpSyncStatusRouter,
@@ -126,6 +129,11 @@ export function createApp({
   app.use("/api/v1", authenticate);
   app.use("/api/v1/auth", createSessionRouter(authService));
   app.use("/api/v1/erp-sync", createErpSyncStatusRouter(erpSyncDependencies));
+  const customersService = createCustomersService(
+    createCustomersRepository(database),
+    () => new Date(),
+  );
+  app.use("/api/v1/customers", createCustomersRouter(customersService));
   app.use(notFoundHandler);
   app.use(problemHandler);
 
