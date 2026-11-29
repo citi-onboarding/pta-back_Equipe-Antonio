@@ -2,30 +2,32 @@
 
 ## Volume
 
-A aba **Pedidos** contém **15.359 linhas preenchidas** e **11 colunas**.
+A aba **Pedidos** contém **15.359 linhas preenchidas** e **11 colunas**, com **4.814 números de pedido distintos**.
 O cabeçalho está na linha 4. Dados e fórmulas após o cabeçalho entram na contagem.
-O volume esperado na tarefa é 15.359 linhas. A diferença em relação às cerca de 9.700 do PRD é de 5.659 linhas.
+O PRD cita cerca de 9.700 linhas; a diferença para esta contagem é de 5.659 linhas. A planilha sozinha não explica a diferença, que deve ser confirmada com a cliente.
 
 ## Duplicidades e outras ocorrências
 
-| Categoria                        | Linhas | Exemplos (linha do Excel) | Regra sugerida para a S2                                                              |
-| -------------------------------- | -----: | ------------------------- | ------------------------------------------------------------------------------------- |
-| Duplicata exata                  |      5 | 2408, 4959, 7143          | Conservar a primeira ocorrência após conferir a identidade do item.                   |
-| Quase duplicata                  |      7 | 7201, 7408, 7489          | Revisar os candidatos do mesmo pedido e produto antes de consolidar.                  |
-| Cliente só pelo nome             |    429 | 8, 12, 92                 | Buscar o código no cadastro e encaminhar correspondências ambíguas para pendências.   |
-| Cliente ausente                  |      0 | —                         | Encaminhar a linha para identificação manual no cadastro.                             |
-| Código de cliente fora do padrão |      0 | —                         | Conferir o identificador no cadastro antes de corrigir.                               |
-| Código de produto ausente        |    363 | 188, 256, 269             | Buscar o código pela descrição e validar contra o catálogo.                           |
-| Código de produto fora do padrão |      0 | —                         | Consultar o catálogo antes de substituir o código.                                    |
-| Quantidade em texto              |    308 | 27, 77, 84                | Converter separador decimal e extrair a unidade quando ela coincidir com a coluna Un. |
-| Quantidade ausente ou inválida   |      0 | —                         | Encaminhar para pendências com a unidade original.                                    |
-| Quantidade zero ou negativa      |      0 | —                         | Conferir se a linha é ajuste ou erro antes de importar.                               |
-| Quantidade fracionária           |      0 | —                         | Validar a fração pela unidade de medida.                                              |
-| Quantidade alta para a unidade   |    375 | 109, 1126, 1805           | Conferir unidade, embalagem e escala na origem.                                       |
-| Linha de total ou subtotal       |      0 | —                         | Excluir da carga de itens e conservar para conciliação.                               |
-| Linha com pedido cancelado       |    580 | 49, 50, 51                | Preservar o status de cancelamento no histórico e excluir da carga de pedidos ativos. |
+| Categoria                        | Linhas | Exemplos (linha do Excel) | Regra sugerida para a S2                                                                |
+| -------------------------------- | -----: | ------------------------- | --------------------------------------------------------------------------------------- |
+| Duplicata exata                  |      5 | 2408, 4959, 7143          | Conservar a primeira ocorrência após conferir a identidade do item.                     |
+| Quase duplicata                  |     25 | 202, 1076, 2366           | Revisar os candidatos antes de consolidar.                                              |
+| Cliente só pelo nome             |    429 | 8, 12, 92                 | Usar o código de outra linha do mesmo pedido; o restante vai para o cadastro.           |
+| Cliente ausente                  |      0 | —                         | Encaminhar a linha para identificação manual no cadastro.                               |
+| Código de cliente fora do padrão |      0 | —                         | Conferir o identificador no cadastro antes de corrigir.                                 |
+| Código de produto ausente        |    363 | 188, 256, 269             | Completar pela descrição já ligada a um código na planilha e validar contra o catálogo. |
+| Código de produto fora do padrão |      0 | —                         | Consultar o catálogo antes de substituir o código.                                      |
+| Quantidade em texto              |    308 | 27, 77, 84                | Converter separador decimal e extrair a unidade quando ela coincidir com a coluna Un.   |
+| Quantidade ausente ou inválida   |      0 | —                         | Encaminhar para pendências com a unidade original.                                      |
+| Quantidade zero ou negativa      |      0 | —                         | Conferir se a linha é ajuste ou erro antes de importar.                                 |
+| Quantidade fracionária           |      0 | —                         | Validar a fração pela unidade de medida.                                                |
+| Quantidade alta para a unidade   |    375 | 109, 1126, 1805           | Conferir unidade, embalagem e escala na origem.                                         |
+| Linha de total ou subtotal       |      0 | —                         | Excluir da carga de itens e conservar para conciliação.                                 |
+| Linha com pedido cancelado       |    580 | 49, 50, 51                | Preservar o status de cancelamento no histórico e excluir da carga de pedidos ativos.   |
 
-As contagens representam linhas e podem se sobrepor. A duplicata exata repete as dez colunas de entrada com os mesmos tipos e formatos. Quase duplicatas são linhas distintas na origem que coincidem nessas colunas após normalização e têm pedido, produto válido, data, quantidade e preço interpretáveis. Ambas as contagens excluem a primeira ocorrência de cada grupo. A coluna calculada Total fica fora da comparação.
+Itens lançados em dobro: **30** (5 por duplicata exata e 25 por quase duplicata). São candidatos a conferir antes de consolidar.
+
+As contagens representam linhas e podem se sobrepor. A duplicata exata repete as dez colunas de entrada com os mesmos tipos e formatos. Quase duplicatas são linhas distintas na origem que coincidem nessas colunas depois de normalizar o texto, agrupar as grafias de vendedor e completar o código de cliente e de produto; exigem pedido, data, quantidade e preço interpretáveis e um código de produto, ou a descrição quando o código está vazio. Ambas as contagens excluem a primeira ocorrência de cada grupo. A coluna calculada Total fica fora da comparação.
 
 O padrão observado é `C` seguido de quatro dígitos para clientes e `P` seguido de cinco dígitos para produtos. São verificações de formato. A conferência de existência fica para o cadastro da S2.
 
@@ -40,17 +42,61 @@ O limite de quantidade alta por unidade usa Q3 + 1,5 × (Q3 − Q1) entre quanti
 - RL: 12
 - UN: 47
 
+## Vendedores
+
+**11 grafias** de vendedor correspondem a **5 pessoas**.
+
+| Vendedor   | Grafias | Linhas |
+| ---------- | ------: | -----: |
+| Vendedor A |       3 |  3.485 |
+| Vendedor B |       2 |  2.822 |
+| Vendedor C |       2 |  3.185 |
+| Vendedor D |       2 |  2.838 |
+| Vendedor E |       2 |  3.029 |
+
+Regra: grafias que aparecem no mesmo número de pedido são a mesma pessoa. Por construção, nenhum pedido fica com dois vendedores, o que não prova o agrupamento: um número de pedido errado juntaria duas pessoas. O par de grafias com menos apoio aparece junto em **456** pedidos. Confirmar os grupos com a cliente antes da carga, porque o histórico por vendedor e a carteira (RN-08) dependem deles.
+
+## Resolução de cliente e produto
+
+| Resolução                           | Linhas | Exemplos (linha do Excel) | Regra sugerida para a S2                                      |
+| ----------------------------------- | -----: | ------------------------- | ------------------------------------------------------------- |
+| Cliente resolvido pelo pedido       |    412 | 12, 92, 154               | Usar o código das outras linhas do pedido.                    |
+| Cliente sem código no pedido        |     17 | 8, 1336, 2065             | Buscar no cadastro e encaminhar ambiguidades para pendências. |
+| Cliente com dois códigos no pedido  |      0 | —                         | Encaminhar para pendências, sem escolher um código.           |
+| Produto resolvido pela descrição    |    363 | 188, 256, 269             | Usar o código e validar contra o catálogo.                    |
+| Produto sem código para a descrição |      0 | —                         | Buscar no catálogo.                                           |
+| Produto com descrição ambígua       |      0 | —                         | Encaminhar para pendências, sem escolher um código.           |
+
+Há **60 códigos de produto** com **120 grafias de descrição** (74 sem contar maiúsculas e espaços repetidos).
+
+## Status
+
+| Grafia                    | Linhas | Valor proposto na carga |
+| ------------------------- | -----: | ----------------------- |
+| `Faturado`                | 14.078 | faturado                |
+| `FATURADO`                |    373 | faturado                |
+| `faturado ` (com espaço)  |    328 | faturado                |
+| `Cancelado`               |    552 | cancelado               |
+| `cancelado ` (com espaço) |     15 | cancelado               |
+| `CANCELADO`               |     13 | cancelado               |
+| Outro valor               |      0 | Enviar para pendências  |
+| Vazio                     |      0 | Enviar para pendências  |
+
+Regra para a carga: remover espaços nas pontas e passar para minúsculas.
+
 ## Formatos de data
 
-| Categoria                     | Linhas | Exemplos (linha do Excel) | Regra sugerida para a S2                                   |
-| ----------------------------- | -----: | ------------------------- | ---------------------------------------------------------- |
-| Data nativa do Excel          | 14.877 | 5, 6, 7                   | Converter para dd/mm/aaaa e enviar falhas para pendências. |
-| Texto aaaa-mm-dd              |    165 | 14, 166, 249              | Converter para dd/mm/aaaa e enviar falhas para pendências. |
-| Texto dd/mm/aaaa              |    159 | 105, 338, 432             | Converter para dd/mm/aaaa e enviar falhas para pendências. |
-| Texto dd.mm.aaaa              |    158 | 150, 202, 258             | Converter para dd/mm/aaaa e enviar falhas para pendências. |
-| Texto d/mmm/aa ou d/mmm/aaaa  |      0 | —                         | Converter para dd/mm/aaaa e enviar falhas para pendências. |
-| Data em texto não reconhecida |      0 | —                         | Converter para dd/mm/aaaa e enviar falhas para pendências. |
-| Data inválida ou ausente      |      0 | —                         | Converter para dd/mm/aaaa e enviar falhas para pendências. |
+| Categoria                     | Linhas | Exemplos (linha do Excel) | Regra sugerida para a S2      |
+| ----------------------------- | -----: | ------------------------- | ----------------------------- |
+| Data nativa do Excel          | 14.877 | 5, 6, 7                   | —                             |
+| Texto aaaa-mm-dd              |    165 | 14, 166, 249              | Converter e gravar como data. |
+| Texto dd/mm/aaaa              |    159 | 105, 338, 432             | Converter e gravar como data. |
+| Texto dd.mm.aaaa              |    158 | 150, 202, 258             | Converter e gravar como data. |
+| Texto d/mmm/aa ou d/mmm/aaaa  |      0 | —                         | —                             |
+| Data em texto não reconhecida |      0 | —                         | —                             |
+| Data inválida ou ausente      |      0 | —                         | —                             |
+
+Na carga, a data é gravada como data, não como texto.
 
 ## Formatos de preço unitário
 
