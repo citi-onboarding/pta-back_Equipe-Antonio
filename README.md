@@ -189,6 +189,6 @@ postgresql://<user>:<password>@<host>:5432/postgres?sslmode=verify-full&sslrootc
 - The certificate expires in April 2031. A delivery test fails once it is
   expired; replace the file with the one from the database settings page.
 
-See [ADR-0010](docs/adr/0010-database-server-verification.md).
+See [ADR-0011](docs/adr/0011-database-server-verification.md).
 
 See [Architecture](docs/architecture.md), [Contributing](CONTRIBUTING.md), and the [Boilerplate Guide](docs/boilerplate-guide.md).

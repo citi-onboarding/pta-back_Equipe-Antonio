@@ -1,5 +1,5 @@
 ---
-title: ADR-0010
+title: ADR-0011
 status: accepted
 date: 2026-11-30
 owners: [AntonioNetoG]
@@ -8,7 +8,7 @@ supersedes: null
 superseded_by: null
 ---
 
-# 0010: The API verifies the database server with the provider root certificate in the image
+# 0011: The API verifies the database server with the provider root certificate in the image
 
 ## Context
 

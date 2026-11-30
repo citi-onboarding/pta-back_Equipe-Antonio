@@ -4,7 +4,7 @@ date: 2026-11-30
 status: in-progress
 owners: [AntonioNetoG]
 tags: [security, deployment, database, tls]
-related_adrs: [ADR-0010]
+related_adrs: [ADR-0011]
 openspec_change: openspec/changes/database-tls-trust/
 ---
 
@@ -26,7 +26,7 @@ happen.
   self-signed Supabase certificate authority without a private key, and that
   the runtime stage copies it.
 - The README documents the `DATABASE_URL` form that verifies the database, and
-  ADR-0010 records the decision.
+  ADR-0011 records the decision.
 
 No application code and no environment variable changed.
 
@@ -78,7 +78,7 @@ Run on 2026-11-30, on branch `chore/s1-deploy-database-tls`, rebased on `develop
 - [Design](../../openspec/changes/database-tls-trust/design.md)
 - [Spec delta: backend-foundation](../../openspec/changes/database-tls-trust/specs/backend-foundation/spec.md)
 - [Tasks](../../openspec/changes/database-tls-trust/tasks.md)
-- [ADR-0010: The API verifies the database server with the provider root certificate in the image](../adr/0010-database-server-verification.md)
+- [ADR-0011: The API verifies the database server with the provider root certificate in the image](../adr/0011-database-server-verification.md)
 - [ADR-0005: Hosting on Railway and Supabase](../adr/0005-hosting-on-railway-and-supabase.md)
 
 ## Usage
