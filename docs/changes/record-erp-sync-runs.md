@@ -1,7 +1,7 @@
 ---
 change_id: record-erp-sync-runs
 date: 2026-11-28
-status: in-progress
+status: shipped
 owners: [Kaio Ruan da Silva Barros]
 tags: [erp-sync, migration, admin]
 related_adrs: [ADR-0003, ADR-0006]

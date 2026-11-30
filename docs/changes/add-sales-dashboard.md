@@ -1,7 +1,7 @@
 ---
 change_id: add-sales-dashboard
 date: 2026-11-29
-status: in-progress
+status: shipped
 owners: [Kaio Ruan da Silva Barros]
 tags: [sales-dashboard, receivables, authorization]
 related_adrs: [ADR-0008]

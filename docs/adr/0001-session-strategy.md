@@ -79,6 +79,6 @@ be public by accident.
 
 ## References
 
-- [OpenSpec design](../../openspec/changes/add-user-authentication/design.md)
+- [OpenSpec design](../../openspec/changes/archive/2026-11-30-add-user-authentication/design.md)
 - [Change summary](../changes/add-user-authentication.md)
 - [ADR-0002: Sign-in throttling strategy](0002-sign-in-throttling-strategy.md)

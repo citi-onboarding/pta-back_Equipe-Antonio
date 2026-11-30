@@ -1,7 +1,7 @@
 ---
 change_id: add-customer-lookup
 date: 2026-11-29
-status: in-progress
+status: shipped
 owners: [Bruno Rodrigues]
 tags: [customers, credit, security, openapi]
 related_adrs: [ADR-0007]
