@@ -93,13 +93,15 @@ database tables.
 
 ## API and documentation
 
-| Endpoint                | Meaning                                    |
-| ----------------------- | ------------------------------------------ |
-| `GET /health/live`      | Process liveness; no dependency check      |
-| `GET /health/ready`     | Readiness based on a real PostgreSQL query |
-| `GET /openapi.json`     | Generated OpenAPI 3.1 contract             |
-| `GET /docs`             | Interactive Swagger UI                     |
-| `/api/v1/example-items` | Removable example CRUD                     |
+| Endpoint                | Meaning                                                  |
+| ----------------------- | -------------------------------------------------------- |
+| `GET /health/live`      | Process liveness; no dependency check                    |
+| `GET /health/ready`     | Readiness based on a real PostgreSQL query               |
+| `GET /openapi.json`     | Generated OpenAPI 3.1 contract; not served in production |
+| `GET /docs`             | Interactive Swagger UI; not served in production         |
+| `/api/v1/example-items` | Removable example CRUD                                   |
+
+With `NODE_ENV=production`, `/openapi.json` and `/docs` answer `404` like any unknown path; read the contract locally with `pnpm dev` or in the committed `openapi.json`.
 
 Zod schemas validate inputs and serialized responses and generate OpenAPI. Never maintain a second handwritten API contract. Run `pnpm openapi:generate` after changing a route contract; `pnpm verify` (and CI) fails if `openapi.json` is stale.
 
