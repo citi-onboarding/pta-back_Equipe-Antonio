@@ -525,3 +525,34 @@ describe("API access policy", () => {
     });
   });
 });
+
+describe("API documentation in production", () => {
+  const app = createApp({
+    database: createDatabaseDouble(),
+    environment: {
+      ...environment,
+      NODE_ENV: "production",
+      TRUST_PROXY_HOPS: 1,
+    },
+  });
+
+  it.each(["/openapi.json", "/docs/"])(
+    "answers %s like an unknown path",
+    async (path) => {
+      const response = await request(app).get(path).expect(404);
+
+      expect(response.type).toBe("application/problem+json");
+      expect(response.body).toMatchObject({ status: 404 });
+      expect(response.body).not.toHaveProperty("openapi");
+      expect(response.text).not.toMatch(/swagger/i);
+    },
+  );
+
+  it("keeps health and session checks unchanged", async () => {
+    await request(app).get("/health/live").expect(200, { status: "ok" });
+    await request(app)
+      .get("/api/v1/auth/me")
+      .expect(401)
+      .expect("Content-Type", /problem\+json/);
+  });
+});

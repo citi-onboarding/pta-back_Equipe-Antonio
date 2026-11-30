@@ -23,6 +23,7 @@ Skip it for routine implementation details, formatting choices, or a local and r
 
 | Number | Title                                                                                                                             | Status   | Superseded by |
 | ------ | --------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------- |
+| 0009   | [The portal is hosted on Vercel, not Railway](0009-portal-hosting-moves-to-vercel.md)                                             | Accepted | —             |
 | 0008   | [Business dates on Recife's civil calendar at a fixed UTC−3](0008-recife-business-calendar.md)                                    | Accepted | —             |
 | 0007   | [Seller portfolio and credit figures decided on every read from stored data](0007-seller-portfolio-and-credit-figures-on-read.md) | Accepted | —             |
 | 0006   | [Synchronization run records: one shared table, fixed codes only](0006-synchronization-run-records.md)                            | Accepted | —             |
