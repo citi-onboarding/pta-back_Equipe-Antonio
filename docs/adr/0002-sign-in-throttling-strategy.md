@@ -102,7 +102,7 @@ limit.
 
 ## References
 
-- [OpenSpec design](../../openspec/changes/add-user-authentication/design.md)
+- [OpenSpec design](../../openspec/changes/archive/2026-11-30-add-user-authentication/design.md)
 - [Change summary](../changes/add-user-authentication.md)
 - [ADR-0001: Session strategy](0001-session-strategy.md)
 - [Vercel request headers](https://vercel.com/docs/headers/request-headers#x-forwarded-for)

@@ -1,11 +1,11 @@
 ---
 change_id: bound-container-smoke-requests
 date: 2026-11-29
-status: in-progress
+status: shipped
 owners: [AntonioNetoG]
 tags: [delivery, docker, testing]
 related_adrs: []
-openspec_change: openspec/changes/bound-container-smoke-requests/
+openspec_change: openspec/changes/archive/2026-11-30-bound-container-smoke-requests/
 ---
 
 # S1-13 follow-up: bounded container smoke test requests
@@ -79,13 +79,16 @@ All on 2026-11-29 with Node 22.23.5 and Docker Desktop (Docker Engine 29.4.0).
 - `openspec validate bound-container-smoke-requests --strict`:
   `Change 'bound-container-smoke-requests' is valid`.
 
+After the archive on 2026-11-30, confirmed by Antonio: `openspec validate --specs --strict`
+reported `Totals: 6 passed, 0 failed (6 items)`.
+
 ## Related artifacts
 
-- Proposal: [proposal.md](../../openspec/changes/bound-container-smoke-requests/proposal.md)
+- Proposal: [proposal.md](../../openspec/changes/archive/2026-11-30-bound-container-smoke-requests/proposal.md)
 - Specifications: Not applicable. The change sets `skip_specs: true` because no
   spec-level behavior changes.
-- Design: [design.md](../../openspec/changes/bound-container-smoke-requests/design.md)
-- Tasks: [tasks.md](../../openspec/changes/bound-container-smoke-requests/tasks.md)
+- Design: [design.md](../../openspec/changes/archive/2026-11-30-bound-container-smoke-requests/design.md)
+- Tasks: [tasks.md](../../openspec/changes/archive/2026-11-30-bound-container-smoke-requests/tasks.md)
 - Origin: the exit 13 recorded in [record-erp-sync-runs.md](record-erp-sync-runs.md).
 - ADR: Not applicable. The change bounds two requests in a local test script.
   It changes no system boundary, data contract, dependency, provider or

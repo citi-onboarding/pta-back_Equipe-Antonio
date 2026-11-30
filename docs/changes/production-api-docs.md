@@ -1,7 +1,7 @@
 ---
 change_id: production-api-docs
 date: 2026-11-30
-status: in-progress
+status: shipped
 owners: [AntonioNetoG]
 tags: [security, deployment, openapi]
 related_adrs: [ADR-0009]

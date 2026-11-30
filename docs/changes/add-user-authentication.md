@@ -1,11 +1,11 @@
 ---
 change_id: add-user-authentication
 date: 2026-11-25
-status: in-progress
+status: shipped
 owners: []
 tags: [authentication, sessions, security]
 related_adrs: [ADR-0001, ADR-0002]
-openspec_change: openspec/changes/add-user-authentication/
+openspec_change: openspec/changes/archive/2026-11-30-add-user-authentication/
 ---
 
 # S1-01 user authentication
@@ -100,13 +100,18 @@ Verification used Node.js 22.23.5 and pnpm 12.5.1 on 2026-11-25.
 | `pnpm test:integration`          | `Test Files 2 passed (2)`, `Tests 27 passed (27)` against disposable PostgreSQL, including twenty simultaneous sign-ins from one address.                                                                                                           |
 | `pnpm test:container`            | Both migrations were applied to the smoke database with `TRUST_PROXY_HOPS=0`. `Production container smoke test passed.` Without the variable, the image refused to start.                                                                           |
 
+After the archive on 2026-11-30, confirmed by Antonio: `openspec validate --specs --strict`
+reported `Totals: 6 passed, 0 failed (6 items)`.
+
 ## Related artifacts
 
-- [Proposal](../../openspec/changes/add-user-authentication/proposal.md)
-- [User authentication specification](../../openspec/changes/add-user-authentication/specs/user-authentication/spec.md)
-- [Backend foundation specification delta](../../openspec/changes/add-user-authentication/specs/backend-foundation/spec.md)
-- [Design](../../openspec/changes/add-user-authentication/design.md)
-- [Tasks](../../openspec/changes/add-user-authentication/tasks.md)
+- [Proposal](../../openspec/changes/archive/2026-11-30-add-user-authentication/proposal.md)
+- [User authentication specification](../../openspec/changes/archive/2026-11-30-add-user-authentication/specs/user-authentication/spec.md)
+- [Backend foundation specification delta](../../openspec/changes/archive/2026-11-30-add-user-authentication/specs/backend-foundation/spec.md)
+- [Design](../../openspec/changes/archive/2026-11-30-add-user-authentication/design.md)
+- [Tasks](../../openspec/changes/archive/2026-11-30-add-user-authentication/tasks.md)
+- Consolidated specifications: [user-authentication](../../openspec/specs/user-authentication/spec.md)
+  and [backend-foundation](../../openspec/specs/backend-foundation/spec.md)
 - [ADR-0001: Session strategy](../adr/0001-session-strategy.md)
 - [ADR-0002: Sign-in throttling strategy](../adr/0002-sign-in-throttling-strategy.md)
 
