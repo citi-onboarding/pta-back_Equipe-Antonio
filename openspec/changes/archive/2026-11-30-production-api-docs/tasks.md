@@ -31,4 +31,4 @@
 - [x] 5.4 Make the production container smoke test (`scripts/test-container.mjs`) expect `404` from `/openapi.json` and `/docs/`, because the `runtime` image runs with `NODE_ENV=production`; keep `200` for `/health/live` and `/health/ready`
 - [x] 5.5 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, `pnpm build`, and `pnpm test:container`
 - [x] 5.6 Run `openspec validate production-api-docs --strict`
-- [ ] 5.7 Archive the change only after the manager's explicit confirmation, after the merge
+- [x] 5.7 Archive the change only after the manager's explicit confirmation, after the merge
