@@ -1,6 +1,6 @@
 ---
 title: ADR-0010
-status: proposed
+status: accepted
 date: 2026-11-30
 owners: [AntonioNetoG]
 tags: [privacy, lgpd, hosting, ai]
