@@ -30,6 +30,7 @@ to date as the change evolves.
 
 | Change ID                      | Title                                                                                       | Status      | Related ADRs                                                                                                |
 | ------------------------------ | ------------------------------------------------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------- |
+| production-api-docs            | [API documentation closed in production](production-api-docs.md)                            | in-progress | [ADR-0009](../adr/0009-portal-hosting-moves-to-vercel.md)                                                   |
 | add-sales-dashboard            | [S1-16 weekly revenue and overdue customers](add-sales-dashboard.md)                        | in-progress | [ADR-0008](../adr/0008-recife-business-calendar.md)                                                         |
 | add-customer-lookup            | [S1-18 customer search and record](add-customer-lookup.md)                                  | in-progress | [ADR-0007](../adr/0007-seller-portfolio-and-credit-figures-on-read.md)                                      |
 | bound-container-smoke-requests | [S1-13 follow-up: bounded container smoke test requests](bound-container-smoke-requests.md) | in-progress | —                                                                                                           |

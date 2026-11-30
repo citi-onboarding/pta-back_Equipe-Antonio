@@ -117,6 +117,12 @@ describe("parseEnvironment", () => {
     ).toThrow(/TRUST_PROXY_HOPS/);
   });
 
+  it("names Railway in the missing trusted proxy hops message", () => {
+    expect(() =>
+      parseEnvironment({ ...validEnvironment, NODE_ENV: "production" }),
+    ).toThrow(/such as 1 on Railway/);
+  });
+
   it.each([
     ["0", 0],
     ["1", 1],

@@ -109,10 +109,12 @@ export function createApp({
       response.status(503).json({ status: "not-ready" });
     }
   });
-  app.get("/openapi.json", (_request, response) =>
-    response.json(openApiDocument),
-  );
-  app.use("/docs", swaggerUi.serve, swaggerUi.setup(openApiDocument));
+  if (environment.NODE_ENV !== "production") {
+    app.get("/openapi.json", (_request, response) =>
+      response.json(openApiDocument),
+    );
+    app.use("/docs", swaggerUi.serve, swaggerUi.setup(openApiDocument));
+  }
 
   const authService = createAuthService(
     createAuthRepository(database),

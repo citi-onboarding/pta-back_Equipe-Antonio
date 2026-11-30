@@ -106,14 +106,19 @@ try {
     if (attempt === 29) throw new Error("API did not become ready.");
     await new Promise((resolve) => setTimeout(resolve, 1_000));
   }
-  for (const path of [
-    "/health/live",
-    "/health/ready",
-    "/openapi.json",
-    "/docs/",
+  for (const [path, expectedStatus] of [
+    ["/health/live", 200],
+    ["/health/ready", 200],
+    // The runtime image sets NODE_ENV=production, which closes the API docs.
+    ["/openapi.json", 404],
+    ["/docs/", 404],
   ]) {
     const response = await fetchPath(apiOrigin, path);
-    if (!response.ok) throw new Error(`${path} returned ${response.status}.`);
+    if (response.status !== expectedStatus) {
+      throw new Error(
+        `${path} returned ${response.status}, expected ${expectedStatus}.`,
+      );
+    }
   }
   console.log("Production container smoke test passed.");
 } finally {
