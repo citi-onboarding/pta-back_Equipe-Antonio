@@ -67,5 +67,5 @@ that covers only the portal.
 
 - [ADR-0005: Hosting on Railway and Supabase](0005-hosting-on-railway-and-supabase.md)
 - [`pta-web` ADR-0005: Host the portal on Vercel with a strict content security policy](https://github.com/citi-onboarding/pta-web_Equipe_Antonio/blob/main/docs/adr/0005-portal-hosting-on-vercel.md)
-- [OpenSpec change](../../openspec/changes/production-api-docs/proposal.md)
+- [OpenSpec change](../../openspec/changes/archive/2026-11-30-production-api-docs/proposal.md)
 - [Change summary](../changes/production-api-docs.md)
