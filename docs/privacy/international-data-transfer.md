@@ -1,0 +1,172 @@
+# International transfer of personal data
+
+- **Status:** draft for review by Antonio (`AntonioNetoG`). Not legal advice: the
+  open points in [section 7](#7-open-decisions) need a decision from DistriLux
+  and, where marked, a lawyer.
+- **Last checked:** 2026-11-30, against the code on `develop` and the official
+  sources in [section 8](#8-sources).
+- **Decision record:** [ADR-0010](../adr/0010-international-data-transfer-record.md).
+
+## 1. Summary
+
+Every service that stores or processes DistriLux data outside the ERP runs
+outside Brazil: the database (Supabase, `us-east-1`), the API (Railway, United
+States), the portal (Vercel) and, from Sprint 2, the AI model (Anthropic API).
+Sending personal data to them is an international transfer under LGPD art. 5,
+XV, and art. 33 allows it only in the cases it lists.
+
+The four providers publish data processing addenda that rely on the European
+Union standard contractual clauses. None of them mentions the LGPD, the ANPD or
+the Brazilian standard clauses of Resolution CD/ANPD 19/2024 (checked on
+2026-11-30, [section 4](#4-processors-and-countries)). This document does not
+decide the legal basis for the transfer. It records the facts, what already
+protects the data, and what is missing.
+
+## 2. Personal data inventory
+
+DistriLux is the controller. "Today" means the code on `develop` on 2026-11-30;
+"planned" means a Sprint 2 task that is not merged yet.
+
+| Data                                             | Data subjects                                                                                    | Where it is stored or processed                                            | Purpose                                                      | Retention                                                                                                                                  | State   |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| Email, password hash (scrypt), role, seller code | DistriLux staff with portal accounts                                                             | `users` table (Supabase); API (Railway)                                    | Sign-in and role checks                                      | While the account exists. There is no account removal flow yet (F29).                                                                      | Today   |
+| Session token digest and expiry                  | Same                                                                                             | `sessions` table; API                                                      | Keep a user signed in                                        | Expires after `SESSION_TTL_HOURS` (default 2). Expired rows are not purged; sign-out deletes the row.                                      | Today   |
+| SHA-256 digests of the email and the IP address  | Anyone who tries to sign in                                                                      | `login_attempts` table; API                                                | Throttle repeated sign-in attempts (ADR-0002)                | Cleared on a successful sign-in; otherwise not purged. An unsalted digest of an IP address can be reversed by brute force.                 | Today   |
+| Seller code and portfolio changes                | Sellers                                                                                          | `customers.seller_code`, `customer_seller_changes`; API                    | Restrict each seller to their portfolio (ADR-0004, ADR-0007) | Kept with the customer record                                                                                                              | Today   |
+| Company name, CNPJ, city                         | Customers; a person when the customer is a sole proprietor whose company name carries their name | `customers` table; API                                                     | Customer search, credit and dashboard                        | Copied from the ERP on every synchronization                                                                                               | Today   |
+| Order history with seller names                  | Sellers (5 people, 11 spellings)                                                                 | Spreadsheets in `analysis/data/` (outside Git); new history tables (S2-10) | Sales history since 2025                                     | Not defined                                                                                                                                | Planned |
+| Accounts from the DistriLux spreadsheets         | DistriLux staff                                                                                  | `users` table in the production database (S2-01)                           | Real sign-in accounts                                        | While the account exists                                                                                                                   | Planned |
+| Uploaded PDF documents                           | Any person named in a document: name, phone, email                                               | Own table in Postgres (`bytea`); sent to the Anthropic API (S2-13)         | Classify orders and contracts and identify the customer      | 90 days after upload (`delete_after`); automatic deletion in Sprint 3. Anthropic deletes API inputs and outputs within 30 days by default. | Planned |
+| IP address in request logs                       | Portal visitors                                                                                  | Vercel, as controller of its service-generated data                        | Hosting the portal                                           | Defined by Vercel                                                                                                                          | Today   |
+
+What is **not** collected:
+
+- **Customer contacts.** The ERP customer contract has no email, phone or contact
+  person (`Cliente` schema of the ERP OpenAPI, checked on 2026-11-30, and
+  `customerSchema` in `src/shared/erp/erp-client.ts`). ADR-0005 mentions
+  "customer contacts copied from the ERP"; the current contract does not carry
+  them.
+- **Personal data in the API logs.** The request log keeps only the request id,
+  method, path without the query string, and status code (`src/app/create-app.ts`).
+  Credentials, cookies and tokens are redacted (`src/shared/logging/logger.ts`).
+
+Not assessed here: the mobile app's own services (Expo) and the Railway
+platform's edge logs.
+
+## 3. Data flows
+
+```text
+Portal (browser) ── HTTPS ──► API on Railway (US) ── TLS ──► Postgres on Supabase (us-east-1)
+Mobile app ──────── HTTPS ──►        │
+                                     ├── HTTPS ──► DistriLux ERP (pta-erp-api.onrender.com)
+                                     └── HTTPS ──► Anthropic API (S2-13, planned)
+Portal static files ◄── Vercel
+```
+
+The browser and the app never call the ERP, the database or the AI model
+directly (RN-14).
+
+## 4. Processors and countries
+
+| Provider  | Role in the system                     | Location stated by the provider                                                                                                                                                                                                     | Data processing addendum (DPA)                                                                                                                                                                                     | LGPD, ANPD or Brazilian clauses |
+| --------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- |
+| Supabase  | Database (homologation and production) | The database stays in the selected region (`us-east-1`). Account, support, usage and content-delivery data are processed outside it. Supabase Pte. Ltd. (Singapore) is the primary processor; Supabase, Inc. (US) provides support. | Version of 2026-08-01. Forms part of the Terms of Service, so accepting the terms has the effect of signing the EU clauses. EU SCCs (modules 2 and 3), UK and Swiss addenda, and a clause for other jurisdictions. | Not mentioned                   |
+| Railway   | API container                          | "Primary processing operations take place in the United States", on Google Cloud Platform.                                                                                                                                          | No date on the page. Binding only after the customer completes and submits a DocuSign form. Data Privacy Framework or EU SCCs (modules 1 to 3), UK and Swiss addenda.                                              | Not mentioned                   |
+| Vercel    | Portal (static files)                  | Transfers "to and in the United States and anywhere else in the world".                                                                                                                                                             | Updated 2026-03-17, effective 2026-03-31. Applies to customers "on Enterprise and Pro plans"; the portal runs on Hobby. Vercel is the controller of service-generated data, which includes IP addresses.           | Not mentioned                   |
+| Anthropic | AI model for document triage (S2-13)   | Anthropic, PBC (US) for customers outside the EEA, Switzerland and the UK.                                                                                                                                                          | Effective 2025-02-24, incorporated by reference in the Commercial Terms (effective 2025-06-17). EU SCCs (modules 2 and 3), UK and Swiss addenda. Anthropic may not train models on customer inputs and outputs.    | Not mentioned                   |
+
+The subprocessor lists are linked in [section 8](#8-sources).
+
+## 5. What the rules require
+
+**LGPD (Lei 13.709/2018), text checked on planalto.gov.br on 2026-11-30.**
+
+- Art. 5, XV defines international transfer as the "transferência de dados
+  pessoais para país estrangeiro ou organismo internacional do qual o país seja
+  membro".
+- Art. 33 allows it only in the listed cases. The ones that could apply here:
+  - I: a country with an adequate level of protection, recognized by the ANPD;
+  - II: guarantees offered and proven by the controller, through specific
+    contractual clauses, standard contractual clauses, global corporate rules,
+    or seals, certificates and codes of conduct;
+  - VIII: the data subject's "consentimento específico e em destaque", with
+    prior information about the international character of the operation;
+  - IX: when necessary for the cases of art. 7, II (legal obligation), V
+    (performance of a contract to which the data subject is a party) or VI
+    (exercise of rights in proceedings).
+- Art. 36: changes to the art. 33, II guarantees must be reported to the ANPD.
+- Art. 37: controller and processor keep a record of their processing
+  operations.
+
+**Resolution CD/ANPD 19/2024 (published in the DOU on 2024-08-23, corrected on
+2025-08-18), text checked on gov.br on 2026-11-30.**
+
+- Art. 3 defines the exporter and the importer as any "agente de tratamento",
+  so a processor such as a hosting provider can be the importer.
+- Art. 16: the standard clauses are valid only when adopted "integral e sem
+  alteração", in a contract between exporter and importer.
+- Art. 2, sole paragraph: agents had 12 months from publication to incorporate
+  the standard clauses into their contracts. This review did not check whether
+  a later act changed that period.
+- Art. 17, § 2: the controller must publish on its website a document in
+  Portuguese, in plain language, with at least the form, duration and purpose
+  of the transfer and the destination country. § 3 allows it in a dedicated
+  page or inside the privacy policy.
+- Art. 18: the ANPD may recognize foreign standard clauses, such as the EU SCCs,
+  as equivalent. The regulation text lists no recognized equivalence, and this
+  review found none.
+- No adequacy decision for the United States was found in the regulation text.
+
+## 6. What already protects the data
+
+- The API is the only database client; the Supabase Data API is disabled and
+  Enforce SSL is on in the homologation project (ADR-0005; deploy log of
+  2026-11-30).
+- Passwords are stored as salted scrypt hashes; sessions are stored as token
+  digests, expire after two hours by default, and are revoked on sign-out
+  (ADR-0001).
+- Sign-in throttling stores digests, never the raw email or IP address
+  (ADR-0002).
+- Sellers see only their own portfolio, enforced on the server (ADR-0007).
+- API logs carry no request body, query string, credential or personal data
+  (`AGENTS.md`; `src/app/create-app.ts`).
+- The ERP and AI keys stay on the server (RN-14).
+- Planned for S2-13: the PDF never goes to logs, errors or the AI run record,
+  only the uploader and the MANAGER can download it, and it has a 90-day
+  deletion date.
+
+## 7. Open decisions
+
+None of these is decided in this document.
+
+| #   | Decision                                                                                                                                                                                                 | Who decides                       |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| 1   | Which art. 33 case covers each provider. The published DPAs use the EU clauses only; options include asking each provider for the ANPD standard clauses, another art. 33 case, or moving data to Brazil. | DistriLux, with a lawyer          |
+| 2   | Who contracts with the providers. Today the accounts belong to the development team, not to DistriLux, so DistriLux has no contract with any of them.                                                    | DistriLux and Antonio             |
+| 3   | Sign Railway's DPA (DocuSign form) before real data reaches the API.                                                                                                                                     | Holder of the Railway account     |
+| 4   | The portal runs on Vercel Hobby, which the Vercel DPA does not cover. Accept it (static files only, IP addresses under Vercel's own privacy notice) or move to a covered plan.                           | Antonio                           |
+| 5   | Publish the Portuguese transparency notice that art. 17, § 2 of Resolution 19/2024 requires, in the portal or in DistriLux's privacy policy.                                                             | DistriLux; text by the team       |
+| 6   | Keep the record of processing operations (LGPD art. 37). This inventory can be its starting point.                                                                                                       | DistriLux                         |
+| 7   | Purge expired sessions and stale sign-in attempts, and decide whether the IP digest needs a secret (HMAC) so it cannot be reversed.                                                                      | Antonio (task for a later sprint) |
+| 8   | Retention of the historical spreadsheets and of the loaded order history (S2-10).                                                                                                                        | DistriLux                         |
+| 9   | Whether the 30-day default retention of the Anthropic API is acceptable for the triage PDFs, or a zero data retention agreement is needed.                                                               | DistriLux and Antonio             |
+
+## 8. Sources
+
+Brazilian rules:
+
+- [LGPD, Lei 13.709/2018 (compiled text)](https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709compilado.htm)
+- [Resolution CD/ANPD 19/2024](https://www.gov.br/anpd/pt-br/acesso-a-informacao/institucional/atos-normativos/regulamentacoes_anpd/resolucao-cd-anpd-no-19-de-23-de-agosto-de-2024)
+
+Providers:
+
+- Supabase: [DPA](https://supabase.com/legal/dpa), [data residency and transfers FAQ](https://supabase.com/legal/privacy-resources/data-residency-and-transfers-faq), [subprocessors](https://supabase.com/legal/customer-resources/subprocessor-list)
+- Railway: [DPA](https://railway.com/legal/dpa), [subprocessors](https://trust.railway.com/item/subprocessors)
+- Vercel: [DPA](https://vercel.com/legal/dpa), [privacy notice](https://vercel.com/legal/privacy)
+- Anthropic: [Commercial Terms](https://www.anthropic.com/legal/commercial-terms), [DPA](https://www.anthropic.com/legal/data-processing-addendum), [subprocessors](https://www.anthropic.com/subprocessors), [API data retention](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data)
+
+Project:
+
+- [ADR-0005: Hosting on Railway and Supabase](../adr/0005-hosting-on-railway-and-supabase.md)
+- [ADR-0009: The portal is hosted on Vercel, not Railway](../adr/0009-portal-hosting-moves-to-vercel.md)
+- [ERP listing contract](../erp-api-contract.md)
