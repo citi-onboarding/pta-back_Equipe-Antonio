@@ -169,4 +169,26 @@ curl --fail http://localhost:3001/health/ready
 
 The image is provider-neutral. Deployment credentials, infrastructure creation, and production migrations belong to an environment-specific delivery repository or workflow.
 
+### Database connection over TLS
+
+The Supabase database only accepts SSL connections, and Node.js does not trust
+its root authority by default. The production image carries that public root
+certificate in `/app/certs`. Give the deployed API a `DATABASE_URL` that verifies
+the database server against it:
+
+```text
+postgresql://<user>:<password>@<host>:5432/postgres?sslmode=verify-full&sslrootcert=/app/certs/supabase-root-2021.crt
+```
+
+- Percent-encode special characters in the password.
+- Do not replace `verify-full` with an unverified mode, and do not set
+  `NODE_EXTRA_CA_CERTS` for this: it would extend the Supabase root to every
+  outbound connection of the API.
+- A script run from a checkout, at the repository root, can point
+  `sslrootcert` at `certs/supabase-root-2021.crt`.
+- The certificate expires in April 2031. A delivery test fails once it is
+  expired; replace the file with the one from the database settings page.
+
+See [ADR-0011](docs/adr/0011-database-server-verification.md).
+
 See [Architecture](docs/architecture.md), [Contributing](CONTRIBUTING.md), and the [Boilerplate Guide](docs/boilerplate-guide.md).

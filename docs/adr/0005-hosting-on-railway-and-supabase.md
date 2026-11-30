@@ -133,7 +133,7 @@ The runtime image has no Prisma CLI, which is a development dependency.
 
 ## References
 
-- [OpenSpec change](../../openspec/changes/railway-delivery/proposal.md)
+- [OpenSpec change](../../openspec/changes/archive/2026-11-30-railway-delivery/proposal.md)
 - [Change summary](../changes/railway-delivery.md)
 - [ADR-0002: Sign-in throttling strategy](0002-sign-in-throttling-strategy.md)
 - [Railway Dockerfile builds and cache mounts](https://docs.railway.com/builds/dockerfiles)

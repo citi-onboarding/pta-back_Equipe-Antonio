@@ -1,11 +1,11 @@
 ---
 change_id: railway-delivery
 date: 2026-11-26
-status: in-progress
+status: shipped
 owners: [AntonioNetoG]
 tags: [deployment, docker, hosting]
 related_adrs: [ADR-0005]
-openspec_change: openspec/changes/railway-delivery/
+openspec_change: openspec/changes/archive/2026-11-30-railway-delivery/
 ---
 
 # S1-15 Railway delivery
@@ -86,13 +86,16 @@ The gates ran locally on Node.js v24.12.0; CI uses Node.js 22.23.2.
   `Change 'railway-delivery' is valid`.
 - `pnpm test:integration`: Not applicable, because no database behavior changed.
 
+After the archive on 2026-11-30, confirmed by Antonio: `openspec validate --specs --strict`
+reported `Totals: 6 passed, 0 failed (6 items)`.
+
 ## Related artifacts
 
-- [Proposal](../../openspec/changes/railway-delivery/proposal.md)
+- [Proposal](../../openspec/changes/archive/2026-11-30-railway-delivery/proposal.md)
 - Specifications: Not applicable. The change sets `skip_specs: true` because no
   spec-level behavior changes.
-- [Design](../../openspec/changes/railway-delivery/design.md)
-- [Tasks](../../openspec/changes/railway-delivery/tasks.md)
+- [Design](../../openspec/changes/archive/2026-11-30-railway-delivery/design.md)
+- [Tasks](../../openspec/changes/archive/2026-11-30-railway-delivery/tasks.md)
 - [ADR-0005: Hosting on Railway and Supabase](../adr/0005-hosting-on-railway-and-supabase.md)
 
 ## Usage

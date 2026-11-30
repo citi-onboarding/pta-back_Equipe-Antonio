@@ -1,11 +1,11 @@
 ---
 change_id: seed-test-users
 date: 2026-11-26
-status: in-progress
+status: shipped
 owners: [Alam Menezes]
 tags: [authentication, seed, demo]
 related_adrs: []
-openspec_change: openspec/changes/seed-test-users/
+openspec_change: openspec/changes/archive/2026-11-30-seed-test-users/
 ---
 
 # S1-06 test user provisioning
@@ -71,12 +71,16 @@ Minimum seed password length (review of 2026-11-26): Red `2 failed | 6 passed
 (8)`, because the seed accepted a 15-character password and exited 0. Green
 `8 passed (8)`; the full integration suite reported `35 passed (35)`.
 
+After the archive on 2026-11-30, confirmed by Antonio: `openspec validate --specs --strict`
+reported `Totals: 6 passed, 0 failed (6 items)`.
+
 ## Related artifacts
 
-- [Proposal](../../openspec/changes/seed-test-users/proposal.md)
-- [Test user provisioning specification](../../openspec/changes/seed-test-users/specs/test-user-provisioning/spec.md)
-- [Design](../../openspec/changes/seed-test-users/design.md)
-- [Tasks and TDD evidence](../../openspec/changes/seed-test-users/tasks.md)
+- [Proposal](../../openspec/changes/archive/2026-11-30-seed-test-users/proposal.md)
+- [Test user provisioning specification](../../openspec/changes/archive/2026-11-30-seed-test-users/specs/test-user-provisioning/spec.md)
+- [Design](../../openspec/changes/archive/2026-11-30-seed-test-users/design.md)
+- [Tasks and TDD evidence](../../openspec/changes/archive/2026-11-30-seed-test-users/tasks.md)
+- Consolidated specification: [test-user-provisioning](../../openspec/specs/test-user-provisioning/spec.md)
 - ADR: Not applicable. See Impact.
 
 ## Usage
