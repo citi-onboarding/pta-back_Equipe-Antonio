@@ -50,11 +50,11 @@ No application code and no environment variable changed.
 
 ## Validations executed
 
-Run on 2026-11-30, on branch `chore/s1-deploy-database-tls`:
+Run on 2026-11-30, on branch `chore/s1-deploy-database-tls`, rebased on `develop` at `5a00dfc`:
 
 - `pnpm format:check`: passed.
 - `pnpm verify`: passed. Typecheck, lint, 454 unit and HTTP tests, 3
-  architecture tests, `openspec validate --all --strict` (9 of 9), the OpenAPI
+  architecture tests, `openspec validate --all --strict` (7 of 7), the OpenAPI
   check, and the skills check.
 - `pnpm test:coverage`: passed, with 96.26% of statements, 94.13% of branches,
   95.78% of functions, and 97.37% of lines.
