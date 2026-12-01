@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+import Anthropic from "@anthropic-ai/sdk";
 import cors from "cors";
 import express from "express";
 import type { Express } from "express";
@@ -19,6 +20,10 @@ import { createAuthService } from "../modules/auth/auth.service.js";
 import { createCustomersRepository } from "../modules/customers/customers.repository.js";
 import { createCustomersRouter } from "../modules/customers/customers.router.js";
 import { createCustomersService } from "../modules/customers/customers.service.js";
+import { createDocumentTriageRouter } from "../modules/document-triage/document-triage.router.js";
+import { createDocumentTriageRepository } from "../modules/document-triage/document-triage.repository.js";
+import type { DocumentTriageExecution } from "../modules/document-triage/document-triage.service.js";
+import { createClaudeDocumentAnalyzer } from "../shared/ai/claude-document-analyzer.js";
 import {
   createErpSyncRunRouter,
   createErpSyncStatusRouter,
@@ -30,17 +35,27 @@ import type { Database } from "../shared/database/create-database.js";
 import { notFoundHandler, problemHandler } from "../shared/http/problem.js";
 import { createLogger } from "../shared/logging/logger.js";
 import { createApiContract } from "./create-api-contract.js";
+import { createDocumentTriageCustomers } from "./create-document-triage-customers.js";
 import { createErpSyncHttpDependencies } from "./create-erp-sync-http.js";
 import {
   createSalesDashboardHttpDependencies,
   type SalesDashboardOptions,
 } from "./create-sales-dashboard-http.js";
 
+interface DocumentTriageOptions {
+  governance: DocumentTriageExecution["governance"];
+  customers?: DocumentTriageExecution["customers"];
+  analyzer?: DocumentTriageExecution["analyzer"];
+  client?: Pick<Anthropic, "messages">;
+}
+
 interface CreateAppOptions {
   database: Database;
   environment: Environment;
   erpSync?: Partial<ErpSyncHttpDependencies>;
   salesDashboard?: SalesDashboardOptions;
+  documentTriage?: DocumentTriageOptions;
+  logger?: ReturnType<typeof createLogger>;
 }
 
 export function createApp({
@@ -48,9 +63,11 @@ export function createApp({
   environment,
   erpSync = {},
   salesDashboard = {},
+  documentTriage,
+  logger: suppliedLogger,
 }: CreateAppOptions): Express {
   const app = express();
-  const logger = createLogger(environment);
+  const logger = suppliedLogger ?? createLogger(environment);
   const openApiDocument = createApiContract();
 
   app.disable("x-powered-by");
@@ -143,6 +160,38 @@ export function createApp({
     () => new Date(),
   );
   app.use("/api/v1/customers", createCustomersRouter(customersService));
+  const triageExecution: DocumentTriageExecution | undefined =
+    documentTriage && environment.ANTHROPIC_API_KEY
+      ? {
+          governance: documentTriage.governance,
+          customers:
+            documentTriage.customers ?? createDocumentTriageCustomers(database),
+          analyzer:
+            documentTriage.analyzer ??
+            createClaudeDocumentAnalyzer(
+              documentTriage.client ??
+                new Anthropic({
+                  apiKey: environment.ANTHROPIC_API_KEY,
+                  maxRetries: 0,
+                  timeout: environment.AI_REQUEST_TIMEOUT_MS ?? 120_000,
+                }),
+              {
+                model: environment.AI_MODEL ?? "claude-opus-5-5",
+                effort: environment.AI_EFFORT ?? "low",
+                timeoutMs: environment.AI_REQUEST_TIMEOUT_MS ?? 120_000,
+              },
+            ),
+        }
+      : undefined;
+  app.use(
+    "/api/v1/document-triage",
+    createDocumentTriageRouter({
+      repository: createDocumentTriageRepository(database),
+      anthropicApiKey: environment.ANTHROPIC_API_KEY,
+      execution: triageExecution,
+      now: () => new Date(),
+    }),
+  );
   app.use(
     "/api/v1/sales-dashboard",
     createSalesDashboardRouter(

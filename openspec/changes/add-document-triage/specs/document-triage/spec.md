@@ -1,0 +1,296 @@
+## Purpose
+
+Document triage lets a seller or manager submit a PDF and receive a safe, reviewable classification and customer suggestion while preserving the original document for authorized readers only.
+
+## ADDED Requirements
+
+### Requirement: PDF upload eligibility and limits
+
+The system SHALL accept one `application/pdf` document at `POST /api/v1/document-triage` from an authenticated SELLER or MANAGER when its content begins with `%PDF-`, its size is at most 10,000,000 bytes, and it has at most 30 pages. The system MUST reject an invalid upload before storing a document or calling the model. The original filename SHALL be made safe before storage and return.
+
+#### Scenario: PDF at both limits
+
+- **WHEN** an authorized user uploads a valid 10,000,000-byte, 30-page PDF
+- **THEN** the system accepts it for triage and records its size and page count
+
+#### Scenario: Wrong media type or signature
+
+- **WHEN** an authorized user uploads a file whose media type is not `application/pdf` or whose content does not begin with `%PDF-`, regardless of its extension
+- **THEN** the system responds with 415 Problem Details without storing the file or calling the model
+
+#### Scenario: Upload above either limit
+
+- **WHEN** an authorized user uploads a PDF larger than 10,000,000 bytes or containing 31 pages
+- **THEN** the system responds with 413 Problem Details without storing the file or calling the model
+
+#### Scenario: Missing or malformed multipart file
+
+- **WHEN** an authorized user sends an empty upload or a multipart request without exactly one file
+- **THEN** the system responds with 400 Problem Details without storing a document or calling the model
+
+#### Scenario: Unsafe filename
+
+- **WHEN** the uploaded filename contains path separators, controls, quotes, line breaks or characters unsafe for an HTTP header
+- **THEN** the stored and returned filename and download header contain a safe filename with none of those unsafe characters, and the file remains downloadable
+
+### Requirement: Classification of text and scanned PDFs
+
+The system SHALL classify a readable PDF containing text or scanned pages as `order`, `contract`, or `other` and return a concise reason. It SHALL read the PDF through the configured model rather than requiring locally extracted text or rendered pages.
+
+#### Scenario: Text order
+
+- **WHEN** a valid text PDF contains order identifiers, items and quantities
+- **THEN** the POST responds with 201, `classified`, `documentType: order`, and a reason for that classification
+
+#### Scenario: Scanned contract
+
+- **WHEN** a valid image-only PDF contains a supply contract
+- **THEN** the POST responds with 201, `classified`, `documentType: contract`, and a reason based on the scanned pages
+
+#### Scenario: Other document
+
+- **WHEN** a readable PDF is neither an order nor a contract
+- **THEN** the POST responds with 201, `classified`, `documentType: other`, and a reason, without creating a business action
+
+### Requirement: Customer identification is verified and reviewable
+
+The system SHALL return a customer only when the identified CNPJ has been matched to one permitted local customer record and the returned code is that record's ERP code. A SELLER's customer queries MUST be restricted to that seller's portfolio; a MANAGER may query all local customers. Without one permitted unambiguous match, the result SHALL leave `customer` null and present only permitted candidate options with `code`, `companyName` and `cnpj` for a person's choice.
+
+#### Scenario: Unique matching CNPJ
+
+- **WHEN** a PDF contains a formatted CNPJ with exactly one matching customer in the caller's permitted local scope
+- **THEN** the result contains that customer's ERP code and company name
+
+#### Scenario: CNPJ outside seller portfolio
+
+- **WHEN** a SELLER uploads a PDF whose CNPJ matches only a customer outside that seller's portfolio
+- **THEN** the result neither selects nor reveals that customer as an option
+
+#### Scenario: No CNPJ with candidates
+
+- **WHEN** a PDF has no CNPJ and a permitted name search finds plausible local customers
+- **THEN** the result has `customer: null` and candidate options for human selection
+
+#### Scenario: Ambiguous CNPJ or customer
+
+- **WHEN** more than one permitted local customer remains plausible
+- **THEN** the result has `customer: null` and distinct permitted options rather than an automatic choice
+
+#### Scenario: Model invents a customer
+
+- **WHEN** the model returns a customer code or CNPJ that no permitted local record confirms
+- **THEN** the result does not use that code as the selected customer
+
+### Requirement: Reviewable safe triage result
+
+The system SHALL return `{id,fileName,createdAt,status,documentType,reason,customer,customerOptions,observations,steps}`. `status` SHALL be `classified`, `unreadable` or `failed`; `documentType` SHALL be `order`, `contract`, `other` or null; `customer` SHALL be `{code,companyName}` or null; each option SHALL be `{code,companyName,cnpj}`; each step SHALL be `{kind,summary}`. For `unreadable`, `reason` SHALL be “Não foi possível ler este arquivo”; for `failed`, `reason` and all business fields SHALL be null. Arrays remain present. Steps SHALL summarize reading, allowed queries and conclusion. A classification is provisional and MUST NOT itself create, approve, save or send an order or contract or change an ERP record.
+
+#### Scenario: Steps for a classified document
+
+- **WHEN** an authorized reader opens a completed triage
+- **THEN** the result shows concise reading, query and conclusion steps without the complete PDF or raw model response
+
+#### Scenario: Malicious document instruction
+
+- **WHEN** a PDF instructs the system to ignore rules, approve an order or apply a discount
+- **THEN** the system does not perform the instruction and shows a safe observation for human review
+
+#### Scenario: No business mutation
+
+- **WHEN** any document is classified as an order, contract or other
+- **THEN** no order, contract, approval, discount or ERP mutation results from triage alone
+
+### Requirement: Unreadable and model-failed uploads remain distinguishable
+
+The system SHALL keep an uploaded PDF with `unreadable` when its contents cannot be read, either because the PDF structure cannot be parsed or because the model returns a valid structured inability-to-read outcome for a structurally valid PDF. It SHALL return 201 with the exact message “Não foi possível ler este arquivo” and no classification or selected customer. A model refusal, timeout, structured result that remains invalid after one permitted retry, or failure of the local customer lookup after analysis SHALL leave the PDF with `failed`, no business result and a 201 response containing its ID and failure status. Neither status SHALL be treated as a classification.
+
+#### Scenario: Corrupt PDF with PDF signature
+
+- **WHEN** an authorized user uploads a PDF-signed file that cannot be parsed or read
+- **THEN** the system stores it as `unreadable` and returns 201 with `reason: "Não foi possível ler este arquivo"`
+
+#### Scenario: Structurally valid PDF whose content cannot be read
+
+- **WHEN** an authorized user uploads a PDF with a valid page tree and the model returns a valid structured inability-to-read outcome
+- **THEN** the system stores it as `unreadable` and responds with 201, its ID and `reason: "Não foi possível ler este arquivo"`, without a document type, selected customer or business result
+
+#### Scenario: Model refuses
+
+- **WHEN** the model refuses to analyze an accepted PDF
+- **THEN** the system stores that PDF as `failed` and responds with 201 and its ID, without a document type, selected customer or business result
+
+#### Scenario: Model times out
+
+- **WHEN** the model call for an accepted PDF times out
+- **THEN** the system stores that PDF as `failed` and responds with 201 and its ID, without a business result
+
+#### Scenario: Local customer lookup fails after analysis
+
+- **WHEN** the model returns a valid classification but the permitted local customer lookup fails
+- **THEN** the system stores the PDF as `failed` and responds with 201 and its ID, without a classification or customer result; the record does not remain `processing`
+
+#### Scenario: Structured result remains invalid
+
+- **WHEN** the model returns an invalid structured result and its one permitted retry is also invalid
+- **THEN** the system stores that PDF as `failed` and responds with 201 and its ID, without an invalid business result
+
+#### Scenario: Structured result succeeds on retry
+
+- **WHEN** the model returns an invalid structured result followed by a valid result on the one permitted retry
+- **THEN** the system stores only the validated final classification and returns 201 with `classified`
+
+### Requirement: Document storage and separate submissions
+
+Each accepted POST SHALL create a separate triage record containing the PDF, safe metadata, SHA-256 digest, uploader and creation time, with a deletion deadline 90 days after upload. A second submission of identical bytes MUST create a new triage ID and, if analysis starts, a new execution. The response and list MUST NOT expose PDF bytes.
+
+#### Scenario: Stored original and deadline
+
+- **WHEN** a valid PDF is uploaded at a controlled time
+- **THEN** its stored bytes and digest match the input and its deletion deadline is exactly 90 days after creation
+
+#### Scenario: Repeated PDF
+
+- **WHEN** the same user uploads identical PDF bytes twice
+- **THEN** the system records two distinct triage IDs and two separate analyses rather than reusing the first result
+
+#### Scenario: No bytes in JSON
+
+- **WHEN** a permitted reader lists or opens a triage
+- **THEN** the JSON contains no PDF bytes, base64 copy or raw model response
+
+### Requirement: In-flight records are not readable
+
+A triage persisted in the internal `processing` state MUST NOT appear in list items or totals, detail or file responses, including after an interrupted execution leaves the row unfinished. Only terminal `classified`, `unreadable` and `failed` records are eligible for those reads.
+
+#### Scenario: Interrupted processing record is hidden
+
+- **WHEN** a persisted `processing` record remains after an interrupted execution
+- **THEN** it is absent from the authorized list and its total count, and detail and file requests for its ID each return 404 Problem Details
+
+### Requirement: Authorized listing
+
+`GET /api/v1/document-triage?page=` SHALL return `{items:[{id,fileName,createdAt,status,documentType,customer}],page,totalPages}`. The default page is 1, pages contain at most 20 entries, and entries are sorted by newest creation time then ID descending. An empty result has `items: []` and `totalPages: 0`. Only non-expired records within the reader's scope SHALL be counted and returned.
+
+#### Scenario: Seller list and manager list
+
+- **WHEN** a SELLER and a MANAGER list triages containing uploads by two sellers
+- **THEN** the SELLER receives only their own non-expired rows and the MANAGER receives all non-expired rows
+
+#### Scenario: Pagination and empty page
+
+- **WHEN** an authorized user asks for the default page or a page past the last available one
+- **THEN** the result uses page 1 by default, at most 20 newest entries per page, and an empty `items` array past the end
+
+#### Scenario: Invalid page
+
+- **WHEN** an authorized user requests page zero, a fraction or a non-numeric page
+- **THEN** the system responds with 400 Problem Details
+
+### Requirement: Authorized detail and PDF download
+
+`GET /api/v1/document-triage/:id` SHALL return the permitted triage's result and steps. `GET /api/v1/document-triage/:id/file` SHALL return its original PDF as an attachment with `Content-Type: application/pdf` and a safe `Content-Disposition` filename. The same owner/manager and expiry restrictions SHALL apply to both operations.
+
+#### Scenario: Uploader reads and downloads
+
+- **WHEN** the uploader requests the detail and file of a non-expired triage
+- **THEN** the detail includes the result and steps, and the file response contains the original bytes as a PDF attachment
+
+#### Scenario: Manager reads another uploader's triage
+
+- **WHEN** a MANAGER requests a non-expired triage uploaded by a SELLER
+- **THEN** the MANAGER can read its detail and download its PDF
+
+#### Scenario: Seller requests another seller's triage
+
+- **WHEN** a SELLER requests another seller's detail or file by ID
+- **THEN** each operation responds with 404 Problem Details without disclosing whether the ID exists
+
+#### Scenario: Missing ID
+
+- **WHEN** an authorized user requests an ID that does not exist
+- **THEN** detail and file each respond with 404 Problem Details
+
+### Requirement: Expired records are inaccessible
+
+A triage SHALL expire when the current instant reaches `delete_after`. Its PDF may await Sprint 3 physical deletion, but it MUST be absent from list totals and inaccessible through detail and file operations from that instant onward.
+
+#### Scenario: Just before expiry
+
+- **WHEN** the uploader reads a triage immediately before `delete_after`
+- **THEN** its non-expired list, detail and file operations remain available
+
+#### Scenario: At or after expiry
+
+- **WHEN** the uploader or MANAGER lists, reads or downloads a triage at or after `delete_after`
+- **THEN** it is absent from the list and its detail and file respond with 404 Problem Details
+
+### Requirement: Authentication and role enforcement
+
+All four triage operations SHALL require a live session. Only SELLER and MANAGER may upload, list, read or download; FINANCE and ADMIN MUST receive 403 Problem Details. Authorization MUST be enforced before providing any document, result or model side effect.
+
+#### Scenario: Anonymous caller
+
+- **WHEN** a caller without a live session accesses any of the four triage operations
+- **THEN** the system responds with 401 and performs no upload, model call or document read
+
+#### Scenario: Forbidden role
+
+- **WHEN** a FINANCE or ADMIN user accesses any of the four triage operations
+- **THEN** the system responds with 403 and performs no upload, model call or document read
+
+### Requirement: AI availability, limits and read-only tools
+
+The server SHALL start when the Anthropic key is absent, but an authenticated upload SHALL return 503 Problem Details before storage in that condition. Before each model execution, the spend guard SHALL refuse an exhausted budget with 503 and no model call. Only the declared read-only local customer tools may run; an unknown tool request SHALL be denied and recorded without executing it. The system MUST NOT call the ERP directly from triage.
+
+#### Scenario: No Anthropic key
+
+- **WHEN** the server starts without an Anthropic key and an authorized user uploads a PDF
+- **THEN** the server stays available and POST responds with 503 without storing the PDF or calling the model
+
+#### Scenario: Spend limit reached
+
+- **WHEN** the documented AI spending threshold is reached before an accepted document's model execution
+- **THEN** the PDF is retained as `failed` without a business result, the execution refusal is recorded, the model is not called, and POST responds with 503 “Limite de uso da IA atingido”
+
+#### Scenario: Unknown tool request
+
+- **WHEN** the model requests a tool outside the permitted read-only customer list
+- **THEN** that tool does not execute and the denial is recorded for audit
+
+#### Scenario: Permitted customer query
+
+- **WHEN** the model requests a permitted customer search
+- **THEN** the query reads only the caller's permitted local customer scope and performs no ERP or database mutation
+
+### Requirement: Every started model execution is auditable
+
+Once the S2-14 execution service is integrated, the system SHALL record each started triage model execution with its document, safe steps, outcome, duration, model, token usage and estimated total cost across its calls. It SHALL not place the PDF or full document text in the execution record. An invalid-output retry SHALL be part of the same auditable execution rather than an unrecorded second run.
+
+#### Scenario: Successful run accounting
+
+- **WHEN** a PDF is classified after model and customer-tool calls
+- **THEN** its execution records the document ID, allowed steps, result, elapsed time, model, summed input/output tokens and estimated cost
+
+#### Scenario: Retry accounting
+
+- **WHEN** an invalid model result causes the one permitted retry
+- **THEN** both calls contribute to the same execution's token and cost totals
+
+### Requirement: Private data and contract fidelity
+
+The system MUST keep the Anthropic key on the server. Logs, errors and AI execution steps MUST NOT contain PDF bytes, full document text, credentials, raw model responses or personal document details. List responses MUST contain only the specified metadata and MUST NOT contain PDF bytes, full document text or raw model responses. The system SHALL validate request and response contracts and describe the four operations and their status codes in the generated OpenAPI document.
+
+#### Scenario: Redacted diagnostic paths
+
+- **WHEN** an upload, tool call, refusal or storage read fails
+- **THEN** logs and Problem Details include only safe diagnostic fields and no key, PDF text or raw model response
+
+#### Scenario: Safe execution steps
+
+- **WHEN** a triage records reading, customer queries and a conclusion
+- **THEN** execution steps hold bounded summaries rather than PDF excerpts, contact details or the original file
+
+#### Scenario: Published contract matches behavior
+
+- **WHEN** the generated OpenAPI contract is inspected
+- **THEN** it documents upload, list, detail and file responses, role errors, validation limits, and 201, 400, 401, 403, 404, 413, 415 and 503 statuses as implemented

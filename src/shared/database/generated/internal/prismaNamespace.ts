@@ -407,7 +407,8 @@ export const ModelName = {
   ErpSyncLease: 'ErpSyncLease',
   User: 'User',
   Session: 'Session',
-  LoginAttempt: 'LoginAttempt'
+  LoginAttempt: 'LoginAttempt',
+  TriageDocument: 'TriageDocument'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -423,7 +424,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "customer" | "customerSellerChange" | "product" | "receivable" | "syncState" | "erpSyncStatus" | "syncRun" | "erpSyncLease" | "user" | "session" | "loginAttempt"
+    modelProps: "customer" | "customerSellerChange" | "product" | "receivable" | "syncState" | "erpSyncStatus" | "syncRun" | "erpSyncLease" | "user" | "session" | "loginAttempt" | "triageDocument"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1241,6 +1242,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    TriageDocument: {
+      payload: Prisma.$TriageDocumentPayload<ExtArgs>
+      fields: Prisma.TriageDocumentFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.TriageDocumentFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TriageDocumentPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.TriageDocumentFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TriageDocumentPayload>
+        }
+        findFirst: {
+          args: Prisma.TriageDocumentFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TriageDocumentPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.TriageDocumentFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TriageDocumentPayload>
+        }
+        findMany: {
+          args: Prisma.TriageDocumentFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TriageDocumentPayload>[]
+        }
+        create: {
+          args: Prisma.TriageDocumentCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TriageDocumentPayload>
+        }
+        createMany: {
+          args: Prisma.TriageDocumentCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.TriageDocumentCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TriageDocumentPayload>[]
+        }
+        delete: {
+          args: Prisma.TriageDocumentDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TriageDocumentPayload>
+        }
+        update: {
+          args: Prisma.TriageDocumentUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TriageDocumentPayload>
+        }
+        deleteMany: {
+          args: Prisma.TriageDocumentDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.TriageDocumentUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.TriageDocumentUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TriageDocumentPayload>[]
+        }
+        upsert: {
+          args: Prisma.TriageDocumentUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TriageDocumentPayload>
+        }
+        aggregate: {
+          args: Prisma.TriageDocumentAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateTriageDocument>
+        }
+        groupBy: {
+          args: Prisma.TriageDocumentGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.TriageDocumentGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.TriageDocumentCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.TriageDocumentCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -1419,12 +1494,39 @@ export const LoginAttemptScalarFieldEnum = {
 export type LoginAttemptScalarFieldEnum = (typeof LoginAttemptScalarFieldEnum)[keyof typeof LoginAttemptScalarFieldEnum]
 
 
+export const TriageDocumentScalarFieldEnum = {
+  id: 'id',
+  uploadedByUserId: 'uploadedByUserId',
+  fileName: 'fileName',
+  sizeBytes: 'sizeBytes',
+  pageCount: 'pageCount',
+  sha256: 'sha256',
+  content: 'content',
+  status: 'status',
+  documentType: 'documentType',
+  customerCode: 'customerCode',
+  result: 'result',
+  createdAt: 'createdAt',
+  deleteAfter: 'deleteAfter'
+} as const
+
+export type TriageDocumentScalarFieldEnum = (typeof TriageDocumentScalarFieldEnum)[keyof typeof TriageDocumentScalarFieldEnum]
+
+
 export const SortOrder = {
   asc: 'asc',
   desc: 'desc'
 } as const
 
 export type SortOrder = (typeof SortOrder)[keyof typeof SortOrder]
+
+
+export const NullableJsonNullValueInput = {
+  DbNull: DbNull,
+  JsonNull: JsonNull
+} as const
+
+export type NullableJsonNullValueInput = (typeof NullableJsonNullValueInput)[keyof typeof NullableJsonNullValueInput]
 
 
 export const QueryMode = {
@@ -1441,6 +1543,15 @@ export const NullsOrder = {
 } as const
 
 export type NullsOrder = (typeof NullsOrder)[keyof typeof NullsOrder]
+
+
+export const JsonNullValueFilter = {
+  DbNull: DbNull,
+  JsonNull: JsonNull,
+  AnyNull: AnyNull
+} as const
+
+export type JsonNullValueFilter = (typeof JsonNullValueFilter)[keyof typeof JsonNullValueFilter]
 
 
 
@@ -1593,6 +1704,62 @@ export type EnumRoleFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel
  * Reference to a field of type 'Role[]'
  */
 export type ListEnumRoleFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Role[]'>
+    
+
+
+/**
+ * Reference to a field of type 'Bytes'
+ */
+export type BytesFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Bytes'>
+    
+
+
+/**
+ * Reference to a field of type 'Bytes[]'
+ */
+export type ListBytesFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Bytes[]'>
+    
+
+
+/**
+ * Reference to a field of type 'TriageDocumentStatus'
+ */
+export type EnumTriageDocumentStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'TriageDocumentStatus'>
+    
+
+
+/**
+ * Reference to a field of type 'TriageDocumentStatus[]'
+ */
+export type ListEnumTriageDocumentStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'TriageDocumentStatus[]'>
+    
+
+
+/**
+ * Reference to a field of type 'TriageDocumentType'
+ */
+export type EnumTriageDocumentTypeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'TriageDocumentType'>
+    
+
+
+/**
+ * Reference to a field of type 'TriageDocumentType[]'
+ */
+export type ListEnumTriageDocumentTypeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'TriageDocumentType[]'>
+    
+
+
+/**
+ * Reference to a field of type 'Json'
+ */
+export type JsonFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Json'>
+    
+
+
+/**
+ * Reference to a field of type 'QueryMode'
+ */
+export type EnumQueryModeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'QueryMode'>
     
 
 
@@ -1771,6 +1938,7 @@ export type GlobalOmitConfig = {
   user?: Prisma.UserOmit
   session?: Prisma.SessionOmit
   loginAttempt?: Prisma.LoginAttemptOmit
+  triageDocument?: Prisma.TriageDocumentOmit
 }
 
 /* Types for Logging */

@@ -1,0 +1,127 @@
+import { Router } from "express";
+import type { Response } from "express";
+
+import { HttpProblem } from "../../shared/http/problem.js";
+import { requireRole } from "../../shared/http/require-role.js";
+import { sendValidated } from "../../shared/http/send-validated.js";
+import type { DocumentTriageRepository } from "./document-triage.repository.js";
+import {
+  createDocumentTriageService,
+  type DocumentTriageExecution,
+} from "./document-triage.service.js";
+import {
+  triageIdParamSchema,
+  triageListResponseSchema,
+  triagePageQuerySchema,
+  triageResultSchema,
+  triageSessionSchema,
+} from "./document-triage.schemas.js";
+import { readPdfUpload, safeFileName } from "./document-triage.upload.js";
+
+interface DocumentTriageRouterDependencies {
+  repository: DocumentTriageRepository;
+  anthropicApiKey: string | undefined;
+  execution: DocumentTriageExecution | undefined;
+  now: () => Date;
+}
+
+function sessionOf(response: Response) {
+  const parsed = triageSessionSchema.safeParse(
+    response.locals.authenticatedUser,
+  );
+  if (!parsed.success) throw new Error("The triage session is invalid.");
+  return parsed.data;
+}
+
+function notFound(): HttpProblem {
+  return new HttpProblem(404, "Not Found", "Document triage was not found.");
+}
+
+export function createDocumentTriageRouter({
+  repository,
+  anthropicApiKey,
+  execution,
+  now,
+}: DocumentTriageRouterDependencies): Router {
+  const router = Router();
+  const service = execution
+    ? createDocumentTriageService(repository, execution)
+    : undefined;
+
+  router.post(
+    "/",
+    requireRole("SELLER", "MANAGER"),
+    async (request, response) => {
+      const upload = await readPdfUpload(request);
+      if (!anthropicApiKey) {
+        throw new HttpProblem(
+          503,
+          "Service Unavailable",
+          "Document triage is not available.",
+        );
+      }
+      if (upload.pageCount === null) {
+        const user = response.locals.authenticatedUser;
+        if (user === undefined) {
+          throw new HttpProblem(
+            401,
+            "Unauthorized",
+            "A valid session is required.",
+          );
+        }
+        const saved = await repository.saveUnreadable(upload, user.id, now());
+        response.status(201);
+        sendValidated(response, triageResultSchema, {
+          id: saved.id,
+          fileName: saved.fileName,
+          createdAt: saved.createdAt.toISOString(),
+          status: "unreadable",
+          documentType: null,
+          reason: "Não foi possível ler este arquivo",
+          customer: null,
+          customerOptions: [],
+          observations: [],
+          steps: [],
+        });
+        return;
+      }
+      if (!service) {
+        throw new HttpProblem(
+          503,
+          "Service Unavailable",
+          "Document triage is not available.",
+        );
+      }
+      const result = await service.classify(upload, sessionOf(response), now());
+      response.status(201);
+      sendValidated(response, triageResultSchema, result);
+    },
+  );
+
+  const allowReaders = requireRole("SELLER", "MANAGER");
+  router.get("/", allowReaders, async (request, response) => {
+    const { page } = triagePageQuerySchema.parse(request.query);
+    const result = await repository.list(sessionOf(response), page, now());
+    sendValidated(response, triageListResponseSchema, result);
+  });
+
+  router.get("/:id/file", allowReaders, async (request, response) => {
+    const { id } = triageIdParamSchema.parse(request.params);
+    const result = await repository.file(sessionOf(response), id, now());
+    if (result === null) throw notFound();
+    response.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${safeFileName(result.fileName)}"`,
+    );
+    response.type("application/pdf").send(result.content);
+  });
+
+  router.get("/:id", allowReaders, async (request, response) => {
+    const { id } = triageIdParamSchema.parse(request.params);
+    const result = await repository.detail(sessionOf(response), id, now());
+    if (result === null) throw notFound();
+    sendValidated(response, triageResultSchema, result);
+  });
+
+  return router;
+}

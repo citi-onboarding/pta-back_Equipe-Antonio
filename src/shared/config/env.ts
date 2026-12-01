@@ -48,6 +48,16 @@ const envSchema = z.object({
       .optional(),
   ),
   ERP_API_KEY: z.preprocess(emptyAsUndefined, z.string().optional()),
+  ANTHROPIC_API_KEY: z.preprocess(emptyAsUndefined, z.string().optional()),
+  AI_MODEL: z.preprocess(emptyAsUndefined, z.string().optional()),
+  AI_EFFORT: z.preprocess(
+    emptyAsUndefined,
+    z.enum(["low", "medium"]).optional(),
+  ),
+  AI_REQUEST_TIMEOUT_MS: z.preprocess(
+    emptyAsUndefined,
+    z.coerce.number().int().positive().max(300_000).optional(),
+  ),
   SYNC_CRON_SECRET: z.preprocess(
     emptyAsUndefined,
     z

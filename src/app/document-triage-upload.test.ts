@@ -1,0 +1,207 @@
+import { createHash } from "node:crypto";
+
+import { PDFDocument } from "pdf-lib";
+import request from "supertest";
+import { describe, expect, it, vi } from "vitest";
+
+import type { Environment } from "../shared/config/env.js";
+import type { Database } from "../shared/database/create-database.js";
+import { createApp } from "./create-app.js";
+
+const sessionToken = "a".repeat(43);
+const environment: Environment = {
+  NODE_ENV: "test",
+  SERVER_HOST: "0.0.0.0",
+  SERVER_PORT: 3001,
+  LOG_LEVEL: "silent",
+  CORS_ORIGINS: "http://localhost:5173",
+  SESSION_TTL_HOURS: 2,
+  TRUST_PROXY_HOPS: 0,
+  DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/test",
+  DATABASE_CONNECTION_TIMEOUT_MS: 5_000,
+  corsOrigins: ["http://localhost:5173"],
+};
+const configuredEnvironment = {
+  ...environment,
+  ANTHROPIC_API_KEY: "synthetic-test-key",
+};
+
+function signedInDatabase(role: "SELLER" | "FINANCE" | "ADMIN" = "SELLER") {
+  const create = vi.fn();
+  const transaction = {
+    session: {
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findUniqueOrThrow: vi.fn().mockResolvedValue({
+        user: {
+          id: "00000000-0000-4000-8000-000000000001",
+          email: "seller@example.test",
+          role,
+        },
+      }),
+    },
+  };
+  const database = {
+    $transaction: vi.fn((run: (client: typeof transaction) => unknown) =>
+      Promise.resolve(run(transaction)),
+    ),
+    triageDocument: { create },
+  } as unknown as Database;
+  return { database, create };
+}
+
+describe("document triage PDF admission", () => {
+  it.each(["FINANCE", "ADMIN"] as const)(
+    "rejects a %s upload before storing or analyzing",
+    async (role) => {
+      const { database, create } = signedInDatabase(role);
+      const pdf = await PDFDocument.create();
+      pdf.addPage();
+      const response = await request(
+        createApp({ database, environment: configuredEnvironment }),
+      )
+        .post("/api/v1/document-triage")
+        .set("Authorization", `Bearer ${sessionToken}`)
+        .attach("file", Buffer.from(await pdf.save()), "forbidden.pdf");
+
+      expect(response.status).toBe(403);
+      expect(response.type).toBe("application/problem+json");
+      expect(create).not.toHaveBeenCalled();
+    },
+  );
+  it("rejects a non-PDF media type before storing the upload", async () => {
+    const { database, create } = signedInDatabase();
+    const app = createApp({ database, environment: configuredEnvironment });
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", Buffer.from("%PDF-1.7\nsynthetic test bytes"), {
+        filename: "sample.pdf",
+        contentType: "application/octet-stream",
+      });
+
+    expect(response.status).toBe(415);
+    expect(response.type).toBe("application/problem+json");
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("rejects a PDF media type with a false signature", async () => {
+    const { database, create } = signedInDatabase();
+    const response = await request(
+      createApp({ database, environment: configuredEnvironment }),
+    )
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", Buffer.from("not a PDF"), {
+        filename: "disguised.pdf",
+        contentType: "application/pdf",
+      });
+
+    expect(response.status).toBe(415);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("rejects an upload with no file", async () => {
+    const { database, create } = signedInDatabase();
+    const response = await request(
+      createApp({ database, environment: configuredEnvironment }),
+    )
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .field("note", "synthetic");
+
+    expect(response.status).toBe(400);
+    expect(response.type).toBe("application/problem+json");
+    expect(response.body).toMatchObject({ status: 400, title: "Bad Request" });
+    expect(response.body.errors).toBeUndefined();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("rejects more than one file", async () => {
+    const { database, create } = signedInDatabase();
+    const response = await request(
+      createApp({ database, environment: configuredEnvironment }),
+    )
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", Buffer.from("%PDF-1.7\nfirst"), "one.pdf")
+      .attach("file", Buffer.from("%PDF-1.7\nsecond"), "two.pdf");
+
+    expect(response.status).toBe(400);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("stores an unreadable PDF with its hash and a 90-day deadline", async () => {
+    const { database, create } = signedInDatabase();
+    const content = Buffer.from("%PDF-1.7\ncorrupt synthetic pages");
+    const id = "00000000-0000-4000-8000-000000000002";
+    create.mockImplementation(({ data }) => Promise.resolve({ id, ...data }));
+
+    const response = await request(
+      createApp({ database, environment: configuredEnvironment }),
+    )
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", content, {
+        filename: "unreadable.pdf",
+        contentType: "application/pdf",
+      });
+
+    expect(response.status).toBe(201);
+    expect(response.body).toMatchObject({
+      id,
+      status: "unreadable",
+      documentType: null,
+      reason: "Não foi possível ler este arquivo",
+      customer: null,
+      customerOptions: [],
+    });
+    expect(JSON.stringify(response.body)).not.toContain(
+      content.toString("base64"),
+    );
+    expect(create).toHaveBeenCalledTimes(1);
+    const data = create.mock.calls[0]?.[0].data;
+    expect(Buffer.from(data.content)).toEqual(content);
+    expect(data.sha256).toBe(
+      createHash("sha256").update(content).digest("hex"),
+    );
+    expect(data.pageCount).toBeNull();
+    expect(data.status).toBe("unreadable");
+    expect(data.deleteAfter.getTime() - data.createdAt.getTime()).toBe(
+      90 * 24 * 60 * 60 * 1_000,
+    );
+  });
+
+  it("rejects an upload over 10,000,000 bytes before storage", async () => {
+    const { database, create } = signedInDatabase();
+    const oversized = Buffer.alloc(10_000_001, 0x20);
+    oversized.write("%PDF-1.7\n", 0, "ascii");
+
+    const response = await request(
+      createApp({ database, environment: configuredEnvironment }),
+    )
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", oversized, {
+        filename: "oversized.pdf",
+        contentType: "application/pdf",
+      });
+
+    expect(response.status).toBe(413);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("answers 503 before storage when the Anthropic key is absent", async () => {
+    const { database, create } = signedInDatabase();
+    const document = await PDFDocument.create();
+    document.addPage();
+
+    const response = await request(createApp({ database, environment }))
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", Buffer.from(await document.save()), "valid.pdf");
+
+    expect(response.status).toBe(503);
+    expect(create).not.toHaveBeenCalled();
+  });
+});

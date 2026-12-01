@@ -1,0 +1,58 @@
+## 1. SDD and review gate
+
+- [ ] 1.1 Recheck the branch base, repository rules, DocuData extraction, Kaio's 2026-12-01 decisions, S2-14's actual branch/owner, and the official SDK/PDF interfaces before implementation.
+- [ ] 1.2 Verify every `document-triage` scenario has a planned test and every S2-13 checklist item maps to a requirement and test; update the external task prompt's scenario matrix.
+- [ ] 1.3 Run strict `openspec validate add-document-triage --strict --no-interactive` and `pnpm spec:validate` with Node 22; correct planning errors.
+- [ ] 1.4 Obtain an independent Portão 1 `PASSA` on task, prompt, proposal, spec, design and tasks before any production code or automated test.
+
+## 2. Red — PDF admission and storage
+
+- [ ] 2.1 After the required Portuguese Red explanation and Kaio's phase-specific confirmation, write tests for multipart shape, media type, signature, 10,000,000-byte and 30-page limits, unparseable PDF, filename safety and no storage/model call on rejection; run the narrow tests and record assertion failures.
+- [ ] 2.2 Write tests for an additive `triage_documents` migration and repository insert, distinct IDs for repeated bytes, SHA-256 and 90-day deadline, nullable page count for unreadable files, safe terminal states and byte exclusion from JSON; run narrow and integration tests to observe Red.
+
+## 3. Green — PDF admission and storage
+
+- [ ] 3.1 After the required Portuguese Green explanation and Kaio's phase-specific confirmation, add the minimum bounded multipart intake and PDF page-count dependency to pass 2.1, without OCR or page rendering.
+- [ ] 3.2 Add the minimum Prisma model, new additive migration and injected repository to pass 2.2; never edit an applied migration. Generate the Prisma client and run narrow/integration tests.
+
+## 4. Refactor — PDF admission and storage
+
+- [ ] 4.1 After the required Portuguese Refactor explanation and Kaio's phase-specific confirmation, simplify parsing/storage while preserving all tests; record covered and uncovered scenarios.
+
+## 5. Red — authorized HTTP reads
+
+- [ ] 5.1 With a new Red explanation and confirmation, write tests for seller-owned/manager-wide list, page 1/default size 20/order/empty totals, detail/file, safe attachment headers, foreign and missing IDs, expired records, anonymous and forbidden roles. Seed an orphaned `processing` row and assert it is excluded from list items and totals while detail/file both return 404; run the narrow tests to assertion failures.
+- [ ] 5.2 Write OpenAPI contract tests for POST/list/detail/file schemas and documented 201/400/401/403/404/413/415/503 responses; run to assertion failures.
+
+## 6. Green — authorized HTTP reads
+
+- [ ] 6.1 With a new Green explanation and confirmation, implement minimum Zod schemas, scoped/expiry-filtered repository reads, router and app composition to pass 5.1.
+- [ ] 6.2 Generate OpenAPI from the runtime schemas and implement response validation to pass 5.2; run narrow tests and `pnpm openapi:check`.
+
+## 7. Refactor — authorized HTTP reads
+
+- [ ] 7.1 With a new Refactor explanation and confirmation, remove duplication in authorization and serialization without weakening owner, role or expiry checks; record the case matrix.
+
+## 8. Red — classification and customer verification
+
+- [ ] 8.1 With a new Red explanation and confirmation, write recorded-response tests for text order, scanned contract, other, a structurally valid PDF with an explicit model inability-to-read outcome, unique CNPJ, absent/ambiguous CNPJ, out-of-portfolio CNPJ, invented code and safe steps/observations; assert the unreadable result is persisted and returned as 201 with the literal reason and no business fields, then run to assertion failures.
+- [ ] 8.2 Write tests for document prompt injection, unknown tools, local read-only queries and absence of ERP/business mutations; run to assertion failures.
+- [ ] 8.3 Write tests for missing key before storage, unreadable 201, Claude refusal/timeout/invalid output and local customer lookup failure as 201 `failed`, at most one format retry, S2-14 spend refusal as 503, and safe logs/errors; run to assertion failures.
+
+## 9. Green — classification and customer verification
+
+- [ ] 9.1 With a new Green explanation and confirmation, implement the injected Claude adapter using the official SDK, full PDF document block, explicit effort/timeout, strict read-only tool schemas, auto tool choice, structured output, safe per-call usage and tool-decision events, and `maxRetries: 0` to pass 8.1–8.3.
+- [ ] 9.2 Implement local customer adapters constrained by caller scope, code-side CNPJ confirmation, bounded options and safe observations/steps to pass 8.1–8.2.
+- [ ] 9.3 Implement the orchestrator's `processing` → terminal state flow, safe typed failures and an `AiRunGovernance` port with fail-closed production composition and test fakes; pass 8.3 without implementing S2-14's planned helpers in this branch.
+
+## 10. Refactor — classification and customer verification
+
+- [ ] 10.1 With a new Refactor explanation and confirmation, simplify the AI conversation and failure mapping while preserving strict tool and privacy invariants; record covered/uncovered cases and any required spec updates before further code.
+
+## 11. S2-14 integration and consolidation
+
+- [ ] 11.1 When S2-14 has an actual branch/commit, compare its recorder, tool guard, structured-output retry and spend guard with the port; reconcile any contract change in OpenSpec first, integrate it and run tests proving run/step/cost/denial behavior. Do not claim this task complete using fakes alone.
+- [ ] 11.2 Update ADR-0010's privacy inventory to reflect the implemented flow and write a new ADR from `docs/templates/adr.md` for Gemini→Claude, direct PDF reading and 90-day Postgres storage; keep controller transfer/retention decisions visibly open.
+- [ ] 11.3 Run narrow tests, `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, `pnpm test:integration`, `pnpm build`, `pnpm test:container` and strict change validation with Node 22; record actual commands, environment and outputs.
+- [ ] 11.4 Write `docs/changes/add-document-triage.md` from its template and a PR draft with the evaluation plan, two gates, migration/rollback and limitations. Use synthetic PDFs only until DistriLux/Antonio authorize real transfer; then evaluate the 18 real documents against independent human labels for low/medium effort without publishing personal data.
+- [ ] 11.5 Obtain an independent Portão 2 review of the diff/tests/gates. Push, PR, requested review, DocuData changes and OpenSpec archive each require their applicable explicit Kaio authorization; human Antonio approval and CI are required before completion.
