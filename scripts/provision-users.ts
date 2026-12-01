@@ -76,12 +76,21 @@ async function stageCredentials(path: string, content: string) {
   }
 }
 
-function parseCsv(input: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
+interface CsvRow {
+  /** Physical line of the file where the row starts; the header is line 1. */
+  line: number;
+  fields: string[];
+}
+
+function parseCsv(input: string): CsvRow[] {
+  const rows: CsvRow[] = [];
+  let fields: string[] = [];
   let field = "";
   let quoted = false;
   let closedQuote = false;
+  let hasContent = false;
+  let line = 1;
+  let rowLine = 1;
   const text = input.replace(/^\uFEFF/u, "");
 
   for (let index = 0; index < text.length; index += 1) {
@@ -95,32 +104,67 @@ function parseCsv(input: string): string[][] {
         closedQuote = true;
       } else {
         field += character;
+        // A line break inside a quoted field still advances the file line.
+        if (character === "\r" && text[index + 1] === "\n") {
+          field += "\n";
+          index += 1;
+          line += 1;
+        } else if (character === "\r" || character === "\n") {
+          line += 1;
+        }
       }
     } else if (character === '"') {
       if (field !== "" || closedQuote) throw new Error("Invalid CSV");
       quoted = true;
-    } else if (character === "," || character === "\n" || character === "\r") {
-      row.push(field);
+      hasContent = true;
+    } else if (character === ",") {
+      fields.push(field);
       field = "";
       closedQuote = false;
-      if (character !== ",") {
-        if (character === "\r" && text[index + 1] === "\n") index += 1;
-        rows.push(row);
-        row = [];
+      hasContent = true;
+    } else if (character === "\n" || character === "\r") {
+      if (character === "\r" && text[index + 1] === "\n") index += 1;
+      // A completely empty line is skipped but still counts as a line.
+      if (hasContent) {
+        fields.push(field);
+        rows.push({ line: rowLine, fields });
       }
+      fields = [];
+      field = "";
+      closedQuote = false;
+      hasContent = false;
+      line += 1;
+      rowLine = line;
     } else {
       if (closedQuote) throw new Error("Invalid CSV");
       field += character;
+      hasContent = true;
     }
   }
   if (quoted) throw new Error("Invalid CSV");
-  if (field !== "" || row.length > 0 || closedQuote) {
-    row.push(field);
-    rows.push(row);
+  if (hasContent) {
+    fields.push(field);
+    rows.push({ line: rowLine, fields });
   }
   return rows;
 }
 
+// The replacement character shows a file saved in a legacy encoding.
+const unsafeCharacters = /[\uFFFD\p{Cc}]/u;
+
+function assertCleanText(line: number, columns: Record<string, string>) {
+  for (const [column, value] of Object.entries(columns)) {
+    if (unsafeCharacters.test(value)) {
+      throw new ProvisioningError(
+        `Line ${String(line)}: invalid characters in ${column} (save as "CSV UTF-8")`,
+      );
+    }
+  }
+}
+
+// Inputs are trimmed before parsing. The seller code is otherwise kept exactly:
+// the ERP synchronization stores the seller as received and the check compares
+// exactly, so no Unicode normalization is applied.
 const userSchema = z
   .object({
     email: z.email().transform((email) => email.toLowerCase()),
@@ -128,22 +172,44 @@ const userSchema = z
     sellerCode: z.string(),
   })
   .refine(({ role, sellerCode }) =>
-    role === Role.SELLER ? sellerCode.trim().length > 0 : sellerCode === "",
+    role === Role.SELLER ? sellerCode.length > 0 : sellerCode === "",
   );
 
-async function main() {
-  const [file, ...extra] = process.argv.slice(2);
-  if (
-    !file ||
-    extra.length > 1 ||
-    (extra.length === 1 && extra[0] !== "--confirm-production")
-  ) {
+const confirmOption = "--confirm-production";
+const allowOption = "--allow-seller-without-customers";
+
+function parseArguments(argv: string[]) {
+  const [file, ...extra] = argv;
+  const given = new Set<string>();
+  for (const argument of extra) {
+    if (
+      (argument !== confirmOption && argument !== allowOption) ||
+      given.has(argument)
+    ) {
+      throw new ProvisioningError("Invalid arguments.");
+    }
+    given.add(argument);
+  }
+  if (!file || file.startsWith("-")) {
     throw new ProvisioningError("Invalid arguments.");
   }
-  if (
-    process.env.NODE_ENV === "production" &&
-    extra[0] !== "--confirm-production"
-  ) {
+  return {
+    file,
+    confirmed: given.has(confirmOption),
+    allowSellersWithoutCustomers: given.has(allowOption),
+  };
+}
+
+function sellerNotFoundMessage(lines: number[]) {
+  const label = lines.length === 1 ? "Line" : "Lines";
+  return `${label} ${lines.map(String).join(", ")}: seller_code not found in customers (run the ERP sync first, or use ${allowOption})`;
+}
+
+async function main() {
+  const { file, confirmed, allowSellersWithoutCustomers } = parseArguments(
+    process.argv.slice(2),
+  );
+  if (process.env.NODE_ENV === "production" && !confirmed) {
     process.stderr.write("Production requires --confirm-production.\n");
     process.exitCode = 1;
     return;
@@ -164,27 +230,29 @@ async function main() {
   const rows = parseCsv(await readFile(inputPath, "utf8"));
   const header = rows.shift();
   if (
-    header?.length !== 3 ||
-    header.join(",") !== "email,role,seller_code" ||
+    header?.fields.length !== 3 ||
+    header.fields.join(",") !== "email,role,seller_code" ||
     rows.length === 0
   ) {
     throw new Error("Invalid CSV");
   }
   const blocked = new Set(seedUsers.map(({ email }) => email.toLowerCase()));
   const seen = new Set<string>();
-  const users: z.output<typeof userSchema>[] = [];
-  for (const row of rows) {
-    if (row.length !== 3) throw new Error("Invalid CSV");
+  const users: (z.output<typeof userSchema> & { line: number })[] = [];
+  for (const { line, fields } of rows) {
+    if (fields.length !== 3) throw new Error("Invalid CSV");
+    const [email = "", role = "", sellerCode = ""] = fields;
+    assertCleanText(line, { email, role, seller_code: sellerCode });
     const result = userSchema.safeParse({
-      email: row[0],
-      role: row[1],
-      sellerCode: row[2],
+      email: email.trim(),
+      role,
+      sellerCode: sellerCode.trim(),
     });
     if (!result.success) throw new Error("Invalid user");
     if (blocked.has(result.data.email)) throw new Error("Invalid seed email");
     if (seen.has(result.data.email)) throw new Error("Duplicate email");
     seen.add(result.data.email);
-    users.push(result.data);
+    users.push({ ...result.data, line });
   }
 
   const { env } = await import("../src/shared/config/env.js");
@@ -204,6 +272,7 @@ async function main() {
   const output = join(secretDirectory, `provisioned-${randomUUID()}.csv`);
   const pending = `${output}.pending`;
   const recovery = { staged: false, commitRequested: false };
+  const report = { sellersWithoutCustomers: 0 };
   try {
     process.stdout.write(`Database host: ${target.hostname}\n`);
     const count = await db.$transaction(
@@ -219,6 +288,42 @@ async function main() {
         );
         const newUsers = users.filter(({ email }) => !stored.has(email));
         if (newUsers.length === 0) return 0;
+
+        // Seller checks depend on the synchronized customers, so they run only
+        // for sellers this run would create. Existing accounts are not checked.
+        const newSellers = newUsers.filter(({ role }) => role === Role.SELLER);
+        if (newSellers.length > 0) {
+          if ((await tx.customer.count()) === 0) {
+            throw new ProvisioningError(
+              "No customers in the target database. Run the initial ERP sync first.",
+            );
+          }
+          const known = new Set(
+            (
+              await tx.customer.findMany({
+                where: {
+                  sellerCode: {
+                    in: [...new Set(newSellers.map((s) => s.sellerCode))],
+                  },
+                },
+                select: { sellerCode: true },
+                distinct: ["sellerCode"],
+              })
+            ).map(({ sellerCode }) => sellerCode),
+          );
+          const missing = newSellers.filter(
+            ({ sellerCode }) => !known.has(sellerCode),
+          );
+          if (missing.length > 0) {
+            if (!allowSellersWithoutCustomers) {
+              throw new ProvisioningError(
+                sellerNotFoundMessage(missing.map(({ line }) => line)),
+              );
+            }
+            report.sellersWithoutCustomers = missing.length;
+          }
+        }
+
         if (
           (await readdir(secretDirectory)).some((name) =>
             /^provisioned-.*\.csv\.pending$/u.test(name),
@@ -261,6 +366,11 @@ async function main() {
       await syncCredentialDirectory(output);
       await unlink(pending);
       process.stdout.write(`Credential file: secrets/${basename(output)}\n`);
+    }
+    if (report.sellersWithoutCustomers > 0) {
+      process.stdout.write(
+        `Sellers without customers: ${String(report.sellersWithoutCustomers)}\n`,
+      );
     }
     process.stdout.write(`Created accounts: ${String(count)}\n`);
   } catch (error) {
