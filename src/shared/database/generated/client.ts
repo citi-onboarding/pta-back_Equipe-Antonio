@@ -96,3 +96,8 @@ export type Session = Prisma.SessionModel
  * 
  */
 export type LoginAttempt = Prisma.LoginAttemptModel
+/**
+ * Model Contract
+ * 
+ */
+export type Contract = Prisma.ContractModel
