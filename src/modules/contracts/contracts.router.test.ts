@@ -11,9 +11,18 @@ import { createContractsService } from "./contracts.service.js";
 
 type Service = Parameters<typeof createContractsRouter>[0];
 type Role = "SELLER" | "MANAGER" | "FINANCE" | "ADMIN";
+interface SessionUser {
+  id: string;
+  email: string;
+  role: Role;
+}
 type LogError = (payload: { err: unknown }, message: string) => void;
 
-const manager = { id: "user-1", email: "manager@example.com", role: "MANAGER" };
+const manager: SessionUser = {
+  id: "user-1",
+  email: "manager@example.com",
+  role: "MANAGER",
+};
 
 const listed = {
   asOf: "2026-11-30",
@@ -31,7 +40,7 @@ const listed = {
 
 function appWith(
   service: Service,
-  user: { id: string; email: string; role: string } | undefined,
+  user: SessionUser | undefined,
   logError = vi.fn<LogError>(),
 ) {
   const app = express();
