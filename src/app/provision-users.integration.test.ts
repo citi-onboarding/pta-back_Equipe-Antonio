@@ -147,17 +147,67 @@ afterAll(async () => {
   await postgres?.stop();
 });
 
+const nothingWritten = "1 error; nothing was written.";
+
 it.each([
-  ["invalid email", "not-an-email,MANAGER,"],
-  ["invalid role", "wrong@example.test,UNKNOWN,"],
-  ["extra seller code", "wrong@example.test,ADMIN,Wrong Seller"],
-  ["malformed quoted field", 'wrong@example.test,SELLER,"Unclosed'],
-  ["invalid seller", "seller@example.test,SELLER,"],
-  ["seed email", "VENDEDOR.TESTE@DISTRILUX.COM,SELLER,Synthetic Seller"],
-  ["duplicate email", "FIRST@example.test,FINANCE,"],
+  [
+    "invalid email",
+    "not-an-email,MANAGER,",
+    `Line 3: invalid email\n${nothingWritten}\n`,
+  ],
+  [
+    "invalid role",
+    "wrong@example.test,UNKNOWN,",
+    `Line 3: invalid role\n${nothingWritten}\n`,
+  ],
+  [
+    "extra seller code",
+    "wrong@example.test,ADMIN,Wrong Seller",
+    `Line 3: seller_code must be empty for ADMIN\n${nothingWritten}\n`,
+  ],
+  [
+    "malformed quoted field",
+    'wrong@example.test,SELLER,"Unclosed',
+    "Invalid CSV at line 3: unclosed quote\n",
+  ],
+  [
+    "quote inside an unquoted field",
+    'wrong@example.test,SELLER,ab"c',
+    "Invalid CSV at line 3: malformed quote\n",
+  ],
+  [
+    "text after a closing quote",
+    'wrong@example.test,SELLER,"ab"c',
+    "Invalid CSV at line 3: malformed quote\n",
+  ],
+  [
+    "invalid seller",
+    "seller@example.test,SELLER,",
+    `Line 3: SELLER requires seller_code\n${nothingWritten}\n`,
+  ],
+  [
+    "seed email",
+    "VENDEDOR.TESTE@DISTRILUX.COM,SELLER,Synthetic Seller",
+    `Line 3: test seed email is not allowed\n${nothingWritten}\n`,
+  ],
+  [
+    "duplicate email",
+    "FIRST@example.test,FINANCE,",
+    `Line 3: duplicate of line 2\n${nothingWritten}\n`,
+  ],
+  [
+    "a missing column",
+    "wrong@example.test,MANAGER",
+    `Invalid CSV at line 3: expected 3 columns\n${nothingWritten}\n`,
+  ],
+  [
+    "an extra column",
+    "wrong@example.test,MANAGER,,extra",
+    `Invalid CSV at line 3: expected 3 columns\n${nothingWritten}\n`,
+  ],
 ])(
   "rejects an input containing %s before creating users",
-  async (_case, invalid) => {
+  async (_case, invalid, expected) => {
     const csv = join(directory, "users.csv");
     writeFileSync(
       csv,
@@ -165,8 +215,8 @@ it.each([
     );
     const result = spawnSync(process.execPath, [...args, csv], options());
 
-    expect(result.status).not.toBe(0);
-    expect(result.stderr).toMatch(/invalid|duplicate|seed/iu);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe(expected);
     expect(readdirSync(directory)).toEqual(["users.csv"]);
     expect(await database.user.count()).toBe(0);
   },
@@ -322,15 +372,29 @@ it("publishes one credential for concurrent requests and preserves sync history"
 });
 
 it.each([
-  ["empty input", ""],
-  ["wrong header", "email,seller_code,role\nmanager@example.test,,MANAGER\n"],
-  ["header-only input", "email,role,seller_code\n"],
-])("rejects %s without a write", async (_case, content) => {
+  ["empty input", "", "Invalid header. Expected: email,role,seller_code\n"],
+  [
+    "wrong header",
+    "email,seller_code,role\nmanager@example.test,,MANAGER\n",
+    "Invalid header. Expected: email,role,seller_code\n",
+  ],
+  [
+    "semicolon separators",
+    "email;role;seller_code\nmanager@example.test;MANAGER;\n",
+    'Invalid CSV at line 1: use comma separators (save as "CSV UTF-8")\n',
+  ],
+  [
+    "header-only input",
+    "email,role,seller_code\n",
+    "The CSV has no accounts.\n",
+  ],
+])("rejects %s without a write", async (_case, content, expected) => {
   const csv = join(directory, "users.csv");
   writeFileSync(csv, content);
   const result = spawnSync(process.execPath, [...args, csv], options());
   expect(result.status).toBe(1);
   expect(result.stdout).toBe("");
+  expect(result.stderr).toBe(expected);
   expect(result.stderr).not.toContain("manager@example.test");
   expect(await database.user.count()).toBe(0);
   expect(readdirSync(directory)).toEqual(["users.csv"]);
@@ -339,14 +403,21 @@ it.each([
 it("rejects invalid flags and input outside the ignored directory", async () => {
   const csv = join(root, "users.csv");
   writeFileSync(csv, "email,role,seller_code\nmanager@example.test,MANAGER,\n");
-  for (const invocation of [
-    args,
-    [...args, csv, "--unknown"],
-    [...args, csv],
-  ]) {
+  const usage =
+    "Usage: pnpm users:provision secrets/<file>.csv [--confirm-production] [--allow-seller-without-customers]\n";
+  for (const [invocation, expected] of [
+    [args, usage],
+    [[...args, csv, "--unknown"], usage],
+    [[...args, csv, "--confirm-production", "--confirm-production"], usage],
+    [
+      [...args, csv],
+      "The input must be a regular file in the repository secrets directory.\n",
+    ],
+  ] as const) {
     const result = spawnSync(process.execPath, invocation, options());
     expect(result.status).toBe(1);
     expect(result.stdout).toBe("");
+    expect(result.stderr).toBe(expected);
     expect(result.stderr).not.toContain(csv);
   }
   expect(await database.user.count()).toBe(0);
@@ -539,8 +610,8 @@ it("refuses seller codes that no customer has, names the lines, and accepts them
 
   const refused = spawnSync(process.execPath, [...args, csv], options());
   expect(refused.status).toBe(1);
-  expect(refused.stderr).toContain(
-    "Lines 3, 5: seller_code not found in customers (run the ERP sync first, or use --allow-seller-without-customers)",
+  expect(refused.stderr).toBe(
+    "Lines 3, 5: seller_code not found in customers (run the ERP sync first, or use --allow-seller-without-customers)\n2 errors; nothing was written.\n",
   );
   for (const leaked of ["Missing One", "Missing Two", "first@example.test"]) {
     expect(refused.stdout + refused.stderr).not.toContain(leaked);
@@ -706,3 +777,210 @@ it("refuses to run when a test seed account is in the target database, even if n
   expect(await database.user.count()).toBe(2);
   expect(readdirSync(directory)).toEqual(["users.csv"]);
 });
+
+it("reports every record problem in one run, in file order", async () => {
+  const csv = join(directory, "users.csv");
+  writeFileSync(
+    csv,
+    "email,role,seller_code\n" +
+      "ok@example.test,MANAGER,\n" +
+      "not-an-email,MANAGER,\n" +
+      "two@example.test,UNKNOWN,\n" +
+      "three@example.test,SELLER,\n" +
+      "OK@example.test,FINANCE,\n" +
+      "vendedor.teste@distrilux.com,SELLER,Any\n" +
+      "only,two\n" +
+      "bad@example.test,MANAGER,�\n",
+  );
+  const result = spawnSync(process.execPath, [...args, csv], options());
+  expect(result.status).toBe(1);
+  expect(result.stderr).toBe(
+    [
+      "Line 3: invalid email",
+      "Line 4: invalid role",
+      "Line 5: SELLER requires seller_code",
+      "Line 6: duplicate of line 2",
+      "Line 7: test seed email is not allowed",
+      "Invalid CSV at line 8: expected 3 columns",
+      'Line 9: invalid characters in seller_code (save as "CSV UTF-8")',
+      "7 errors; nothing was written.",
+      "",
+    ].join("\n"),
+  );
+  expect(await database.user.count()).toBe(0);
+  expect(readdirSync(directory)).toEqual(["users.csv"]);
+});
+
+it("shows the first 20 problems and counts the rest", async () => {
+  const csv = join(directory, "users.csv");
+  const rows = Array.from(
+    { length: 25 },
+    (_, index) => `bad-${String(index)},MANAGER,`,
+  );
+  writeFileSync(csv, `email,role,seller_code\n${rows.join("\n")}\n`);
+  const result = spawnSync(process.execPath, [...args, csv], options());
+  expect(result.status).toBe(1);
+  expect(result.stderr).toBe(
+    [
+      ...Array.from(
+        { length: 20 },
+        (_, index) => `Line ${String(index + 2)}: invalid email`,
+      ),
+      "... and 5 more",
+      "25 errors; nothing was written.",
+      "",
+    ].join("\n"),
+  );
+  expect(await database.user.count()).toBe(0);
+});
+
+it("numbers lines in the file: every kind of break, empty lines and breaks inside quotes", async () => {
+  const csv = join(directory, "users.csv");
+  writeFileSync(
+    csv,
+    "email,role,seller_code\r\n" + // line 1
+      "ok@example.test,MANAGER,\r\n" + // line 2
+      "\r\n" + // line 3, empty
+      'broken@example.test,SELLER,"two\r\nlines"\r\n' + // lines 4 and 5
+      "not-an-email,MANAGER,\r\n" + // line 6
+      "\n" + // line 7, empty
+      "x@example.test,UNKNOWN,\r" + // line 8, ends with a lone CR
+      "bad,MANAGER,", // line 9, no final break
+  );
+  const result = spawnSync(process.execPath, [...args, csv], options());
+  expect(result.status).toBe(1);
+  expect(result.stderr).toBe(
+    [
+      'Line 4: invalid characters in seller_code (save as "CSV UTF-8")',
+      "Line 6: invalid email",
+      "Line 8: invalid role",
+      "Line 9: invalid email",
+      "4 errors; nothing was written.",
+      "",
+    ].join("\n"),
+  );
+  expect(await database.user.count()).toBe(0);
+  expect(readdirSync(directory)).toEqual(["users.csv"]);
+});
+
+it.each([
+  [
+    "a closed port",
+    (url: URL) => {
+      url.port = "1";
+    },
+  ],
+  [
+    "a wrong password",
+    (url: URL) => {
+      url.password = "not-the-password";
+    },
+  ],
+])(
+  "reports only an error code when the database fails with %s",
+  async (_case, change) => {
+    const csv = join(directory, "users.csv");
+    writeFileSync(
+      csv,
+      "email,role,seller_code\nmanager@example.test,MANAGER,\n",
+    );
+    const target = new URL(postgres.url);
+    change(target);
+    const settings = options();
+    settings.env.DATABASE_URL = target.href;
+    const result = spawnSync(process.execPath, [...args, csv], settings);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(
+      /^Database unavailable \(code [A-Z0-9_]{2,40}\)\n$/u,
+    );
+    expect(result.stdout + result.stderr).not.toMatch(
+      /postgres|not-the-password/iu,
+    );
+    expect(result.stderr).not.toMatch(/\d+\.\d+\.\d+\.\d+|localhost/iu);
+    expect(await database.user.count()).toBe(0);
+    expect(readdirSync(directory)).toEqual(["users.csv"]);
+  },
+);
+
+it("reports an unexpected error without details, only when nothing was written", async () => {
+  const csv = join(directory, "users.csv");
+  writeFileSync(csv, "email,role,seller_code\nmanager@example.test,MANAGER,\n");
+  const env: NodeJS.ProcessEnv = { ...options().env };
+  delete env.DATABASE_URL;
+  const result = spawnSync(process.execPath, [...args, csv], {
+    cwd: root,
+    encoding: "utf8",
+    env,
+  });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toBe(
+    "Provisioning failed (unexpected error). Nothing was written.\n",
+  );
+  expect(result.stdout).toBe("");
+  expect(await database.user.count()).toBe(0);
+});
+
+const leakable = [
+  "leak-one@example.test",
+  "leak-two@example.test",
+  "Leak Seller One",
+  "Leak Seller Two",
+];
+
+it.each([
+  [
+    "a role that does not exist",
+    "none",
+    "leak-one@example.test,UNKNOWN,Leak Seller One\n",
+  ],
+  [
+    "a duplicate email",
+    "none",
+    "leak-one@example.test,MANAGER,\nLEAK-ONE@example.test,MANAGER,\n",
+  ],
+  [
+    "a control character",
+    "none",
+    "leak-one@example.test,SELLER,Leak\u0007 Seller One\n",
+  ],
+  [
+    "sellers that no customer has",
+    "customer",
+    "leak-one@example.test,SELLER,Leak Seller One\nleak-two@example.test,SELLER,Leak Seller Two\n",
+  ],
+  [
+    "no customers in the database",
+    "none",
+    "leak-one@example.test,SELLER,Leak Seller One\n",
+  ],
+  [
+    "a seed account in the database",
+    "seed",
+    "leak-one@example.test,MANAGER,\n",
+  ],
+])(
+  "keeps cell values and connection details out of the output for %s",
+  async (_case, setup, rows) => {
+    if (setup === "customer") await insertCustomer("OTHER", "Someone Else");
+    if (setup === "seed") {
+      const [seed] = seedUsers;
+      assert(seed);
+      await database.user.create({
+        data: {
+          email: seed.email.toLowerCase(),
+          role: seed.role,
+          sellerCode: seed.sellerCode,
+          passwordHash: "synthetic-hash",
+        },
+      });
+    }
+    const csv = join(directory, "users.csv");
+    writeFileSync(csv, `email,role,seller_code\n${rows}`);
+    const result = spawnSync(process.execPath, [...args, csv], options());
+    expect(result.status).toBe(1);
+    const output = result.stdout + result.stderr;
+    for (const value of leakable) expect(output).not.toContain(value);
+    // The test database user and password are both "postgres".
+    expect(output).not.toMatch(/postgres/iu);
+  },
+);
