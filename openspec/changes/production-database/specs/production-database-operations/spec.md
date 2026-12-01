@@ -14,6 +14,11 @@ The operation guide SHALL direct an operator to prepare the separate production 
 - **WHEN** an operator applies released migrations
 - **THEN** a successful backup precedes the write and the applied migration set is verified
 
+#### Scenario: Migration state before the first write
+
+- **WHEN** the operator checks the migration state before the first migration
+- **THEN** an unapplied migration is told apart from a connection or certificate error, and nothing is written
+
 #### Scenario: Backup fails
 
 - **WHEN** a required backup fails
@@ -98,3 +103,30 @@ The guide SHALL list, for each step, the symptom, the action, when to restore pr
 
 - **WHEN** a migration fails
 - **THEN** the guide tells the operator to restore the dump taken before it instead of retrying blindly
+
+### Requirement: Seller exception
+
+The guide SHALL direct the operator to run the provisioning without the seller option first, to use the option only when Antonio confirmed every line that the refusal lists, and to compare the count that the command reports with the number of listed lines.
+
+#### Scenario: A listed line may be a typing error
+
+- **WHEN** a line that the refusal lists may be a typing error
+- **THEN** the operator fixes the file and runs the provisioning again without the option
+
+### Requirement: Local sign-in check
+
+The guide SHALL check the sign-in and the portfolio of one real seller through the application run on the operator's machine against the verified target. The application MUST listen only on the local address and start without the ERP key. The guide SHALL tell the operator that the sign-in writes one session row, and MUST NOT place a password on a command line.
+
+#### Scenario: Seller portfolio
+
+- **WHEN** a real seller signs in through the check
+- **THEN** a customer of that seller answers 200, a customer of another seller answers 403 and no session row remains
+
+### Requirement: Close out private material
+
+The guide SHALL end with a step that deletes the credential files, the account and seller lists, the application logs and the password file from the private directory, leaves each archive to Antonio's decision, clears the secrets from the session and checks the directory.
+
+#### Scenario: Rollout accepted
+
+- **WHEN** Antonio accepts the rollout and the credentials were delivered
+- **THEN** the private directory holds nothing, or only the archives that Antonio approved moving to private storage
