@@ -16,6 +16,9 @@ import {
   createSessionRouter,
 } from "../modules/auth/auth.router.js";
 import { createAuthService } from "../modules/auth/auth.service.js";
+import { createContractsRepository } from "../modules/contracts/contracts.repository.js";
+import { createContractsRouter } from "../modules/contracts/contracts.router.js";
+import { createContractsService } from "../modules/contracts/contracts.service.js";
 import { createCustomersRepository } from "../modules/customers/customers.repository.js";
 import { createCustomersRouter } from "../modules/customers/customers.router.js";
 import { createCustomersService } from "../modules/customers/customers.service.js";
@@ -143,6 +146,12 @@ export function createApp({
     () => new Date(),
   );
   app.use("/api/v1/customers", createCustomersRouter(customersService));
+  const contractsService = createContractsService(
+    createContractsRepository(database),
+    () => new Date(),
+    environment.CONTRACT_NOTICE_WARNING_DAYS,
+  );
+  app.use("/api/v1/contracts", createContractsRouter(contractsService));
   app.use(
     "/api/v1/sales-dashboard",
     createSalesDashboardRouter(
