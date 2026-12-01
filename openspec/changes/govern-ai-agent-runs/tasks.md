@@ -14,9 +14,9 @@
 
 - [x] 3.1 Write failing assertions for declared customer tools, denied unknown tools, prompt-injection attempts, safe logs/steps, and zero invocations of forbidden actions.
 - [x] 3.2 Write failing assertions for a valid second structured result, two invalid results, and no retry on refusal/timeout/tool/storage failure; both model responses count in one run.
-- [ ] 3.3 Write failing assertions for below-limit admission, exact-limit refusal, 503 text, refused audit row, and deterministic concurrent admissions near the limit. (Below-limit admission, exact-limit refusal, refused audit row, and concurrent admissions are covered; the triage HTTP 503 response text awaits S2-13 merge in 3.5.)
+- [x] 3.3 Write failing assertions for below-limit admission, exact-limit refusal, 503 text, refused audit row, and deterministic concurrent admissions near the limit. The HTTP/PostgreSQL assertions passed in CI.
 - [x] 3.4 Write failing Supertest and integration assertions for ADMIN list/detail/pagination/totals, empty/missing/invalid inputs, 401/403, validated responses, and generated OpenAPI.
-- [ ] 3.5 After S2-13 merges, write failing end-to-end assertions for triage budget refusal (`failed` PDF/503/refused run), no-key 503 before storage, typed invalid-output retry, and successful safe run accounting with synthetic PDFs and recorded model responses.
+- [x] 3.5 With the published S2-13 branch stacked, write end-to-end assertions for triage budget refusal (`failed` PDF/503/refused run), no-key 503 before storage, typed invalid-output retry, denied tool, and successful safe run accounting with synthetic PDFs and recorded model responses. The 16-file/231-test PostgreSQL CI run passed.
 
 ## 4. Green — minimal behavior
 
@@ -24,7 +24,7 @@
 - [x] 4.2 Implement injected audit recording, safe bounded steps, integer cost calculation, env validation, and fail-closed handling of invalid or cached usage to pass the audit/cost tests.
 - [x] 4.3 Implement purpose-scoped tool admission, typed structured-output retry, and spending admission/refusal to pass the security and budget tests.
 - [x] 4.4 Implement the ADMIN read module, Zod request/response schemas, OpenAPI registration, and app composition to pass the HTTP tests.
-- [ ] 4.5 Once S2-13 is in `develop`, reconcile its port and OpenSpec before integration, replace its generic invalid-output boundary with a typed error, inject the governance implementation, and pass the end-to-end integration tests.
+- [x] 4.5 Reconcile the published S2-13 port and OpenSpec, replace its generic invalid-output boundary with a typed error, inject the governance implementation, and pass the end-to-end integration tests in PostgreSQL CI.
 
 ## 5. Refactor and consolidation
 

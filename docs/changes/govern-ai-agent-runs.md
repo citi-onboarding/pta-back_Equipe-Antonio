@@ -39,7 +39,7 @@ Make AI execution attempts auditable, constrain tool use and estimated spending,
 
 ## Validations executed
 
-The standalone foundation was validated on Windows with Node 22.23.2 using direct package entry points; the container smoke ran `pnpm v12.5.1` inside Docker at that time. After stacking on S2-13, the updated unit suite and typecheck passed locally. The current Docker daemon is unavailable, so the new PostgreSQL integration assertions and container smoke await CI or a restored local daemon.
+The standalone foundation was validated on Windows with Node 22.23.2 using direct package entry points; the container smoke ran `pnpm v12.5.1` inside Docker at that time. After stacking on S2-13, the updated local gates passed. The current Docker daemon is unavailable. GitHub's Integration workflow ran the new PostgreSQL/HTTP assertions successfully; the production container smoke has not been repeated after composition.
 
 - `node node_modules/prettier/bin/prettier.cjs --check .`: `All matched files use Prettier code style!`
 - `node node_modules/typescript/bin/tsc --noEmit --pretty false`: passed with exit code 0.
@@ -52,8 +52,8 @@ The standalone foundation was validated on Windows with Node 22.23.2 using direc
 - `node node_modules/typescript/bin/tsc -p tsconfig.build.json`: passed with exit code 0.
 - `node node_modules/vitest/vitest.mjs run --config vitest.integration.config.ts`: 14 files, 224 tests passed against migrated PostgreSQL containers.
 - `node scripts/test-container.mjs`: built runtime and migration images using `pnpm v12.5.1`, applied all 15 migrations including `20261201010000_add_agent_runs`, and printed `Production container smoke test passed.`
-- After S2-13 integration, `node node_modules/typescript/bin/tsc --noEmit` passed, and `node node_modules/vitest/vitest.mjs run --exclude '**/*.integration.test.ts'` passed: 39 files, 564 tests.
-- Added real HTTP/PostgreSQL integration assertions for a successful run, one format retry, spend refusal, denied tool, and missing key. Their execution is pending the integration CI workflow.
+- After S2-13 integration, Prettier, TypeScript typecheck and build, ESLint, OpenAPI, skills, strict OpenSpec (9 items), architecture (3 tests), and unit coverage passed locally. Coverage: 39 files, 564 tests; 92.15% statements, 88.52% branches, 90.19% functions, 93.38% lines.
+- Added real HTTP/PostgreSQL integration assertions for a successful run, one format retry, two invalid results, spend refusal, denied tool, and missing key. GitHub Integration run `46708421311` passed: 16 files, 231 tests.
 
 ## Related artifacts
 
@@ -69,4 +69,4 @@ Configure the optional AI price and spending-limit environment variables before 
 
 ## Implementation notes
 
-The branch started from `origin/develop` at `474b52c` and includes S2-13's published `9556a45` head. The S2-14 PR is stacked on S2-13 PR #23. Local PostgreSQL integration could not run after this composition because the Docker daemon is unavailable; the GitHub integration workflow is the pending evidence. Antonio's approval remains pending.
+The branch started from `origin/develop` at `474b52c` and includes S2-13's published `9556a45` head. Draft PR #24 is stacked on S2-13 PR #23. Local PostgreSQL integration could not run after this composition because the Docker daemon is unavailable; GitHub Integration run `46708421311` passed. The production container smoke, Gate 2 conference, and Antonio's approval remain pending.
