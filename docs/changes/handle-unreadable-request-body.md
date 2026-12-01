@@ -4,7 +4,7 @@ date: 2026-12-01
 status: in-progress
 owners: [Bruno Rodrigues]
 tags: [security, logging, errors, login]
-related_adrs: []
+related_adrs: [ADR-0014]
 openspec_change: openspec/changes/archive/2026-12-01-handle-unreadable-request-body/
 ---
 
@@ -52,7 +52,7 @@ Red evidence: `vitest run src/shared/http/problem src/app/create-app.test.ts` be
 ## Related artifacts
 
 - Proposal, design, tasks and delta spec: `openspec/changes/archive/2026-12-01-handle-unreadable-request-body/`
-- ADR: Not applicable. The change adds one branch to the shared error handler; it does not change a durable boundary, a data contract, a dependency or a new invariant, it is local and reversible, and the choices (where to handle it, fixed details, nothing logged) are recorded in the `design.md`.
+- ADR: [ADR-0014](../adr/0014-unreadable-request-bodies-are-client-errors-and-never-logged.md). The decision changes the shared handler of every route and establishes the invariant that an unreadable body is never logged, so it is cross-cutting and was recorded after the gate 1 review of the task asked for it.
 - Related: ADR-0007 (nothing from the customer in logs)
 
 ## Usage

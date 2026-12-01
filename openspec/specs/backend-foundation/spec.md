@@ -53,6 +53,11 @@ The service SHALL emit structured request logs without request bodies or URL que
 - **WHEN** the service logs an HTTP request that contains a URL query string
 - **THEN** the logged URL contains only the path and excludes all query parameter names and values
 
+#### Scenario: An unreadable request body is not logged
+
+- **WHEN** a client sends a login body that is not valid JSON and contains a password
+- **THEN** no log line contains the password, the e-mail or any other part of the body
+
 ### Requirement: Removable example
 
 The template SHALL demonstrate a complete database-backed module and remove it safely during initialization.
