@@ -233,8 +233,9 @@ it("refuses production without confirmation before creating any accounts", async
     [...args, csv],
     options("production"),
   );
-  expect(result.status).not.toBe(0);
-  expect(result.stderr).toMatch(/confirm-production/iu);
+  expect(result.status).toBe(1);
+  expect(result.stderr).toBe("Production requires --confirm-production.\n");
+  expect(result.stdout).toBe("");
   expect(await database.user.count()).toBe(0);
 });
 
@@ -706,7 +707,10 @@ it("accepts the new option in any order, never in place of the production confir
     options("production"),
   );
   expect(withoutConfirmation.status).toBe(1);
-  expect(withoutConfirmation.stderr).toContain("--confirm-production");
+  expect(withoutConfirmation.stderr).toBe(
+    "Production requires --confirm-production.\n",
+  );
+  expect(withoutConfirmation.stdout).toBe("");
   expect(await database.user.count()).toBe(0);
 
   for (const invocation of [
@@ -832,6 +836,118 @@ it("shows the first 20 problems and counts the rest", async () => {
     ].join("\n"),
   );
   expect(await database.user.count()).toBe(0);
+});
+
+it("shows the first 20 lines of the sellers that no customer has and counts the rest", async () => {
+  await insertCustomer("KNOWN", "Known Seller");
+  const csv = join(directory, "users.csv");
+  const rows = Array.from(
+    { length: 25 },
+    (_, index) =>
+      `s${String(index)}@example.test,SELLER,Missing ${String(index)}`,
+  );
+  writeFileSync(csv, `email,role,seller_code\n${rows.join("\n")}\n`);
+  const result = spawnSync(process.execPath, [...args, csv], options());
+  expect(result.status).toBe(1);
+  const shown = Array.from({ length: 20 }, (_, index) => index + 2).join(", ");
+  expect(result.stderr).toBe(
+    `Lines ${shown} and 5 more: seller_code not found in customers (run the ERP sync first, or use --allow-seller-without-customers)\n25 errors; nothing was written.\n`,
+  );
+  expect(result.stdout + result.stderr).not.toContain("Missing");
+  expect(await database.user.count()).toBe(0);
+});
+
+it.each([
+  ["a tab", "\u0009"],
+  ["a NUL", "\u0000"],
+  ["a C1 control character", "\u0085"],
+])("refuses %s in a field", async (_name, character) => {
+  const csv = join(directory, "users.csv");
+  writeFileSync(
+    csv,
+    `email,role,seller_code\nseller@example.test,SELLER,Jos${character}e\n`,
+  );
+  const result = spawnSync(process.execPath, [...args, csv], options());
+  expect(result.status).toBe(1);
+  expect(result.stderr).toBe(
+    'Line 2: invalid characters in seller_code (save as "CSV UTF-8")\n1 error; nothing was written.\n',
+  );
+  expect(await database.user.count()).toBe(0);
+  expect(readdirSync(directory)).toEqual(["users.csv"]);
+});
+
+it("counts a lone CR and a lone LF inside quotes as line breaks", async () => {
+  const csv = join(directory, "users.csv");
+  writeFileSync(
+    csv,
+    "email,role,seller_code\n" + // line 1
+      'a@example.test,SELLER,"x\ry"\n' + // lines 2 and 3
+      "first-bad,MANAGER,\n" + // line 4
+      'b@example.test,SELLER,"x\ny"\n' + // lines 5 and 6
+      "second-bad,MANAGER,\n", // line 7
+  );
+  const result = spawnSync(process.execPath, [...args, csv], options());
+  expect(result.status).toBe(1);
+  expect(result.stderr).toBe(
+    [
+      'Line 2: invalid characters in seller_code (save as "CSV UTF-8")',
+      "Line 4: invalid email",
+      'Line 5: invalid characters in seller_code (save as "CSV UTF-8")',
+      "Line 7: invalid email",
+      "4 errors; nothing was written.",
+      "",
+    ].join("\n"),
+  );
+  expect(await database.user.count()).toBe(0);
+});
+
+it("does not let the option skip the seed account check or the pending file check", async () => {
+  const allow = "--allow-seller-without-customers";
+  await insertCustomer("KNOWN", "Known Seller");
+  const csv = join(directory, "users.csv");
+  writeFileSync(
+    csv,
+    "email,role,seller_code\nseller@example.test,SELLER,No Customers\n",
+  );
+
+  const [seed] = seedUsers;
+  assert(seed);
+  await database.user.create({
+    data: {
+      email: seed.email.toLowerCase(),
+      role: seed.role,
+      sellerCode: seed.sellerCode,
+      passwordHash: "synthetic-hash",
+    },
+  });
+  const withSeed = spawnSync(
+    process.execPath,
+    [...args, csv, allow],
+    options(),
+  );
+  expect(withSeed.status).toBe(1);
+  expect(withSeed.stderr).toBe(
+    "Test seed accounts exist in the target database.\n",
+  );
+  expect(await database.user.count()).toBe(1);
+  await database.user.deleteMany();
+
+  const pending = join(directory, "provisioned-earlier.csv.pending");
+  writeFileSync(pending, "");
+  const withPending = spawnSync(
+    process.execPath,
+    [...args, csv, allow],
+    options(),
+  );
+  expect(withPending.status).toBe(1);
+  expect(withPending.stderr).toBe(
+    "Reconciliation required before retrying. Check pending credential files.\n",
+  );
+  expect(await database.user.count()).toBe(0);
+  expect(readdirSync(directory).sort()).toEqual([
+    "provisioned-earlier.csv.pending",
+    "users.csv",
+  ]);
 });
 
 it("numbers lines in the file: every kind of break, empty lines and breaks inside quotes", async () => {
@@ -1025,6 +1141,12 @@ it("keeps the original failure when removing the staged file also fails", async 
   );
   expect(result.stdout + result.stderr).not.toContain("synthetic");
   expect(await database.user.count()).toBe(0);
+  // The cleanup failed, so the staged file stays: it must hold no password.
+  const [leftover] = readdirSync(directory).filter((name) =>
+    name.endsWith(".csv.pending"),
+  );
+  assert(leftover);
+  expect(readFileSync(join(directory, leftover), "utf8")).toBe("");
 });
 
 it("keeps the database failure when removing the staged file fails after the rejection", async () => {
