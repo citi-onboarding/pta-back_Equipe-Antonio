@@ -279,6 +279,23 @@ async function main() {
       async (tx) => {
         // Serialize provisioning across hosts without modifying the schema.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(1158080901)`;
+
+        // Test accounts share one password and must never reach production.
+        // This runs even when no new account would be created.
+        const seedAccounts = await tx.user.count({
+          where: {
+            email: {
+              in: seedUsers.map(({ email }) => email),
+              mode: "insensitive",
+            },
+          },
+        });
+        if (seedAccounts > 0) {
+          throw new ProvisioningError(
+            "Test seed accounts exist in the target database.",
+          );
+        }
+
         const existing = await tx.user.findMany({
           where: { email: { in: [...seen], mode: "insensitive" } },
           select: { email: true },
