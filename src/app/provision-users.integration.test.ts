@@ -24,6 +24,7 @@ import {
   it,
 } from "vitest";
 
+import { seedUsers } from "../../prisma/seed-users.js";
 import {
   startMigratedPostgres,
   type TestPostgres,
@@ -664,4 +665,44 @@ it("accepts the new option in any order, never in place of the production confir
     expect(result.status, result.stderr).toBe(0);
   }
   expect(await database.user.count()).toBe(1);
+});
+
+it("refuses to run when a test seed account is in the target database, even if nobody new would be created", async () => {
+  // The database stores emails in lowercase, while one seed email is written
+  // with capitals: the comparison must ignore letter case.
+  const seed = seedUsers.find(({ email }) => email !== email.toLowerCase());
+  assert(seed);
+  const refusal = "Test seed accounts exist in the target database.";
+  const csv = join(directory, "users.csv");
+  const run = () => spawnSync(process.execPath, [...args, csv], options());
+  await database.user.create({
+    data: {
+      email: seed.email.toLowerCase(),
+      role: seed.role,
+      sellerCode: seed.sellerCode,
+      passwordHash: "synthetic-hash",
+    },
+  });
+
+  writeFileSync(csv, "email,role,seller_code\nmanager@example.test,MANAGER,\n");
+  const first = run();
+  expect(first.status).toBe(1);
+  expect(first.stderr).toContain(refusal);
+  expect(await database.user.count()).toBe(1);
+  expect(readdirSync(directory)).toEqual(["users.csv"]);
+
+  // The only listed account already exists, so nothing new would be created.
+  await database.user.create({
+    data: {
+      email: "manager@example.test",
+      role: "MANAGER",
+      sellerCode: null,
+      passwordHash: "synthetic-hash",
+    },
+  });
+  const second = run();
+  expect(second.status).toBe(1);
+  expect(second.stderr).toContain(refusal);
+  expect(await database.user.count()).toBe(2);
+  expect(readdirSync(directory)).toEqual(["users.csv"]);
 });
