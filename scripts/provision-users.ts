@@ -82,6 +82,12 @@ interface CsvRow {
   fields: string[];
 }
 
+function malformedQuote(line: number) {
+  return new ProvisioningError(
+    `Invalid CSV at line ${String(line)}: malformed quote`,
+  );
+}
+
 function parseCsv(input: string): CsvRow[] {
   const rows: CsvRow[] = [];
   let fields: string[] = [];
@@ -91,6 +97,7 @@ function parseCsv(input: string): CsvRow[] {
   let hasContent = false;
   let line = 1;
   let rowLine = 1;
+  let quoteLine = 1;
   const text = input.replace(/^\uFEFF/u, "");
 
   for (let index = 0; index < text.length; index += 1) {
@@ -114,8 +121,9 @@ function parseCsv(input: string): CsvRow[] {
         }
       }
     } else if (character === '"') {
-      if (field !== "" || closedQuote) throw new Error("Invalid CSV");
+      if (field !== "" || closedQuote) throw malformedQuote(line);
       quoted = true;
+      quoteLine = line;
       hasContent = true;
     } else if (character === ",") {
       fields.push(field);
@@ -136,12 +144,16 @@ function parseCsv(input: string): CsvRow[] {
       line += 1;
       rowLine = line;
     } else {
-      if (closedQuote) throw new Error("Invalid CSV");
+      if (closedQuote) throw malformedQuote(line);
       field += character;
       hasContent = true;
     }
   }
-  if (quoted) throw new Error("Invalid CSV");
+  if (quoted) {
+    throw new ProvisioningError(
+      `Invalid CSV at line ${String(quoteLine)}: unclosed quote`,
+    );
+  }
   if (hasContent) {
     fields.push(field);
     rows.push({ line: rowLine, fields });
@@ -152,31 +164,66 @@ function parseCsv(input: string): CsvRow[] {
 // The replacement character shows a file saved in a legacy encoding.
 const unsafeCharacters = /[\uFFFD\p{Cc}]/u;
 
-function assertCleanText(line: number, columns: Record<string, string>) {
-  for (const [column, value] of Object.entries(columns)) {
-    if (unsafeCharacters.test(value)) {
-      throw new ProvisioningError(
-        `Line ${String(line)}: invalid characters in ${column} (save as "CSV UTF-8")`,
-      );
-    }
-  }
+function unsafeColumn(columns: Record<string, string>) {
+  return Object.entries(columns).find(([, value]) =>
+    unsafeCharacters.test(value),
+  )?.[0];
 }
 
-// Inputs are trimmed before parsing. The seller code is otherwise kept exactly:
-// the ERP synchronization stores the seller as received and the check compares
-// exactly, so no Unicode normalization is applied.
-const userSchema = z
-  .object({
-    email: z.email().transform((email) => email.toLowerCase()),
-    role: z.enum(Role),
-    sellerCode: z.string(),
-  })
-  .refine(({ role, sellerCode }) =>
-    role === Role.SELLER ? sellerCode.length > 0 : sellerCode === "",
-  );
+// The email and the seller code are trimmed before validation. The seller code
+// is otherwise kept exactly: the ERP synchronization stores the seller as
+// received and the check compares exactly, so no Unicode normalization is
+// applied.
+const emailSchema = z.email().transform((email) => email.toLowerCase());
+const roleSchema = z.enum(Role);
 
+interface ParsedUser {
+  line: number;
+  email: string;
+  role: z.output<typeof roleSchema>;
+  sellerCode: string;
+}
+
+const expectedHeader = "email,role,seller_code";
 const confirmOption = "--confirm-production";
 const allowOption = "--allow-seller-without-customers";
+const usage = `Usage: pnpm users:provision secrets/<file>.csv [${confirmOption}] [${allowOption}]`;
+const maxReportedProblems = 20;
+
+function errorTotal(count: number) {
+  return `${String(count)} ${count === 1 ? "error" : "errors"}; nothing was written.`;
+}
+
+// Messages come from fixed templates and carry only line numbers and column
+// names, never a cell value.
+function problemReport(problems: string[]) {
+  const lines = problems.slice(0, maxReportedProblems);
+  const hidden = problems.length - lines.length;
+  if (hidden > 0) lines.push(`... and ${String(hidden)} more`);
+  lines.push(errorTotal(problems.length));
+  return new ProvisioningError(lines.join("\n"));
+}
+
+const databaseErrorCode = /^[A-Z0-9_]{2,40}$/u;
+
+function findDatabaseErrorCode(error: unknown, depth = 0): string | undefined {
+  if (typeof error !== "object" || error === null || depth > 3) {
+    return undefined;
+  }
+  for (const key of ["code", "errorCode"]) {
+    const value = (error as Record<string, unknown>)[key];
+    if (typeof value === "string" && databaseErrorCode.test(value)) {
+      return value;
+    }
+  }
+  return findDatabaseErrorCode((error as { cause?: unknown }).cause, depth + 1);
+}
+
+// The driver message can carry the user name or the host, so it is never shown.
+function databaseUnavailableMessage(error: unknown) {
+  const code = findDatabaseErrorCode(error);
+  return code ? `Database unavailable (code ${code})` : "Database unavailable.";
+}
 
 function parseArguments(argv: string[]) {
   const [file, ...extra] = argv;
@@ -186,12 +233,12 @@ function parseArguments(argv: string[]) {
       (argument !== confirmOption && argument !== allowOption) ||
       given.has(argument)
     ) {
-      throw new ProvisioningError("Invalid arguments.");
+      throw new ProvisioningError(usage);
     }
     given.add(argument);
   }
   if (!file || file.startsWith("-")) {
-    throw new ProvisioningError("Invalid arguments.");
+    throw new ProvisioningError(usage);
   }
   return {
     file,
@@ -201,8 +248,11 @@ function parseArguments(argv: string[]) {
 }
 
 function sellerNotFoundMessage(lines: number[]) {
+  const shown = lines.slice(0, maxReportedProblems).map(String);
+  const hidden = lines.length - shown.length;
   const label = lines.length === 1 ? "Line" : "Lines";
-  return `${label} ${lines.map(String).join(", ")}: seller_code not found in customers (run the ERP sync first, or use ${allowOption})`;
+  const more = hidden > 0 ? ` and ${String(hidden)} more` : "";
+  return `${label} ${shown.join(", ")}${more}: seller_code not found in customers (run the ERP sync first, or use ${allowOption})\n${errorTotal(lines.length)}`;
 }
 
 async function main() {
@@ -229,31 +279,71 @@ async function main() {
   }
   const rows = parseCsv(await readFile(inputPath, "utf8"));
   const header = rows.shift();
+  // A spreadsheet saved for a Portuguese locale separates columns with ";".
+  if (header?.fields.length === 1 && header.fields[0]?.includes(";")) {
+    throw new ProvisioningError(
+      `Invalid CSV at line ${String(header.line)}: use comma separators (save as "CSV UTF-8")`,
+    );
+  }
   if (
     header?.fields.length !== 3 ||
-    header.fields.join(",") !== "email,role,seller_code" ||
-    rows.length === 0
+    header.fields.join(",") !== expectedHeader
   ) {
-    throw new Error("Invalid CSV");
+    throw new ProvisioningError(`Invalid header. Expected: ${expectedHeader}`);
   }
+  if (rows.length === 0)
+    throw new ProvisioningError("The CSV has no accounts.");
+
+  // Report every problem in one run, so the operator fixes the file in one pass.
   const blocked = new Set(seedUsers.map(({ email }) => email.toLowerCase()));
-  const seen = new Set<string>();
-  const users: (z.output<typeof userSchema> & { line: number })[] = [];
+  const firstLineOf = new Map<string, number>();
+  const problems: string[] = [];
+  const users: ParsedUser[] = [];
   for (const { line, fields } of rows) {
-    if (fields.length !== 3) throw new Error("Invalid CSV");
+    const at = `Line ${String(line)}`;
+    if (fields.length !== 3) {
+      problems.push(`Invalid CSV at line ${String(line)}: expected 3 columns`);
+      continue;
+    }
     const [email = "", role = "", sellerCode = ""] = fields;
-    assertCleanText(line, { email, role, seller_code: sellerCode });
-    const result = userSchema.safeParse({
-      email: email.trim(),
-      role,
-      sellerCode: sellerCode.trim(),
-    });
-    if (!result.success) throw new Error("Invalid user");
-    if (blocked.has(result.data.email)) throw new Error("Invalid seed email");
-    if (seen.has(result.data.email)) throw new Error("Duplicate email");
-    seen.add(result.data.email);
-    users.push({ ...result.data, line });
+    const unsafe = unsafeColumn({ email, role, seller_code: sellerCode });
+    if (unsafe) {
+      problems.push(
+        `${at}: invalid characters in ${unsafe} (save as "CSV UTF-8")`,
+      );
+      continue;
+    }
+    const address = emailSchema.safeParse(email.trim());
+    const parsedRole = roleSchema.safeParse(role);
+    const seller = sellerCode.trim();
+    const before = problems.length;
+    if (!address.success) problems.push(`${at}: invalid email`);
+    if (!parsedRole.success) {
+      problems.push(`${at}: invalid role`);
+    } else if (parsedRole.data === Role.SELLER) {
+      if (seller === "") problems.push(`${at}: SELLER requires seller_code`);
+    } else if (seller !== "") {
+      problems.push(`${at}: seller_code must be empty for ${parsedRole.data}`);
+    }
+    if (address.success) {
+      if (blocked.has(address.data)) {
+        problems.push(`${at}: test seed email is not allowed`);
+      } else {
+        const first = firstLineOf.get(address.data);
+        if (first === undefined) firstLineOf.set(address.data, line);
+        else problems.push(`${at}: duplicate of line ${String(first)}`);
+      }
+    }
+    if (problems.length === before && address.success && parsedRole.success) {
+      users.push({
+        line,
+        email: address.data,
+        role: parsedRole.data,
+        sellerCode: seller,
+      });
+    }
   }
+  if (problems.length > 0) throw problemReport(problems);
 
   const { env } = await import("../src/shared/config/env.js");
   const target = new URL(env.DATABASE_URL);
@@ -271,7 +361,11 @@ async function main() {
   const db = createDatabase();
   const output = join(secretDirectory, `provisioned-${randomUUID()}.csv`);
   const pending = `${output}.pending`;
-  const recovery = { staged: false, commitRequested: false };
+  const recovery = {
+    connected: false,
+    staged: false,
+    commitRequested: false,
+  };
   const report = { sellersWithoutCustomers: 0 };
   try {
     process.stdout.write(`Database host: ${target.hostname}\n`);
@@ -279,6 +373,7 @@ async function main() {
       async (tx) => {
         // Serialize provisioning across hosts without modifying the schema.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(1158080901)`;
+        recovery.connected = true;
 
         // Test accounts share one password and must never reach production.
         // This runs even when no new account would be created.
@@ -297,7 +392,9 @@ async function main() {
         }
 
         const existing = await tx.user.findMany({
-          where: { email: { in: [...seen], mode: "insensitive" } },
+          where: {
+            email: { in: users.map(({ email }) => email), mode: "insensitive" },
+          },
           select: { email: true },
         });
         const stored = new Set(
@@ -398,17 +495,24 @@ async function main() {
     }
     if (recovery.staged) await unlink(pending);
     if (error instanceof ProvisioningError) throw error;
+    // Nothing ran in the database yet: the connection itself failed.
+    if (!recovery.connected) {
+      throw new ProvisioningError(databaseUnavailableMessage(error));
+    }
     throw new ProvisioningError("Provisioning failed before commit.");
   } finally {
-    await db.$disconnect();
+    // A failure to disconnect must not replace the result of the run.
+    await db.$disconnect().catch(() => undefined);
   }
 }
 
 try {
   await main();
 } catch (error) {
+  // Only errors raised before any database work reach this branch, so nothing
+  // was written.
   process.stderr.write(
-    `${error instanceof ProvisioningError ? error.message : "Invalid or duplicate user input, or database configuration unavailable."}\n`,
+    `${error instanceof ProvisioningError ? error.message : "Provisioning failed (unexpected error). Nothing was written."}\n`,
   );
   process.exitCode = 1;
 }
