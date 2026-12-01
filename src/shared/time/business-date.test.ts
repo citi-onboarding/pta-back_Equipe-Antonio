@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  addDays,
   databaseDateToIsoDay,
   daysBetween,
   isCivilDate,
@@ -23,6 +24,23 @@ describe("todayInRecife", () => {
   ])("returns $expected at $now", ({ now, expected }) => {
     expect(todayInRecife(new Date(now))).toBe(expected);
   });
+});
+
+describe("addDays", () => {
+  it.each([
+    { date: "2026-11-30", days: 0, expected: "2026-11-30" },
+    { date: "2026-11-30", days: 1, expected: "2026-12-01" },
+    { date: "2026-11-30", days: -30, expected: "2026-10-31" },
+    { date: "2027-03-01", days: -1, expected: "2027-02-28" },
+    { date: "2028-03-01", days: -1, expected: "2028-02-29" },
+    { date: "2027-01-15", days: -30, expected: "2026-12-16" },
+    { date: "2026-12-31", days: 1, expected: "2027-01-01" },
+  ])(
+    "adds $days days to $date giving $expected",
+    ({ date, days, expected }) => {
+      expect(addDays(date, days)).toBe(expected);
+    },
+  );
 });
 
 describe("daysBetween", () => {
