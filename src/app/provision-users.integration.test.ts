@@ -984,3 +984,45 @@ it.each([
     expect(output).not.toMatch(/postgres/iu);
   },
 );
+
+it("ignores empty lines between records and at the end of the file", async () => {
+  const csv = join(directory, "users.csv");
+  writeFileSync(
+    csv,
+    "email,role,seller_code\n\nfirst@example.test,MANAGER,\n\n\nsecond@example.test,FINANCE,\n\n\n",
+  );
+  const result = spawnSync(process.execPath, [...args, csv], options());
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain("Created accounts: 2");
+  expect(await database.user.count()).toBe(2);
+});
+
+it("keeps the original failure when removing the staged file also fails", async () => {
+  const csv = join(directory, "users.csv");
+  writeFileSync(csv, "email,role,seller_code\nmanager@example.test,MANAGER,\n");
+  const fault = join(root, "fail-cleanup.mjs");
+  writeFileSync(
+    fault,
+    'import fs from "node:fs/promises";\n' +
+      'import { syncBuiltinESMExports } from "node:module";\n' +
+      "const open = fs.open;\n" +
+      "const unlink = fs.unlink;\n" +
+      'const staged = (path) => typeof path === "string" && path.endsWith(".csv.pending");\n' +
+      'fs.open = (path, flags, ...rest) => staged(path) && flags === "r+"\n' +
+      '  ? Promise.reject(new Error("synthetic open failure")) : open(path, flags, ...rest);\n' +
+      "fs.unlink = (path, ...rest) => staged(path)\n" +
+      '  ? Promise.reject(new Error("synthetic cleanup failure")) : unlink(path, ...rest);\n' +
+      "syncBuiltinESMExports();\n",
+  );
+  const result = spawnSync(
+    process.execPath,
+    ["--import", pathToFileURL(fault).href, ...args, csv],
+    options(),
+  );
+  expect(result.status).toBe(1);
+  expect(result.stderr).toBe(
+    "Private credential output could not be prepared.\n",
+  );
+  expect(result.stdout + result.stderr).not.toContain("synthetic");
+  expect(await database.user.count()).toBe(0);
+});
