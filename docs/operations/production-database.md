@@ -1,33 +1,143 @@
 # Production database operations
 
-## Prepare the target
+This guide takes the operator from an empty Supabase project to a production database with the released schema, the first ERP synchronization and the real portal accounts. Follow the steps in order. Each step has a **Goal**, the commands to **Run**, a **Check** and what to do **If it fails**.
 
-Use the released `main` commit. Record its SHA and obtain the rollout owner's approval for the project reference and region. The current `Distrilux-prod` project is in `us-west-2`; ADR-0005 specifies `us-east-1`. Record the approved target before a production write. Keep the staging project separate. Before provisioning accounts or loading ERP data, confirm the decision for the selected region under [the international transfer record](../privacy/international-data-transfer.md).
+Run it from the released `main` commit, with Antonio present: Antonio types the secrets, and the operator reads the guide and keeps the checklist. The commands are for Windows PowerShell 5.1 or later and use no newer syntax. Never put a connection string, a key or a password in terminal output, a screenshot, a chat message or the pull request. Placeholders such as `<session pooler>` stand for values that stay in the password manager.
 
-Check project capacity in Antonio's authorized organization before creating a project. If the rollout uses the Free plan, check that staging leaves room for a separate project. For a new target, create the project with the approved name and region, disable the Data API and enable Enforce SSL in Database Settings. Verify both settings again on an existing target. In Connect, select **Session pooler** on port 5432. Confirm the project reference in the pooler login, because its hostname can be shared. Retrieve the public CA from Database Settings and compare it with the approved certificate in the repository.
+Related documents: [ADR-0005](../adr/0005-hosting-on-railway-and-supabase.md), [ADR-0011](../adr/0011-database-server-verification.md), [Operating the ERP synchronization](../erp-sync-operations.md) and [the international transfer record](../privacy/international-data-transfer.md).
 
-Store `DATABASE_URL`, `ERP_API_URL`, and `ERP_API_KEY` in the operator's private configuration. Run with `NODE_ENV=production` and `TRUST_PROXY_HOPS=0` for the direct operator CLI. For the Node CLI, set `sslmode=verify-full` and point `sslrootcert` at the URL-encoded absolute path to the approved CA on the operator's machine, following ADR-0011. For Prisma Migrate, use a private copy of the same target URL with `sslmode=require`, `sslaccept=strict`, and `sslcert` set to the URL-encoded absolute path of that CA. Before rollout, run `pnpm exec prisma migrate status` with this configuration and distinguish an unapplied migration from a connection or certificate error. Load the Prisma variant into `DATABASE_URL` for the migration step and the Node variant for provisioning and synchronization. The Railway runtime uses the CA at `/app/certs/supabase-root-2021.crt`. Verify the exact release configuration before any later API deployment.
+## When to stop
 
-Configure native PostgreSQL tools with private `PGHOST`, `PGPORT=5432`, `PGDATABASE`, `PGUSER`, `PGSSLMODE=verify-full`, `PGSSLROOTCERT`, and `PGPASSFILE` pointing to a private password file. Use the session pooler details for the approved project. Check that both the native connection and Node configuration identify the same host, port, database and pooler user. Never put credentials in command arguments, terminal output or the PR.
+Stop, do not retry, and call Antonio when any of these happens, in any step:
 
-## Back up before each write
+- a check of the guard function fails (step 4);
+- `pg_dump` or `pg_restore --list` fails;
+- a `provisioned-*.csv.pending` file appears in `secrets/`;
+- the count of test seed accounts is above zero;
+- a migration ends without `finished_at`;
+- there is doubt about who else is using the ERP key in the same window.
 
-Use PowerShell on the operator's machine. Create a private `secrets/` directory outside shared or synchronized storage. On Windows restrict that directory to the authorized operator before putting files in it. On Unix use owner-only permissions. Use a matching PostgreSQL client and keep this shell's destination configuration fixed during the rollout.
+When in doubt, stop and record only counts.
 
-Set the two values below from the approved target. Validate the target and connection before invoking the guarded write function. A failed backup stops the write. Run the same checks on a disposable local database first.
+## 1. Before you start
+
+**Goal.** Know exactly what is being released, where it runs and who is present.
+
+**Run.**
+
+1. Record the SHA of the released `main` commit and work from it:
+
+   ```powershell
+   git fetch origin
+   git switch --detach <release SHA>
+   git rev-parse HEAD
+   ```
+
+2. Confirm the approved region. ADR-0005 specifies `us-east-1`, and the [international transfer record](../privacy/international-data-transfer.md) covers it. Keep the staging project (`Distrilux-back`) separate and untouched.
+3. Agree the ERP key window with Antonio: one real-key round at a time, and no other environment or scheduled trigger using the same key (see step 7).
+4. Create a private `secrets/` directory outside any shared or synchronized storage (OneDrive and similar) and restrict it to the operator:
+
+   ```powershell
+   New-Item -ItemType Directory -Force secrets | Out-Null
+   icacls secrets /inheritance:r /grant:r "$($env:USERDOMAIN)\$($env:USERNAME):(OI)(CI)F"
+   ```
+
+5. Install the tools: Node.js 22.12 or newer, pnpm through Corepack, and the PostgreSQL client tools. On Windows install PostgreSQL 17 from the official installer, select only **Command Line Tools**, and add `C:\Program Files\PostgreSQL\17\bin` to the `PATH`. The major version of `pg_dump` must be equal to or newer than the project's PostgreSQL (step 3 checks it).
+
+   ```powershell
+   node --version
+   pg_dump --version
+   pg_restore --version
+   psql --version
+   ```
+
+**Check.** The commit is the release, the tools answer, and `secrets/` is not inside a synchronized folder (`(Resolve-Path secrets).Path`).
+
+**If it fails.** Install or fix the missing tool and start the step again. Without `pg_dump` and `pg_restore` no write may happen.
+
+## 2. Create and harden the project
+
+**Goal.** An empty, locked-down project in the approved region, controlled by Antonio.
+
+**Run.** In the Supabase dashboard, with Antonio:
+
+1. Create `distrilux-prod` in an organization Antonio controls, in **East US (North Virginia)** (`us-east-1`), with the password generated by Supabase saved directly in the password manager. If a project with that name already exists, confirm that it is empty and in the right region. To recreate it, check the name, reference and region on the delete screen twice, and never delete or pause `Distrilux-back` (staging) or any other project.
+2. Disable the Data API and enable **Enforce SSL** in Database Settings. Save, reload the page and check both settings again.
+3. In Connect, select **Session pooler** on port 5432. Note the pooler host and the login `postgres.<project reference>`; confirm the project reference in the login, because the hostname can be shared.
+4. Check that the `public` schema is empty (SQL Editor):
+
+   ```sql
+   SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public';
+   ```
+
+5. Download the public CA from Database Settings and compare it with the approved certificate in the repository:
+
+   ```powershell
+   Get-FileHash <downloaded CA> -Algorithm SHA256
+   Get-FileHash certs\supabase-root-2021.crt -Algorithm SHA256
+   ```
+
+**Check.** Region `us-east-1`, Data API off, Enforce SSL on, session pooler on 5432, the `public` count is `0`, and the two hashes are identical.
+
+**If it fails.** If the count is not `0`, stop and ask what was written there. If the hashes differ, stop: update the certificate in the repository and ADR-0011 in a separate task before any step that connects. Do not run anything against the database yet; it receives its first write in step 5.
+
+## 3. Load the private configuration
+
+**Goal.** Load the secrets into this PowerShell session only. Nothing is written to a file and nothing is echoed.
+
+**Run.** Antonio pastes each value from the password manager. Use the session pooler details of the approved project.
+
+```powershell
+$env:NODE_ENV = 'production'
+$env:TRUST_PROXY_HOPS = '0'
+
+# Native PostgreSQL tools.
+$env:PGHOST = '<session pooler>'
+$env:PGPORT = '5432'
+$env:PGDATABASE = '<database name>'
+$env:PGUSER = 'postgres.<approved project ref>'
+$env:PGSSLMODE = 'verify-full'
+$env:PGSSLROOTCERT = '<absolute path to the approved CA>'
+$env:PGPASSFILE = '<private password file>'
+
+# Node CLI and Prisma Migrate use two variants of the same target.
+$env:DATABASE_URL_APP = '<Node variant>'
+$env:DATABASE_URL_MIGRATE = '<Prisma variant>'
+
+$env:ERP_API_URL = '<ERP address>'
+$env:ERP_API_KEY = '<ERP key>'
+```
+
+- The **Node variant** (`DATABASE_URL_APP`) is the pooler connection string with exactly two options: `sslmode=verify-full` and `sslrootcert` set to the URL-encoded absolute path of the approved CA, following ADR-0011.
+- The **Prisma variant** (`DATABASE_URL_MIGRATE`) is the same target with exactly three options: `sslmode=require`, `sslaccept=strict` and `sslcert` set to the URL-encoded absolute path of the same CA.
+- `PGPASSFILE` points to a private password file; never put credentials in command arguments, terminal output or the pull request.
+- Both variants and the native settings must identify the same host, port, database and pooler user. The guard function in step 4 checks this.
+- The guard function chooses the variant for each step and puts it in `DATABASE_URL` only while that step runs, so there is nothing to switch by hand.
+
+**Check.** Show only non-secret values and compare the server version with the client:
+
+```powershell
+'NODE_ENV', 'PGHOST', 'PGPORT', 'PGUSER', 'PGSSLMODE' | ForEach-Object { '{0} = {1}' -f $_, [Environment]::GetEnvironmentVariable($_) }
+psql --no-psqlrc --tuples-only --no-align --command 'SHOW server_version;'
+pg_dump --version
+```
+
+The major version of `pg_dump` must be equal to or newer than `server_version`. Never print the full environment, because it holds the secrets.
+
+**If it fails.** A connection or certificate error: check the host, the user `postgres.<project reference>`, the CA path and the password file, one at a time. Do not paste the connection string anywhere to ask for help. If `pg_dump` is older than the server, install the matching PostgreSQL client tools (step 1).
+
+## 4. The guard function
+
+**Goal.** Make every production write go through the same checks and a verified backup.
+
+**Run.** Set the two values below from the approved target, then paste both functions into the session. `Assert-ProductionTarget` holds the target checks and `Invoke-ProductionDatabaseStep` runs a step after them.
 
 ```powershell
 $ApprovedPoolerHost = '<session pooler>'
 $ApprovedProjectRef = '<approved project ref>'
 
-function Invoke-ProductionDatabaseStep {
-  param(
-    [ValidateSet('migrate', 'provision', 'sync')][string]$Step,
-    [string]$Confirmation
-  )
-  if ($Confirmation -cne '--confirm-production') {
-    throw 'Production requires --confirm-production.'
-  }
+function Assert-ProductionTarget {
+  param([ValidateSet('migrate', 'app')][string]$Variant)
   if ($env:NODE_ENV -ne 'production' -or $env:PGSSLMODE -ne 'verify-full' -or
       $env:PGHOST -ne $ApprovedPoolerHost -or $env:PGPORT -ne '5432' -or
       $env:PGUSER -ne "postgres.$ApprovedProjectRef" -or
@@ -35,8 +145,11 @@ function Invoke-ProductionDatabaseStep {
       [string]::IsNullOrWhiteSpace($env:PGDATABASE)) {
     throw 'Verify the native connection target before proceeding.'
   }
-  # Load the appropriate private DATABASE_URL variant before calling the function.
-  $target = [Uri]$env:DATABASE_URL
+  if ($Variant -eq 'migrate') { $url = $env:DATABASE_URL_MIGRATE } else { $url = $env:DATABASE_URL_APP }
+  if ([string]::IsNullOrWhiteSpace($url)) {
+    throw 'Load the private configuration (step 3) before proceeding.'
+  }
+  $target = [Uri]$url
   if ($target.Scheme -ne 'postgresql' -or $target.Host -ne $env:PGHOST -or
       $target.Port -ne 5432 -or
       [Uri]::UnescapeDataString($target.AbsolutePath.TrimStart('/')) -cne $env:PGDATABASE -or
@@ -51,7 +164,7 @@ function Invoke-ProductionDatabaseStep {
     }
     $parameters[$key] = [Uri]::UnescapeDataString($value)
   }
-  if ($Step -eq 'migrate') {
+  if ($Variant -eq 'migrate') {
     $certificate = $parameters['sslcert']
     $verified = $parameters.Count -eq 3 -and
       $parameters['sslmode'] -ceq 'require' -and $parameters['sslaccept'] -ceq 'strict'
@@ -64,45 +177,153 @@ function Invoke-ProductionDatabaseStep {
       -not (Test-Path -LiteralPath $certificate -PathType Leaf)) {
     throw 'Verify the client TLS options and use the same absolute CA path as PGSSLROOTCERT.'
   }
+}
+
+function Invoke-ProductionDatabaseStep {
+  param(
+    [Parameter(Mandatory = $true)]
+    [ValidateSet('migrate', 'provision', 'provision-allow', 'sync', 'restore')][string]$Step,
+    [string]$Confirmation,
+    [string]$DumpPath,
+    [string]$RestoreConfirmation
+  )
+  if ($Confirmation -cne '--confirm-production') {
+    throw 'Production requires --confirm-production.'
+  }
+  if ($Step -eq 'restore') {
+    if ($RestoreConfirmation -cne 'restore-production') {
+      throw "Restoring production requires -RestoreConfirmation 'restore-production'."
+    }
+    if (-not $DumpPath) { throw 'Restore requires -DumpPath.' }
+  } elseif ($DumpPath -or $RestoreConfirmation) {
+    throw 'Only the restore step accepts -DumpPath and -RestoreConfirmation.'
+  }
+
+  # The step selects its own connection variant.
+  if ($Step -eq 'migrate') { $variant = 'migrate' } else { $variant = 'app' }
+  Assert-ProductionTarget -Variant $variant
+
+  if ($Step -eq 'restore') {
+    if (-not (Test-Path -LiteralPath $DumpPath -PathType Leaf)) {
+      throw 'The dump file was not found.'
+    }
+    $dump = (Resolve-Path -LiteralPath $DumpPath).Path
+    $secretsDirectory = (Resolve-Path -LiteralPath 'secrets').Path
+    if ((Split-Path -Parent $dump) -ne $secretsDirectory -or
+        [IO.Path]::GetExtension($dump) -ne '.dump') {
+      throw 'The dump must be a .dump file inside the secrets directory.'
+    }
+    pg_restore --list $dump | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Archive verification failed.' }
+  }
+
+  # Back up the current state before every write, restore included.
   $backup = Join-Path 'secrets' ("{0}-{1}.dump" -f $Step, [Guid]::NewGuid())
   pg_dump --format=custom --schema=public --file=$backup
   if ($LASTEXITCODE -ne 0) { throw 'Backup failed.' }
   pg_restore --list $backup | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'Archive verification failed.' }
 
-  switch ($Step) {
-    'migrate' { pnpm db:migrate:deploy }
-    'provision' { pnpm users:provision secrets/users.csv --confirm-production }
-    'sync' { pnpm sync:erp }
+  # Put the variant in DATABASE_URL only while the step runs and always give
+  # the previous value back, even after an error.
+  $previous = $env:DATABASE_URL
+  try {
+    if ($variant -eq 'migrate') { $env:DATABASE_URL = $env:DATABASE_URL_MIGRATE } else { $env:DATABASE_URL = $env:DATABASE_URL_APP }
+    switch ($Step) {
+      'migrate' { pnpm db:migrate:deploy }
+      'provision' { pnpm users:provision secrets/users.csv --confirm-production }
+      'provision-allow' { pnpm users:provision secrets/users.csv --confirm-production --allow-seller-without-customers }
+      'sync' { pnpm sync:erp }
+      'restore' { pg_restore --clean --if-exists --single-transaction --exit-on-error --no-owner --no-privileges --dbname=$env:PGDATABASE $dump }
+    }
+    if ($LASTEXITCODE -ne 0) { throw 'Database step failed. Review the safe diagnostic before retrying.' }
+  } finally {
+    if ($null -eq $previous) {
+      Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue
+    } else {
+      $env:DATABASE_URL = $previous
+    }
   }
-  if ($LASTEXITCODE -ne 0) { throw 'Database step failed. Review the safe diagnostic before retrying.' }
 }
 ```
 
-## Apply migrations and provision accounts
+What the guard checks, before any step runs:
 
-Load the Prisma migration configuration first. Run `Invoke-ProductionDatabaseStep migrate '--confirm-production'` and check the completed migration identifiers against the release. At the planned baseline there were 14. Use the release contents as the source of truth. Use the verified native connection and compare the applied names with the directories in `prisma/migrations/`.
+| Check                                                                                                                                                          | Message when it fails                                                                                 |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| The confirmation argument is exactly `--confirm-production`                                                                                                    | `Production requires --confirm-production.`                                                           |
+| For `restore`, a second argument `-RestoreConfirmation 'restore-production'` and a `-DumpPath`; the other steps accept neither                                 | `Restoring production requires ...` / `Only the restore step accepts ...`                             |
+| `NODE_ENV` is `production`, `PGSSLMODE` is `verify-full`, `PGHOST` and `PGUSER` are the approved pooler and `postgres.<project reference>`, `PGPORT` is `5432` | `Verify the native connection target before proceeding.`                                              |
+| `PGHOSTADDR` and `PGSERVICE` are unset and `PGDATABASE` is set                                                                                                 | `Verify the native connection target before proceeding.`                                              |
+| The variant of this step is loaded                                                                                                                             | `Load the private configuration (step 3) before proceeding.`                                          |
+| The variant has the `postgresql` scheme and the same host, port 5432, database and user as the native settings                                                 | `The selected client and native connection targets must match.`                                       |
+| The variant has no empty or repeated option                                                                                                                    | `Invalid or repeated connection option.`                                                              |
+| Prisma variant: exactly `sslmode=require`, `sslaccept=strict` and `sslcert`. Node variant: exactly `sslmode=verify-full` and `sslrootcert`                     | `Verify the client TLS options and use the same absolute CA path ...`                                 |
+| The CA path in the variant equals `PGSSLROOTCERT` and the file exists                                                                                          | `Verify the client TLS options and use the same absolute CA path ...`                                 |
+| For `restore`, the dump exists, is a `.dump` file directly inside `secrets/` and passes `pg_restore --list`                                                    | `The dump file was not found.` / `The dump must be a .dump file ...` / `Archive verification failed.` |
+| `pg_dump` of the current state succeeds and the archive passes `pg_restore --list`                                                                             | `Backup failed.` / `Archive verification failed.`                                                     |
+| The step itself exits with code 0                                                                                                                              | `Database step failed. Review the safe diagnostic before retrying.`                                   |
 
-```sql
-SELECT migration_name
-FROM public._prisma_migrations
-WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
-ORDER BY migration_name;
+**Check.** The function only runs a step after every check. Call it without the confirmation to see it refuse:
+
+```powershell
+Invoke-ProductionDatabaseStep migrate
 ```
 
-Before provisioning or synchronizing, use the verified database connection to check privately for all test emails defined in `prisma/seed-users.ts`. Count matches case-insensitively. Stop if the count is above zero and have Antonio resolve the unexpected accounts before retrying. Record only the count.
+It must throw `Production requires --confirm-production.` and write nothing.
 
-Load the Node CLI configuration. Prepare `secrets/users.csv` privately from the approved DistriLux spreadsheets in `analysis/data/` with the columns `email,role,seller_code`. Have Antonio complete any missing email or role before running the command. Use verified email addresses and exact ERP seller codes. Only SELLER rows have a seller code. Run `Invoke-ProductionDatabaseStep provision '--confirm-production'`. Compare the approved CSV with the database privately, including role and seller code. Report only totals and the number of mismatches and forbidden test accounts. Sign-in and seller isolation are checked with the existing application flow.
+**If it fails.** Fix the variable or file that the message names. Never edit the function to get past a check; if a message persists, stop and call Antonio.
 
-The command publishes a new private credential CSV under `secrets/`. Read the credential CSV as text with the authorized local editor. Deliver each password privately to its owner and remove the file after delivery. On Windows the CLI verifies the credential file's ACL before writing plaintext.
+## 5. Apply the migrations
 
-After an error or interruption, check for `provisioned-*.csv.pending` in `secrets/` before rerunning, including when the process produced no final diagnostic. If the command reports a pending credential file or you find one, stop provisioning and reconcile that file against the same database privately. Compare each file credential with the stored hash using the existing password verifier. Deliver only verified credentials for committed accounts. If the transaction is known to have rolled back, remove the pending artifact before retrying. If both names exist, verify the published file before removing the pending name. Never rotate existing accounts automatically to recover a failed delivery.
+**Goal.** Create the released schema, after a backup.
 
-## Run the initial ERP synchronization
+**Run.**
 
-Coordinate one real-key window with Antonio across environments. Check all environments and scheduled triggers that use the same key. Wait while any round is active or its cooldown has not expired. If ownership or cooldown is uncertain, postpone the command until Antonio verifies the quiet window. Run `Invoke-ProductionDatabaseStep sync '--confirm-production'`. Inspect the result and the corresponding safe `sync_runs` records. A zero exit code alone does not establish completion. Wait for an active lease or cooldown to clear. After an interrupted run, take a fresh backup via the guard before another attempt. For errors, resolve the cause first. Follow [Operating the ERP synchronization](../erp-sync-operations.md).
+```powershell
+Invoke-ProductionDatabaseStep migrate '--confirm-production'
+```
 
-Use the verified native connection to check the latest ERP run and the four table totals. Compare the completed run with the time of this rollout. If the ERP listing changes during the run, reconcile the totals during the quiet window or against the ERP owner's baseline.
+Compare the applied migrations with the release, using the native connection:
+
+```powershell
+$applied = psql --no-psqlrc --tuples-only --no-align --command "SELECT migration_name FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name;"
+$expected = (Get-ChildItem prisma\migrations -Directory).Name | Sort-Object
+Compare-Object $expected $applied
+'{0} applied, {1} expected' -f @($applied).Count, @($expected).Count
+```
+
+**Check.** `Compare-Object` prints nothing and the two counts are equal. At the 30/11 release there were 14; the release contents are the source of truth.
+
+**If it fails.** Do not try again blindly. See step 11: read `_prisma_migrations`, then restore the dump taken at the start of this step.
+
+## 6. Check for test accounts
+
+**Goal.** Make sure no test account from the seed exists in production. The provisioning command checks this too and refuses to run, but check before the synchronization as well.
+
+**Run.** Count the seed emails case-insensitively. They come from `prisma/seed-users.ts`:
+
+```powershell
+psql --no-psqlrc --tuples-only --no-align --command "SELECT count(*) FROM public.users WHERE lower(email) IN ('vendedor.teste@distrilux.com', 'gerente.teste@distrilux.com', 'financeiro.teste@distrilux.com', 'admin.teste@distrilux.com');"
+```
+
+**Check.** The count is `0`. Record only the count.
+
+**If it fails.** Stop. Antonio resolves the unexpected accounts before anything else runs.
+
+## 7. Run the initial ERP synchronization
+
+**Goal.** Copy the ERP customers, products, receivables and seller changes into the new database with the existing `pnpm sync:erp`, no new synchronization code. It comes before the accounts because the account check needs the synchronized customers.
+
+**Run.** Coordinate one real-key window with Antonio across environments. Check all environments and scheduled triggers that use the same key. Wait while any round is active or its cooldown has not expired. If ownership or cooldown is uncertain, postpone the command until Antonio verifies a quiet window. Then:
+
+```powershell
+Invoke-ProductionDatabaseStep sync '--confirm-production'
+```
+
+Run it again only after the cooldown (`cooling_down`, RN-15), one round at a time, until the result is `completed`. After an interrupted run the guard takes a fresh backup before the next attempt. A zero exit code alone does not establish completion. Follow [Operating the ERP synchronization](../erp-sync-operations.md).
+
+Check the latest ERP run and the four table totals with the native connection:
 
 ```sql
 SELECT id, result, started_at, ended_at, customers_saved, products_saved, receivables_saved
@@ -118,11 +339,96 @@ SELECT
   (SELECT count(*) FROM public.customer_seller_changes) AS seller_changes;
 ```
 
-Report the observed completion and aggregate counts. Keep the keys, connection strings and personal data out of the evidence.
+**Check.** The latest `erp_sync` run is `completed` and was started during this rollout. If the ERP listing changed during the run, reconcile the totals in the quiet window or against the ERP owner's baseline. Report the observed completion and the aggregate counts only; keep the keys, connection strings and personal data out of the evidence.
 
-## Rehearse restoration
+**If it fails.** See step 11: `interrupted` and `cooling_down` are normal, `failed` needs its cause resolved first.
 
-Run the flow on a clean disposable local PostgreSQL instance using synthetic accounts. Exercise the confirmation and failed-backup paths with synthetic targets. Coordinate the one approved real ERP invocation separately. Use synthetic ERP responses for failure and retry rehearsal.
+## 8. Provision the accounts
+
+**Goal.** Create the real portal accounts, each with its own generated password, in a private file that is delivered and then deleted.
+
+**Run.**
+
+1. Prepare `secrets/users.csv` privately from the approved DistriLux spreadsheets in `analysis/data/`. Antonio completes any missing email or role first.
+   - Save it as **CSV UTF-8** with comma separators. A spreadsheet saved for a Portuguese locale uses semicolons, and the ANSI encoding breaks accents.
+   - The header is exactly `email,role,seller_code`.
+   - The role is `SELLER`, `MANAGER`, `FINANCE` or `ADMIN`. Only `SELLER` rows have a `seller_code`.
+   - Use verified email addresses, never the test emails from the seed.
+   - **Copy** each `seller_code` from the ERP data synchronized in step 7; never type it. Read the list privately in the terminal and keep it out of chats and the pull request:
+
+     ```powershell
+     psql --no-psqlrc --command "SELECT DISTINCT seller_code FROM public.customers ORDER BY seller_code;"
+     ```
+
+2. Provision the accounts:
+
+   ```powershell
+   Invoke-ProductionDatabaseStep provision '--confirm-production'
+   ```
+
+   Use `provision-allow` only for a seller that has no customers yet, such as a new seller, and only when Antonio has confirmed it for that seller. It adds `--allow-seller-without-customers` and never replaces `--confirm-production`.
+
+3. Compare the approved CSV with the database privately, including role and seller code. Report only totals, the number of mismatches and the number of forbidden test accounts.
+4. The command publishes a new private credential CSV under `secrets/`. Read it as text with the authorized local editor. Deliver each password privately to its owner and **delete the credential file** after delivery. On Windows the command verifies the file's access control before it writes any password.
+
+The command prints only fixed messages with line numbers and column names. Fix the file and run it again, except where the table says otherwise:
+
+| Message                                                                                                            | What to do                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `Usage: pnpm users:provision secrets/<file>.csv ...`                                                               | The guard function builds the command; this only appears in a manual call. Use the function.                               |
+| `The input must be a regular file in the repository secrets directory.`                                            | Put the CSV in `secrets/` of the repository.                                                                               |
+| `Invalid header. Expected: email,role,seller_code`                                                                 | Fix the first line.                                                                                                        |
+| `Invalid CSV at line 1: use comma separators (save as "CSV UTF-8")`                                                | Save the file again as CSV UTF-8, with commas.                                                                             |
+| `Invalid CSV at line N: unclosed quote` or `malformed quote`                                                       | Open the file in a text editor and fix the quotes on line N.                                                               |
+| `Invalid CSV at line N: expected 3 columns`                                                                        | Line N has too few or too many commas.                                                                                     |
+| `The CSV has no accounts.`                                                                                         | The file has only the header.                                                                                              |
+| `Line N: invalid email` / `invalid role`                                                                           | Fix the value on line N.                                                                                                   |
+| `Line N: SELLER requires seller_code` / `seller_code must be empty for <ROLE>`                                     | Fill the seller code for a seller, and leave it empty for the other roles.                                                 |
+| `Line N: invalid characters in <column> (save as "CSV UTF-8")`                                                     | The file was saved in a legacy encoding or has a control character. Save it again as CSV UTF-8.                            |
+| `Line N: test seed email is not allowed`                                                                           | Remove the test account from the file.                                                                                     |
+| `Line N: duplicate of line M`                                                                                      | Remove one of the two lines.                                                                                               |
+| `Lines N, M: seller_code not found in customers (run the ERP sync first, or use --allow-seller-without-customers)` | Copy the seller again from the ERP data. Use `provision-allow` only if Antonio confirmed that the seller has no customers. |
+| `No customers in the target database. Run the initial ERP sync first.`                                             | Go back to step 7. This also stops `provision-allow`.                                                                      |
+| `Test seed accounts exist in the target database.`                                                                 | Stop. Antonio resolves the accounts first (step 6).                                                                        |
+| `Database unavailable (code <code>)`                                                                               | Check the connection settings of step 3. The code is the only detail shown; do not paste connection data to ask for help.  |
+| `Provisioning failed before commit.`                                                                               | Nothing was created. Check the database, then run again.                                                                   |
+| `Private credential output could not be prepared.`                                                                 | Nothing was created. Check that `secrets/` is writable and has no leftover `provisioned-*.csv.pending` file.               |
+| `Reconciliation required before retrying. ...`                                                                     | Follow the reconciliation below. Do not run the command again.                                                             |
+| `Provisioning failed (unexpected error). Nothing was written.`                                                     | Stop and call Antonio.                                                                                                     |
+| `N errors; nothing was written.`                                                                                   | The last line of a validation report. Fix every line above it and run again; no account was created.                       |
+
+**Reconciliation.** After an error or interruption, check for `provisioned-*.csv.pending` in `secrets/` before rerunning, including when the process produced no final diagnostic. If the command reports a pending credential file or you find one, stop provisioning and reconcile that file against the same database privately. Compare each file credential with the stored hash using the existing password verifier. Deliver only verified credentials for committed accounts. If the transaction is known to have rolled back, remove the pending artifact before retrying. If both names exist, verify the published file before removing the pending name. Never rotate existing accounts automatically to recover a failed delivery.
+
+**Check.** The number of accounts equals the approved CSV, roles and seller codes match, no test account exists, and no `.pending` file is left.
+
+**If it fails.** See the table above and step 11.
+
+## 9. Final check
+
+**Goal.** Confirm that the database is complete and that a real seller sees only their own portfolio.
+
+**Run.**
+
+```sql
+SELECT
+  (SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL) AS migrations,
+  (SELECT count(*) FROM public.users) AS users,
+  (SELECT count(*) FROM public.customers) AS customers,
+  (SELECT count(*) FROM public.products) AS products,
+  (SELECT count(*) FROM public.receivables) AS receivables;
+```
+
+Then sign in through the application with one real account, and with one real seller account in particular, using the password from the delivered file.
+
+**Check.** The counts match what steps 5, 7 and 8 reported. The seller sees only the customers of their own `seller_code`, and one customer of another seller answers `403`.
+
+**If it fails.** Stop and record only counts. A seller with an empty portfolio usually has a `seller_code` that differs from the ERP; compare it privately, and correct it with a single `UPDATE` after a backup, recorded in the pull request, only with Antonio's approval.
+
+## 10. Rehearse restoration (local)
+
+**Goal.** Prove that a backup restores into a clean database, before it is ever needed.
+
+**Run.** Run the flow on a clean disposable local PostgreSQL instance using synthetic accounts. Exercise the confirmation and failed-backup paths with synthetic targets. Coordinate the one approved real ERP invocation separately. Use synthetic ERP responses for failure and retry rehearsal.
 
 Restore only the synthetic pre-sync backup in this rehearsal. Start a fresh PostgreSQL 17 Docker container on the local Docker engine with no published ports, no network and no mounted volumes. Give it a unique name beginning with `s201-restore-`, configure a disposable password and wait for the final server to start. Copy the synthetic archive into the container at `/tmp/s201-pre-sync.dump`.
 
@@ -141,4 +447,55 @@ docker exec $RestoreContainer env -i PATH=/usr/local/bin:/usr/bin:/bin pg_restor
 if ($LASTEXITCODE -ne 0) { throw 'Restoring the synthetic archive failed.' }
 ```
 
-Compare the restored migration and user counts with the source checkpoint using that same container and socket. Keep production archives in the operator's private storage and obtain approval before restoring any real data locally.
+**Check.** Compare the restored migration and user counts with the source checkpoint using that same container and socket. Keep production archives in the operator's private storage and obtain approval before restoring any real data locally.
+
+**If it fails.** Do not go on to the production steps until the rehearsal restores cleanly.
+
+## 11. If something fails
+
+**Goal.** Know, for each step, what to do, whether production must be restored, and whom to call.
+
+**Run.** Find the step and the symptom in the table. In every case, do not retry blindly, and call Antonio when the table says so or when in doubt.
+
+| Step              | Symptom                                                 | Action                                                                                                                    | Restore production?                                                             | Call    |
+| ----------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------- |
+| 2 Create          | The certificate hash differs                            | Stop. Update the certificate and ADR-0011 in a separate task                                                              | No, nothing was written                                                         | Antonio |
+| 2 Create          | The `public` count is not `0`                           | Stop. Ask what was written there                                                                                          | No                                                                              | Antonio |
+| 3 Configure       | Connection or certificate error                         | Check host, user, CA path and password file one at a time                                                                 | No                                                                              | Antonio |
+| 4 Guard           | A check message                                         | Fix the variable or file the message names. Never edit the function                                                       | No                                                                              | Antonio |
+| 5 Migrate         | `Backup failed.` or `Archive verification failed.`      | Nothing was written. Fix the cause, then run the step again                                                               | No                                                                              | Antonio |
+| 5 Migrate         | The migration failed, or one ends without `finished_at` | Do not run it again blindly. Read `_prisma_migrations`, then restore the dump taken at the start of this step (see below) | Yes, with the dump of this step                                                 | Antonio |
+| 6 Test accounts   | The count is above `0`                                  | Stop before anything else runs                                                                                            | No                                                                              | Antonio |
+| 7 Synchronization | `interrupted`                                           | Normal. Wait for any lease or cooldown, then run the step again; the guard takes a fresh backup first                     | No                                                                              | -       |
+| 7 Synchronization | `cooling_down` or `already_running`                     | Wait until the cooldown ends or the lease expires (300 s in total), and run again                                         | No                                                                              | -       |
+| 7 Synchronization | `rejected_credentials`                                  | The ERP key is not accepted. Ask Lucas through the PM to confirm or rotate it, then update `ERP_API_KEY`                  | No                                                                              | Antonio |
+| 7 Synchronization | `failed`                                                | Resolve the cause first (see the failure kind in `sync_runs`). Run again afterwards                                       | Only if the data was left inconsistent                                          | Antonio |
+| 8 Accounts        | A validation message                                    | Fix the CSV and run again; nothing was written                                                                            | No                                                                              | -       |
+| 8 Accounts        | `Reconciliation required` or a `.pending` file          | Follow the reconciliation in step 8. Never replace a password automatically                                               | Only if Antonio decides the accounts must not exist, with the dump of this step | Antonio |
+| 9 Final check     | The counts or the seller portfolio are wrong            | Stop and record only counts                                                                                               | Antonio decides                                                                 | Antonio |
+| Any               | Any doubt                                               | Stop without trying again and record only counts                                                                          | Antonio decides                                                                 | Antonio |
+
+**Restore production.** Only with Antonio's approval, and only with the dump taken by the guard just before the failed step (its name starts with the step, for example `migrate-<id>.dump`). The guard takes a fresh backup of the current state first, then restores:
+
+```powershell
+Invoke-ProductionDatabaseStep restore '--confirm-production' -DumpPath 'secrets\<dump taken before the failed step>.dump' -RestoreConfirmation 'restore-production'
+```
+
+The destination comes from the `PG*` settings that the guard already checked. Afterwards compare the counts with the ones recorded before the failed step, and check the migration state:
+
+```powershell
+Assert-ProductionTarget -Variant migrate
+$previous = $env:DATABASE_URL
+try {
+  $env:DATABASE_URL = $env:DATABASE_URL_MIGRATE
+  pnpm exec prisma migrate status
+} finally {
+  if ($null -eq $previous) { Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue } else { $env:DATABASE_URL = $previous }
+}
+```
+
+The restore also brings back `_prisma_migrations`, so `pnpm exec prisma migrate resolve --rolled-back <name>` is normally not needed. If `migrate status` still reports a failed migration, run `resolve` with Antonio's approval, through the same wrapper, and check `migrate status` again.
+
+**Check.** The counts match the ones before the failed step and `migrate status` reports no failed migration.
+
+**If it fails.** Stop, do not restore a second time, and record only counts. Call Antonio.
