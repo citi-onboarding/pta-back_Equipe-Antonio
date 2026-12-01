@@ -5,6 +5,7 @@ import {
   AiSpendLimitError,
   ClaudeAnalysisError,
 } from "../../shared/ai/ai-errors.js";
+import { InvalidStructuredOutputError } from "../../shared/ai/structured-output.js";
 import type { AiRunEvents } from "../../shared/ai/ai-run-events.js";
 import type { AiCustomerLookup } from "../../shared/ai/customer-lookup.js";
 import { HttpProblem } from "../../shared/http/problem.js";
@@ -219,12 +220,12 @@ export function createDocumentTriageService(
               },
             });
             const parsed = modelOutcomeSchema.safeParse(value);
-            if (!parsed.success) throw new Error("Invalid model output.");
+            if (!parsed.success) throw new InvalidStructuredOutputError();
             return parsed.data;
           },
         );
         const parsed = modelOutcomeSchema.safeParse(raw);
-        if (!parsed.success) throw new Error("Invalid model output.");
+        if (!parsed.success) throw new InvalidStructuredOutputError();
         outcome = parsed.data;
       } catch (error) {
         if (error instanceof AiSpendLimitError) {

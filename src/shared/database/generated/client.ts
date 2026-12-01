@@ -77,6 +77,16 @@ export type ErpSyncStatus = Prisma.ErpSyncStatusModel
  */
 export type SyncRun = Prisma.SyncRunModel
 /**
+ * Model AgentRun
+ * 
+ */
+export type AgentRun = Prisma.AgentRunModel
+/**
+ * Model AgentRunStep
+ * 
+ */
+export type AgentRunStep = Prisma.AgentRunStepModel
+/**
  * Model ErpSyncLease
  * 
  */

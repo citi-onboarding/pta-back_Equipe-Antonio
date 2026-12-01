@@ -1,0 +1,33 @@
+## Why
+
+An AI document may contain hostile instructions, and model responses may be invalid or expensive. DistriLux needs an auditable record of every attempted agent execution and an enforceable tool and spending boundary before document triage can run in production.
+
+## What Changes
+
+- Record each admitted or refused agent execution and its safe steps, outcome, duration, model usage, and estimated cost in new additive database tables.
+- Restrict agent tools to an explicit allowlist for each purpose. Deny and record undeclared tools without running them.
+- Validate structured model output and permit exactly one additional attempt after invalid output. Keep the retry in the same run and do not persist a business result after a second invalid response.
+- Refuse an execution before a model call when accumulated estimated spending reaches the configured US$18 default limit; record the refusal and return a safe 503 error.
+- Add administrator-only list and detail APIs for runs, including total estimated spending and the configured limit.
+- Integrate the governance implementation with the published S2-13 branch in a stacked S2-14 branch. Keep the S2-14 PR dependent on S2-13 until that PR merges into `develop`.
+- Keep prompt caching disabled until its prices are decided. Reject unexpected cache usage safely rather than counting it as free.
+
+No PDF classification, order/contract mutation, audit UI, F31 metrics, real-document evaluation, or new AI tool implementation is included.
+
+## Capabilities
+
+### New Capabilities
+
+- `ai-agent-governance`: Auditable AI executions, purpose-scoped tool admission, structured-output retry, spending admission, and administrator run reading.
+
+### Modified Capabilities
+
+The stacked branch includes S2-13's `document-triage` change and its governance port. The S2-14 PR must target the S2-13 branch until that PR merges.
+
+## Impact
+
+- API: `GET /api/v1/agent-runs` and `GET /api/v1/agent-runs/:id`, ADMIN only; exhausted triage budget yields 503 “Limite de uso da IA atingido”. All requests and serialized responses use Zod and generated OpenAPI.
+- Database: additive `agent_runs` and `agent_run_steps` tables; the document ID remains a logical UUID reference in this migration.
+- Runtime: shared governance services under `src/shared/ai/`, new read module under `src/modules/agent-runs/`, composition under `src/app/`, and three server-side environment settings for prices and limit.
+- Security and privacy: no PDF bytes, full document text, personal fields, tool arguments/results, credentials, or raw provider responses in audit steps or logs. No model call proceeds without an opened run. Tests use synthetic documents and recorded provider responses while the real-PDF transfer decision remains open with DistriLux/Antonio.
+- Documentation: OpenSpec scenarios, migration/rollback notes, change summary, and an ADR if the cross-cutting spending/recording trade-offs require one.

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { ClaudeAnalysisError } from "./ai-errors.js";
 import type { AiRunEvents } from "./ai-run-events.js";
 import type { AiCallerScope, AiCustomerLookup } from "./customer-lookup.js";
+import { InvalidStructuredOutputError } from "./structured-output.js";
 
 // Reasoning cannot be turned off on this model and counts inside max_tokens, so
 // a small limit cuts the answer before the JSON. This is the value the API
@@ -269,7 +270,7 @@ export function createClaudeDocumentAnalyzer(
           response.stop_reason !== "end_turn" &&
           response.stop_reason !== "stop_sequence"
         ) {
-          throw new ClaudeAnalysisError("invalid_output");
+          throw new InvalidStructuredOutputError();
         }
         const text = response.content
           .filter((block) => block.type === "text")
@@ -278,7 +279,7 @@ export function createClaudeDocumentAnalyzer(
         try {
           return JSON.parse(text) as unknown;
         } catch {
-          throw new ClaudeAnalysisError("invalid_output");
+          throw new InvalidStructuredOutputError();
         }
       }
       // Four calls ended with a tool request each. Repeating this would cost

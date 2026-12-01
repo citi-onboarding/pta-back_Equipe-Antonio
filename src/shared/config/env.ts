@@ -48,6 +48,33 @@ const envSchema = z.object({
       .optional(),
   ),
   ERP_API_KEY: z.preprocess(emptyAsUndefined, z.string().optional()),
+  AI_PRICE_INPUT_PER_MTOK_MICROS: z.preprocess(
+    emptyAsUndefined,
+    z.coerce
+      .number()
+      .int()
+      .positive()
+      .refine(Number.isSafeInteger)
+      .default(4_000_000),
+  ),
+  AI_PRICE_OUTPUT_PER_MTOK_MICROS: z.preprocess(
+    emptyAsUndefined,
+    z.coerce
+      .number()
+      .int()
+      .positive()
+      .refine(Number.isSafeInteger)
+      .default(20_000_000),
+  ),
+  AI_SPEND_LIMIT_MICROS: z.preprocess(
+    emptyAsUndefined,
+    z.coerce
+      .number()
+      .int()
+      .positive()
+      .refine(Number.isSafeInteger)
+      .default(18_000_000),
+  ),
   ANTHROPIC_API_KEY: z.preprocess(emptyAsUndefined, z.string().optional()),
   AI_MODEL: z.preprocess(emptyAsUndefined, z.string().optional()),
   AI_EFFORT: z.preprocess(

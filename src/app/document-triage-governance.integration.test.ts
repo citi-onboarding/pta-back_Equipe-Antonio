@@ -1,0 +1,255 @@
+import { createHash, randomBytes } from "node:crypto";
+
+import { PDFDocument } from "pdf-lib";
+import request from "supertest";
+import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
+
+import {
+  startMigratedPostgres,
+  type TestPostgres,
+} from "../../tests/integration/start-postgres.js";
+import { parseEnvironment } from "../shared/config/env.js";
+import {
+  createDatabase,
+  type Database,
+} from "../shared/database/create-database.js";
+import { createApp } from "./create-app.js";
+
+let postgres: TestPostgres | undefined;
+let database: Database;
+let token: string;
+let pdf: Buffer;
+
+function postgresUrl(): string {
+  if (!postgres) throw new Error("Test PostgreSQL is not available.");
+  return postgres.url;
+}
+
+beforeAll(async () => {
+  postgres = await startMigratedPostgres();
+  database = createDatabase(postgres.url);
+  const user = await database.user.create({
+    data: {
+      email: "triage-governance@example.test",
+      passwordHash: "not-used",
+      role: "SELLER",
+      sellerCode: "S001",
+    },
+  });
+  token = randomBytes(32).toString("base64url");
+  await database.session.create({
+    data: {
+      userId: user.id,
+      tokenDigest: createHash("sha256").update(token).digest("hex"),
+      expiresAt: new Date(Date.now() + 60_000),
+    },
+  });
+  const document = await PDFDocument.create();
+  document.addPage().drawText("Synthetic order");
+  pdf = Buffer.from(await document.save());
+});
+
+afterEach(async () => {
+  await database.agentRun.deleteMany();
+  await database.triageDocument.deleteMany();
+});
+
+afterAll(async () => {
+  await database?.$disconnect();
+  await postgres?.stop();
+});
+
+function appWithResponses(responses: unknown[], spendLimitMicros = 18_000_000) {
+  const create = vi
+    .fn()
+    .mockImplementation(() => Promise.resolve(responses.shift()));
+  const app = createApp({
+    database,
+    environment: parseEnvironment({
+      NODE_ENV: "test",
+      DATABASE_URL: postgresUrl(),
+      LOG_LEVEL: "silent",
+      ANTHROPIC_API_KEY: "synthetic-test-key",
+      AI_SPEND_LIMIT_MICROS: String(spendLimitMicros),
+    }),
+    documentTriage: { client: { messages: { create } } as never },
+  });
+  return { app, create };
+}
+
+function response(value: unknown, inputTokens = 10, outputTokens = 5) {
+  return {
+    model: "synthetic-model",
+    stop_reason: "end_turn",
+    content: [{ type: "text", text: JSON.stringify(value) }],
+    usage: { input_tokens: inputTokens, output_tokens: outputTokens },
+  };
+}
+
+function classified() {
+  return {
+    kind: "classified",
+    documentType: "order",
+    reason: "Pedido sintético.",
+    customerCnpj: null,
+    customerSearch: null,
+    maliciousInstruction: false,
+  };
+}
+
+async function upload(app: ReturnType<typeof createApp>) {
+  return request(app)
+    .post("/api/v1/document-triage")
+    .set("Authorization", `Bearer ${token}`)
+    .attach("file", pdf, "synthetic.pdf");
+}
+
+it("records the real HTTP triage run, safe steps and priced model usage", async () => {
+  const { app, create } = appWithResponses([response(classified())]);
+  const result = await upload(app);
+
+  expect(result.status).toBe(201);
+  expect(result.body.status).toBe("classified");
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(create.mock.calls[0]?.[0])).not.toContain(
+    "cache_control",
+  );
+  const runs = await database.agentRun.findMany({ include: { steps: true } });
+  expect(runs).toHaveLength(1);
+  expect(runs[0]).toMatchObject({
+    documentId: result.body.id,
+    status: "completed",
+    inputTokens: 10n,
+    outputTokens: 5n,
+    estimatedCostMicros: 140n,
+  });
+  expect(runs[0]?.steps.map((step) => step.kind)).toEqual([
+    "reading",
+    "conclusion",
+  ]);
+});
+
+it("retries only one malformed final result in the same run", async () => {
+  const { app, create } = appWithResponses([
+    response({ invalid: true }),
+    response(classified()),
+  ]);
+  const result = await upload(app);
+
+  expect(result.status).toBe(201);
+  expect(result.body.status).toBe("classified");
+  expect(create).toHaveBeenCalledTimes(2);
+  const runs = await database.agentRun.findMany();
+  expect(runs).toHaveLength(1);
+  expect(runs[0]).toMatchObject({
+    status: "completed",
+    inputTokens: 20n,
+    outputTokens: 10n,
+    estimatedCostMicros: 280n,
+  });
+});
+
+it("ends after two malformed final results without a business result", async () => {
+  const { app, create } = appWithResponses([
+    response({ invalid: true }),
+    response({ invalid: true }),
+  ]);
+  const result = await upload(app);
+
+  expect(result.status).toBe(201);
+  expect(result.body.status).toBe("failed");
+  expect(create).toHaveBeenCalledTimes(2);
+  const runs = await database.agentRun.findMany();
+  expect(runs).toHaveLength(1);
+  expect(runs[0]).toMatchObject({
+    status: "failed",
+    errorKind: "invalid_output",
+    inputTokens: 20n,
+    estimatedCostMicros: 280n,
+  });
+});
+
+it("refuses a spent budget with 503, failed PDF and no provider call", async () => {
+  await database.agentRun.create({
+    data: {
+      documentId: "00000000-0000-4000-8000-000000000099",
+      purpose: "document_triage",
+      status: "completed",
+      estimatedCostMicros: 140n,
+    },
+  });
+  const { app, create } = appWithResponses([response(classified())], 140);
+  const result = await upload(app);
+
+  expect(result.status).toBe(503);
+  expect(result.body.detail).toBe("Limite de uso da IA atingido");
+  expect(create).not.toHaveBeenCalled();
+  const document = await database.triageDocument.findUniqueOrThrow({
+    where: {
+      id: (
+        await database.agentRun.findFirstOrThrow({
+          where: { status: "refused" },
+        })
+      ).documentId,
+    },
+  });
+  expect(document.status).toBe("failed");
+  expect(
+    await database.agentRun.count({
+      where: { status: "refused", errorKind: "spend_limit" },
+    }),
+  ).toBe(1);
+});
+
+it("denies an undeclared model tool without invoking it or retrying", async () => {
+  const { app, create } = appWithResponses([
+    {
+      model: "synthetic-model",
+      stop_reason: "tool_use",
+      content: [
+        {
+          type: "tool_use",
+          id: "synthetic-tool",
+          name: "deleteCustomer",
+          input: {},
+        },
+      ],
+      usage: { input_tokens: 10, output_tokens: 5 },
+    },
+  ]);
+  const result = await upload(app);
+
+  expect(result.status).toBe(201);
+  expect(result.body.status).toBe("failed");
+  expect(create).toHaveBeenCalledTimes(1);
+  const run = await database.agentRun.findFirstOrThrow({
+    include: { steps: true },
+  });
+  expect(run.status).toBe("failed");
+  expect(run.errorKind).toBe("unknown_tool");
+  expect(run.steps).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        toolName: "unknown_tool",
+        allowed: false,
+      }),
+    ]),
+  );
+  expect(JSON.stringify(run.steps)).not.toContain("deleteCustomer");
+});
+
+it("returns 503 before storing a PDF when the model key is absent", async () => {
+  const app = createApp({
+    database,
+    environment: parseEnvironment({
+      NODE_ENV: "test",
+      DATABASE_URL: postgresUrl(),
+      LOG_LEVEL: "silent",
+    }),
+  });
+  const result = await upload(app);
+
+  expect(result.status).toBe(503);
+  expect(await database.triageDocument.count()).toBe(0);
+  expect(await database.agentRun.count()).toBe(0);
+});

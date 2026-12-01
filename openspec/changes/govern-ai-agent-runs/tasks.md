@@ -1,0 +1,35 @@
+## 1. SDD and branch preflight
+
+- [x] 1.1 Confirm `develop` against the remote, record the current commit, and reconcile this planning branch if it moved; preserve the S2-13 branch as a separate source until it merges.
+- [x] 1.2 Re-read the task, repository rules, this proposal/spec/design, and the S2-13 governance port; align each spec scenario with the S2-14 prompt's test matrix.
+- [x] 1.3 Validate `govern-ai-agent-runs` strictly, obtain an independent Portão 1 `PASSA`, and record Antonio's reading of the high-risk prompt before code.
+
+## 2. Red — audit storage and cost
+
+- [x] 2.1 Explain the Red in Portuguese, obtain any still-required phase authorization, and write failing assertions for run opening, step order/summary boundary, completion, partial failures, usage totals, and the 4,120/310-token example.
+- [x] 2.2 Write failing database integration assertions for the additive migration, run/step persistence, running/failed/refused states, and cost visible on in-progress runs; run them to assertion failure.
+- [x] 2.3 Write failing assertions for positive safe price/limit env values, invalid usage, uncached requests, and unexpected cache usage that blocks later model activity/admission.
+
+## 3. Red — tools, retry, budget, and API
+
+- [x] 3.1 Write failing assertions for declared customer tools, denied unknown tools, prompt-injection attempts, safe logs/steps, and zero invocations of forbidden actions.
+- [x] 3.2 Write failing assertions for a valid second structured result, two invalid results, and no retry on refusal/timeout/tool/storage failure; both model responses count in one run.
+- [ ] 3.3 Write failing assertions for below-limit admission, exact-limit refusal, 503 text, refused audit row, and deterministic concurrent admissions near the limit. (Below-limit admission, exact-limit refusal, refused audit row, and concurrent admissions are covered; the triage HTTP 503 response text awaits S2-13 merge in 3.5.)
+- [x] 3.4 Write failing Supertest and integration assertions for ADMIN list/detail/pagination/totals, empty/missing/invalid inputs, 401/403, validated responses, and generated OpenAPI.
+- [ ] 3.5 After S2-13 merges, write failing end-to-end assertions for triage budget refusal (`failed` PDF/503/refused run), no-key 503 before storage, typed invalid-output retry, and successful safe run accounting with synthetic PDFs and recorded model responses.
+
+## 4. Green — minimal behavior
+
+- [x] 4.1 Explain the Green in Portuguese and obtain any still-required phase authorization; add the new Prisma models and additive migration for `agent_runs`/`agent_run_steps` without editing applied migrations.
+- [x] 4.2 Implement injected audit recording, safe bounded steps, integer cost calculation, env validation, and fail-closed handling of invalid or cached usage to pass the audit/cost tests.
+- [x] 4.3 Implement purpose-scoped tool admission, typed structured-output retry, and spending admission/refusal to pass the security and budget tests.
+- [x] 4.4 Implement the ADMIN read module, Zod request/response schemas, OpenAPI registration, and app composition to pass the HTTP tests.
+- [ ] 4.5 Once S2-13 is in `develop`, reconcile its port and OpenSpec before integration, replace its generic invalid-output boundary with a typed error, inject the governance implementation, and pass the end-to-end integration tests.
+
+## 5. Refactor and consolidation
+
+- [x] 5.1 Explain the Refactor in Portuguese and obtain any still-required phase authorization; simplify the code without changing scenarios and rerun the narrow tests.
+- [x] 5.2 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, `pnpm test:integration`, `pnpm build`, `pnpm test:container`, and strict change validation under Node 22 with Docker; record actual outputs and limitations. (Executed via direct Node 22 entry points locally because Corepack could not reach npm registry; `pnpm 12.5.1` ran inside Docker during container smoke.)
+- [x] 5.3 Write the change summary from `docs/templates/change.md`, evaluate an ADR using `docs/templates/adr.md`, and prepare the PR text with the research plan, migration/rollback, concurrency margin, fake-vs-real evidence, and actual gates.
+- [ ] 5.4 Obtain independent Portão 2 review; correct only proved blockers, rerun affected gates, and seek the same reviewer's single limited conference if required.
+- [ ] 5.5 Push, PR, review request, DocuData changes, and OpenSpec archive only under their applicable explicit Kaio authorizations; observe CI and Antonio's actual approval before declaring the task complete.

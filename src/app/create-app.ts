@@ -11,6 +11,7 @@ import { pinoHttp } from "pino-http";
 import swaggerUi from "swagger-ui-express";
 
 import { createAuthRepository } from "../modules/auth/auth.repository.js";
+import { createAgentRunsRouter } from "../modules/agent-runs/agent-runs.router.js";
 import { createAuthenticate } from "../modules/auth/auth.middleware.js";
 import {
   createLoginRouter,
@@ -40,6 +41,8 @@ import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
 import { notFoundHandler, problemHandler } from "../shared/http/problem.js";
 import { createLogger } from "../shared/logging/logger.js";
+import { createAgentRunRepository } from "../shared/ai/agent-run-repository.js";
+import { createAiRunGovernance } from "../shared/ai/agent-run-recorder.js";
 import { createApiContract } from "./create-api-contract.js";
 import { createDocumentTriageCustomers } from "./create-document-triage-customers.js";
 import { createErpSyncHttpDependencies } from "./create-erp-sync-http.js";
@@ -49,7 +52,7 @@ import {
 } from "./create-sales-dashboard-http.js";
 
 interface DocumentTriageOptions {
-  governance: DocumentTriageExecution["governance"];
+  governance?: DocumentTriageExecution["governance"];
   customers?: DocumentTriageExecution["customers"];
   analyzer?: DocumentTriageExecution["analyzer"];
   client?: Pick<Anthropic, "messages">;
@@ -162,6 +165,13 @@ export function createApp({
   app.use("/api/v1/erp-sync", createErpSyncRunRouter(erpSyncDependencies));
   app.use("/api/v1", authenticate);
   app.use("/api/v1/auth", createSessionRouter(authService));
+  app.use(
+    "/api/v1/agent-runs",
+    createAgentRunsRouter(
+      createAgentRunRepository(database),
+      environment.AI_SPEND_LIMIT_MICROS,
+    ),
+  );
   app.use("/api/v1/erp-sync", createErpSyncStatusRouter(erpSyncDependencies));
   const customersService = createCustomersService(
     createCustomersRepository(database),
@@ -169,15 +179,25 @@ export function createApp({
   );
   app.use("/api/v1/customers", createCustomersRouter(customersService));
   const triageExecution: DocumentTriageExecution | undefined =
-    documentTriage && environment.ANTHROPIC_API_KEY
+    environment.ANTHROPIC_API_KEY
       ? {
-          governance: documentTriage.governance,
+          governance:
+            documentTriage?.governance ??
+            createAiRunGovernance(createAgentRunRepository(database), {
+              prices: {
+                inputPerMtokMicros: environment.AI_PRICE_INPUT_PER_MTOK_MICROS,
+                outputPerMtokMicros:
+                  environment.AI_PRICE_OUTPUT_PER_MTOK_MICROS,
+              },
+              spendLimitMicros: environment.AI_SPEND_LIMIT_MICROS,
+            }),
           customers:
-            documentTriage.customers ?? createDocumentTriageCustomers(database),
+            documentTriage?.customers ??
+            createDocumentTriageCustomers(database),
           analyzer:
-            documentTriage.analyzer ??
+            documentTriage?.analyzer ??
             createClaudeDocumentAnalyzer(
-              documentTriage.client ??
+              documentTriage?.client ??
                 new Anthropic({
                   apiKey: environment.ANTHROPIC_API_KEY,
                   maxRetries: 0,

@@ -9,6 +9,29 @@ const validEnvironment = {
 };
 
 describe("parseEnvironment", () => {
+  it("uses the documented AI prices and spending limit by default", () => {
+    expect(parseEnvironment(validEnvironment)).toMatchObject({
+      AI_PRICE_INPUT_PER_MTOK_MICROS: 4_000_000,
+      AI_PRICE_OUTPUT_PER_MTOK_MICROS: 20_000_000,
+      AI_SPEND_LIMIT_MICROS: 18_000_000,
+    });
+  });
+
+  it.each(["0", "-1", "NaN", "9007199254740992"])(
+    "rejects an unsafe AI price or limit: %s",
+    (invalid) => {
+      for (const key of [
+        "AI_PRICE_INPUT_PER_MTOK_MICROS",
+        "AI_PRICE_OUTPUT_PER_MTOK_MICROS",
+        "AI_SPEND_LIMIT_MICROS",
+      ]) {
+        expect(() =>
+          parseEnvironment({ ...validEnvironment, [key]: invalid }),
+        ).toThrow();
+      }
+    },
+  );
+
   it("parses defaults and a comma-separated CORS allowlist", () => {
     const environment = parseEnvironment(validEnvironment);
 
