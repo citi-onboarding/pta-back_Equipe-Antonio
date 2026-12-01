@@ -36,6 +36,13 @@ const orderConflictProblemSchema = problemSchema
   })
   .openapi("OrderConflictProblem");
 
+// The 422 of the replacement: for products (type product-not-available) and
+// for a summed quantity (type quantity-too-large) it names every product code
+// that caused it; the 422 for more than 50 lines and for the total has none.
+const orderRuleProblemSchema = problemSchema
+  .extend({ productCodes: z.array(z.string()).optional() })
+  .openapi("OrderRuleProblem");
+
 /**
  * Documents the order draft routes. `sessionScheme` names the security scheme
  * the authentication module registers for signed-in users; it is passed in
@@ -151,9 +158,13 @@ export function registerOrdersOpenApi(
           "application/problem+json": { schema: orderConflictProblemSchema },
         },
       },
-      422: problem(
-        "A product is inactive or unknown, a summed quantity is above 9,999, or the total does not fit.",
-      ),
+      422: {
+        description:
+          "A product is inactive or unknown (type product-not-available, with productCodes), a summed quantity is above 9,999 (type quantity-too-large, with productCodes), there are more than 50 lines, or the total does not fit.",
+        content: {
+          "application/problem+json": { schema: orderRuleProblemSchema },
+        },
+      },
     },
   });
 }

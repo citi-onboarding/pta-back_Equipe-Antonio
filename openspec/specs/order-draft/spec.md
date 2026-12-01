@@ -59,7 +59,7 @@ A SELLER SHALL be able to create a draft order for a customer of the own portfol
 
 ### Requirement: Replace the items of a draft
 
-The owner of a DRAFT order SHALL be able to replace all its items with a list of `productCode` and `quantity`, and the answer SHALL be 200 with the same body as reading the draft. The price of each line SHALL be the product's ERP list price at that moment, read by the server; the request SHALL NOT carry a price, a subtotal, a total or a discount, and any such key, at the top level or in an item, SHALL be refused with 400 leaving the draft unchanged. Only active products SHALL be accepted. Lines of the same product SHALL be summed into one line. Quantities SHALL be integers from 1 to 9,999 (also after summing) and the list SHALL have at most 50 items. A product whose unit is a metre unit (M or MT, ignoring case and spaces) SHALL be marked `needsReview` true with the quantity unchanged and no conversion; every other line SHALL have `needsReview` false. The subtotal of a line SHALL be quantity times unit price, the total the sum of the subtotals, all in integer cents, and a total above 2,147,483,647 cents SHALL be refused. An empty list SHALL empty the draft. Items SHALL be listed ordered by product code. A refused request SHALL leave the previous items and total untouched.
+The owner of a DRAFT order SHALL be able to replace all its items with a list of `productCode` and `quantity`, and the answer SHALL be 200 with the same body as reading the draft. The price of each line SHALL be the product's ERP list price at that moment, read by the server; the request SHALL NOT carry a price, a subtotal, a total or a discount, and any such key, at the top level or in an item, SHALL be refused with 400 leaving the draft unchanged. Only active products SHALL be accepted. Lines of the same product SHALL be summed into one line. Quantities SHALL be integers from 1 to 9,999 (also after summing) and the list SHALL have at most 50 items. When the request is refused with 422 because products are inactive or unknown, the answer SHALL be a problem of type `product-not-available` listing every refused product code, sorted, in `productCodes`; when it is refused because a summed quantity is above 9,999, the problem SHALL be of type `quantity-too-large` listing every such product code, sorted, in `productCodes`. Every product SHALL be checked before the total is summed, so a refused product is reported even after a line that alone would overflow the total. A product whose unit is a metre unit (M or MT, ignoring case and spaces) SHALL be marked `needsReview` true with the quantity unchanged and no conversion; every other line SHALL have `needsReview` false. The subtotal of a line SHALL be quantity times unit price, the total the sum of the subtotals, all in integer cents, and a total above 2,147,483,647 cents SHALL be refused. An empty list SHALL empty the draft. Items SHALL be listed ordered by product code. A refused request SHALL leave the previous items and total untouched.
 
 #### Scenario: Prices come from the table and duplicates are summed
 
@@ -84,12 +84,19 @@ The owner of a DRAFT order SHALL be able to replace all its items with a list of
 - **WHEN** a quantity is 0, -1, 1.5, "3" or 10,000, or `items` is missing, or the list has 51 items
 - **THEN** the answer is 400 and nothing is saved
 - **AND** quantities 1 and 9,999, 50 distinct lines and an empty list are answered 200, the empty list giving no items and total 0
-- **AND** the same product twice with 6,000 and 6,000 is answered 422 because the sum is above 9,999
+- **AND** the same product twice with 6,000 and 6,000 is answered 422 of type `quantity-too-large` with that product code in `productCodes`, because the sum is above 9,999
 
 #### Scenario: Inactive or unknown products are refused
 
 - **WHEN** an inactive product or a code that does not exist is sent, alone or with valid lines
-- **THEN** the answer is 422 and the draft keeps its previous items and total
+- **THEN** the answer is 422 of type `product-not-available` and the draft keeps its previous items and total
+- **AND** `productCodes` lists exactly the inactive or unknown codes, sorted, and not the valid ones
+
+#### Scenario: Every refused product is named, also after a line that overflows the total
+
+- **GIVEN** a valid line whose total alone is above 2,147,483,647 cents, followed by two inactive products and a code that does not exist
+- **WHEN** the replacement is sent
+- **THEN** the answer is 422 of type `product-not-available` and `productCodes` lists the three codes sorted, not the overflow
 
 #### Scenario: A total that does not fit is refused
 

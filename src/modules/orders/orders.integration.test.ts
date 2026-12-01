@@ -721,6 +721,41 @@ describe("PUT /orders/:id/items replacing the items", () => {
     expect(stored.items[0].quantity).toBe(1);
   });
 
+  it("names the refused products in the 422 and keeps the draft", async () => {
+    await insertProduct("P00012");
+    await insertProduct("POFF", { active: false });
+    const id = await insertOrder("patricia", "C0007", {
+      totalCents: 1890,
+      items: [{ productCode: "P00012", quantity: 1, unitPriceCents: 1890 }],
+    });
+
+    const refused = await put(id, {
+      items: [
+        { productCode: "POFF", quantity: 1 },
+        { productCode: "P00012", quantity: 1 },
+        { productCode: "NOPE", quantity: 1 },
+      ],
+    });
+    const tooMany = await put(id, {
+      items: [
+        { productCode: "P00012", quantity: 6000 },
+        { productCode: "P00012", quantity: 6000 },
+      ],
+    });
+
+    expect(refused.status).toBe(422);
+    expect(refused.body.type).toBe(
+      "https://node-boilerplate.dev/problems/product-not-available",
+    );
+    expect(refused.body.productCodes).toEqual(["NOPE", "POFF"]);
+    expect(tooMany.status).toBe(422);
+    expect(tooMany.body.type).toBe(
+      "https://node-boilerplate.dev/problems/quantity-too-large",
+    );
+    expect(tooMany.body.productCodes).toEqual(["P00012"]);
+    expect((await read(id)).totalCents).toBe(1890);
+  });
+
   it("refuses a total that does not fit and saves nothing", async () => {
     await insertProduct("PBIG", { listPriceCents: 300_000 });
     const id = await insertOrder("patricia", "C0007");

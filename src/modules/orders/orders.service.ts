@@ -103,6 +103,11 @@ const metreUnits = new Set(["M", "MT"]);
 const notEligibleType =
   "https://node-boilerplate.dev/problems/customer-not-eligible";
 const notDraftType = "https://node-boilerplate.dev/problems/order-not-draft";
+// The 422 about products names every product code that caused it.
+const productNotAvailableType =
+  "https://node-boilerplate.dev/problems/product-not-available";
+const quantityTooLargeType =
+  "https://node-boilerplate.dev/problems/quantity-too-large";
 
 export function createOrdersService(
   repository: OrdersRepository,
@@ -250,36 +255,56 @@ function sumQuantities(
   if (quantities.size > maxLines) {
     throw unprocessable(`An order has at most ${String(maxLines)} lines.`);
   }
-  for (const quantity of quantities.values()) {
-    if (quantity > maxQuantity) {
-      throw unprocessable(
-        `A product quantity is at most ${String(maxQuantity)}.`,
-      );
-    }
+  const tooLarge = [...quantities]
+    .filter(([, quantity]) => quantity > maxQuantity)
+    .map(([productCode]) => productCode)
+    .sort(compareText);
+  if (tooLarge.length > 0) {
+    throw unprocessable(
+      `A product quantity is at most ${String(maxQuantity)}.`,
+      quantityTooLargeType,
+      tooLarge,
+    );
   }
   return quantities;
 }
 
-// The price is always the table price read by the server (RN-05).
+// The price is always the table price read by the server (RN-05). Every
+// product is checked before the total is summed, so a refused product is
+// reported even after a line that alone would overflow the total.
 function priceItems(
   codes: string[],
   quantities: Map<string, number>,
   found: ProductForOrder[],
 ): { items: OrderItemToView[]; totalCents: number } {
   const products = new Map(found.map((product) => [product.code, product]));
-  let totalCents = 0;
-  const items = codes.map((productCode) => {
-    const product = products.get(productCode);
-    if (!product?.active) {
-      throw unprocessable("Every product must exist and be active.");
+  const available: ProductForOrder[] = [];
+  const refused: string[] = [];
+  for (const code of codes) {
+    const product = products.get(code);
+    if (product?.active) {
+      available.push(product);
+    } else {
+      refused.push(code);
     }
-    const quantity = quantities.get(productCode) ?? 0;
+  }
+  if (refused.length > 0) {
+    throw unprocessable(
+      "Every product must exist and be active.",
+      productNotAvailableType,
+      refused,
+    );
+  }
+
+  let totalCents = 0;
+  const items = available.map((product) => {
+    const quantity = quantities.get(product.code) ?? 0;
     totalCents += quantity * product.listPriceCents;
     if (totalCents > maxTotalCents) {
       throw unprocessable("The order total is too large.");
     }
     return {
-      productCode,
+      productCode: product.code,
       description: product.description,
       unit: product.unit,
       quantity,
@@ -350,8 +375,18 @@ function notDraft(): HttpProblem {
   );
 }
 
-function unprocessable(detail: string): HttpProblem {
-  return new HttpProblem(422, "Unprocessable Entity", detail);
+function unprocessable(
+  detail: string,
+  type?: string,
+  productCodes?: string[],
+): HttpProblem {
+  return new HttpProblem(
+    422,
+    "Unprocessable Entity",
+    detail,
+    type,
+    productCodes === undefined ? {} : { productCodes },
+  );
 }
 
 function forbidden(): HttpProblem {

@@ -646,6 +646,43 @@
         ],
         "additionalProperties": {}
       },
+      "OrderRuleProblem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "productCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "instance"
+        ],
+        "additionalProperties": {}
+      },
       "ReplaceOrderItemsRequest": {
         "type": "object",
         "properties": {
@@ -2845,39 +2882,11 @@
             }
           },
           "422": {
-            "description": "A product is inactive or unknown, a summed quantity is above 9,999, or the total does not fit.",
+            "description": "A product is inactive or unknown (type product-not-available, with productCodes), a summed quantity is above 9,999 (type quantity-too-large, with productCodes), there are more than 50 lines, or the total does not fit.",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "type": {
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "integer"
-                    },
-                    "detail": {
-                      "type": "string"
-                    },
-                    "instance": {
-                      "type": "string"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail",
-                    "instance"
-                  ],
-                  "additionalProperties": {}
+                  "$ref": "#/components/schemas/OrderRuleProblem"
                 }
               }
             }

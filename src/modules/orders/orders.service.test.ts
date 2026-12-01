@@ -796,3 +796,106 @@ describe("orders service replaceItems guards", () => {
     expect(repository.replaceItems).not.toHaveBeenCalled();
   });
 });
+
+describe("orders service replaceItems refused product codes", () => {
+  const replace = (
+    repository: OrdersRepository,
+    items: { productCode: string; quantity: number }[],
+  ) =>
+    createOrdersService(repository, now).replaceItems(seller, "order-1", items);
+
+  const productType =
+    "https://node-boilerplate.dev/problems/product-not-available";
+  const quantityType =
+    "https://node-boilerplate.dev/problems/quantity-too-large";
+
+  it("names every inactive or unknown product, sorted, and not the valid ones", async () => {
+    const repository = fakeRepository({
+      findProducts: vi.fn(() =>
+        Promise.resolve([
+          product("D", { active: false }),
+          product("A"),
+          product("B", { active: false }),
+        ]),
+      ),
+    });
+
+    const problem = await rejection(
+      replace(
+        repository,
+        ["D", "C", "A", "B"].map((productCode) => ({
+          productCode,
+          quantity: 1,
+        })),
+      ),
+    );
+
+    expect(problem.status).toBe(422);
+    expect(problem.type).toBe(productType);
+    expect(problem.extensions).toEqual({ productCodes: ["B", "C", "D"] });
+    expect(repository.replaceItems).not.toHaveBeenCalled();
+  });
+
+  it("reports the refused products even after a line that overflows the total", async () => {
+    const repository = fakeRepository({
+      findProducts: vi.fn(() =>
+        Promise.resolve([
+          product("A", { listPriceCents: 300_000 }),
+          product("B", { active: false }),
+        ]),
+      ),
+    });
+
+    const problem = await rejection(
+      replace(repository, [
+        { productCode: "A", quantity: 9999 },
+        { productCode: "B", quantity: 1 },
+        { productCode: "C", quantity: 1 },
+      ]),
+    );
+
+    expect(problem.type).toBe(productType);
+    expect(problem.extensions).toEqual({ productCodes: ["B", "C"] });
+  });
+
+  it("names every product whose summed quantity is above 9,999, sorted", async () => {
+    const repository = fakeRepository();
+
+    const problem = await rejection(
+      replace(repository, [
+        { productCode: "B", quantity: 5000 },
+        { productCode: "A", quantity: 6000 },
+        { productCode: "B", quantity: 5000 },
+        { productCode: "A", quantity: 6000 },
+        { productCode: "C", quantity: 1 },
+      ]),
+    );
+
+    expect(problem.status).toBe(422);
+    expect(problem.type).toBe(quantityType);
+    expect(problem.extensions).toEqual({ productCodes: ["A", "B"] });
+    expect(repository.replaceItems).not.toHaveBeenCalled();
+  });
+
+  it("gives no product codes for the 422 about more than 50 lines or the total", async () => {
+    const fiftyOne = Array.from({ length: 51 }, (_, index) => ({
+      productCode: `P${String(index).padStart(2, "0")}`,
+      quantity: 1,
+    }));
+    const overflow = fakeRepository({
+      findProducts: vi.fn(() =>
+        Promise.resolve([product("A", { listPriceCents: 300_000 })]),
+      ),
+    });
+
+    const lines = await rejection(replace(fakeRepository(), fiftyOne));
+    const total = await rejection(
+      replace(overflow, [{ productCode: "A", quantity: 9999 }]),
+    );
+
+    expect(lines.status).toBe(422);
+    expect(lines.extensions).toEqual({});
+    expect(total.status).toBe(422);
+    expect(total.extensions).toEqual({});
+  });
+});

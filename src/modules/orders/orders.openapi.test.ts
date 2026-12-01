@@ -122,4 +122,16 @@ describe("registerOrdersOpenApi", () => {
     expect(conflict?.required).not.toContain("reasons");
     expect(JSON.stringify(conflict?.properties)).toContain("reasons");
   });
+
+  it("documents the 422 of the replacement with the refused product codes", () => {
+    const { replace, schemas } = generate();
+
+    const ref =
+      replace?.responses["422"]?.content?.["application/problem+json"]?.schema
+        ?.$ref;
+    expect(ref).toBe("#/components/schemas/OrderRuleProblem");
+    const rule = schemas?.OrderRuleProblem;
+    expect(JSON.stringify(rule?.properties)).toContain("productCodes");
+    expect(rule?.required).not.toContain("productCodes");
+  });
 });
