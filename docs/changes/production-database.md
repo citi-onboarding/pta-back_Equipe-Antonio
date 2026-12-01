@@ -22,7 +22,8 @@ Prepare the separate DistriLux production database with the released schema, the
 - `--allow-seller-without-customers` lets a seller exist before the seller has customers. It never replaces `--confirm-production`, and it still refuses when the `customers` table is empty.
 - Errors are actionable and safe: a fixed message per problem with the physical line number, grouped up to 20 per run, and only a short code for a database error. No message carries an email, a name, a password, a cell value, the connection string or the database user.
 - A private credential artifact is prepared before the transaction commits. The CLI publishes it at an unused path after commit and preserves it for manual reconciliation when the result is uncertain. A failed cleanup of the staged file no longer hides the original failure.
-- The operations guide is rewritten as eleven numbered steps with a goal, commands, a check and a failure path for each. It runs the ERP synchronization before the accounts, chooses the connection variant for each step, takes a backup before each write, and includes a guarded restoration and a failure table.
+- The operations guide is rewritten as twelve numbered steps with a goal, commands, a check and a failure path for each. It runs the ERP synchronization before the accounts, chooses the connection variant for each step, takes a backup before each write, and includes a guarded restoration and a failure table. The final check signs in with one real seller through the application run on the operator's machine, without the ERP key and listening only on `127.0.0.1`, and the last step deletes every secret and personal file from the private directory.
+- A failed removal of the staged credential file no longer hides the reason a provisioning run failed, in the error path as well as in the staging step.
 
 ## Resulting behavior
 
@@ -37,12 +38,14 @@ The rollout uses the existing migration history, sign-in routes, authorization r
 
 ## Validations executed
 
-- The rewritten guide ran from step 3 to step 11 on a local PostgreSQL 17.12 in Docker with TLS, a synthetic certificate authority and a synthetic ERP. The run applied 14 migrations, synchronized 3 customers, 2 products and 2 receivables, and created 4 accounts with 0 divergences from the seed check. A seller account received `403` for a customer of another seller. Restoring the archive taken before provisioning to a separate local database changed the account count from 5 to 0 and kept 14 migrations, 3 customers, 2 products and 2 receivables.
+- The rewritten guide ran from step 3 to step 11 on a local PostgreSQL 17.12 in Docker with TLS, a synthetic certificate authority and a synthetic ERP. The run applied 14 migrations, synchronized 3 customers, 2 products and 2 receivables, and created 4 accounts from the account file. A fifth account, for a seller without customers, was created in a second run with `--allow-seller-without-customers`. The count of test seed accounts stayed 0. A seller account received `403` for a customer of another seller. Restoring the archive taken before provisioning to a separate local database changed the account count from 5 to 0 and kept 14 migrations, 3 customers, 2 products and 2 receivables.
+- After the independent review, the blocks that changed ran again, taken from the guide text, on a new local PostgreSQL 17.12 with TLS and the synthetic ERP: the migration state check (14 migrations not yet applied, no connection setting left behind), the comparison of 14 applied against 14 expected, the UTF-8 export of the seller codes (accents intact), the local sign-in of two sellers (`200` for an own customer and `403` for a customer of another seller, no session row left, the ERP key back in the session and the port closed) and the close-out (the private directory empty).
 - Each refusal of the guard function and each failure forced during the rehearsal behaved as the failure table says. The rehearsal found one defect, in which a failed `pg_dump` left an empty archive in `secrets/`. The guide now removes it, and the scenario was repeated with no file left.
 - `pnpm verify` passed with 454 unit and HTTP tests in 30 files, three architecture checks and eight strictly validated OpenSpec items.
 - `pnpm test:coverage` passed with 96.26% statements, 94.13% branches, 95.78% functions and 97.37% lines.
-- `pnpm test:integration` passed all 261 tests across 12 files. The provisioning file holds 49 cases, 30 of them new. The 19 original cases keep their assertions.
-- `pnpm build`, `pnpm test:container` and `pnpm exec openspec validate production-database --strict` passed.
+- `pnpm test:integration` passed all 268 tests across 12 files. The provisioning file holds 56 cases, 37 of them new. The 19 original cases keep their assertions.
+- `pnpm build` and `pnpm exec openspec validate production-database --strict` passed.
+- `pnpm test:container` passed on the commit before the review fixes. No file that the image copies changed afterwards except a test file that does not reach `dist`, and the run on the final commit is still to be repeated.
 - The Prisma seed refused production execution even with database settings absent.
 - The Node driver and libpq negotiated TLS with the approved synthetic CA. The Node driver rejected the server without the CA. Prisma Migrate reached the migration status check with its strict CA settings against the TLS-only local server and failed without the CA.
 
