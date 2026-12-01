@@ -494,7 +494,8 @@ async function main() {
         `Reconciliation required before retrying. Check secrets/${basename(pending)} and the target database.`,
       );
     }
-    if (recovery.staged) await unlink(pending);
+    // A failed removal must not replace the reason the run failed.
+    if (recovery.staged) await unlink(pending).catch(() => undefined);
     if (error instanceof ProvisioningError) throw error;
     // Nothing ran in the database yet: the connection itself failed.
     if (!recovery.connected) {
@@ -510,8 +511,8 @@ async function main() {
 try {
   await main();
 } catch (error) {
-  // Only errors raised before any database work reach this branch, so nothing
-  // was written.
+  // Failures of the database work are turned into a ProvisioningError above.
+  // Anything else is unexpected and its text is never printed.
   process.stderr.write(
     `${error instanceof ProvisioningError ? error.message : "Provisioning failed (unexpected error). Nothing was written."}\n`,
   );
