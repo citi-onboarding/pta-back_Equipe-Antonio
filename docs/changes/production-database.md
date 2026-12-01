@@ -12,36 +12,37 @@ openspec_change: openspec/changes/production-database/
 
 ## Objective
 
-Prepare the separate DistriLux production database with the released schema, individual portal accounts and an initial ERP synchronization.
+Prepare the separate DistriLux production database with the released schema, the first ERP synchronization and individual portal accounts, in that order.
 
 ## Change made
 
 - The seed exits before connecting when the resolved environment is production.
 - The provisioning CLI validates every account before connecting, preserves existing accounts and uses the application's password hashing function. A transaction-level lock serializes overlapping provisioning runs against the same database.
-- A private credential artifact is prepared before the transaction commits. The CLI publishes it at an unused path after commit and preserves it for manual reconciliation when the result is uncertain.
-- The operations guide requires target verification, a successful backup before each write and an isolated restore rehearsal.
+- The CLI trims the email and the seller code, and refuses the replacement character and control characters without normalizing Unicode. It checks each new seller code, by exact comparison, against the synchronized customers. It refuses to run when a test seed account already exists in the target database.
+- `--allow-seller-without-customers` lets a seller exist before the seller has customers. It never replaces `--confirm-production`, and it still refuses when the `customers` table is empty.
+- Errors are actionable and safe: a fixed message per problem with the physical line number, grouped up to 20 per run, and only a short code for a database error. No message carries an email, a name, a password, a cell value, the connection string or the database user.
+- A private credential artifact is prepared before the transaction commits. The CLI publishes it at an unused path after commit and preserves it for manual reconciliation when the result is uncertain. A failed cleanup of the staged file no longer hides the original failure.
+- The operations guide is rewritten as eleven numbered steps with a goal, commands, a check and a failure path for each. It runs the ERP synchronization before the accounts, chooses the connection variant for each step, takes a backup before each write, and includes a guarded restoration and a failure table.
 
 ## Resulting behavior
 
 - Provisioning accepts a private account CSV and produces one 20-character password for each newly created account. An exact rerun creates zero accounts.
-- A seller's account retains the exact ERP seller code used by the authorization checks.
-- The operator takes a new backup before each migration, provisioning run and synchronization attempt.
+- A seller's account retains the exact ERP seller code used by the authorization checks, and the seller sees only the portfolio of that code.
+- The operator takes a new backup before each migration, synchronization attempt and provisioning run.
+- The rollout order is: migrations, test-account check, ERP synchronization, accounts, final check.
 
 ## Impact
 
-The rollout uses the existing migration history, sign-in routes, authorization rules and ERP synchronization. The production guide uses the currently selected project in `us-west-2` and records its difference from ADR-0005 for Antonio to confirm before rollout. Existing TLS policy applies.
+The rollout uses the existing migration history, sign-in routes, authorization rules and ERP synchronization. It adds no migration, route or environment variable. The production project is recreated while it is empty in `us-east-1`, the region that ADR-0005 and the international transfer record specify. Existing TLS policy applies.
 
 ## Validations executed
 
-- The clean Docker PostgreSQL 17.12 rehearsal applied 14 migrations and provisioned two synthetic accounts. Restoring the pre-sync public-schema archive to a separate local database recovered the same 14 migration records and two users. The synthetic ERP round reported completed and stored one customer, one product, one receivable, zero seller changes and one completed run.
-- The PowerShell guard passed nine checks with mocked command boundaries. It rejected missing confirmation, a mismatched target, incorrect or repeated TLS options, a failed dump and an unreadable archive. It allowed each selected write after a fresh successful backup and archive check.
-- `pnpm verify` passed with 454 unit and HTTP tests, three additional architecture checks and eight strictly validated OpenSpec items.
+- The rewritten guide ran from step 3 to step 11 on a local PostgreSQL 17.12 in Docker with TLS, a synthetic certificate authority and a synthetic ERP. The run applied 14 migrations, synchronized 3 customers, 2 products and 2 receivables, and created 4 accounts with 0 divergences from the seed check. A seller account received `403` for a customer of another seller. Restoring the archive taken before provisioning to a separate local database changed the account count from 5 to 0 and kept 14 migrations, 3 customers, 2 products and 2 receivables.
+- Each refusal of the guard function and each failure forced during the rehearsal behaved as the failure table says. The rehearsal found one defect, in which a failed `pg_dump` left an empty archive in `secrets/`. The guide now removes it, and the scenario was repeated with no file left.
+- `pnpm verify` passed with 454 unit and HTTP tests in 30 files, three architecture checks and eight strictly validated OpenSpec items.
 - `pnpm test:coverage` passed with 96.26% statements, 94.13% branches, 95.78% functions and 97.37% lines.
-- `pnpm build` passed.
-- `pnpm exec openspec validate production-database --strict` passed.
-- `pnpm test:integration` passed all 231 tests across 12 files.
-- The final provisioning integration file passed all 19 cases. These cover sign-in, seller isolation, output faults before and after commit, and rejection of a URL whose query options redirect the database host.
-- `pnpm test:container` passed on retry. The first run failed during the initial PostgreSQL connection.
+- `pnpm test:integration` passed all 261 tests across 12 files. The provisioning file holds 49 cases, 30 of them new. The 19 original cases keep their assertions.
+- `pnpm build`, `pnpm test:container` and `pnpm exec openspec validate production-database --strict` passed.
 - The Prisma seed refused production execution even with database settings absent.
 - The Node driver and libpq negotiated TLS with the approved synthetic CA. The Node driver rejected the server without the CA. Prisma Migrate reached the migration status check with its strict CA settings against the TLS-only local server and failed without the CA.
 
@@ -63,8 +64,8 @@ Use the operations guide from the released commit. Prepare the CSV inside the ig
 
 ## Implementation notes
 
-The code uses the existing authentication, TLS and ERP contracts. The current project region is a rollout decision to confirm with Antonio. This change introduces no system-wide architecture decision.
+The code uses the existing authentication, TLS and ERP contracts. This change introduces no system-wide architecture decision.
 
-Antonio runs the real-key rehearsal on an approved private target during an exclusive key window. The production rollout follows review, merge and release. Production connections, account counts, ERP completion and the DocuData decision need separate operational evidence.
+Two operational items remain open. Antonio runs the single real-key ERP rehearsal on an approved private target during an exclusive key window. The production rollout follows review, merge and release. Production connections, account counts, ERP completion and the DocuData decision need separate operational evidence. A dedicated PostgreSQL user for the API is a Sprint 3 item.
 
 The isolated restore command was also rehearsed in separate Docker containers with conflicting PostgreSQL connection settings inherited by the operator shell.
