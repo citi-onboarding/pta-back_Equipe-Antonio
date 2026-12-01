@@ -556,3 +556,66 @@ describe("API documentation in production", () => {
       .expect("Content-Type", /problem\+json/);
   });
 });
+
+describe("a request body that cannot be read", () => {
+  function captureLogs() {
+    let output = "";
+    const destination = new Writable({
+      write(chunk, _encoding, callback) {
+        output += chunk.toString();
+        callback();
+      },
+    });
+    const logger = logging.createLogger({ LOG_LEVEL: "info" }, destination);
+    const factory = vi.spyOn(logging, "createLogger").mockReturnValue(logger);
+    return {
+      output: () => output,
+      stop: () => {
+        factory.mockRestore();
+      },
+    };
+  }
+
+  it("answers a login body cut in the middle with 400 and logs no part of it", async () => {
+    const logs = captureLogs();
+    try {
+      const app = createApp({
+        database: createDatabaseDouble(),
+        environment: { ...environment, LOG_LEVEL: "info" },
+      });
+
+      const response = await request(app)
+        .post("/api/v1/auth/login")
+        .set("Content-Type", "application/json")
+        .send('{"email":"alvo@example.com","password":"segredo123",');
+
+      expect(response.status).toBe(400);
+      expect(response.type).toBe("application/problem+json");
+      expect((response.body as { detail: string }).detail).toBe(
+        "The request body is not valid JSON.",
+      );
+      expect(JSON.stringify(response.body)).not.toContain("segredo123");
+      const output = logs.output();
+      expect(output).toContain("/api/v1/auth/login");
+      expect(output).not.toContain("segredo123");
+      expect(output).not.toContain("alvo@example.com");
+      expect(output).not.toContain("Unhandled request error");
+    } finally {
+      logs.stop();
+    }
+  });
+
+  it("answers a body above the size limit with 413", async () => {
+    const app = createApp({ database: createDatabaseDouble(), environment });
+
+    const response = await request(app)
+      .post("/api/v1/auth/login")
+      .set("Content-Type", "application/json")
+      .send(
+        JSON.stringify({ email: "a@b.com", password: "x".repeat(1_100_000) }),
+      );
+
+    expect(response.status).toBe(413);
+    expect(response.type).toBe("application/problem+json");
+  });
+});

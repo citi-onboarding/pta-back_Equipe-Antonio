@@ -39,6 +39,51 @@ export const notFoundHandler: RequestHandler = (request, _response, next) => {
   );
 };
 
+// The JSON body reader of Express raises these errors for a body that cannot
+// be read. The parse error carries the raw text of the body in `body`, which
+// can hold a password, so the error is answered with a fixed detail and is
+// never written to the log.
+const unsupportedMediaDetail =
+  "The request body uses an unsupported charset or content encoding.";
+const unreadableBodyProblems: Record<
+  string,
+  { status: number; title: string; detail: string }
+> = {
+  "entity.parse.failed": {
+    status: 400,
+    title: "Bad Request",
+    detail: "The request body is not valid JSON.",
+  },
+  "entity.too.large": {
+    status: 413,
+    title: "Payload Too Large",
+    detail: "The request body is too large.",
+  },
+  "charset.unsupported": {
+    status: 415,
+    title: "Unsupported Media Type",
+    detail: unsupportedMediaDetail,
+  },
+  "encoding.unsupported": {
+    status: 415,
+    title: "Unsupported Media Type",
+    detail: unsupportedMediaDetail,
+  },
+};
+
+function unreadableBodyProblem(error: unknown): HttpProblem | undefined {
+  if (typeof error !== "object" || error === null) {
+    return undefined;
+  }
+  const { type, status } = error as { type?: unknown; status?: unknown };
+  const known =
+    typeof type === "string" ? unreadableBodyProblems[type] : undefined;
+  if (known === undefined || known.status !== status) {
+    return undefined;
+  }
+  return new HttpProblem(known.status, known.title, known.detail);
+}
+
 export const problemHandler: ErrorRequestHandler = (
   error: unknown,
   request,
@@ -66,16 +111,17 @@ export const problemHandler: ErrorRequestHandler = (
     return;
   }
 
+  const expected =
+    error instanceof HttpProblem ? error : unreadableBodyProblem(error);
   const problem =
-    error instanceof HttpProblem
-      ? error
-      : new HttpProblem(
-          500,
-          "Internal Server Error",
-          "An unexpected error occurred.",
-        );
+    expected ??
+    new HttpProblem(
+      500,
+      "Internal Server Error",
+      "An unexpected error occurred.",
+    );
 
-  if (!(error instanceof HttpProblem)) {
+  if (expected === undefined) {
     request.log.error({ err: error }, "Unhandled request error");
   }
 

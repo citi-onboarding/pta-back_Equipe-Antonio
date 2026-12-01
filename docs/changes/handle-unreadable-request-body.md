@@ -1,0 +1,64 @@
+---
+change_id: handle-unreadable-request-body
+date: 2026-12-01
+status: in-progress
+owners: [Bruno Rodrigues]
+tags: [security, logging, errors, login]
+related_adrs: []
+openspec_change: openspec/changes/archive/2026-12-01-handle-unreadable-request-body/
+---
+
+# A request body that cannot be read (S2-02 review follow-up)
+
+## Objective
+
+A body that is not valid JSON was answered 500 and the shared error handler logged the whole error, including the raw text of the body (`err.body`). On the login route that text holds the password, and the logger only redacts a top-level `password` key, not a string that contains it. The goal is to answer such a request as the client error it is and never to write any part of the body to the log. The defect was found in the review of PR #21 and existed before it.
+
+## Change made
+
+- `src/shared/http/problem.ts`: the `problemHandler` recognizes the errors of the JSON body reader of Express by their `type` and the matching status, and answers them with RFC 9457 Problem Details and a fixed detail: `entity.parse.failed` is 400 ("The request body is not valid JSON."), `entity.too.large` is 413 ("The request body is too large."), `charset.unsupported` and `encoding.unsupported` are 415 ("The request body uses an unsupported charset or content encoding.").
+- These errors are not logged, so the error object and its `body` never reach the log. The request log of the HTTP layer still records the path and the status, without body or query string.
+- Any other error keeps its behavior: 500 with a generic detail, logged. A body reader type with a status that does not match (for example `entity.parse.failed` with 500) and an unrelated error that carries a client `status` also stay 500.
+- The main spec `backend-foundation` is updated through a MODIFIED delta of "Executable HTTP contract" and "Safe observability".
+
+## Resulting behavior
+
+- A login body cut in the middle answers 400 with Problem Details and the fixed detail; the answer and the log contain neither the password nor the e-mail.
+- A body above 1 MB answers 413; an unsupported charset or content encoding answers 415.
+- An unknown error still answers 500 with a generic detail and is logged.
+
+## Impact
+
+- **API**: the status of an unreadable body changes from 500 to 400, 413 or 415 with Problem Details; no OpenAPI path changes. **Security**: closes the leak of credentials and personal data that arrive in a malformed body, login first. **Operations**: fewer 500s caused by client mistakes; no new log line.
+- **Risk: high** (login logs). The change is carried by the PR of S2-02 (#21), so Antonio reviews it there.
+- Not covered: redacting free text in logs in general, the size limit, rate limiting. A future parser error with another `type` would still be a 500 with the body in the log; a follow-up can redact `err.body` in the logger for every error.
+
+## Validations executed
+
+Node.js 22.23.5, `VITEST_MAX_WORKERS=2`, on 2026-12-01, on the uncommitted work tree based on the S2-02 branch at `ee2dce6`.
+
+| Command                 | Result                                                                                                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm format:check`     | `All matched files use Prettier code style!`                                                                                                                       |
+| `pnpm verify`           | exit 0: `Test Files 37 passed (37)`, `Tests 593 passed (593)`, architecture `3 passed (3)`, `spec:validate` `10 passed, 0 failed`, `openapi:check`, `skills:check` |
+| `pnpm test:coverage`    | exit 0: statements 96.89%, branches 94.29%, functions 96.68%, lines 97.79% (thresholds 90/90/90/85)                                                                |
+| `pnpm build`            | exit 0                                                                                                                                                             |
+| `pnpm test:integration` | exit 0: `Test Files 15 passed (15)`, `Tests 268 passed (268)`                                                                                                      |
+| `pnpm openapi:check`    | passes, no contract change                                                                                                                                         |
+| `pnpm test:container`   | Not applicable: no migration, Dockerfile, health check or delivery change                                                                                          |
+
+Red evidence: `vitest run src/shared/http/problem src/app/create-app.test.ts` before the code: 6 failed, 45 passed (`expected 500 to be 400`, `expected 500 to be 413`, `expected "vi.fn()" to be called with arguments: [ 400 ]`). Green: 51 passed. A defect of the first version (an error without `type` crashed the guard) was caught by the existing test "logs and hides unexpected errors" and by `tsc`. Mutation checks: with the new branch disabled, the two app tests fail; with the 400 kept but the error still logged, six tests fail, among them `expected '{"level":50,…' not to contain 'segredo123'`, which shows that the log of the previous behavior contained the password.
+
+## Related artifacts
+
+- Proposal, design, tasks and delta spec: `openspec/changes/archive/2026-12-01-handle-unreadable-request-body/`
+- ADR: Not applicable. The change adds one branch to the shared error handler; it does not change a durable boundary, a data contract, a dependency or a new invariant, it is local and reversible, and the choices (where to handle it, fixed details, nothing logged) are recorded in the `design.md`.
+- Related: ADR-0007 (nothing from the customer in logs)
+
+## Usage
+
+An unreadable body answers `{ "status": 400, "title": "Bad Request", "detail": "The request body is not valid JSON.", ... }`; the other two answers use 413 and 415.
+
+## Implementation notes
+
+Not applicable.
