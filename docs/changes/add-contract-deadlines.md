@@ -5,7 +5,7 @@ status: in-progress
 owners: [Bruno Rodrigues]
 tags: [contracts, notice-deadline, authorization, seed]
 related_adrs: [ADR-0013]
-openspec_change: openspec/changes/add-contract-deadlines/
+openspec_change: openspec/changes/archive/2026-12-01-add-contract-deadlines/
 ---
 
 # Contracts and notice deadline on the server (S2-15)
@@ -60,10 +60,10 @@ Run on branch `feat/s2-15-contratos` (base `origin/develop`, `474b52c`), Node 22
 
 ## Related artifacts
 
-- Proposal: `openspec/changes/add-contract-deadlines/proposal.md`
-- Specification: `openspec/changes/add-contract-deadlines/specs/contract-deadlines/spec.md`
-- Design: `openspec/changes/add-contract-deadlines/design.md`
-- Tasks: `openspec/changes/add-contract-deadlines/tasks.md`
+- Proposal: `openspec/changes/archive/2026-12-01-add-contract-deadlines/proposal.md`
+- Specification: `openspec/changes/archive/2026-12-01-add-contract-deadlines/specs/contract-deadlines/spec.md`
+- Design: `openspec/changes/archive/2026-12-01-add-contract-deadlines/design.md`
+- Tasks: `openspec/changes/archive/2026-12-01-add-contract-deadlines/tasks.md`
 - ADR: [ADR-0013](../adr/0013-contract-situation-computed-on-read-and-ends-on-is-last-day.md)
 
 ## Usage

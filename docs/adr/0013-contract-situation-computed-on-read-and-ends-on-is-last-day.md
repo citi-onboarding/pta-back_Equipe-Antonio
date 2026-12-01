@@ -56,7 +56,7 @@ This would hide a contract whose renewal was not recorded. It is out of the scop
 
 ## References
 
-- OpenSpec change: `openspec/changes/add-contract-deadlines/`
+- OpenSpec change: `openspec/changes/archive/2026-12-01-add-contract-deadlines/`
 - Change summary: `docs/changes/add-contract-deadlines.md`
 - [ADR-0008](0008-recife-business-calendar.md): Recife calendar
 - PRD: RN-11, RN-13, US-021

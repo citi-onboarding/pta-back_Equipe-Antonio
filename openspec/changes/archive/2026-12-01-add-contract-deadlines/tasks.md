@@ -32,4 +32,4 @@
 - [x] 5.1 Run `format:check`, `verify`, `test:coverage`, `build`, `test:integration`, `test:container`, typecheck and `openspec validate --all --strict --no-interactive`
 - [x] 5.2 Check `git check-ignore -v analysis/data/contracts.json` and search the diff for real-data patterns
 - [x] 5.3 Write `docs/changes/add-contract-deadlines.md` and ADR-0013 (state D-ENDS-ON) with `citi-close-change`
-- [ ] 5.4 Archive only after explicit user confirmation
+- [x] 5.4 Archive only after explicit user confirmation
