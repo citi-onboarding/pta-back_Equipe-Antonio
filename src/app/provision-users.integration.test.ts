@@ -61,6 +61,69 @@ function options(nodeEnv = "test") {
   };
 }
 
+const syntheticCustomer = {
+  companyName: "Synthetic Customer",
+  cnpj: "00000000000191",
+  city: "Recife",
+  state: "PE",
+  segment: "Synthetic",
+  creditLimitCents: 0,
+  registeredOn: new Date("2026-10-01T00:00:00Z"),
+  status: "ATIVO" as const,
+  erpUpdatedAt: new Date("2026-11-01T00:00:00Z"),
+};
+
+async function insertCustomer(erpCode: string, sellerCode: string) {
+  await database.customer.create({
+    data: { ...syntheticCustomer, erpCode, sellerCode },
+  });
+}
+
+function readPasswords() {
+  const [name, ...others] = readdirSync(directory).filter((candidate) =>
+    /^provisioned-.*\.csv$/u.test(candidate),
+  );
+  assert(name);
+  expect(others).toEqual([]);
+  const lines = readFileSync(join(directory, name), "utf8").trim().split("\n");
+  return new Map(
+    lines.slice(1).map((line): [string, string] => {
+      const [email = "", password = ""] = line.split(",");
+      return [email, password];
+    }),
+  );
+}
+
+async function expectOnlyOwnPortfolio(
+  email: string,
+  password: string,
+  own: string,
+  other: string,
+) {
+  const api = request(
+    createApp({
+      database,
+      environment: parseEnvironment({
+        NODE_ENV: "test",
+        DATABASE_URL: postgres.url,
+        LOG_LEVEL: "silent",
+      }),
+    }),
+  );
+  const login = await api
+    .post("/api/v1/auth/login")
+    .send({ email, password })
+    .expect(200);
+  const { token } = loginResponseSchema.parse(login.body);
+  const getCustomer = (code: string) =>
+    api
+      .get("/api/v1/customers/" + code)
+      .set("Authorization", "Bearer " + token);
+  await getCustomer(own).expect(200);
+  await getCustomer(other).expect(403);
+  return getCustomer;
+}
+
 beforeAll(async () => {
   postgres = await startMigratedPostgres();
   database = createDatabase(postgres.url);
@@ -68,6 +131,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await database.user.deleteMany();
+  await database.customer.deleteMany();
   root = mkdtempSync(join(tmpdir(), "provision-users-test-"));
   directory = join(root, "secrets");
   mkdirSync(directory);
@@ -129,6 +193,8 @@ it("creates distinct credentials and preserves users on a second run", async () 
     csv,
     '\uFEFFemail,role,seller_code\r\nAdmin@example.test,ADMIN,\r\nFinance@example.test,FINANCE,\r\nManager@example.test,MANAGER,\r\nseller@example.test,SELLER,"Síntese, Seller"\r\n',
   );
+  await insertCustomer("OWN", "Síntese, Seller");
+  await insertCustomer("OTHER", "Other Seller");
   const run = () => spawnSync(process.execPath, [...args, csv], options());
   const previousFiles = new Set(readdirSync(directory));
   const first = run();
@@ -190,44 +256,12 @@ it("creates distinct credentials and preserves users on a second run", async () 
   }
   const sellerPassword = passwords[3];
   assert(sellerPassword);
-  const api = request(
-    createApp({
-      database,
-      environment: parseEnvironment({
-        NODE_ENV: "test",
-        DATABASE_URL: postgres.url,
-        LOG_LEVEL: "silent",
-      }),
-    }),
+  const getCustomer = await expectOnlyOwnPortfolio(
+    "SELLER@example.test",
+    sellerPassword,
+    "OWN",
+    "OTHER",
   );
-  const customer = {
-    companyName: "Synthetic Customer",
-    cnpj: "00000000000191",
-    city: "Recife",
-    state: "PE",
-    segment: "Synthetic",
-    creditLimitCents: 0,
-    registeredOn: new Date("2026-10-01T00:00:00Z"),
-    status: "ATIVO" as const,
-    erpUpdatedAt: new Date("2026-11-01T00:00:00Z"),
-  };
-  await database.customer.createMany({
-    data: [
-      { ...customer, erpCode: "OWN", sellerCode: "Síntese, Seller" },
-      { ...customer, erpCode: "OTHER", sellerCode: "Other Seller" },
-    ],
-  });
-  const login = await api
-    .post("/api/v1/auth/login")
-    .send({ email: "SELLER@example.test", password: sellerPassword })
-    .expect(200);
-  const { token } = loginResponseSchema.parse(login.body);
-  const getCustomer = (code: string) =>
-    api
-      .get("/api/v1/customers/" + code)
-      .set("Authorization", "Bearer " + token);
-  await getCustomer("OWN").expect(200);
-  await getCustomer("OTHER").expect(403);
   await database.customer.update({
     where: { erpCode: "OWN" },
     data: { sellerCode: "Other Seller" },
@@ -245,6 +279,7 @@ it("creates distinct credentials and preserves users on a second run", async () 
 });
 
 it("publishes one credential for concurrent requests and preserves sync history", async () => {
+  await insertCustomer("SELLER", "Seller");
   const history = await database.syncRun.create({
     data: {
       kind: "erp_sync",
@@ -440,3 +475,193 @@ it.each(["immediate", "deferred"] as const)(
     }
   },
 );
+
+it("stores the email and the seller code trimmed and the seller sees only the own portfolio", async () => {
+  await insertCustomer("OWN", "Synthetic Seller");
+  await insertCustomer("OTHER", "Other Seller");
+  const csv = join(directory, "users.csv");
+  writeFileSync(
+    csv,
+    'email,role,seller_code\n Seller@Example.test ,SELLER," Synthetic Seller "\n',
+  );
+  const result = spawnSync(process.execPath, [...args, csv], options());
+  expect(result.status, result.stderr).toBe(0);
+
+  const user = await database.user.findUniqueOrThrow({
+    where: { email: "seller@example.test" },
+  });
+  expect(user.sellerCode).toBe("Synthetic Seller");
+  const password = readPasswords().get("seller@example.test");
+  assert(password);
+  await expectOnlyOwnPortfolio("seller@example.test", password, "OWN", "OTHER");
+});
+
+it.each([
+  [
+    "a file saved as ANSI",
+    Buffer.from(
+      "email,role,seller_code\nseller@example.test,SELLER,Jos\xe9\n",
+      "latin1",
+    ),
+  ],
+  [
+    "a replacement character in the email",
+    "email,role,seller_code\nseller�@example.test,MANAGER,\n",
+  ],
+  [
+    "a control character in the seller code",
+    "email,role,seller_code\nseller@example.test,SELLER,Jos\u0007\n",
+  ],
+])("refuses %s without writing anything", async (_case, content) => {
+  await insertCustomer("OWN", "José");
+  const csv = join(directory, "users.csv");
+  writeFileSync(csv, content);
+  const result = spawnSync(process.execPath, [...args, csv], options());
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("invalid characters");
+  expect(result.stderr).toContain("CSV UTF-8");
+  expect(await database.user.count()).toBe(0);
+  expect(readdirSync(directory)).toEqual(["users.csv"]);
+});
+
+it("refuses seller codes that no customer has, names the lines, and accepts them with the option", async () => {
+  await insertCustomer("KNOWN", "Known Seller");
+  const csv = join(directory, "users.csv");
+  writeFileSync(
+    csv,
+    "email,role,seller_code\n" +
+      "ok@example.test,SELLER,Known Seller\n" +
+      "first@example.test,SELLER,Missing One\n" +
+      "manager@example.test,MANAGER,\n" +
+      "second@example.test,SELLER,Missing Two\n",
+  );
+
+  const refused = spawnSync(process.execPath, [...args, csv], options());
+  expect(refused.status).toBe(1);
+  expect(refused.stderr).toContain(
+    "Lines 3, 5: seller_code not found in customers (run the ERP sync first, or use --allow-seller-without-customers)",
+  );
+  for (const leaked of ["Missing One", "Missing Two", "first@example.test"]) {
+    expect(refused.stdout + refused.stderr).not.toContain(leaked);
+  }
+  expect(await database.user.count()).toBe(0);
+  expect(readdirSync(directory)).toEqual(["users.csv"]);
+
+  const allowed = spawnSync(
+    process.execPath,
+    [...args, csv, "--allow-seller-without-customers"],
+    options(),
+  );
+  expect(allowed.status, allowed.stderr).toBe(0);
+  expect(allowed.stdout).toContain("Sellers without customers: 2");
+  expect(allowed.stdout).toContain("Created accounts: 4");
+  expect(await database.user.count()).toBe(4);
+});
+
+it.each([[[]], [["--allow-seller-without-customers"]]])(
+  "refuses a new seller when no customer is stored, with options %j",
+  async (extra) => {
+    const csv = join(directory, "users.csv");
+    writeFileSync(
+      csv,
+      "email,role,seller_code\nseller@example.test,SELLER,Any\n",
+    );
+    const result = spawnSync(
+      process.execPath,
+      [...args, csv, ...extra],
+      options(),
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      "No customers in the target database. Run the initial ERP sync first.",
+    );
+    expect(await database.user.count()).toBe(0);
+    expect(readdirSync(directory)).toEqual(["users.csv"]);
+  },
+);
+
+it("does not need customers to repeat accounts or to add accounts that are not sellers", async () => {
+  await insertCustomer("OWN", "Known Seller");
+  const csv = join(directory, "users.csv");
+  writeFileSync(
+    csv,
+    "email,role,seller_code\nseller@example.test,SELLER,Known Seller\n",
+  );
+  expect(spawnSync(process.execPath, [...args, csv], options()).status).toBe(0);
+  await database.customer.deleteMany();
+
+  writeFileSync(
+    csv,
+    "email,role,seller_code\nseller@example.test,SELLER,Known Seller\nmanager@example.test,MANAGER,\n",
+  );
+  const again = spawnSync(process.execPath, [...args, csv], options());
+  expect(again.status, again.stderr).toBe(0);
+  expect(again.stdout).toContain("Created accounts: 1");
+  expect(await database.user.count()).toBe(2);
+});
+
+it("compares the seller code exactly, without Unicode normalization", async () => {
+  const decomposed = "José";
+  await insertCustomer("COMPOSED", "José");
+  const csv = join(directory, "users.csv");
+  writeFileSync(
+    csv,
+    `email,role,seller_code\nseller@example.test,SELLER,${decomposed}\n`,
+  );
+  const refused = spawnSync(process.execPath, [...args, csv], options());
+  expect(refused.status).toBe(1);
+  expect(refused.stderr).toContain("seller_code not found in customers");
+  expect(await database.user.count()).toBe(0);
+
+  await insertCustomer("DECOMPOSED", decomposed);
+  const accepted = spawnSync(process.execPath, [...args, csv], options());
+  expect(accepted.status, accepted.stderr).toBe(0);
+  const user = await database.user.findUniqueOrThrow({
+    where: { email: "seller@example.test" },
+  });
+  expect(user.sellerCode).toBe(decomposed);
+});
+
+it("accepts the new option in any order, never in place of the production confirmation", async () => {
+  const csv = join(directory, "users.csv");
+  writeFileSync(csv, "email,role,seller_code\nmanager@example.test,MANAGER,\n");
+  const allow = "--allow-seller-without-customers";
+  const confirm = "--confirm-production";
+
+  const withoutConfirmation = spawnSync(
+    process.execPath,
+    [...args, csv, allow],
+    options("production"),
+  );
+  expect(withoutConfirmation.status).toBe(1);
+  expect(withoutConfirmation.stderr).toContain("--confirm-production");
+  expect(await database.user.count()).toBe(0);
+
+  for (const invocation of [
+    [csv, allow, allow],
+    [csv, confirm, allow, allow],
+    [csv, allow, confirm, "--unknown"],
+  ]) {
+    const result = spawnSync(
+      process.execPath,
+      [...args, ...invocation],
+      options("production"),
+    );
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+  }
+  expect(await database.user.count()).toBe(0);
+
+  for (const invocation of [
+    [csv, confirm, allow],
+    [csv, allow, confirm],
+  ]) {
+    const result = spawnSync(
+      process.execPath,
+      [...args, ...invocation],
+      options("production"),
+    );
+    expect(result.status, result.stderr).toBe(0);
+  }
+  expect(await database.user.count()).toBe(1);
+});
