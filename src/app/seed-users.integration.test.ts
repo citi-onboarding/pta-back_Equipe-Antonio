@@ -73,12 +73,14 @@ describe("test user seed", () => {
     }
   });
 
-  function runSeed(seedPassword: string | undefined) {
+  function runSeed(seedPassword: string | undefined, nodeEnv = "test") {
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       DATABASE_URL: databaseUrl,
       DOTENV_CONFIG_PATH: "tests/seed-integration-no-dotenv",
       SEED_DEFAULT_PASSWORD: seedPassword,
+      NODE_ENV: nodeEnv,
+      TRUST_PROXY_HOPS: "0",
     };
     if (seedPassword === undefined) delete env.SEED_DEFAULT_PASSWORD;
 
@@ -89,6 +91,14 @@ describe("test user seed", () => {
     if (result.error) throw result.error;
     return result;
   }
+
+  it("refuses to seed users in production", async () => {
+    const result = runSeed(password, "production");
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/seed.*production|production.*seed/iu);
+    expect(await database.user.count()).toBe(0);
+  });
 
   it("creates four users that can sign in with the environment password", async () => {
     expect(runSeed(password).status).toBe(0);

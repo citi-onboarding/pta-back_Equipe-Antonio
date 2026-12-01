@@ -1,9 +1,15 @@
 import { z } from "zod";
 
-import { createDatabase } from "../src/shared/database/create-database.js";
 import { hashPassword } from "../src/shared/security/password.js";
 
 import { seedUsers } from "./seed-users.js";
+
+if (process.env.NODE_ENV === "production") {
+  throw new Error("The test user seed cannot run in production.");
+}
+
+const { createDatabase } =
+  await import("../src/shared/database/create-database.js");
 
 const minimumPasswordLength = 16;
 // The seeded accounts include ADMIN and are used on the public staging portal.
