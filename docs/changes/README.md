@@ -30,6 +30,7 @@ to date as the change evolves.
 
 | Change ID                      | Title                                                                                       | Status      | Related ADRs                                                                                                  |
 | ------------------------------ | ------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------- |
+| add-order-draft                | [S2-02 order draft on the server](add-order-draft.md)                                       | in-progress | [ADR-0012](../adr/0012-order-draft-ownership-and-price-snapshot.md)                                           |
 | database-tls-trust             | [Verified TLS between the API and the database](database-tls-trust.md)                      | in-progress | [ADR-0011](../adr/0011-database-server-verification.md)                                                       |
 | production-api-docs            | [API documentation closed in production](production-api-docs.md)                            | shipped     | [ADR-0009](../adr/0009-portal-hosting-moves-to-vercel.md)                                                     |
 | add-sales-dashboard            | [S1-16 weekly revenue and overdue customers](add-sales-dashboard.md)                        | shipped     | [ADR-0008](../adr/0008-recife-business-calendar.md)                                                           |
