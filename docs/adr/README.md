@@ -21,19 +21,20 @@ Skip it for routine implementation details, formatting choices, or a local and r
 
 ## Index
 
-| Number | Title                                                                                                                             | Status   | Superseded by |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------- |
-| 0011   | [The API verifies the database server with the provider root certificate in the image](0011-database-server-verification.md)      | Accepted | —             |
-| 0010   | [A maintained record of personal data sent abroad](0010-international-data-transfer-record.md)                                    | Accepted | —             |
-| 0009   | [The portal is hosted on Vercel, not Railway](0009-portal-hosting-moves-to-vercel.md)                                             | Accepted | —             |
-| 0008   | [Business dates on Recife's civil calendar at a fixed UTC−3](0008-recife-business-calendar.md)                                    | Accepted | —             |
-| 0007   | [Seller portfolio and credit figures decided on every read from stored data](0007-seller-portfolio-and-credit-figures-on-read.md) | Accepted | —             |
-| 0006   | [Synchronization run records: one shared table, fixed codes only](0006-synchronization-run-records.md)                            | Accepted | —             |
-| 0005   | [Hosting on Railway and Supabase](0005-hosting-on-railway-and-supabase.md)                                                        | Accepted | —             |
-| 0004   | [Seller assignment history: an append-only change log of customer sellers](0004-seller-assignment-history.md)                     | Proposed | —             |
-| 0003   | [ERP integration boundaries: client retries, round coordination and scheduler credential](0003-erp-integration-boundaries.md)     | Proposed | —             |
-| 0002   | [Sign-in throttling strategy](0002-sign-in-throttling-strategy.md)                                                                | Accepted | —             |
-| 0001   | [Session strategy](0001-session-strategy.md)                                                                                      | Accepted | —             |
+| Number | Title                                                                                                                                                | Status   | Superseded by |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------- |
+| 0013   | [Contract situation is computed on read; `ends_on` is the last day of validity](0013-contract-situation-computed-on-read-and-ends-on-is-last-day.md) | Accepted | —             |
+| 0011   | [The API verifies the database server with the provider root certificate in the image](0011-database-server-verification.md)                         | Accepted | —             |
+| 0010   | [A maintained record of personal data sent abroad](0010-international-data-transfer-record.md)                                                       | Accepted | —             |
+| 0009   | [The portal is hosted on Vercel, not Railway](0009-portal-hosting-moves-to-vercel.md)                                                                | Accepted | —             |
+| 0008   | [Business dates on Recife's civil calendar at a fixed UTC−3](0008-recife-business-calendar.md)                                                       | Accepted | —             |
+| 0007   | [Seller portfolio and credit figures decided on every read from stored data](0007-seller-portfolio-and-credit-figures-on-read.md)                    | Accepted | —             |
+| 0006   | [Synchronization run records: one shared table, fixed codes only](0006-synchronization-run-records.md)                                               | Accepted | —             |
+| 0005   | [Hosting on Railway and Supabase](0005-hosting-on-railway-and-supabase.md)                                                                           | Accepted | —             |
+| 0004   | [Seller assignment history: an append-only change log of customer sellers](0004-seller-assignment-history.md)                                        | Proposed | —             |
+| 0003   | [ERP integration boundaries: client retries, round coordination and scheduler credential](0003-erp-integration-boundaries.md)                        | Proposed | —             |
+| 0002   | [Sign-in throttling strategy](0002-sign-in-throttling-strategy.md)                                                                                   | Accepted | —             |
+| 0001   | [Session strategy](0001-session-strategy.md)                                                                                                         | Accepted | —             |
 
 <!--
 Add one row per ADR, newest first.
