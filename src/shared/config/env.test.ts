@@ -216,4 +216,34 @@ describe("parseEnvironment", () => {
       parseEnvironment({ ...validEnvironment, CORS_ORIGINS: " , " }),
     ).toThrow("CORS_ORIGINS must contain at least one origin.");
   });
+
+  it.each([{}, { CONTRACT_NOTICE_WARNING_DAYS: "" }])(
+    "defaults the contract notice warning window to 30 days (%j)",
+    (extra) => {
+      const environment = parseEnvironment({ ...validEnvironment, ...extra });
+
+      expect(environment.CONTRACT_NOTICE_WARNING_DAYS).toBe(30);
+    },
+  );
+
+  it("reads the contract notice warning window from the environment", () => {
+    const environment = parseEnvironment({
+      ...validEnvironment,
+      CONTRACT_NOTICE_WARNING_DAYS: "45",
+    });
+
+    expect(environment.CONTRACT_NOTICE_WARNING_DAYS).toBe(45);
+  });
+
+  it.each(["0", "-1", "abc", "366"])(
+    "rejects the contract notice warning window %s",
+    (value) => {
+      expect(() =>
+        parseEnvironment({
+          ...validEnvironment,
+          CONTRACT_NOTICE_WARNING_DAYS: value,
+        }),
+      ).toThrow();
+    },
+  );
 });
