@@ -90,6 +90,8 @@ WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
 ORDER BY migration_name;
 ```
 
+Before provisioning or synchronizing, use the verified database connection to check privately for all test emails defined in `prisma/seed-users.ts`. Count matches case-insensitively. Stop if the count is above zero and have Antonio resolve the unexpected accounts before retrying. Record only the count.
+
 Load the Node CLI configuration. Prepare `secrets/users.csv` privately from the approved DistriLux spreadsheets in `analysis/data/` with the columns `email,role,seller_code`. Have Antonio complete any missing email or role before running the command. Use verified email addresses and exact ERP seller codes. Only SELLER rows have a seller code. Run `Invoke-ProductionDatabaseStep provision '--confirm-production'`. Compare the approved CSV with the database privately, including role and seller code. Report only totals and the number of mismatches and forbidden test accounts. Sign-in and seller isolation are checked with the existing application flow.
 
 The command publishes a new private credential CSV under `secrets/`. Read the credential CSV as text with the authorized local editor. Deliver each password privately to its owner and remove the file after delivery. On Windows the CLI verifies the credential file's ACL before writing plaintext.
@@ -122,4 +124,21 @@ Report the observed completion and aggregate counts. Keep the keys, connection s
 
 Run the flow on a clean disposable local PostgreSQL instance using synthetic accounts. Exercise the confirmation and failed-backup paths with synthetic targets. Coordinate the one approved real ERP invocation separately. Use synthetic ERP responses for failure and retry rehearsal.
 
-Restore a pre-sync backup containing the migrations and synthetic accounts into another clean disposable local database. Verify the disposable target explicitly before running `pg_restore --clean --if-exists --exit-on-error --no-owner --no-privileges --dbname=<disposable-local-database> <archive>`. The clean option replaces the target's default public schema. Compare the restored migration and user counts with the source checkpoint. Keep production archives in the operator's private storage and obtain approval before restoring any real data locally.
+Restore only the synthetic pre-sync backup in this rehearsal. Start a fresh PostgreSQL 17 Docker container on the local Docker engine with no published ports, no network and no mounted volumes. Give it a unique name beginning with `s201-restore-`, configure a disposable password and wait for the final server to start. Copy the synthetic archive into the container at `/tmp/s201-pre-sync.dump`.
+
+Inside that container, create a fresh database named `s201_restore`. Run the restore through the container's Unix socket so the operator shell's production PostgreSQL variables cannot select the target.
+
+```powershell
+# Set this to the unique name of the container created for this rehearsal.
+$RestoreContainer = '<s201-restore-container>'
+if ($RestoreContainer -notmatch '^s201-restore-[a-f0-9]{32}$') { throw 'Unexpected restore container name.' }
+$network = docker inspect --format '{{.HostConfig.NetworkMode}}' $RestoreContainer
+if ($LASTEXITCODE -ne 0 -or $network -ne 'none') { throw 'Verify the isolated restore container.' }
+
+docker exec $RestoreContainer env -i PATH=/usr/local/bin:/usr/bin:/bin createdb --host=/var/run/postgresql --username=postgres s201_restore
+if ($LASTEXITCODE -ne 0) { throw 'Creating the disposable database failed.' }
+docker exec $RestoreContainer env -i PATH=/usr/local/bin:/usr/bin:/bin pg_restore --host=/var/run/postgresql --username=postgres --dbname=s201_restore --clean --if-exists --exit-on-error --no-owner --no-privileges /tmp/s201-pre-sync.dump
+if ($LASTEXITCODE -ne 0) { throw 'Restoring the synthetic archive failed.' }
+```
+
+Compare the restored migration and user counts with the source checkpoint using that same container and socket. Keep production archives in the operator's private storage and obtain approval before restoring any real data locally.

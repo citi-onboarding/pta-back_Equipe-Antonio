@@ -66,3 +66,5 @@ Use the operations guide from the released commit. Prepare the CSV inside the ig
 The code uses the existing authentication, TLS and ERP contracts. The current project region is a rollout decision to confirm with Antonio. This change introduces no system-wide architecture decision.
 
 Antonio runs the real-key rehearsal on an approved private target during an exclusive key window. The production rollout follows review, merge and release. Production connections, account counts, ERP completion and the DocuData decision need separate operational evidence.
+
+The isolated restore command was also rehearsed in separate Docker containers with conflicting PostgreSQL connection settings inherited by the operator shell.
