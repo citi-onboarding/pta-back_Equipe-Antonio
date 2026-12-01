@@ -617,6 +617,10 @@ it("refuses seller codes that no customer has, names the lines, and accepts them
   for (const leaked of ["Missing One", "Missing Two", "first@example.test"]) {
     expect(refused.stdout + refused.stderr).not.toContain(leaked);
   }
+  // The host is the only part of the connection that is shown.
+  expect(refused.stdout).toBe(
+    `Database host: ${new URL(postgres.url).hostname}\n`,
+  );
   expect(await database.user.count()).toBe(0);
   expect(readdirSync(directory)).toEqual(["users.csv"]);
 

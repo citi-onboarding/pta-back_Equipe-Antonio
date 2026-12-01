@@ -142,7 +142,7 @@ In the same transaction, before creating accounts and even when no new account w
 
 ### Requirement: Actionable input errors
 
-The command SHALL report each input problem with the physical line number of the file, where the header is line 1, and a fixed message, and nothing else. It SHALL report every record problem it can find in one run, up to 20 lines, then report how many more there are and end with the total. Problems that stop the command at once SHALL be reported alone. Output and logs MUST NOT contain emails, seller codes, passwords, other cell values or any part of the database connection.
+The command SHALL report each input problem with the physical line number of the file, where the header is line 1, and a fixed message, and nothing else. It SHALL report every record problem it can find in one run, up to 20 lines, then report how many more there are and end with the total. Problems that stop the command at once SHALL be reported alone. Output and logs MUST NOT contain emails, seller codes, passwords, other cell values, the database user, the database password or the connection string. The only part of the connection shown is the host, once, in the line `Database host:` on the standard output, so that the operator can confirm the target before anything is written.
 
 #### Scenario: Several invalid records
 
@@ -162,7 +162,7 @@ The command SHALL report each input problem with the physical line number of the
 #### Scenario: Error output holds no data
 
 - **WHEN** the command fails for any input or database reason
-- **THEN** neither the standard output nor the error output contains an email or seller code from the file, nor the host, user or password of the connection
+- **THEN** neither the standard output nor the error output contains an email or seller code from the file, nor the user or password of the connection, and the host appears only in the `Database host:` line of the standard output
 
 #### Scenario: Database cannot be reached
 
