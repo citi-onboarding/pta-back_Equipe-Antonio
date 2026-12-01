@@ -1026,3 +1026,43 @@ it("keeps the original failure when removing the staged file also fails", async 
   expect(result.stdout + result.stderr).not.toContain("synthetic");
   expect(await database.user.count()).toBe(0);
 });
+
+it("keeps the database failure when removing the staged file fails after the rejection", async () => {
+  await database.$executeRawUnsafe(
+    "CREATE FUNCTION reject_provision() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic failure'; END; $$",
+  );
+  try {
+    await database.$executeRawUnsafe(
+      "CREATE TRIGGER reject_provision BEFORE INSERT ON users FOR EACH ROW EXECUTE FUNCTION reject_provision()",
+    );
+    const csv = join(directory, "users.csv");
+    writeFileSync(
+      csv,
+      "email,role,seller_code\nmanager@example.test,MANAGER,\n",
+    );
+    const fault = join(root, "fail-cleanup-after-rejection.mjs");
+    writeFileSync(
+      fault,
+      'import fs from "node:fs/promises";\n' +
+        'import { syncBuiltinESMExports } from "node:module";\n' +
+        "const unlink = fs.unlink;\n" +
+        'const staged = (path) => typeof path === "string" && path.endsWith(".csv.pending");\n' +
+        "fs.unlink = (path, ...rest) => staged(path)\n" +
+        '  ? Promise.reject(new Error("synthetic cleanup failure")) : unlink(path, ...rest);\n' +
+        "syncBuiltinESMExports();\n",
+    );
+    const result = spawnSync(
+      process.execPath,
+      ["--import", pathToFileURL(fault).href, ...args, csv],
+      options(),
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe("Provisioning failed before commit.\n");
+    expect(result.stdout + result.stderr).not.toContain("synthetic");
+    expect(await database.user.count()).toBe(0);
+  } finally {
+    await database.$executeRawUnsafe(
+      "DROP FUNCTION reject_provision() CASCADE",
+    );
+  }
+});
