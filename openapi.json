@@ -604,6 +604,48 @@
         ],
         "additionalProperties": false
       },
+      "OrderConflictProblem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "OVERDUE_RECEIVABLES",
+                "CUSTOMER_BLOCKED",
+                "CUSTOMER_INACTIVE"
+              ]
+            }
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "instance"
+        ],
+        "additionalProperties": {}
+      },
       "ReplaceOrderItemsRequest": {
         "type": "object",
         "properties": {
@@ -2797,7 +2839,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CustomerNotEligibleProblem"
+                  "$ref": "#/components/schemas/OrderConflictProblem"
                 }
               }
             }

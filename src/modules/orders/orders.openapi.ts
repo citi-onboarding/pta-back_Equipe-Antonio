@@ -20,6 +20,22 @@ const notEligibleProblemSchema = problemSchema
   })
   .openapi("CustomerNotEligibleProblem");
 
+// Replacing can also fail because the order is not a DRAFT (type
+// order-not-draft), which carries no reasons.
+const orderConflictProblemSchema = problemSchema
+  .extend({
+    reasons: z
+      .array(
+        z.enum([
+          "OVERDUE_RECEIVABLES",
+          "CUSTOMER_BLOCKED",
+          "CUSTOMER_INACTIVE",
+        ]),
+      )
+      .optional(),
+  })
+  .openapi("OrderConflictProblem");
+
 /**
  * Documents the order draft routes. `sessionScheme` names the security scheme
  * the authentication module registers for signed-in users; it is passed in
@@ -132,7 +148,7 @@ export function registerOrdersOpenApi(
         description:
           "The order is not a DRAFT (type order-not-draft), or the customer cannot get a new order (type customer-not-eligible, with reasons).",
         content: {
-          "application/problem+json": { schema: notEligibleProblemSchema },
+          "application/problem+json": { schema: orderConflictProblemSchema },
         },
       },
       422: problem(

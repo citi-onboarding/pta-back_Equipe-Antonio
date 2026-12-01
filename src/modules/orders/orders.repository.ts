@@ -152,7 +152,10 @@ export function createOrdersRepository(database: Database): OrdersRepository {
         database.$transaction(async (transaction) => {
           const locked = await transaction.order.updateMany({
             where: { id: replacement.orderId, status: "DRAFT" },
-            data: { totalCents: replacement.totalCents },
+            data: {
+              totalCents: replacement.totalCents,
+              updatedAt: replacement.changedAt,
+            },
           });
           if (locked.count === 0) {
             return false;

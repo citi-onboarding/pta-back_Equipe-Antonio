@@ -1067,6 +1067,29 @@ describe("PUT /orders/:id/items atomicity and concurrency", () => {
     expect(after).toEqual({ ...before, status: "SENDING" });
   });
 
+  it("stores the injected time as the update time of the order", async () => {
+    await insertProduct("P00012");
+    const id = await insertOrder("patricia", "C0007");
+    const changedAt = new Date("2026-11-29T15:00:00Z");
+
+    await createOrdersRepository(db()).replaceItems({
+      orderId: id,
+      items: [
+        {
+          productCode: "P00012",
+          quantity: 1,
+          unitPriceCents: 1890,
+          needsReview: false,
+        },
+      ],
+      totalCents: 1890,
+      changedAt,
+    });
+
+    const stored = await db().order.findUniqueOrThrow({ where: { id } });
+    expect(stored.updatedAt).toEqual(changedAt);
+  });
+
   it("never mixes two replacements that run at the same time", async () => {
     await insertProduct("P1", { listPriceCents: 1000 });
     await insertProduct("P2", { listPriceCents: 2000 });
@@ -1131,5 +1154,26 @@ describe("PUT /orders/:id/items atomicity and concurrency", () => {
       }
       expect(state.totalCents).toBe(state.itemsTotal);
     }
+  });
+});
+
+describe("other roles are refused before the body is read", () => {
+  it("answers 403, not 400, to MANAGER, FINANCE and ADMIN with an invalid body", async () => {
+    const id = await insertOrder("patricia", "C0007");
+    for (const [key, role] of [
+      ["manager", "MANAGER"],
+      ["finance", "FINANCE"],
+      ["admin", "ADMIN"],
+    ] as const) {
+      sign(key, role);
+      const created = await request(app())
+        .post("/orders")
+        .send({ customerCode: "C0007", discount: 10 });
+      const replaced = await request(app())
+        .put(`/orders/${id}/items`)
+        .send({ items: [{ productCode: "P00012", quantity: 0 }] });
+      expect([created.status, replaced.status]).toEqual([403, 403]);
+    }
+    expect(await orderCount()).toBe(1);
   });
 });

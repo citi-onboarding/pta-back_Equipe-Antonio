@@ -6,7 +6,10 @@ import { registerOrdersOpenApi } from "./orders.openapi.js";
 
 interface Operation {
   security?: unknown;
-  responses: Record<string, unknown>;
+  responses: Record<
+    string,
+    { content?: Record<string, { schema?: { $ref?: string } }> }
+  >;
   requestBody?: { content: Record<string, { schema?: unknown }> };
 }
 
@@ -103,5 +106,20 @@ describe("registerOrdersOpenApi", () => {
     }
     expect(text).toContain("productcode");
     expect(text).toContain("quantity");
+  });
+
+  it("documents a 409 of the replacement that does not require the reasons", () => {
+    const { replace, create, schemas } = generate();
+
+    const ref = (operation: Operation | undefined) =>
+      operation?.responses["409"]?.content?.["application/problem+json"]?.schema
+        ?.$ref;
+    // Creating always fails with reasons; replacing can also fail because the
+    // order is not a DRAFT, which carries no reasons.
+    expect(ref(create)).toBe("#/components/schemas/CustomerNotEligibleProblem");
+    expect(ref(replace)).toBe("#/components/schemas/OrderConflictProblem");
+    const conflict = schemas?.OrderConflictProblem;
+    expect(conflict?.required).not.toContain("reasons");
+    expect(JSON.stringify(conflict?.properties)).toContain("reasons");
   });
 });
