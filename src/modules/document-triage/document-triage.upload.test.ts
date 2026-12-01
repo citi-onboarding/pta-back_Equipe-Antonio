@@ -4,7 +4,7 @@ import { Readable } from "node:stream";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 
-import { readPdfUpload } from "./document-triage.upload.js";
+import { readPdfUpload, safeFileName } from "./document-triage.upload.js";
 
 async function syntheticPdf(
   pageCount: number,
@@ -33,6 +33,12 @@ function multipartRequest(content: Buffer): IncomingMessage {
 }
 
 describe("PDF admission and page count", () => {
+  it("preserves safe Unicode and removes header controls and separators", () => {
+    expect(safeFileName('São João/2026\\"\r\n.pdf')).toBe(
+      "São João_2026__.pdf",
+    );
+    expect(Array.from(safeFileName("á".repeat(250))).length).toBe(200);
+  });
   it("accepts exactly 10,000,000 bytes and 30 pages", async () => {
     const pdf = await syntheticPdf(30, 10_000_000);
 

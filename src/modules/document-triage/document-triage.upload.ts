@@ -18,14 +18,27 @@ function invalidUpload(): HttpProblem {
 }
 
 export function safeFileName(value: string): string {
-  const name = Array.from(value.replace(/[\\/"']/g, "_"), (character) => {
-    const code = character.codePointAt(0) ?? 0;
-    return code < 32 || code > 126 ? "_" : character;
-  })
+  const name = Array.from(
+    value
+      .normalize("NFC")
+      .replace(/\p{C}/gu, "")
+      .replace(/[\\/"']/g, "_"),
+  )
+    .slice(0, 200)
     .join("")
-    .trim()
-    .slice(0, 255);
+    .trim();
   return name || "document.pdf";
+}
+
+export function attachmentDisposition(value: string): string {
+  const name = safeFileName(value);
+  const fallback = name.replace(/[^\x20-\x7E]|[;=%]/gu, "_");
+  if (fallback === name) return `attachment; filename="${fallback}"`;
+  const encoded = encodeURIComponent(name).replace(
+    /[!'()*]/g,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }
 
 export async function readPdfUpload(
@@ -35,6 +48,7 @@ export async function readPdfUpload(
   try {
     parser = Busboy({
       headers: request.headers,
+      defParamCharset: "utf8",
       limits: { fileSize: MAX_PDF_BYTES + 1, files: 2, fields: 0, parts: 3 },
     });
   } catch {

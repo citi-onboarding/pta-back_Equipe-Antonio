@@ -1,10 +1,14 @@
 import { Router } from "express";
 import type { Response } from "express";
+import type { Logger } from "pino";
 
 import { HttpProblem } from "../../shared/http/problem.js";
 import { requireRole } from "../../shared/http/require-role.js";
 import { sendValidated } from "../../shared/http/send-validated.js";
-import type { DocumentTriageRepository } from "./document-triage.repository.js";
+import {
+  TriageStorageError,
+  type DocumentTriageRepository,
+} from "./document-triage.repository.js";
 import {
   createDocumentTriageService,
   type DocumentTriageExecution,
@@ -16,13 +20,17 @@ import {
   triageResultSchema,
   triageSessionSchema,
 } from "./document-triage.schemas.js";
-import { readPdfUpload, safeFileName } from "./document-triage.upload.js";
+import {
+  attachmentDisposition,
+  readPdfUpload,
+} from "./document-triage.upload.js";
 
 interface DocumentTriageRouterDependencies {
   repository: DocumentTriageRepository;
   anthropicApiKey: string | undefined;
   execution: DocumentTriageExecution | undefined;
   now: () => Date;
+  logger: Pick<Logger, "warn">;
 }
 
 function sessionOf(response: Response) {
@@ -42,11 +50,33 @@ export function createDocumentTriageRouter({
   anthropicApiKey,
   execution,
   now,
+  logger,
 }: DocumentTriageRouterDependencies): Router {
   const router = Router();
   const service = execution
-    ? createDocumentTriageService(repository, execution)
+    ? createDocumentTriageService(repository, execution, logger)
     : undefined;
+  const readStored = async <T>(
+    operation: () => Promise<T>,
+    documentId?: string,
+  ): Promise<T> => {
+    const startedAt = Date.now();
+    try {
+      return await operation();
+    } catch (error) {
+      if (error instanceof TriageStorageError) {
+        logger.warn(
+          {
+            code: "TRIAGE_STORAGE_FAILED",
+            documentId,
+            durationMs: Math.max(0, Date.now() - startedAt),
+          },
+          "Document triage storage failed",
+        );
+      }
+      throw error;
+    }
+  };
 
   router.post(
     "/",
@@ -69,7 +99,9 @@ export function createDocumentTriageRouter({
             "A valid session is required.",
           );
         }
-        const saved = await repository.saveUnreadable(upload, user.id, now());
+        const saved = await readStored(() =>
+          repository.saveUnreadable(upload, user.id, now()),
+        );
         response.status(201);
         sendValidated(response, triageResultSchema, {
           id: saved.id,
@@ -101,24 +133,32 @@ export function createDocumentTriageRouter({
   const allowReaders = requireRole("SELLER", "MANAGER");
   router.get("/", allowReaders, async (request, response) => {
     const { page } = triagePageQuerySchema.parse(request.query);
-    const result = await repository.list(sessionOf(response), page, now());
+    const result = await readStored(() =>
+      repository.list(sessionOf(response), page, now()),
+    );
     sendValidated(response, triageListResponseSchema, result);
   });
 
   router.get("/:id/file", allowReaders, async (request, response) => {
     const { id } = triageIdParamSchema.parse(request.params);
-    const result = await repository.file(sessionOf(response), id, now());
+    const result = await readStored(
+      () => repository.file(sessionOf(response), id, now()),
+      id,
+    );
     if (result === null) throw notFound();
     response.setHeader(
       "Content-Disposition",
-      `attachment; filename="${safeFileName(result.fileName)}"`,
+      attachmentDisposition(result.fileName),
     );
     response.type("application/pdf").send(result.content);
   });
 
   router.get("/:id", allowReaders, async (request, response) => {
     const { id } = triageIdParamSchema.parse(request.params);
-    const result = await repository.detail(sessionOf(response), id, now());
+    const result = await readStored(
+      () => repository.detail(sessionOf(response), id, now()),
+      id,
+    );
     if (result === null) throw notFound();
     sendValidated(response, triageResultSchema, result);
   });

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Logger } from "pino";
 
 import { AiSpendLimitError } from "../../shared/ai/ai-errors.js";
 import type { AiRunEvents } from "../../shared/ai/ai-run-events.js";
@@ -84,31 +85,127 @@ function baseResult(saved: { id: string; fileName: string; createdAt: Date }) {
 export function createDocumentTriageService(
   repository: DocumentTriageRepository,
   execution: DocumentTriageExecution,
+  logger: Pick<Logger, "warn">,
 ) {
   return {
     async classify(upload: PdfUpload, scope: TriageReadScope, at: Date) {
-      const saved = await repository.begin(upload, scope.id, at);
-      const fail = async () => {
-        await repository.finishFailed(saved.id);
-        return triageResultSchema.parse({
+      const startedAt = Date.now();
+      const storageFailed = (documentId?: string) => {
+        logger.warn(
+          {
+            code: "TRIAGE_STORAGE_FAILED",
+            documentId,
+            durationMs: Math.max(0, Date.now() - startedAt),
+          },
+          "Document triage storage failed",
+        );
+      };
+      let saved;
+      try {
+        saved = await repository.begin(upload, scope.id, at);
+      } catch (error) {
+        storageFailed();
+        throw error;
+      }
+      const steps: { kind: string; summary: string }[] = [];
+      const fail = async (
+        code:
+          | "TRIAGE_ANALYSIS_FAILED"
+          | "TRIAGE_BUDGET_EXCEEDED"
+          | "TRIAGE_CUSTOMER_LOOKUP_FAILED",
+      ) => {
+        logger.warn(
+          {
+            code,
+            documentId: saved.id,
+            durationMs: Math.max(0, Date.now() - startedAt),
+          },
+          "Document triage could not finish",
+        );
+        const result = triageResultSchema.parse({
           ...baseResult(saved),
           status: "failed",
           documentType: null,
           reason: null,
           customer: null,
+          steps: [
+            ...steps,
+            { kind: "failure", summary: "A análise não pôde ser concluída." },
+          ],
         });
+        try {
+          await repository.finishFailed(saved.id, result);
+        } catch (error) {
+          storageFailed(saved.id);
+          throw error;
+        }
+        return result;
       };
       let outcome: z.infer<typeof modelOutcomeSchema>;
+      const observedCnpjLookups = new Set<string>();
+      const observedNameCandidates: LocalCustomer[] = [];
       try {
         const raw = await execution.governance.execute(
           { documentId: saved.id, userId: scope.id },
           async (events) => {
+            observedCnpjLookups.clear();
+            observedNameCandidates.length = 0;
+            steps.push({
+              kind: "reading",
+              summary: "Leitura do PDF recebido iniciada.",
+            });
+            let allowedCnpjLookup = false;
+            let allowedNameLookup = false;
             const value = await execution.analyzer.analyze({
               content: upload.content,
               fileName: upload.fileName,
               scope,
-              customers: execution.customers,
-              events,
+              customers: {
+                ...execution.customers,
+                async findByCnpj(cnpj, requestedScope) {
+                  steps.push({
+                    kind: "query",
+                    summary: "Consulta local por CNPJ solicitada.",
+                  });
+                  const matches = await execution.customers.findByCnpj(
+                    cnpj,
+                    requestedScope,
+                  );
+                  if (allowedCnpjLookup)
+                    observedCnpjLookups.add(cnpj.replace(/\D/g, ""));
+                  return matches;
+                },
+                async searchByName(name, requestedScope) {
+                  steps.push({
+                    kind: "query",
+                    summary: "Consulta local por nome solicitada.",
+                  });
+                  const matches = await execution.customers.searchByName(
+                    name,
+                    requestedScope,
+                  );
+                  if (allowedNameLookup)
+                    observedNameCandidates.push(...matches.slice(0, 5));
+                  return matches;
+                },
+              },
+              events: {
+                recordModelUsage: (usage) => events.recordModelUsage(usage),
+                async authorizeTool(name, declared) {
+                  const allowed = await events.authorizeTool(name, declared);
+                  steps.push({
+                    kind: "authorization",
+                    summary: allowed
+                      ? "Consulta local autorizada."
+                      : "Consulta local não autorizada.",
+                  });
+                  if (name === "findCustomerByCnpj" && allowed)
+                    allowedCnpjLookup = true;
+                  if (name === "searchCustomers" && allowed)
+                    allowedNameLookup = true;
+                  return allowed;
+                },
+              },
             });
             const parsed = modelOutcomeSchema.safeParse(value);
             if (!parsed.success) throw new Error("Invalid model output.");
@@ -120,40 +217,52 @@ export function createDocumentTriageService(
         outcome = parsed.data;
       } catch (error) {
         if (error instanceof AiSpendLimitError) {
-          await repository.finishFailed(saved.id);
+          await fail("TRIAGE_BUDGET_EXCEEDED");
           throw new HttpProblem(
             503,
             "Service Unavailable",
-            "AI spending limit reached.",
+            "Limite de uso da IA atingido",
           );
         }
-        return fail();
+        return fail("TRIAGE_ANALYSIS_FAILED");
       }
 
       if (outcome.kind === "unreadable") {
-        await repository.finishUnreadable(saved.id);
-        return triageResultSchema.parse({
+        const result = triageResultSchema.parse({
           ...baseResult(saved),
           status: "unreadable",
           documentType: null,
           reason: "Não foi possível ler este arquivo",
           customer: null,
+          steps: [
+            ...steps,
+            { kind: "conclusion", summary: "O arquivo não pôde ser lido." },
+          ],
         });
+        try {
+          await repository.finishUnreadable(saved.id, result);
+        } catch (error) {
+          storageFailed(saved.id);
+          throw error;
+        }
+        return result;
       }
 
+      let result: z.infer<typeof triageResultSchema>;
       try {
         const cnpj = outcome.customerCnpj?.replace(/\D/g, "") ?? "";
-        const candidates =
-          cnpj.length === 14
-            ? await execution.customers.findByCnpj(cnpj, scope)
-            : outcome.customerSearch
-              ? await execution.customers.searchByName(
-                  outcome.customerSearch,
-                  scope,
-                )
-              : [];
+        const hasObservedCnpjLookup =
+          cnpj.length === 14 && observedCnpjLookups.has(cnpj);
+        const candidates = hasObservedCnpjLookup
+          ? await execution.customers.findByCnpj(cnpj, scope)
+          : outcome.customerSearch
+            ? await execution.customers.searchByName(
+                outcome.customerSearch,
+                scope,
+              )
+            : observedNameCandidates;
         const options = uniqueOptions(
-          cnpj.length === 14
+          hasObservedCnpjLookup
             ? candidates.filter(
                 (candidate) => candidate.cnpj.replace(/\D/g, "") === cnpj,
               )
@@ -161,10 +270,10 @@ export function createDocumentTriageService(
         );
         const soleOption = options.length === 1 ? options[0] : undefined;
         const customer =
-          cnpj.length === 14 && soleOption
+          hasObservedCnpjLookup && soleOption
             ? { code: soleOption.code, companyName: soleOption.companyName }
             : null;
-        const result = triageResultSchema.parse({
+        result = triageResultSchema.parse({
           ...baseResult(saved),
           status: "classified",
           documentType: outcome.documentType,
@@ -172,24 +281,31 @@ export function createDocumentTriageService(
           customer,
           customerOptions: customer === null ? options : [],
           observations: outcome.maliciousInstruction
-            ? ["Instructions inside the PDF were ignored."]
+            ? ["Instruções dentro do PDF foram ignoradas."]
             : [],
           steps: [
-            { kind: "reading", summary: "Read the submitted PDF." },
-            { kind: "query", summary: "Checked permitted local customers." },
-            { kind: "conclusion", summary: "Provisional result needs review." },
+            ...steps,
+            {
+              kind: "conclusion",
+              summary: "Resultado provisório para revisão.",
+            },
           ],
         });
+      } catch {
+        return fail("TRIAGE_CUSTOMER_LOOKUP_FAILED");
+      }
+      try {
         await repository.finishClassified(
           saved.id,
           outcome.documentType,
           result.customer?.code ?? null,
           result,
         );
-        return result;
-      } catch {
-        return fail();
+      } catch (error) {
+        storageFailed(saved.id);
+        throw error;
       }
+      return result;
     },
   };
 }

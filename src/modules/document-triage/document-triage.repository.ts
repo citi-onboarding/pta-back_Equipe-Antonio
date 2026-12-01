@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import type { Database } from "../../shared/database/create-database.js";
 import type { Prisma } from "../../shared/database/generated/client.js";
+import { SafeOperationalError } from "../../shared/http/problem.js";
 import { triageResultSchema } from "./document-triage.schemas.js";
 import type { PdfUpload } from "./document-triage.upload.js";
 
@@ -28,8 +29,8 @@ export interface DocumentTriageRepository {
     customerCode: string | null,
     result: Prisma.InputJsonValue,
   ): Promise<void>;
-  finishUnreadable(id: string): Promise<void>;
-  finishFailed(id: string): Promise<void>;
+  finishUnreadable(id: string, result: Prisma.InputJsonValue): Promise<void>;
+  finishFailed(id: string, result: Prisma.InputJsonValue): Promise<void>;
   list(
     scope: TriageReadScope,
     page: number,
@@ -64,9 +65,10 @@ interface TriageListItem {
 const terminalStatuses = ["classified", "unreadable", "failed"] as const;
 const pageSize = 20;
 
-class TriageStorageError extends Error {
+export class TriageStorageError extends SafeOperationalError {
   constructor() {
     super("Document triage storage failed.");
+    this.name = "TriageStorageError";
   }
 }
 
@@ -80,7 +82,7 @@ async function storageCall<T>(operation: () => Promise<T>): Promise<T> {
 
 function verifiedResult(value: unknown) {
   const parsed = triageResultSchema.safeParse(value);
-  if (!parsed.success) throw new Error("Stored triage result is invalid.");
+  if (!parsed.success) throw new TriageStorageError();
   return parsed.data;
 }
 
@@ -146,19 +148,19 @@ export function createDocumentTriageRepository(
         }),
       );
     },
-    async finishUnreadable(id) {
+    async finishUnreadable(id, result) {
       await storageCall(() =>
         database.triageDocument.update({
           where: { id },
-          data: { status: "unreadable" },
+          data: { status: "unreadable", result },
         }),
       );
     },
-    async finishFailed(id) {
+    async finishFailed(id, result) {
       await storageCall(() =>
         database.triageDocument.update({
           where: { id },
-          data: { status: "failed" },
+          data: { status: "failed", result },
         }),
       );
     },
@@ -214,6 +216,7 @@ export function createDocumentTriageRepository(
       );
       if (row === null) return null;
       if (row.status === "classified") return verifiedResult(row.result);
+      if (row.result !== null) return verifiedResult(row.result);
       return {
         id: row.id,
         fileName: row.fileName,

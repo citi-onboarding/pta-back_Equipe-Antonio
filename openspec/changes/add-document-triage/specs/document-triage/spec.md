@@ -6,7 +6,7 @@ Document triage lets a seller or manager submit a PDF and receive a safe, review
 
 ### Requirement: PDF upload eligibility and limits
 
-The system SHALL accept one `application/pdf` document at `POST /api/v1/document-triage` from an authenticated SELLER or MANAGER when its content begins with `%PDF-`, its size is at most 10,000,000 bytes, and it has at most 30 pages. The system MUST reject an invalid upload before storing a document or calling the model. The original filename SHALL be made safe before storage and return.
+The system SHALL accept one `application/pdf` document at `POST /api/v1/document-triage` from an authenticated SELLER or MANAGER when its content begins with `%PDF-`, its size is at most 10,000,000 bytes, and it has at most 30 pages. The system MUST reject an invalid upload before storing a document or calling the model. The original filename SHALL be made safe before storage and return while preserving safe Unicode characters within a documented length limit. The download header MUST carry a safe ASCII fallback and an encoded Unicode filename.
 
 #### Scenario: PDF at both limits
 
@@ -33,6 +33,11 @@ The system SHALL accept one `application/pdf` document at `POST /api/v1/document
 - **WHEN** the uploaded filename contains path separators, controls, quotes, line breaks or characters unsafe for an HTTP header
 - **THEN** the stored and returned filename and download header contain a safe filename with none of those unsafe characters, and the file remains downloadable
 
+#### Scenario: Safe accented and long filenames
+
+- **WHEN** the submitted filename contains safe accents or exceeds the documented filename limit
+- **THEN** safe Unicode is preserved up to the limit in storage and JSON, and the download uses a bounded, injection-safe encoded filename with an ASCII fallback
+
 ### Requirement: Classification of text and scanned PDFs
 
 The system SHALL classify a readable PDF containing text or scanned pages as `order`, `contract`, or `other` and return a concise reason. It SHALL read the PDF through the configured model rather than requiring locally extracted text or rendered pages.
@@ -54,7 +59,7 @@ The system SHALL classify a readable PDF containing text or scanned pages as `or
 
 ### Requirement: Customer identification is verified and reviewable
 
-The system SHALL return a customer only when the identified CNPJ has been matched to one permitted local customer record and the returned code is that record's ERP code. A SELLER's customer queries MUST be restricted to that seller's portfolio; a MANAGER may query all local customers. Without one permitted unambiguous match, the result SHALL leave `customer` null and present only permitted candidate options with `code`, `companyName` and `cnpj` for a person's choice.
+The system SHALL return a customer only when a CNPJ attributed to the document has been checked through a permitted CNPJ lookup and matched to one local customer record in the caller's scope; the returned code SHALL be that record's ERP code. A name-search result sent to the model MUST NOT include a CNPJ. A SELLER's customer queries MUST be restricted to that seller's portfolio; a MANAGER may query all local customers. Without one permitted unambiguous match, the result SHALL leave `customer` null and present only permitted candidate options with `code`, `companyName` and `cnpj` for a person's choice.
 
 #### Scenario: Unique matching CNPJ
 
@@ -71,6 +76,11 @@ The system SHALL return a customer only when the identified CNPJ has been matche
 - **WHEN** a PDF has no CNPJ and a permitted name search finds plausible local customers
 - **THEN** the result has `customer: null` and candidate options for human selection
 
+#### Scenario: Name search cannot establish a document CNPJ
+
+- **WHEN** a PDF has no CNPJ, a name search finds one permitted customer, and the model returns that customer's registry CNPJ without an observed permitted CNPJ lookup
+- **THEN** `customer` remains null and that permitted customer is offered for human selection; the name-search tool response exposed no CNPJ to the model
+
 #### Scenario: Ambiguous CNPJ or customer
 
 - **WHEN** more than one permitted local customer remains plausible
@@ -83,12 +93,32 @@ The system SHALL return a customer only when the identified CNPJ has been matche
 
 ### Requirement: Reviewable safe triage result
 
-The system SHALL return `{id,fileName,createdAt,status,documentType,reason,customer,customerOptions,observations,steps}`. `status` SHALL be `classified`, `unreadable` or `failed`; `documentType` SHALL be `order`, `contract`, `other` or null; `customer` SHALL be `{code,companyName}` or null; each option SHALL be `{code,companyName,cnpj}`; each step SHALL be `{kind,summary}`. For `unreadable`, `reason` SHALL be “Não foi possível ler este arquivo”; for `failed`, `reason` and all business fields SHALL be null. Arrays remain present. Steps SHALL summarize reading, allowed queries and conclusion. A classification is provisional and MUST NOT itself create, approve, save or send an order or contract or change an ERP record.
+The system SHALL return `{id,fileName,createdAt,status,documentType,reason,customer,customerOptions,observations,steps}`. `status` SHALL be `classified`, `unreadable` or `failed`; `documentType` SHALL be `order`, `contract`, `other` or null; `customer` SHALL be `{code,companyName}` or null; each option SHALL be `{code,companyName,cnpj}`; each step SHALL be `{kind,summary}`. For `unreadable`, `reason` SHALL be “Não foi possível ler este arquivo”; for `failed`, `reason` and all business fields SHALL be null. Arrays remain present. Steps SHALL summarize only observed reading, tool decisions and terminal outcomes, in Brazilian Portuguese, without inventing a query. The model SHALL be instructed to produce a concise Brazilian-Portuguese reason. A classification is provisional and MUST NOT itself create, approve, save or send an order or contract or change an ERP record.
 
 #### Scenario: Steps for a classified document
 
-- **WHEN** an authorized reader opens a completed triage
-- **THEN** the result shows concise reading, query and conclusion steps without the complete PDF or raw model response
+- **WHEN** an authorized reader opens a completed triage that performed a permitted customer query
+- **THEN** the result shows concise observed reading, query and conclusion steps without the complete PDF or raw model response
+
+#### Scenario: No tool was requested
+
+- **WHEN** a PDF is classified without any tool request
+- **THEN** the result contains observed reading and conclusion steps but no query step
+
+#### Scenario: Multiple or denied tool requests
+
+- **WHEN** the model requests multiple permitted lookups or a denied tool during triage
+- **THEN** the result records each observed decision in order with a safe server-authored summary, and a denied tool is never executed
+
+#### Scenario: Partial analysis failure
+
+- **WHEN** an analysis fails after a reading or tool event has been observed
+- **THEN** the failed result may retain only those safe observed steps and a failure step, without a business result or an invented conclusion
+
+#### Scenario: Portuguese provisional copy
+
+- **WHEN** the model is asked for a classification and the API adds an observation or step
+- **THEN** the model request explicitly asks for a Brazilian-Portuguese reason and server-authored visible copy is Brazilian Portuguese, while technical fields and codes keep their established values
 
 #### Scenario: Malicious document instruction
 
@@ -278,12 +308,17 @@ Once the S2-14 execution service is integrated, the system SHALL record each sta
 
 ### Requirement: Private data and contract fidelity
 
-The system MUST keep the Anthropic key on the server. Logs, errors and AI execution steps MUST NOT contain PDF bytes, full document text, credentials, raw model responses or personal document details. List responses MUST contain only the specified metadata and MUST NOT contain PDF bytes, full document text or raw model responses. The system SHALL validate request and response contracts and describe the four operations and their status codes in the generated OpenAPI document.
+The system MUST keep the Anthropic key on the server. Logs, errors and AI execution steps MUST NOT contain PDF bytes, full document text, credentials, raw model responses or personal document details. Operational diagnostics SHALL use only fixed failure codes, safe technical identifiers and durations when available, and MUST NOT turn a storage failure into a successful response. List responses MUST contain only the specified metadata and MUST NOT contain PDF bytes, full document text or raw model responses. The system SHALL validate request and response contracts and describe the four operations and their status codes in the generated OpenAPI document.
 
 #### Scenario: Redacted diagnostic paths
 
-- **WHEN** an upload, tool call, refusal or storage read fails
-- **THEN** logs and Problem Details include only safe diagnostic fields and no key, PDF text or raw model response
+- **WHEN** an upload, tool call, refusal or storage read fails, a terminal JSON result is invalid, or an invalid document ID is requested
+- **THEN** logs and Problem Details include only safe diagnostic fields and no key, PDF text, raw model response, exception stack or untrusted ID path
+
+#### Scenario: Storage failure remains a failure
+
+- **WHEN** saving a terminal failure or result fails
+- **THEN** the API does not report a successful triage and operational diagnostics contain a fixed safe failure code without the storage exception message
 
 #### Scenario: Safe execution steps
 

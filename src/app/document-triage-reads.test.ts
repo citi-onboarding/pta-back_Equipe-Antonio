@@ -1,8 +1,11 @@
+import { Writable } from "node:stream";
+
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
+import { createLogger } from "../shared/logging/logger.js";
 import { createApp } from "./create-app.js";
 
 const sellerId = "00000000-0000-4000-8000-000000000001";
@@ -37,7 +40,9 @@ const environment: Environment = {
 
 function signedInDatabase(
   role: "SELLER" | "MANAGER" | "FINANCE" | "ADMIN" = "SELLER",
-  rows = [unreadableRow],
+  rows: (Omit<typeof unreadableRow, "result"> & { result: unknown })[] = [
+    unreadableRow,
+  ],
 ) {
   const transaction = {
     session: {
@@ -201,6 +206,102 @@ describe("authorized triage reads", () => {
     );
   });
 
+  it("returns only the stored safe steps of a failed analysis", async () => {
+    const safeResult = {
+      id: documentId,
+      fileName: "synthetic.pdf",
+      createdAt: createdAt.toISOString(),
+      status: "failed",
+      documentType: null,
+      reason: null,
+      customer: null,
+      customerOptions: [],
+      observations: [],
+      steps: [
+        { kind: "reading", summary: "Leitura iniciada." },
+        { kind: "failure", summary: "Análise interrompida." },
+      ],
+    };
+    const { database } = signedInDatabase("SELLER", [
+      { ...unreadableRow, status: "failed", result: safeResult },
+    ]);
+    const response = await request(createApp({ database, environment }))
+      .get(`/api/v1/document-triage/${documentId}`)
+      .set("Authorization", `Bearer ${sessionToken}`);
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(safeResult);
+  });
+
+  it("reports a storage read failure with a fixed code and no private detail", async () => {
+    const { database, findFirst } = signedInDatabase();
+    findFirst.mockRejectedValue(new Error("PRIVATE_DB_SENTINEL"));
+    let logOutput = "";
+    const destination = new Writable({
+      write(chunk, _encoding, callback) {
+        logOutput += chunk.toString();
+        callback();
+      },
+    });
+    const logger = createLogger({ LOG_LEVEL: "warn" }, destination);
+    const response = await request(createApp({ database, environment, logger }))
+      .get(
+        `/api/v1/document-triage/${documentId}?secret=PRIVATE_QUERY_SENTINEL`,
+      )
+      .set("Authorization", `Bearer ${sessionToken}`);
+    expect(response.status).toBe(500);
+    expect(logOutput).toContain('"code":"TRIAGE_STORAGE_FAILED"');
+    expect(logOutput).toContain('"durationMs":');
+    expect(logOutput).not.toContain('"err":');
+    expect(logOutput).not.toContain('"stack":');
+    for (const secret of ["PRIVATE_DB_SENTINEL", "PRIVATE_QUERY_SENTINEL"]) {
+      expect(logOutput).not.toContain(secret);
+      expect(JSON.stringify(response.body)).not.toContain(secret);
+    }
+  });
+
+  it("reports malformed stored terminal JSON with the same safe code", async () => {
+    const { database } = signedInDatabase("SELLER", [
+      { ...unreadableRow, result: { private: "PRIVATE_RESULT_SENTINEL" } },
+    ]);
+    let logOutput = "";
+    const destination = new Writable({
+      write(chunk, _encoding, callback) {
+        logOutput += chunk.toString();
+        callback();
+      },
+    });
+    const logger = createLogger({ LOG_LEVEL: "warn" }, destination);
+    const response = await request(createApp({ database, environment, logger }))
+      .get(`/api/v1/document-triage/${documentId}`)
+      .set("Authorization", `Bearer ${sessionToken}`);
+    expect(response.status).toBe(500);
+    expect(logOutput).toContain('"code":"TRIAGE_STORAGE_FAILED"');
+    expect(logOutput).not.toContain('"err":');
+    expect(logOutput).not.toContain('"stack":');
+    expect(logOutput).not.toContain("PRIVATE_RESULT_SENTINEL");
+    expect(JSON.stringify(response.body)).not.toContain(
+      "PRIVATE_RESULT_SENTINEL",
+    );
+  });
+
+  it("does not echo an invalid document ID in the error or request log", async () => {
+    const { database } = signedInDatabase();
+    let logOutput = "";
+    const destination = new Writable({
+      write(chunk, _encoding, callback) {
+        logOutput += chunk.toString();
+        callback();
+      },
+    });
+    const logger = createLogger({ LOG_LEVEL: "info" }, destination);
+    const response = await request(createApp({ database, environment, logger }))
+      .get("/api/v1/document-triage/PRIVATE_ID_SENTINEL")
+      .set("Authorization", `Bearer ${sessionToken}`);
+    expect(response.status).toBe(400);
+    expect(logOutput).not.toContain("PRIVATE_ID_SENTINEL");
+    expect(JSON.stringify(response.body)).not.toContain("PRIVATE_ID_SENTINEL");
+  });
+
   it("downloads the original PDF as a safe attachment", async () => {
     const { database, findFirst } = signedInDatabase();
 
@@ -237,7 +338,7 @@ describe("authorized triage reads", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers["content-disposition"]).toBe(
-      'attachment; filename="fatura-_.pdf"',
+      "attachment; filename=\"fatura-_.pdf\"; filename*=UTF-8''fatura-%F0%9F%93%84.pdf",
     );
     expect(Buffer.from(response.body)).toEqual(content);
   });

@@ -87,7 +87,9 @@ export function createApp({
         req: (request: IncomingMessage & { id?: unknown }) => ({
           id: request.id,
           method: request.method,
-          url: request.url?.split("?", 1)[0],
+          url: request.url?.startsWith("/api/v1/document-triage")
+            ? "/api/v1/document-triage"
+            : request.url?.split("?", 1)[0],
         }),
         res: (response: ServerResponse) => ({
           statusCode: response.statusCode,
@@ -190,6 +192,7 @@ export function createApp({
       anthropicApiKey: environment.ANTHROPIC_API_KEY,
       execution: triageExecution,
       now: () => new Date(),
+      logger: logger.child({ module: "document-triage" }),
     }),
   );
   app.use(

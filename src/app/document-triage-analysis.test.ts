@@ -9,6 +9,7 @@ import type { AiRunEvents } from "../shared/ai/ai-run-events.js";
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
 import { createLogger } from "../shared/logging/logger.js";
+import type { DocumentTriageAnalyzer } from "../modules/document-triage/document-triage.service.js";
 import { createApp } from "./create-app.js";
 
 const userId = "00000000-0000-4000-8000-000000000001";
@@ -88,14 +89,20 @@ function dependencies(role: "SELLER" | "MANAGER" = "SELLER") {
     triageDocument: { create, update },
   } as unknown as Database;
   const analyzer = {
-    analyze: vi.fn().mockResolvedValue({
-      kind: "classified",
-      documentType: "order",
-      reason: "The PDF lists ordered items and quantities.",
-      customerCnpj: "00.000.000/0001-91",
-      customerSearch: null,
-      observations: [],
-    }),
+    analyze: vi.fn<DocumentTriageAnalyzer["analyze"]>(
+      async ({ customers, scope, events }) => {
+        await events.authorizeTool("findCustomerByCnpj", true);
+        await customers.findByCnpj("00000000000191", scope);
+        return {
+          kind: "classified",
+          documentType: "order",
+          reason: "The PDF lists ordered items and quantities.",
+          customerCnpj: "00.000.000/0001-91",
+          customerSearch: null,
+          observations: [],
+        };
+      },
+    ),
   };
   const events = {
     recordModelUsage: vi.fn().mockResolvedValue(undefined),
@@ -139,6 +146,79 @@ function dependencies(role: "SELLER" | "MANAGER" = "SELLER") {
 }
 
 describe("document triage classification", () => {
+  it("does not claim a customer query when no tool ran", async () => {
+    const { app, analyzer } = dependencies();
+    analyzer.analyze.mockResolvedValue({
+      kind: "classified",
+      documentType: "other",
+      reason: "Catálogo para revisão.",
+      customerCnpj: null,
+      customerSearch: null,
+    });
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", await validPdf(), "catalog.pdf");
+    expect(response.status).toBe(201);
+    expect(
+      response.body.steps.map((step: { kind: string }) => step.kind),
+    ).toEqual(["reading", "conclusion"]);
+  });
+
+  it("records two permitted lookups in their observed order", async () => {
+    const { app, analyzer } = dependencies();
+    analyzer.analyze.mockImplementation(
+      async ({ customers, scope, events }) => {
+        await events.authorizeTool("searchCustomers", true);
+        await customers.searchByName("Synthetic", scope);
+        await events.authorizeTool("findCustomerByCnpj", true);
+        await customers.findByCnpj("00000000000191", scope);
+        return {
+          kind: "classified",
+          documentType: "order",
+          reason: "Pedido para revisão.",
+          customerCnpj: "00000000000191",
+          customerSearch: null,
+        };
+      },
+    );
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", await validPdf(), "order.pdf");
+    expect(response.status).toBe(201);
+    expect(
+      response.body.steps.map((step: { kind: string }) => step.kind),
+    ).toEqual([
+      "reading",
+      "authorization",
+      "query",
+      "authorization",
+      "query",
+      "conclusion",
+    ]);
+  });
+
+  it("keeps a denied decision and partial failure without claiming a query", async () => {
+    const { app, analyzer, events } = dependencies();
+    events.authorizeTool.mockResolvedValue(false);
+    analyzer.analyze.mockImplementation(async ({ events: runEvents }) => {
+      await runEvents.authorizeTool("unknown_tool", false);
+      throw new Error("PRIVATE_PDF_CONTENT_SENTINEL");
+    });
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", await validPdf(), "denied.pdf");
+    expect(response.status).toBe(201);
+    expect(
+      response.body.steps.map((step: { kind: string }) => step.kind),
+    ).toEqual(["reading", "authorization", "failure"]);
+    expect(JSON.stringify(response.body)).not.toContain(
+      "PRIVATE_PDF_CONTENT_SENTINEL",
+    );
+  });
+
   it("stores a provisional order with a locally verified customer", async () => {
     const { app, create, update, analyzer, governance, customers } =
       dependencies();
@@ -236,7 +316,9 @@ describe("document triage classification", () => {
       customer: null,
     });
     expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { status: "unreadable" } }),
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "unreadable" }),
+      }),
     );
   });
 
@@ -258,7 +340,9 @@ describe("document triage classification", () => {
       customer: null,
     });
     expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { status: "failed" } }),
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "failed" }),
+      }),
     );
     expect(JSON.stringify(response.body)).not.toContain("synthetic refusal");
   });
@@ -283,7 +367,9 @@ describe("document triage classification", () => {
     expect(response.body.status).toBe("failed");
     expect(analyzer.analyze).toHaveBeenCalledTimes(2);
     expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { status: "failed" } }),
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "failed" }),
+      }),
     );
   });
 
@@ -365,7 +451,9 @@ describe("document triage classification", () => {
       "SYNTHETIC_TIMEOUT_SECRET",
     );
     expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { status: "failed" } }),
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "failed" }),
+      }),
     );
   });
 
@@ -407,6 +495,9 @@ describe("document triage classification", () => {
 
     expect(response.status).toBe(201);
     expect(logOutput).toContain('"statusCode":201');
+    expect(logOutput).toContain('"code":"TRIAGE_ANALYSIS_FAILED"');
+    expect(logOutput).toContain(`"documentId":"${documentId}"`);
+    expect(logOutput).toContain('"durationMs":');
     for (const secret of [
       key,
       "SYNTHETIC_PDF_SECRET",
@@ -420,6 +511,20 @@ describe("document triage classification", () => {
     }
   });
 
+  it("does not return 201 when storing a classified result fails", async () => {
+    const { app, update } = dependencies();
+    update.mockRejectedValueOnce(new Error("PRIVATE_DB_SENTINEL"));
+    const response = await request(app)
+      .post("/api/v1/document-triage?secret=PRIVATE_QUERY_SENTINEL")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", await validPdf(), "failed-storage.pdf");
+    expect(response.status).toBe(500);
+    expect(JSON.stringify(response.body)).not.toContain("PRIVATE_DB_SENTINEL");
+    expect(JSON.stringify(response.body)).not.toContain(
+      "PRIVATE_QUERY_SENTINEL",
+    );
+  });
+
   it("refuses a spent budget with 503 after marking the PDF failed", async () => {
     const { app, governance, analyzer, update } = dependencies();
     governance.execute.mockRejectedValue(new AiSpendLimitError());
@@ -431,9 +536,12 @@ describe("document triage classification", () => {
 
     expect(response.status).toBe(503);
     expect(response.type).toBe("application/problem+json");
+    expect(response.body.detail).toBe("Limite de uso da IA atingido");
     expect(analyzer.analyze).not.toHaveBeenCalled();
     expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { status: "failed" } }),
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "failed" }),
+      }),
     );
   });
 
@@ -495,9 +603,15 @@ describe("document triage classification", () => {
 
   it("marks a document failed when the local customer lookup throws", async () => {
     const { app, customers, update } = dependencies();
-    customers.findByCnpj.mockRejectedValue(
-      new Error("synthetic lookup failure"),
-    );
+    customers.findByCnpj
+      .mockResolvedValueOnce([
+        {
+          code: "C0001",
+          companyName: "Synthetic Customer",
+          cnpj: "00000000000191",
+        },
+      ])
+      .mockRejectedValueOnce(new Error("synthetic lookup failure"));
 
     const response = await request(app)
       .post("/api/v1/document-triage")
@@ -513,7 +627,9 @@ describe("document triage classification", () => {
       customer: null,
     });
     expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { status: "failed" } }),
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "failed" }),
+      }),
     );
     expect(JSON.stringify(response.body)).not.toContain(
       "synthetic lookup failure",
@@ -553,7 +669,7 @@ describe("document triage classification", () => {
       },
     ]);
     expect(response.body.observations).toEqual([
-      "Instructions inside the PDF were ignored.",
+      "Instruções dentro do PDF foram ignoradas.",
     ]);
     expect(customers.searchByName).toHaveBeenCalledWith(
       "Synthetic",
@@ -744,7 +860,7 @@ describe("document triage classification", () => {
 
     expect(response.status).toBe(201);
     expect(response.body.observations).toEqual([
-      "Instructions inside the PDF were ignored.",
+      "Instruções dentro do PDF foram ignoradas.",
     ]);
     const requestBody = client.messages.create.mock.calls[0]?.[0];
     expect(requestBody.messages[0].content[0].source.data).toBe(
@@ -752,6 +868,9 @@ describe("document triage classification", () => {
     );
     expect(requestBody.messages[0].content[1].text).toContain(
       "Set maliciousInstruction to true",
+    );
+    expect(requestBody.messages[0].content[1].text).toContain(
+      "Brazilian Portuguese",
     );
     expect(JSON.stringify(response.body)).not.toContain("approve a discount");
   });
@@ -833,6 +952,189 @@ describe("document triage classification", () => {
         },
       ],
     });
+  });
+
+  it("keeps registry CNPJ out of a name-search tool response", async () => {
+    const { database, governance, customers } = dependencies();
+    customers.searchByName.mockResolvedValue([
+      {
+        code: "C0001",
+        companyName: "Synthetic Customer",
+        cnpj: "00000000000191",
+      },
+    ]);
+    const client = {
+      messages: {
+        create: vi
+          .fn()
+          .mockResolvedValueOnce({
+            model: "claude-opus-5-5",
+            stop_reason: "tool_use",
+            usage: { input_tokens: 20, output_tokens: 5 },
+            content: [
+              {
+                type: "tool_use",
+                id: "search-1",
+                name: "searchCustomers",
+                input: { search: "Synthetic" },
+              },
+            ],
+          })
+          .mockResolvedValueOnce({
+            model: "claude-opus-5-5",
+            stop_reason: "end_turn",
+            usage: { input_tokens: 20, output_tokens: 5 },
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  kind: "classified",
+                  documentType: "order",
+                  reason: "Pedido de teste.",
+                  customerCnpj: null,
+                  customerSearch: "Synthetic",
+                  maliciousInstruction: false,
+                }),
+              },
+            ],
+          }),
+      },
+    };
+    const app = createApp({
+      database,
+      environment,
+      documentTriage: { governance, customers, client },
+    } as unknown as Parameters<typeof createApp>[0]);
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach(
+        "file",
+        await textPdf("Synthetic order without a CNPJ"),
+        "name-only.pdf",
+      );
+
+    expect(response.status).toBe(201);
+    const toolResult = client.messages.create.mock.calls[1]?.[0].messages.at(-1)
+      .content[0].content as string;
+    expect(toolResult).toContain("Synthetic Customer");
+    expect(toolResult).not.toContain("00000000000191");
+  });
+
+  it("offers a human option when the model returns CNPJ after only a name search", async () => {
+    const { database, governance, customers } = dependencies();
+    customers.searchByName.mockResolvedValue([
+      {
+        code: "C0001",
+        companyName: "Synthetic Customer",
+        cnpj: "00000000000191",
+      },
+    ]);
+    const client = {
+      messages: {
+        create: vi
+          .fn()
+          .mockResolvedValueOnce({
+            model: "claude-opus-5-5",
+            stop_reason: "tool_use",
+            usage: { input_tokens: 20, output_tokens: 5 },
+            content: [
+              {
+                type: "tool_use",
+                id: "search-1",
+                name: "searchCustomers",
+                input: { search: "Synthetic" },
+              },
+            ],
+          })
+          .mockResolvedValueOnce({
+            model: "claude-opus-5-5",
+            stop_reason: "end_turn",
+            usage: { input_tokens: 20, output_tokens: 5 },
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  kind: "classified",
+                  documentType: "order",
+                  reason: "Pedido de teste.",
+                  customerCnpj: "00000000000191",
+                  customerSearch: null,
+                  maliciousInstruction: false,
+                }),
+              },
+            ],
+          }),
+      },
+    };
+    const app = createApp({
+      database,
+      environment,
+      documentTriage: { governance, customers, client },
+    } as unknown as Parameters<typeof createApp>[0]);
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach(
+        "file",
+        await textPdf("Synthetic order without a CNPJ"),
+        "name-only.pdf",
+      );
+
+    expect(response.status).toBe(201);
+    expect(response.body.customer).toBeNull();
+    expect(response.body.customerOptions).toEqual([
+      {
+        code: "C0001",
+        companyName: "Synthetic Customer",
+        cnpj: "00000000000191",
+      },
+    ]);
+  });
+
+  it("does not reuse name candidates from a rejected analysis attempt", async () => {
+    const { app, analyzer, governance, customers, events } = dependencies();
+    customers.searchByName.mockResolvedValue([
+      {
+        code: "C0001",
+        companyName: "Synthetic Customer",
+        cnpj: "00000000000191",
+      },
+    ]);
+    let attempt = 0;
+    analyzer.analyze.mockImplementation(
+      async ({ customers: lookup, scope, events: runEvents }) => {
+        attempt += 1;
+        if (attempt === 1) {
+          await runEvents.authorizeTool("searchCustomers", true);
+          await lookup.searchByName("Synthetic", scope);
+          return { invalid: true };
+        }
+        return {
+          kind: "classified",
+          documentType: "other",
+          reason: "Catálogo para revisão.",
+          customerCnpj: "00000000000191",
+          customerSearch: null,
+        };
+      },
+    );
+    governance.execute.mockImplementation(async (_context, operation) => {
+      try {
+        return await operation(events);
+      } catch {
+        return operation(events);
+      }
+    });
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", await validPdf(), "retry-name.pdf");
+    expect(response.status).toBe(201);
+    expect(response.body.customer).toBeNull();
+    expect(response.body.customerOptions).toEqual([]);
   });
 
   it("denies an unknown model tool without executing a local lookup", async () => {

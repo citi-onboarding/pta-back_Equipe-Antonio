@@ -50,6 +50,23 @@ function signedInDatabase(role: "SELLER" | "FINANCE" | "ADMIN" = "SELLER") {
 }
 
 describe("document triage PDF admission", () => {
+  it("keeps a Portuguese filename through multipart storage and JSON", async () => {
+    const { database, create } = signedInDatabase();
+    const id = "00000000-0000-4000-8000-000000000002";
+    create.mockImplementation(({ data }) => Promise.resolve({ id, ...data }));
+    const response = await request(
+      createApp({ database, environment: configuredEnvironment }),
+    )
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", Buffer.from("%PDF-1.7\ncorrupt synthetic pages"), {
+        filename: "São João.pdf",
+        contentType: "application/pdf",
+      });
+    expect(response.status).toBe(201);
+    expect(response.body.fileName).toBe("São João.pdf");
+    expect(create.mock.calls[0]?.[0].data.fileName).toBe("São João.pdf");
+  });
   it.each(["FINANCE", "ADMIN"] as const)(
     "rejects a %s upload before storing or analyzing",
     async (role) => {

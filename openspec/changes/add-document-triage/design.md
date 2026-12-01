@@ -78,3 +78,25 @@ Record an evaluation rubric before looking at model answers: one human-labeled t
 ## Open Questions
 
 The controller's approval for real-PDF transfer and Anthropic retention, the future S2-14 owner/commit, and the 18-document human labels are external release/evaluation conditions. They do not change the specified API behavior or this branch's task breakdown; the task cannot be declared complete while the required integration and real evaluation remain pending.
+
+## Antonio review follow-up (2026-12-01)
+
+### Customer CNPJ provenance
+
+The `searchCustomers` tool returns only a bounded `{code,companyName}` projection to the model, while the server retains the scoped `{code,companyName,cnpj}` rows for human options. A CNPJ response can select a customer only if a permitted `findCustomerByCnpj` call was observed during this analysis with that normalized CNPJ, and the final server-side lookup still finds exactly one permitted matching record. A name-only search never establishes this evidence. This limits the registry-to-model laundering path without claiming that a model can prove the contents of a scanned PDF cryptographically.
+
+### One source of observable steps
+
+Build the S2-26 `steps: [{kind,summary}]` from the same safe events delivered to S2-14: analysis start, each tool authorization decision, the server's final customer verification, and a terminal outcome. Do not add a query step when no query was attempted. All summaries are fixed server-authored Brazilian-Portuguese phrases; neither tool input/result nor PDF/model text enters a step. A failed or unreadable result can retain safe observed steps in the existing JSON result field while all business fields stay null. S2-14 may record its own audit steps from these events but must not supply an independent, contradictory narrative to the S2-13 response. The public shape remains unchanged for S2-26.
+
+### Operational diagnostics and user copy
+
+The app injects a narrow logger callback into the triage service. It records only a fixed failure code, the generated document UUID when available, and elapsed milliseconds; it never receives an exception object, filename, PDF, CNPJ, tool arguments/results, provider body or key. Storage write failure propagates as a safe server failure rather than returning a false 201. The model prompt requests Brazilian-Portuguese `reason`; server-authored steps and observations use Brazilian Portuguese. Fake responses only verify the request contract, not the actual model's language quality.
+
+### Filename boundary
+
+Normalize the supplied name to Unicode NFC, replace separators, quotes, control and formatting characters, and cap it at 200 Unicode code points without splitting a character. Keep safe accents in the stored/JSON name. On download, construct `Content-Disposition` from this safe value with an ASCII-only `filename` fallback and an RFC 5987 encoded `filename*`. Neither value contains CR/LF or an unescaped quote. No database migration or public JSON field changes are required.
+
+### Capacity, recovery and model cost remain open
+
+The Free-plan note in ADR-0005 is not a measurement of the project's current plan or usage. The 10,000,000-byte upload plus 90-day read deadline and delayed physical purge can fill a small Postgres plan; the 100 requests/minute per-IP middleware does not bound stored bytes. A1 needs an explicit human choice on global/per-person budget, admission before storage, cleanup/storage location, HTTP behavior and concurrency. A10 needs a human recovery threshold/operator for stranded `processing` rows, coordinated with A1. No such policy is introduced by this follow-up. The Claude adapter re-sends the first message's PDF block on each of its at most four turns; S2-14 can retry an entire invalid analysis once. Record a fake call count and theoretical byte amplification, keep prompt caching disabled, and defer any cache-price decision to Kaio/Antonio with S2-14.
