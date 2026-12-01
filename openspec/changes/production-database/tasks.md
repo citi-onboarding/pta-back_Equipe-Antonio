@@ -27,8 +27,8 @@
 
 - [x] 5.1 Rehearse the guide with synthetic data on a clean local database and record sanitized evidence.
 - [ ] 5.1a Run the single real ERP rehearsal in Antonio's approved private environment.
-- [x] 5.2 Run format, verify, coverage, integration, build, container and strict validation gates. The container gate passed on the commit before the review fixes; see 5.6.
+- [x] 5.2 Run format, verify, coverage, integration, build, container and strict validation gates. The container gate passed on the commit before the review fixes and again on the final commit; see 5.6.
 - [x] 5.3 Compare the original task with implementation and obtain independent Gate 2 review. The review found no blocking defect in the code. Its findings on the guide, the specification and the tests were fixed or recorded in the pull request.
 - [x] 5.4 Prepare the change summary and PR with evidence and pending production steps.
 - [x] 5.5 Rehearse the rewritten guide from step 3 to step 11 on a local PostgreSQL 17 with TLS and a synthetic ERP, force each failure once and record only counts.
-- [ ] 5.6 Repeat `pnpm test:container` on the final commit, which the last full run could not reach for lack of memory.
+- [x] 5.6 Repeat `pnpm test:container` on the final commit, which the earlier runs could not reach for lack of memory. It passed on `7bb5964` when run alone with the browser closed.

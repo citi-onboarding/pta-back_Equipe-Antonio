@@ -45,7 +45,7 @@ The rollout uses the existing migration history, sign-in routes, authorization r
 - `pnpm test:coverage` passed with 96.26% statements, 94.13% branches, 95.78% functions and 97.37% lines.
 - `pnpm test:integration` passed all 268 tests across 12 files. The provisioning file holds 56 cases, 37 of them new. The 19 original cases keep their assertions.
 - `pnpm build` and `pnpm exec openspec validate production-database --strict` passed.
-- `pnpm test:container` passed on the commit before the review fixes. No file that the image copies changed afterwards except a test file that does not reach `dist`, and the run on the final commit is still to be repeated.
+- `pnpm test:container` passed on commit `7bb5964`, the last commit before this record was updated, and no file that the image copies changed afterwards. It had also passed on the commit before the review fixes. The first runs on the final code were stopped by the operating system for lack of memory, so the run was repeated alone, with the browser closed.
 - The Prisma seed refused production execution even with database settings absent.
 - The Node driver and libpq negotiated TLS with the approved synthetic CA. The Node driver rejected the server without the CA. Prisma Migrate reached the migration status check with its strict CA settings against the TLS-only local server and failed without the CA.
 
