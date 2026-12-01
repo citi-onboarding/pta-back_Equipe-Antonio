@@ -47,6 +47,11 @@ const envSchema = z.object({
       })
       .optional(),
   ),
+  // Days before a contract's notice deadline when its situation turns "notify_by".
+  CONTRACT_NOTICE_WARNING_DAYS: z.preprocess(
+    emptyAsUndefined,
+    z.coerce.number().int().positive().max(365).default(30),
+  ),
   ERP_API_KEY: z.preprocess(emptyAsUndefined, z.string().optional()),
   SYNC_CRON_SECRET: z.preprocess(
     emptyAsUndefined,

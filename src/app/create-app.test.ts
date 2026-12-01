@@ -21,6 +21,7 @@ const environment: Environment = {
   TRUST_PROXY_HOPS: 0,
   DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/test",
   DATABASE_CONNECTION_TIMEOUT_MS: 5_000,
+  CONTRACT_NOTICE_WARNING_DAYS: 30,
   corsOrigins: ["http://localhost:5173"],
 };
 
