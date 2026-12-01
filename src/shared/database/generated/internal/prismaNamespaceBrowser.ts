@@ -61,7 +61,10 @@ export const ModelName = {
   ErpSyncLease: 'ErpSyncLease',
   User: 'User',
   Session: 'Session',
-  LoginAttempt: 'LoginAttempt'
+  LoginAttempt: 'LoginAttempt',
+  Order: 'Order',
+  OrderItem: 'OrderItem',
+  OrderStatusChange: 'OrderStatusChange'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -217,6 +220,45 @@ export const LoginAttemptScalarFieldEnum = {
 } as const
 
 export type LoginAttemptScalarFieldEnum = (typeof LoginAttemptScalarFieldEnum)[keyof typeof LoginAttemptScalarFieldEnum]
+
+
+export const OrderScalarFieldEnum = {
+  id: 'id',
+  customerCode: 'customerCode',
+  createdByUserId: 'createdByUserId',
+  sellerCode: 'sellerCode',
+  status: 'status',
+  totalCents: 'totalCents',
+  erpOrderNumber: 'erpOrderNumber',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type OrderScalarFieldEnum = (typeof OrderScalarFieldEnum)[keyof typeof OrderScalarFieldEnum]
+
+
+export const OrderItemScalarFieldEnum = {
+  orderId: 'orderId',
+  productCode: 'productCode',
+  quantity: 'quantity',
+  unitPriceCents: 'unitPriceCents',
+  needsReview: 'needsReview'
+} as const
+
+export type OrderItemScalarFieldEnum = (typeof OrderItemScalarFieldEnum)[keyof typeof OrderItemScalarFieldEnum]
+
+
+export const OrderStatusChangeScalarFieldEnum = {
+  id: 'id',
+  orderId: 'orderId',
+  fromStatus: 'fromStatus',
+  toStatus: 'toStatus',
+  changedByUserId: 'changedByUserId',
+  changedAt: 'changedAt',
+  note: 'note'
+} as const
+
+export type OrderStatusChangeScalarFieldEnum = (typeof OrderStatusChangeScalarFieldEnum)[keyof typeof OrderStatusChangeScalarFieldEnum]
 
 
 export const SortOrder = {

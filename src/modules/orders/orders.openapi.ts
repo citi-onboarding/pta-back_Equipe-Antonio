@@ -1,0 +1,143 @@
+import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
+
+import {
+  problemSchema,
+  validationProblemSchema,
+} from "../../shared/http/problem.js";
+import { z } from "../../shared/http/openapi-zod.js";
+import {
+  createOrderBodySchema,
+  orderIdParamSchema,
+  orderResponseSchema,
+  replaceItemsBodySchema,
+} from "./orders.schemas.js";
+
+const notEligibleProblemSchema = problemSchema
+  .extend({
+    reasons: z.array(
+      z.enum(["OVERDUE_RECEIVABLES", "CUSTOMER_BLOCKED", "CUSTOMER_INACTIVE"]),
+    ),
+  })
+  .openapi("CustomerNotEligibleProblem");
+
+/**
+ * Documents the order draft routes. `sessionScheme` names the security scheme
+ * the authentication module registers for signed-in users; it is passed in
+ * because a module does not import another module.
+ */
+export function registerOrdersOpenApi(
+  registry: OpenAPIRegistry,
+  sessionScheme: string,
+): void {
+  const session = { [sessionScheme]: [] };
+  const problem = (description: string) => ({
+    description,
+    content: { "application/problem+json": { schema: problemSchema } },
+  });
+
+  registry.registerPath({
+    method: "post",
+    path: "/api/v1/orders",
+    summary: "Create an order draft",
+    description:
+      "Creates an empty draft for a customer of the signed-in seller's portfolio. A customer with an overdue receivable, blocked or inactive cannot get a new order, even with credit left. Two requests create two drafts.",
+    security: [session],
+    request: {
+      body: {
+        content: { "application/json": { schema: createOrderBodySchema } },
+      },
+    },
+    responses: {
+      201: {
+        description: "The new draft.",
+        content: { "application/json": { schema: orderResponseSchema } },
+      },
+      400: {
+        description: "The body is not a customer code of 1 to 64 characters.",
+        content: {
+          "application/problem+json": { schema: validationProblemSchema },
+        },
+      },
+      401: problem("A valid session is required."),
+      403: problem(
+        "Only a seller with a seller code may create orders, and only for the own portfolio.",
+      ),
+      404: problem("No customer has this code."),
+      409: {
+        description:
+          "The customer cannot get a new order; the reasons say why.",
+        content: {
+          "application/problem+json": { schema: notEligibleProblemSchema },
+        },
+      },
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/v1/orders/{id}",
+    summary: "Read an order draft",
+    description:
+      "Returns the order with its lines ordered by product code, the total and the credit position of today. Only the seller who created the order may read it, and only while the customer is in that seller's portfolio. Reading never checks whether the customer may still order.",
+    security: [session],
+    request: { params: orderIdParamSchema },
+    responses: {
+      200: {
+        description: "The order.",
+        content: { "application/json": { schema: orderResponseSchema } },
+      },
+      400: {
+        description: "The id is not a UUID.",
+        content: {
+          "application/problem+json": { schema: validationProblemSchema },
+        },
+      },
+      401: problem("A valid session is required."),
+      403: problem(
+        "Not the seller who created the order, another role, a seller without a seller code, or the customer left the portfolio.",
+      ),
+      404: problem("No order has this id."),
+    },
+  });
+  registry.registerPath({
+    method: "put",
+    path: "/api/v1/orders/{id}/items",
+    summary: "Replace the items of an order draft",
+    description:
+      "Replaces every item of the draft. The price of each line is the ERP list price read by the server; the request carries only product codes and quantities, and any other key is refused. Lines of the same product are summed. A product in metres is flagged for review and its quantity is not converted. Only the creator may change a draft, only while the order is a DRAFT and the customer can still get a new order.",
+    security: [session],
+    request: {
+      params: orderIdParamSchema,
+      body: {
+        content: { "application/json": { schema: replaceItemsBodySchema } },
+      },
+    },
+    responses: {
+      200: {
+        description: "The order after the replacement.",
+        content: { "application/json": { schema: orderResponseSchema } },
+      },
+      400: {
+        description:
+          "The id is not a UUID, or the body has an undeclared key, a quantity that is not an integer from 1 to 9,999, or more than 50 items.",
+        content: {
+          "application/problem+json": { schema: validationProblemSchema },
+        },
+      },
+      401: problem("A valid session is required."),
+      403: problem(
+        "Not the seller who created the order, another role, a seller without a seller code, or the customer left the portfolio.",
+      ),
+      404: problem("No order has this id."),
+      409: {
+        description:
+          "The order is not a DRAFT (type order-not-draft), or the customer cannot get a new order (type customer-not-eligible, with reasons).",
+        content: {
+          "application/problem+json": { schema: notEligibleProblemSchema },
+        },
+      },
+      422: problem(
+        "A product is inactive or unknown, a summed quantity is above 9,999, or the total does not fit.",
+      ),
+    },
+  });
+}

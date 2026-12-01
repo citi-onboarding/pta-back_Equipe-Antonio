@@ -1,0 +1,798 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { HttpProblem } from "../../shared/http/problem.js";
+import { createOrdersService } from "./orders.service.js";
+import type {
+  OrderCustomer,
+  OrdersRepository,
+  ProductForOrder,
+  StoredOrder,
+} from "./orders.service.js";
+
+const now = () => new Date("2026-11-29T15:00:00Z");
+const seller = { id: "user-patricia", role: "SELLER" } as const;
+
+function customer(overrides: Partial<OrderCustomer> = {}): OrderCustomer {
+  return {
+    code: "C0007",
+    companyName: "Construtora Maracatu",
+    sellerCode: "Patrícia Lins",
+    status: "ATIVO",
+    creditLimitCents: 2_000_000,
+    ...overrides,
+  };
+}
+
+function storedOrder(overrides: Partial<StoredOrder> = {}): StoredOrder {
+  return {
+    id: "order-1",
+    status: "DRAFT",
+    customerCode: "C0007",
+    createdByUserId: "user-patricia",
+    totalCents: 0,
+    items: [],
+    ...overrides,
+  };
+}
+
+function product(
+  code: string,
+  overrides: Partial<ProductForOrder> = {},
+): ProductForOrder {
+  return {
+    code,
+    description: `Produto ${code}`,
+    unit: "UN",
+    listPriceCents: 1890,
+    active: true,
+    ...overrides,
+  };
+}
+
+function fakeRepository(
+  overrides: Partial<OrdersRepository> = {},
+): OrdersRepository {
+  return {
+    findSellerCode: vi.fn(() => Promise.resolve("Patrícia Lins")),
+    findCustomer: vi.fn(() => Promise.resolve(customer())),
+    customerExists: vi.fn(() => Promise.resolve(true)),
+    listUnpaidReceivables: vi.fn(() => Promise.resolve([])),
+    createDraft: vi.fn(() => Promise.resolve({ id: "order-1" })),
+    findOrder: vi.fn(() => Promise.resolve(storedOrder())),
+    findProducts: vi.fn((codes: string[]) =>
+      Promise.resolve(codes.map((code) => product(code))),
+    ),
+    replaceItems: vi.fn(() => Promise.resolve(true)),
+    ...overrides,
+  };
+}
+
+async function rejection(promise: Promise<unknown>): Promise<HttpProblem> {
+  try {
+    await promise;
+  } catch (error) {
+    if (error instanceof HttpProblem) return error;
+    throw error;
+  }
+  throw new Error("Expected the call to be rejected.");
+}
+
+describe("orders service createDraft", () => {
+  it("creates an empty draft for an eligible customer of the portfolio", async () => {
+    const repository = fakeRepository({
+      listUnpaidReceivables: vi.fn(() =>
+        Promise.resolve([
+          { number: 1, amountCents: 500_000, dueOn: "2026-12-20" },
+        ]),
+      ),
+    });
+
+    const order = await createOrdersService(repository, now).createDraft(
+      seller,
+      "C0007",
+    );
+
+    expect(order).toEqual({
+      id: "order-1",
+      status: "DRAFT",
+      customer: { code: "C0007", companyName: "Construtora Maracatu" },
+      items: [],
+      totalCents: 0,
+      credit: { availableCents: 1_500_000, exceedsCents: 0 },
+    });
+    expect(repository.findCustomer).toHaveBeenCalledWith(
+      "C0007",
+      "Patrícia Lins",
+    );
+    expect(repository.createDraft).toHaveBeenCalledWith({
+      customerCode: "C0007",
+      createdByUserId: "user-patricia",
+      sellerCode: "Patrícia Lins",
+      createdAt: now(),
+    });
+  });
+
+  it("refuses a seller without a seller code, even for an unknown customer", async () => {
+    const repository = fakeRepository({
+      findSellerCode: vi.fn(() => Promise.resolve(null)),
+      customerExists: vi.fn(() => Promise.resolve(false)),
+    });
+
+    const problem = await rejection(
+      createOrdersService(repository, now).createDraft(seller, "C9999"),
+    );
+
+    expect(problem.status).toBe(403);
+    expect(repository.createDraft).not.toHaveBeenCalled();
+  });
+
+  it.each(["MANAGER", "FINANCE", "ADMIN"] as const)(
+    "refuses a %s without reading anything",
+    async (role) => {
+      const repository = fakeRepository();
+
+      const problem = await rejection(
+        createOrdersService(repository, now).createDraft(
+          { id: "user-x", role },
+          "C0007",
+        ),
+      );
+
+      expect(problem.status).toBe(403);
+      expect(repository.findSellerCode).not.toHaveBeenCalled();
+      expect(repository.createDraft).not.toHaveBeenCalled();
+    },
+  );
+
+  it("answers 403 for a customer of another portfolio and 404 for an unknown one", async () => {
+    const other = fakeRepository({
+      findCustomer: vi.fn(() => Promise.resolve(null)),
+      customerExists: vi.fn(() => Promise.resolve(true)),
+    });
+    const unknown = fakeRepository({
+      findCustomer: vi.fn(() => Promise.resolve(null)),
+      customerExists: vi.fn(() => Promise.resolve(false)),
+    });
+
+    const forbidden = await rejection(
+      createOrdersService(other, now).createDraft(seller, "C0008"),
+    );
+    const missing = await rejection(
+      createOrdersService(unknown, now).createDraft(seller, "C9999"),
+    );
+
+    expect(forbidden.status).toBe(403);
+    expect(missing.status).toBe(404);
+    expect(other.createDraft).not.toHaveBeenCalled();
+    expect(unknown.createDraft).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      name: "overdue receivables, with credit left",
+      status: "ATIVO",
+      overdue: true,
+      reasons: ["OVERDUE_RECEIVABLES"],
+    },
+    {
+      name: "a blocked customer",
+      status: "BLOQUEADO",
+      overdue: false,
+      reasons: ["CUSTOMER_BLOCKED"],
+    },
+    {
+      name: "an inactive customer",
+      status: "INATIVO",
+      overdue: false,
+      reasons: ["CUSTOMER_INACTIVE"],
+    },
+    {
+      name: "a blocked and overdue customer",
+      status: "BLOQUEADO",
+      overdue: true,
+      reasons: ["OVERDUE_RECEIVABLES", "CUSTOMER_BLOCKED"],
+    },
+  ] as const)(
+    "answers 409 customer-not-eligible with the reasons for $name",
+    async ({ status, overdue, reasons }) => {
+      const repository = fakeRepository({
+        findCustomer: vi.fn(() => Promise.resolve(customer({ status }))),
+        listUnpaidReceivables: vi.fn(() =>
+          Promise.resolve(
+            overdue
+              ? [{ number: 3, amountCents: 100, dueOn: "2026-11-17" }]
+              : [],
+          ),
+        ),
+      });
+
+      const problem = await rejection(
+        createOrdersService(repository, now).createDraft(seller, "C0007"),
+      );
+
+      expect(problem.status).toBe(409);
+      expect(problem.type).toBe(
+        "https://node-boilerplate.dev/problems/customer-not-eligible",
+      );
+      expect(problem.extensions).toEqual({ reasons });
+      expect(repository.createDraft).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps a negative available credit and counts it in exceedsCents", async () => {
+    // exceedsCents = max(0, total - available); a new draft has total 0.
+    const repository = fakeRepository({
+      findCustomer: vi.fn(() =>
+        Promise.resolve(customer({ creditLimitCents: 100 })),
+      ),
+      listUnpaidReceivables: vi.fn(() =>
+        Promise.resolve([{ number: 1, amountCents: 150, dueOn: "2026-12-30" }]),
+      ),
+    });
+
+    const order = await createOrdersService(repository, now).createDraft(
+      seller,
+      "C0007",
+    );
+
+    expect(order.credit).toEqual({ availableCents: -50, exceedsCents: 50 });
+  });
+});
+
+describe("orders service getOrder", () => {
+  const item = (
+    productCode: string,
+    quantity: number,
+    unitPriceCents: number,
+    needsReview = false,
+  ) => ({
+    productCode,
+    description: `Produto ${productCode}`,
+    unit: needsReview ? "M" : "UN",
+    quantity,
+    unitPriceCents,
+    needsReview,
+  });
+
+  it("returns the own draft with items ordered by product code and subtotals", async () => {
+    const repository = fakeRepository({
+      findOrder: vi.fn(() =>
+        Promise.resolve(
+          storedOrder({
+            totalCents: 108_000,
+            items: [item("P00031", 3, 4500), item("P00012", 50, 1890)],
+          }),
+        ),
+      ),
+    });
+
+    const order = await createOrdersService(repository, now).getOrder(
+      seller,
+      "order-1",
+    );
+
+    expect(order.items).toEqual([
+      {
+        productCode: "P00012",
+        description: "Produto P00012",
+        unit: "UN",
+        quantity: 50,
+        unitPriceCents: 1890,
+        subtotalCents: 94_500,
+        needsReview: false,
+      },
+      {
+        productCode: "P00031",
+        description: "Produto P00031",
+        unit: "UN",
+        quantity: 3,
+        unitPriceCents: 4500,
+        subtotalCents: 13_500,
+        needsReview: false,
+      },
+    ]);
+    expect(order).toMatchObject({
+      id: "order-1",
+      status: "DRAFT",
+      totalCents: 108_000,
+      customer: { code: "C0007", companyName: "Construtora Maracatu" },
+    });
+    expect(repository.findCustomer).toHaveBeenCalledWith(
+      "C0007",
+      "Patrícia Lins",
+    );
+  });
+
+  it.each([
+    { total: 1_500_000, exceeds: 0 },
+    { total: 1_500_001, exceeds: 1 },
+    { total: 0, exceeds: 0 },
+  ])(
+    "gives exceedsCents $exceeds for a total of $total with 1,500,000 available",
+    async ({ total, exceeds }) => {
+      const repository = fakeRepository({
+        findCustomer: vi.fn(() =>
+          Promise.resolve(customer({ creditLimitCents: 2_000_000 })),
+        ),
+        listUnpaidReceivables: vi.fn(() =>
+          Promise.resolve([
+            { number: 1, amountCents: 500_000, dueOn: "2026-12-20" },
+          ]),
+        ),
+        findOrder: vi.fn(() =>
+          Promise.resolve(storedOrder({ totalCents: total })),
+        ),
+      });
+
+      const order = await createOrdersService(repository, now).getOrder(
+        seller,
+        "order-1",
+      );
+
+      expect(order.credit).toEqual({
+        availableCents: 1_500_000,
+        exceedsCents: exceeds,
+      });
+    },
+  );
+
+  it("counts a negative available credit in exceedsCents", async () => {
+    const repository = fakeRepository({
+      findCustomer: vi.fn(() =>
+        Promise.resolve(customer({ creditLimitCents: 100_000 })),
+      ),
+      listUnpaidReceivables: vi.fn(() =>
+        Promise.resolve([
+          { number: 1, amountCents: 600_000, dueOn: "2026-11-17" },
+        ]),
+      ),
+      findOrder: vi.fn(() =>
+        Promise.resolve(storedOrder({ totalCents: 1000 })),
+      ),
+    });
+
+    const order = await createOrdersService(repository, now).getOrder(
+      seller,
+      "order-1",
+    );
+
+    expect(order.credit).toEqual({
+      availableCents: -500_000,
+      exceedsCents: 501_000,
+    });
+  });
+
+  it("still returns the order of a blocked customer with an overdue receivable", async () => {
+    const repository = fakeRepository({
+      findCustomer: vi.fn(() =>
+        Promise.resolve(customer({ status: "BLOQUEADO" })),
+      ),
+      listUnpaidReceivables: vi.fn(() =>
+        Promise.resolve([{ number: 1, amountCents: 100, dueOn: "2026-11-17" }]),
+      ),
+    });
+
+    const order = await createOrdersService(repository, now).getOrder(
+      seller,
+      "order-1",
+    );
+
+    expect(order.status).toBe("DRAFT");
+  });
+
+  it("answers 403 for an order of another seller", async () => {
+    const repository = fakeRepository({
+      findOrder: vi.fn(() =>
+        Promise.resolve(storedOrder({ createdByUserId: "user-juliana" })),
+      ),
+    });
+
+    const problem = await rejection(
+      createOrdersService(repository, now).getOrder(seller, "order-1"),
+    );
+
+    expect(problem.status).toBe(403);
+    expect(repository.findCustomer).not.toHaveBeenCalled();
+  });
+
+  it.each(["MANAGER", "FINANCE", "ADMIN"] as const)(
+    "answers 403 for %s without reading anything",
+    async (role) => {
+      const repository = fakeRepository();
+
+      const problem = await rejection(
+        createOrdersService(repository, now).getOrder(
+          { id: "user-x", role },
+          "order-1",
+        ),
+      );
+
+      expect(problem.status).toBe(403);
+      expect(repository.findSellerCode).not.toHaveBeenCalled();
+      expect(repository.findOrder).not.toHaveBeenCalled();
+    },
+  );
+
+  it("answers 403 for a seller without a seller code", async () => {
+    const repository = fakeRepository({
+      findSellerCode: vi.fn(() => Promise.resolve(null)),
+    });
+
+    const problem = await rejection(
+      createOrdersService(repository, now).getOrder(seller, "order-1"),
+    );
+
+    expect(problem.status).toBe(403);
+    expect(repository.findOrder).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 for an unknown order", async () => {
+    const repository = fakeRepository({
+      findOrder: vi.fn(() => Promise.resolve(null)),
+    });
+
+    const problem = await rejection(
+      createOrdersService(repository, now).getOrder(seller, "missing"),
+    );
+
+    expect(problem.status).toBe(404);
+  });
+
+  it("answers 403 when the customer left the seller's portfolio", async () => {
+    const repository = fakeRepository({
+      findCustomer: vi.fn(() => Promise.resolve(null)),
+    });
+
+    const problem = await rejection(
+      createOrdersService(repository, now).getOrder(seller, "order-1"),
+    );
+
+    expect(problem.status).toBe(403);
+  });
+});
+
+describe("orders service replaceItems", () => {
+  const replace = (
+    repository: OrdersRepository,
+    items: { productCode: string; quantity: number }[],
+  ) =>
+    createOrdersService(repository, now).replaceItems(seller, "order-1", items);
+
+  it("sums duplicates, prices from the table and stores the total", async () => {
+    const repository = fakeRepository({
+      findProducts: vi.fn(() =>
+        Promise.resolve([
+          product("P00012", { listPriceCents: 1890 }),
+          product("P00031", { listPriceCents: 4500 }),
+        ]),
+      ),
+    });
+
+    const order = await replace(repository, [
+      { productCode: "P00012", quantity: 40 },
+      { productCode: "P00012", quantity: 10 },
+      { productCode: "P00031", quantity: 3 },
+    ]);
+
+    expect(order.items).toEqual([
+      {
+        productCode: "P00012",
+        description: "Produto P00012",
+        unit: "UN",
+        quantity: 50,
+        unitPriceCents: 1890,
+        subtotalCents: 94_500,
+        needsReview: false,
+      },
+      {
+        productCode: "P00031",
+        description: "Produto P00031",
+        unit: "UN",
+        quantity: 3,
+        unitPriceCents: 4500,
+        subtotalCents: 13_500,
+        needsReview: false,
+      },
+    ]);
+    expect(order.totalCents).toBe(108_000);
+    expect(order.status).toBe("DRAFT");
+    expect(repository.findProducts).toHaveBeenCalledWith(["P00012", "P00031"]);
+    expect(repository.replaceItems).toHaveBeenCalledWith({
+      orderId: "order-1",
+      items: [
+        {
+          productCode: "P00012",
+          quantity: 50,
+          unitPriceCents: 1890,
+          needsReview: false,
+        },
+        {
+          productCode: "P00031",
+          quantity: 3,
+          unitPriceCents: 4500,
+          needsReview: false,
+        },
+      ],
+      totalCents: 108_000,
+      changedAt: now(),
+    });
+  });
+
+  it("flags metre units for review without converting the quantity", async () => {
+    const repository = fakeRepository({
+      findProducts: vi.fn(() =>
+        Promise.resolve([
+          product("A", { unit: "M" }),
+          product("B", { unit: "MT" }),
+          product("C", { unit: "m " }),
+          product("D", { unit: "UN" }),
+          product("E", { unit: "RL" }),
+        ]),
+      ),
+    });
+
+    const order = await replace(
+      repository,
+      ["A", "B", "C", "D", "E"].map((productCode) => ({
+        productCode,
+        quantity: 300,
+      })),
+    );
+
+    expect(order.items.map((item) => item.needsReview)).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
+    expect(order.items.every((item) => item.quantity === 300)).toBe(true);
+    expect(order.totalCents).toBe(5 * 300 * 1890);
+  });
+
+  it("empties the draft with an empty list", async () => {
+    const repository = fakeRepository();
+
+    const order = await replace(repository, []);
+
+    expect(order.items).toEqual([]);
+    expect(order.totalCents).toBe(0);
+    expect(repository.replaceItems).toHaveBeenCalledWith(
+      expect.objectContaining({ items: [], totalCents: 0 }),
+    );
+  });
+
+  it("accepts quantities 1 and 9,999 and 50 distinct lines", async () => {
+    const repository = fakeRepository();
+    const fifty = Array.from({ length: 50 }, (_, index) => ({
+      productCode: `P${String(index).padStart(2, "0")}`,
+      quantity: 1,
+    }));
+
+    await expect(
+      replace(repository, [{ productCode: "A", quantity: 9999 }]),
+    ).resolves.toMatchObject({ totalCents: 9999 * 1890 });
+    await expect(
+      replace(repository, [{ productCode: "A", quantity: 1 }]),
+    ).resolves.toMatchObject({ totalCents: 1890 });
+    await expect(replace(repository, fifty)).resolves.toMatchObject({
+      totalCents: 50 * 1890,
+    });
+  });
+
+  it("refuses with 422 a summed quantity above 9,999", async () => {
+    const repository = fakeRepository();
+
+    const problem = await rejection(
+      replace(repository, [
+        { productCode: "A", quantity: 6000 },
+        { productCode: "A", quantity: 6000 },
+      ]),
+    );
+
+    expect(problem.status).toBe(422);
+    expect(repository.replaceItems).not.toHaveBeenCalled();
+  });
+
+  it("refuses with 422 more than 50 lines", async () => {
+    const repository = fakeRepository();
+    const fiftyOne = Array.from({ length: 51 }, (_, index) => ({
+      productCode: `P${String(index).padStart(2, "0")}`,
+      quantity: 1,
+    }));
+
+    const problem = await rejection(replace(repository, fiftyOne));
+
+    expect(problem.status).toBe(422);
+    expect(repository.replaceItems).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      name: "an inactive product",
+      found: [product("A", { active: false })],
+    },
+    { name: "an unknown product", found: [] },
+    {
+      name: "an inactive product mixed with a valid one",
+      found: [product("A"), product("B", { active: false })],
+    },
+  ])("refuses with 422 $name", async ({ found }) => {
+    const repository = fakeRepository({
+      findProducts: vi.fn(() => Promise.resolve(found)),
+    });
+
+    const problem = await rejection(
+      replace(repository, [
+        { productCode: "A", quantity: 1 },
+        { productCode: "B", quantity: 1 },
+      ]),
+    );
+
+    expect(problem.status).toBe(422);
+    expect(repository.replaceItems).not.toHaveBeenCalled();
+  });
+
+  it("refuses with 422 a total that does not fit in 2,147,483,647 cents", async () => {
+    const repository = fakeRepository({
+      findProducts: vi.fn(() =>
+        Promise.resolve([product("A", { listPriceCents: 300_000 })]),
+      ),
+    });
+
+    const problem = await rejection(
+      replace(repository, [{ productCode: "A", quantity: 9999 }]),
+    );
+
+    expect(problem.status).toBe(422);
+    expect(repository.replaceItems).not.toHaveBeenCalled();
+  });
+});
+
+describe("orders service replaceItems guards", () => {
+  const body = [{ productCode: "A", quantity: 1 }];
+  const replace = (repository: OrdersRepository) =>
+    createOrdersService(repository, now).replaceItems(seller, "order-1", body);
+
+  it.each([
+    "SENDING",
+    "SENT",
+    "SEND_ERROR",
+    "CREDIT_BLOCKED",
+    "AWAITING_FINANCE",
+    "APPROVED",
+    "REJECTED",
+  ] as const)(
+    "answers 409 order-not-draft for an order in %s, even when the customer is overdue",
+    async (status) => {
+      const repository = fakeRepository({
+        findOrder: vi.fn(() => Promise.resolve(storedOrder({ status }))),
+        findCustomer: vi.fn(() =>
+          Promise.resolve(customer({ status: "BLOQUEADO" })),
+        ),
+      });
+
+      const problem = await rejection(replace(repository));
+
+      expect(problem.status).toBe(409);
+      expect(problem.type).toBe(
+        "https://node-boilerplate.dev/problems/order-not-draft",
+      );
+      expect(repository.findProducts).not.toHaveBeenCalled();
+      expect(repository.replaceItems).not.toHaveBeenCalled();
+    },
+  );
+
+  it("answers 409 order-not-draft when the order left DRAFT while saving", async () => {
+    const repository = fakeRepository({
+      replaceItems: vi.fn(() => Promise.resolve(false)),
+    });
+
+    const problem = await rejection(replace(repository));
+
+    expect(problem.status).toBe(409);
+    expect(problem.type).toBe(
+      "https://node-boilerplate.dev/problems/order-not-draft",
+    );
+  });
+
+  it.each([
+    {
+      name: "overdue receivables",
+      status: "ATIVO",
+      overdue: true,
+      reasons: ["OVERDUE_RECEIVABLES"],
+    },
+    {
+      name: "a blocked customer",
+      status: "BLOQUEADO",
+      overdue: false,
+      reasons: ["CUSTOMER_BLOCKED"],
+    },
+    {
+      name: "an inactive and overdue customer",
+      status: "INATIVO",
+      overdue: true,
+      reasons: ["OVERDUE_RECEIVABLES", "CUSTOMER_INACTIVE"],
+    },
+  ] as const)(
+    "answers 409 customer-not-eligible with the reasons for $name",
+    async ({ status, overdue, reasons }) => {
+      const repository = fakeRepository({
+        findCustomer: vi.fn(() => Promise.resolve(customer({ status }))),
+        listUnpaidReceivables: vi.fn(() =>
+          Promise.resolve(
+            overdue
+              ? [{ number: 3, amountCents: 100, dueOn: "2026-11-17" }]
+              : [],
+          ),
+        ),
+      });
+
+      const problem = await rejection(replace(repository));
+
+      expect(problem.status).toBe(409);
+      expect(problem.type).toBe(
+        "https://node-boilerplate.dev/problems/customer-not-eligible",
+      );
+      expect(problem.extensions).toEqual({ reasons });
+      expect(repository.replaceItems).not.toHaveBeenCalled();
+    },
+  );
+
+  it("answers 403 for an order of another seller and does not replace", async () => {
+    const repository = fakeRepository({
+      findOrder: vi.fn(() =>
+        Promise.resolve(storedOrder({ createdByUserId: "user-juliana" })),
+      ),
+    });
+
+    const problem = await rejection(replace(repository));
+
+    expect(problem.status).toBe(403);
+    expect(repository.replaceItems).not.toHaveBeenCalled();
+  });
+
+  it.each(["MANAGER", "FINANCE", "ADMIN"] as const)(
+    "answers 403 for %s without reading anything",
+    async (role) => {
+      const repository = fakeRepository();
+
+      const problem = await rejection(
+        createOrdersService(repository, now).replaceItems(
+          { id: "user-x", role },
+          "order-1",
+          body,
+        ),
+      );
+
+      expect(problem.status).toBe(403);
+      expect(repository.findOrder).not.toHaveBeenCalled();
+    },
+  );
+
+  it("answers 403 for a seller without a seller code and 404 for an unknown order", async () => {
+    const noCode = fakeRepository({
+      findSellerCode: vi.fn(() => Promise.resolve(null)),
+    });
+    const unknown = fakeRepository({
+      findOrder: vi.fn(() => Promise.resolve(null)),
+    });
+
+    expect((await rejection(replace(noCode))).status).toBe(403);
+    expect((await rejection(replace(unknown))).status).toBe(404);
+    expect(noCode.replaceItems).not.toHaveBeenCalled();
+    expect(unknown.replaceItems).not.toHaveBeenCalled();
+  });
+
+  it("answers 403 when the customer left the seller's portfolio", async () => {
+    const repository = fakeRepository({
+      findCustomer: vi.fn(() => Promise.resolve(null)),
+    });
+
+    const problem = await rejection(replace(repository));
+
+    expect(problem.status).toBe(403);
+    expect(repository.replaceItems).not.toHaveBeenCalled();
+  });
+});

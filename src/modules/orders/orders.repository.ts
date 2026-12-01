@@ -1,0 +1,201 @@
+import type { Database } from "../../shared/database/create-database.js";
+import { databaseDateToIsoDay } from "../../shared/time/business-date.js";
+import type { OrdersRepository } from "./orders.service.js";
+
+class OrdersStorageError extends Error {
+  override readonly name = "OrdersStorageError";
+
+  constructor() {
+    super("Order data could not be read or saved.");
+  }
+}
+
+// A database error message can carry the values of the query (a company name,
+// a code), and the shared error handler logs it. Rethrow a generic error with
+// no message of the original and no cause, for reads and for writes.
+async function failSafely<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch {
+    throw new OrdersStorageError();
+  }
+}
+
+export function createOrdersRepository(database: Database): OrdersRepository {
+  return {
+    findSellerCode: (userId) =>
+      failSafely(async () => {
+        const user = await database.user.findUnique({
+          where: { id: userId },
+          select: { sellerCode: true },
+        });
+        return user?.sellerCode ?? null;
+      }),
+
+    // The portfolio is part of the query, never a filter afterwards.
+    findCustomer: (code, portfolio) =>
+      failSafely(async () => {
+        const customer = await database.customer.findFirst({
+          where: { erpCode: code, sellerCode: portfolio },
+          select: {
+            erpCode: true,
+            companyName: true,
+            sellerCode: true,
+            status: true,
+            creditLimitCents: true,
+          },
+        });
+        if (customer === null) {
+          return null;
+        }
+        return {
+          code: customer.erpCode,
+          companyName: customer.companyName,
+          sellerCode: customer.sellerCode,
+          status: customer.status,
+          creditLimitCents: customer.creditLimitCents,
+        };
+      }),
+
+    customerExists: (code) =>
+      failSafely(async () => {
+        const count = await database.customer.count({
+          where: { erpCode: code },
+        });
+        return count > 0;
+      }),
+
+    // The ERP status of a receivable can be stale, so only the paid date
+    // decides whether it is unpaid.
+    listUnpaidReceivables: (customerCode) =>
+      failSafely(async () => {
+        const receivables = await database.receivable.findMany({
+          where: { customerCode, paidOn: null },
+          select: { erpNumber: true, amountCents: true, dueOn: true },
+        });
+        return receivables.map((receivable) => ({
+          number: receivable.erpNumber,
+          amountCents: receivable.amountCents,
+          dueOn: databaseDateToIsoDay(receivable.dueOn),
+        }));
+      }),
+
+    findOrder: (id) =>
+      failSafely(async () => {
+        const order = await database.order.findUnique({
+          where: { id },
+          select: {
+            id: true,
+            status: true,
+            customerCode: true,
+            createdByUserId: true,
+            totalCents: true,
+            items: {
+              orderBy: { productCode: "asc" },
+              select: {
+                productCode: true,
+                quantity: true,
+                unitPriceCents: true,
+                needsReview: true,
+                product: { select: { description: true, unit: true } },
+              },
+            },
+          },
+        });
+        if (order === null) {
+          return null;
+        }
+        return {
+          id: order.id,
+          status: order.status,
+          customerCode: order.customerCode,
+          createdByUserId: order.createdByUserId,
+          totalCents: order.totalCents,
+          items: order.items.map((item) => ({
+            productCode: item.productCode,
+            description: item.product.description,
+            unit: item.product.unit,
+            quantity: item.quantity,
+            unitPriceCents: item.unitPriceCents,
+            needsReview: item.needsReview,
+          })),
+        };
+      }),
+
+    findProducts: (codes) =>
+      failSafely(async () => {
+        const products = await database.product.findMany({
+          where: { erpCode: { in: codes } },
+          select: {
+            erpCode: true,
+            description: true,
+            unit: true,
+            listPriceCents: true,
+            active: true,
+          },
+        });
+        return products.map((product) => ({
+          code: product.erpCode,
+          description: product.description,
+          unit: product.unit,
+          listPriceCents: product.listPriceCents,
+          active: product.active,
+        }));
+      }),
+
+    // The conditional update both checks the status and takes the row lock
+    // until the commit, so two replacements, or a replacement and a status
+    // change, run one after the other. No row matched: the order is not a
+    // DRAFT any more and nothing is touched.
+    replaceItems: (replacement) =>
+      failSafely(() =>
+        database.$transaction(async (transaction) => {
+          const locked = await transaction.order.updateMany({
+            where: { id: replacement.orderId, status: "DRAFT" },
+            data: { totalCents: replacement.totalCents },
+          });
+          if (locked.count === 0) {
+            return false;
+          }
+          await transaction.orderItem.deleteMany({
+            where: { orderId: replacement.orderId },
+          });
+          await transaction.orderItem.createMany({
+            data: replacement.items.map((item) => ({
+              orderId: replacement.orderId,
+              ...item,
+            })),
+          });
+          return true;
+        }),
+      ),
+
+    // The order and its first status change are saved together (RN-12).
+    createDraft: (draft) =>
+      failSafely(() =>
+        database.$transaction(async (transaction) => {
+          const order = await transaction.order.create({
+            data: {
+              customerCode: draft.customerCode,
+              createdByUserId: draft.createdByUserId,
+              sellerCode: draft.sellerCode,
+              status: "DRAFT",
+              totalCents: 0,
+              createdAt: draft.createdAt,
+            },
+            select: { id: true },
+          });
+          await transaction.orderStatusChange.create({
+            data: {
+              orderId: order.id,
+              fromStatus: null,
+              toStatus: "DRAFT",
+              changedByUserId: draft.createdByUserId,
+              changedAt: draft.createdAt,
+            },
+          });
+          return order;
+        }),
+      ),
+  };
+}

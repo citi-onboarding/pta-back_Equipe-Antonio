@@ -1,0 +1,107 @@
+import { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
+import { describe, expect, it } from "vitest";
+
+import { createOpenApiDocument } from "../../shared/http/openapi.js";
+import { registerOrdersOpenApi } from "./orders.openapi.js";
+
+interface Operation {
+  security?: unknown;
+  responses: Record<string, unknown>;
+  requestBody?: { content: Record<string, { schema?: unknown }> };
+}
+
+type Schemas = Record<string, Record<string, unknown> | undefined>;
+
+function generate() {
+  const registry = new OpenAPIRegistry();
+  registerOrdersOpenApi(registry, "sessionScheme");
+  const document = createOpenApiDocument(registry);
+  const paths = document.paths as
+    Record<string, Record<string, Operation> | undefined> | undefined;
+  return {
+    create: paths?.["/api/v1/orders"]?.post,
+    read: paths?.["/api/v1/orders/{id}"]?.get,
+    replace: paths?.["/api/v1/orders/{id}/items"]?.put,
+    schemas: document.components?.schemas as Schemas | undefined,
+  };
+}
+
+const statuses = (operation: Operation | undefined) =>
+  Object.keys(operation?.responses ?? {}).sort();
+
+describe("registerOrdersOpenApi", () => {
+  it("documents the three routes behind the session scheme", () => {
+    const { create, read, replace } = generate();
+
+    for (const operation of [create, read, replace]) {
+      expect(operation?.security).toEqual([{ sessionScheme: [] }]);
+    }
+  });
+
+  it("documents the statuses of each route", () => {
+    const { create, read, replace } = generate();
+
+    expect(statuses(create)).toEqual([
+      "201",
+      "400",
+      "401",
+      "403",
+      "404",
+      "409",
+    ]);
+    expect(statuses(read)).toEqual(["200", "400", "401", "403", "404"]);
+    expect(statuses(replace)).toEqual([
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "409",
+      "422",
+    ]);
+  });
+
+  it("documents the 409 of the creation with the reasons", () => {
+    const { schemas } = generate();
+
+    const reasons = JSON.stringify(schemas?.CustomerNotEligibleProblem);
+    expect(reasons).toContain("reasons");
+    for (const reason of [
+      "OVERDUE_RECEIVABLES",
+      "CUSTOMER_BLOCKED",
+      "CUSTOMER_INACTIVE",
+    ]) {
+      expect(reasons).toContain(reason);
+    }
+  });
+
+  it("documents the eight order statuses", () => {
+    const { schemas } = generate();
+
+    expect(schemas?.OrderStatus?.enum).toEqual([
+      "DRAFT",
+      "SENDING",
+      "SENT",
+      "SEND_ERROR",
+      "CREDIT_BLOCKED",
+      "AWAITING_FINANCE",
+      "APPROVED",
+      "REJECTED",
+    ]);
+  });
+
+  it("documents request bodies that take no price, subtotal, total or discount", () => {
+    const { schemas } = generate();
+
+    const replaceRequest = schemas?.ReplaceOrderItemsRequest;
+    const createRequest = schemas?.CreateOrderRequest;
+    expect(replaceRequest?.additionalProperties).toBe(false);
+    expect(createRequest?.additionalProperties).toBe(false);
+    const text = JSON.stringify([replaceRequest, createRequest]).toLowerCase();
+    for (const forbidden of ["price", "subtotal", "total", "discount"]) {
+      expect(text).not.toContain(forbidden);
+    }
+    expect(text).toContain("productcode");
+    expect(text).toContain("quantity");
+  });
+});
