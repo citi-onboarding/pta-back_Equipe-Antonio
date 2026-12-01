@@ -69,7 +69,8 @@ async function stageCredentials(path: string, content: string) {
     }
     await syncCredentialDirectory(path);
   } catch {
-    await unlink(path);
+    // A failed cleanup must not hide why the output could not be prepared.
+    await unlink(path).catch(() => undefined);
     throw new ProvisioningError(
       "Private credential output could not be prepared.",
     );
