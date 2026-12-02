@@ -304,3 +304,73 @@ describe("a failing provider call", () => {
     expect(error.requestId).toBeUndefined();
   });
 });
+
+describe("an invalid tool input", () => {
+  it.each([
+    {
+      name: "a CNPJ that is not text",
+      use: {
+        type: "tool_use",
+        id: "bad-1",
+        name: "findCustomerByCnpj",
+        input: { cnpj: 123 },
+      },
+    },
+    {
+      name: "a name search that is too short",
+      use: {
+        type: "tool_use",
+        id: "bad-1",
+        name: "searchCustomers",
+        input: { search: "a" },
+      },
+    },
+    {
+      name: "a tool call with no arguments",
+      use: {
+        type: "tool_use",
+        id: "bad-1",
+        name: "findCustomerByCnpj",
+        input: {},
+      },
+    },
+  ])(
+    "is returned to the model as an error result for $name, and the analysis goes on",
+    async ({ use }) => {
+      const client = clientAnswering(toolUseResponse([use]), finalResponse());
+      const { promise, customers, events } = analyze(client);
+
+      await expect(promise).resolves.toEqual(classified);
+
+      expect(client.messages.create).toHaveBeenCalledTimes(2);
+      expect(customers.findByCnpj).not.toHaveBeenCalled();
+      expect(customers.searchByName).not.toHaveBeenCalled();
+      expect(events.authorizeTool).toHaveBeenCalledWith(use.name, true);
+      const next = client.messages.create.mock.calls[1]?.[0] as {
+        messages: { content: unknown }[];
+      };
+      expect(next.messages.at(-1)?.content).toEqual([
+        {
+          type: "tool_result",
+          tool_use_id: "bad-1",
+          content: "Invalid input for this tool.",
+          is_error: true,
+        },
+      ]);
+    },
+  );
+
+  it("does not mark a valid result as an error", async () => {
+    const client = clientAnswering(
+      toolUseResponse([lookupByCnpj]),
+      finalResponse(),
+    );
+
+    await analyze(client).promise;
+
+    const next = client.messages.create.mock.calls[1]?.[0] as {
+      messages: { content: { is_error?: boolean }[] }[];
+    };
+    expect(next.messages.at(-1)?.content[0]).not.toHaveProperty("is_error");
+  });
+});
