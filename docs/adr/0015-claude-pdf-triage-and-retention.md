@@ -46,13 +46,28 @@ the production composition until S2-14 is integrated.
   transfer. The classification is provisional; any later business action needs
   a person's confirmation. Until DistriLux and Antonio decide the transfer
   and Anthropic retention conditions, testing uses synthetic PDFs and
-  recorded responses only. The current production composition rejects readable
-  analysis while S2-14 governance is absent.
-- A missing key rejects before storage. A structurally or semantically
-  unreadable PDF is retained as `unreadable` with HTTP 201. Refusal, timeout or
+  recorded responses only. The current production composition has no triage
+  service while S2-14 governance is absent, so every upload is rejected with
+  HTTP 503 before anything is stored.
+- A missing key or a missing triage service rejects before storage, whether the
+  PDF is readable or not. A structurally or semantically unreadable PDF is
+  retained as `unreadable` with HTTP 201. Encrypted PDFs are answered as
+  unreadable without calling the model, because the Claude API does not accept
+  them. Refusal, a provider failure, a cut-off answer, an exhausted tool loop,
   invalid output after the S2-14 retry or a local customer lookup failure is
-  retained as `failed`, without a business result, with HTTP 201. A budget refusal after insertion returns
-  HTTP 503 and marks the document `failed`.
+  retained as `failed`, without a business result, with HTTP 201. A budget
+  refusal after insertion returns HTTP 503 and marks the document `failed`.
+- The model call allows 16,000 output tokens, because reasoning cannot be turned
+  off and counts inside the limit. An answer cut off at the limit is a failure
+  and is not repeated, because it would be cut off again and cost twice. The
+  answer of a tool turn goes back to the model unchanged, including its
+  reasoning blocks. An invalid tool input goes back as an error result and the
+  loop continues within four calls. The uploaded file name is stored but never
+  sent to the model.
+- A provider failure is logged only as a category (`auth`, `forbidden`,
+  `not_found`, `rate_limited`, `timeout`, `connection`, `bad_request`,
+  `provider_error` or `unexpected`), the HTTP status and the provider request
+  ID. The provider message is never kept, because it can quote the request.
 
 ## Consequences
 
