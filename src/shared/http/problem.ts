@@ -76,8 +76,12 @@ function unreadableBodyProblem(error: unknown): HttpProblem | undefined {
     return undefined;
   }
   const { type, status } = error as { type?: unknown; status?: unknown };
+  // `Object.hasOwn` keeps an inherited member such as "constructor" from
+  // matching, because a plain object lookup would return it.
   const known =
-    typeof type === "string" ? unreadableBodyProblems[type] : undefined;
+    typeof type === "string" && Object.hasOwn(unreadableBodyProblems, type)
+      ? unreadableBodyProblems[type]
+      : undefined;
   if (known === undefined || known.status !== status) {
     return undefined;
   }
