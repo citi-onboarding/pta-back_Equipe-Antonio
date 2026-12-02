@@ -4,7 +4,7 @@ date: 2026-12-01
 status: in-progress
 owners: [Kaio Ruan da Silva Barros]
 tags: [ai, audit, security, spending]
-related_adrs: [ADR-0013]
+related_adrs: [ADR-0016]
 openspec_change: openspec/changes/govern-ai-agent-runs/
 ---
 
@@ -61,7 +61,7 @@ The standalone foundation was validated on Windows with Node 22.23.2 using direc
 - Specification: `openspec/changes/govern-ai-agent-runs/specs/ai-agent-governance/spec.md`
 - Design: `openspec/changes/govern-ai-agent-runs/design.md`
 - Tasks: `openspec/changes/govern-ai-agent-runs/tasks.md`
-- ADR: `docs/adr/0013-ai-run-governance-boundary.md`
+- ADR: `docs/adr/0016-ai-run-governance-boundary.md`
 
 ## Usage
 

@@ -1,6 +1,6 @@
 ---
-title: ADR-0013
-status: proposed
+title: ADR-0016
+status: accepted
 date: 2026-12-01
 owners: [Kaio Ruan da Silva Barros]
 tags: [ai, audit, security, spending]
@@ -8,7 +8,7 @@ supersedes: null
 superseded_by: null
 ---
 
-# 0013: Audited AI runs gate model calls and tools
+# 0016: Audited AI runs gate model calls and tools
 
 ## Context
 
