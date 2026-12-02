@@ -73,9 +73,12 @@ the production composition until S2-14 is integrated.
   because it can quote the request.
 - A customer is selected only for a CNPJ that the model looked up with the
   tool during the run, and the lookup compares digits, because the customer
-  table keeps the CNPJ as the ERP sent it. When the model skips the tool, no
-  customer is selected and the options come only from name searches. How often
-  the model skips it at each `effort` is measured on the 18 documents.
+  table keeps the CNPJ as the ERP sent it. A 14-digit CNPJ that the model
+  answers without looking it up is looked up by the server in the caller's
+  scope, with its own step, and the matches are only offered as options, never
+  selected, not even when there is one. With no match, the options come from
+  name searches, which ignore case and accents. How often the model skips the
+  tool at each `effort` is measured on the 18 documents.
 
 ## Consequences
 

@@ -153,12 +153,15 @@ production composition until S2-14 governance is connected.
 - `observations` carries one fixed sentence when the model reports an
   instruction inside the PDF; it never carries a part of the PDF. The card's
   example shows the instruction text itself, so this deviates from it, to keep
-  the PDF text out of every result until Antonio decides otherwise.
+  the PDF text out of every result. Antonio decided on 2026-12-02 to keep the
+  fixed sentence.
 - A customer is selected only for a CNPJ that the model looked up with the
-  tool. When it skips the tool (it did at `AI_EFFORT=low` in one smoke run), no
-  customer is selected and the options come from name searches only. The
-  default effort and a server-side lookup of an unobserved CNPJ are open
-  decisions; measure on the 18 documents first.
+  tool. When it skips the tool (it did at `AI_EFFORT=low` in one smoke run),
+  the server looks the answered CNPJ up in the caller's scope and only offers
+  the matches as options (Antonio's decision of 2026-12-02); with no match the
+  options come from name searches, which now ignore case and accents. The
+  analyzer did not change. Measure on the 18 documents how often the tool is
+  skipped at each `effort`.
 - No real customer document may be sent to Anthropic until the controller and
   Antonio decide transfer and provider retention conditions under ADR-0010.
 
