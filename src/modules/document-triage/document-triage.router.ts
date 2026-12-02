@@ -27,7 +27,6 @@ import {
 
 interface DocumentTriageRouterDependencies {
   repository: DocumentTriageRepository;
-  anthropicApiKey: string | undefined;
   execution: DocumentTriageExecution | undefined;
   now: () => Date;
   logger: Pick<Logger, "warn">;
@@ -47,7 +46,6 @@ function notFound(): HttpProblem {
 
 export function createDocumentTriageRouter({
   repository,
-  anthropicApiKey,
   execution,
   now,
   logger,
@@ -83,7 +81,9 @@ export function createDocumentTriageRouter({
     requireRole("SELLER", "MANAGER"),
     async (request, response) => {
       const upload = await readPdfUpload(request);
-      if (!anthropicApiKey) {
+      // Without a service (no key, or the AI run governance is not composed)
+      // nothing is stored, readable or not. The 503 comes before any write.
+      if (!service) {
         throw new HttpProblem(
           503,
           "Service Unavailable",
@@ -116,13 +116,6 @@ export function createDocumentTriageRouter({
           steps: [],
         });
         return;
-      }
-      if (!service) {
-        throw new HttpProblem(
-          503,
-          "Service Unavailable",
-          "Document triage is not available.",
-        );
       }
       const result = await service.classify(upload, sessionOf(response), now());
       response.status(201);

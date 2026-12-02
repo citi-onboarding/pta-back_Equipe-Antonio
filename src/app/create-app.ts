@@ -189,7 +189,6 @@ export function createApp({
     "/api/v1/document-triage",
     createDocumentTriageRouter({
       repository: createDocumentTriageRepository(database),
-      anthropicApiKey: environment.ANTHROPIC_API_KEY,
       execution: triageExecution,
       now: () => new Date(),
       logger: logger.child({ module: "document-triage" }),
