@@ -160,6 +160,25 @@ describe("problem handler and a request body that cannot be read", () => {
     expect(incoming.log.error).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["constructor", "toString", "hasOwnProperty", "__proto__"])(
+    "never matches the inherited object member %s as a body reader type",
+    (type) => {
+      const response = responseDouble();
+      const incoming = requestWithLog();
+
+      problemHandler(
+        Object.assign(new Error("inherited member"), { type }),
+        incoming,
+        response,
+        vi.fn(),
+      );
+
+      expect(response.status).toHaveBeenCalledTimes(1);
+      expect(response.status).toHaveBeenCalledWith(500);
+      expect(incoming.log.error).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("keeps a body reader type with a status outside the known ones as a 500", () => {
     const response = responseDouble();
     const incoming = requestWithLog();
