@@ -71,6 +71,21 @@ const unreadableBodyProblems: Record<
   },
 };
 
+/**
+ * The OpenAPI answers of a body that cannot be read, shared by every route that
+ * takes a JSON body. The detail is fixed and never carries the body.
+ */
+export const unreadableBodyResponses = {
+  413: {
+    description: "The request body is larger than the limit.",
+    content: { "application/problem+json": { schema: problemSchema } },
+  },
+  415: {
+    description: unsupportedMediaDetail,
+    content: { "application/problem+json": { schema: problemSchema } },
+  },
+};
+
 function unreadableBodyProblem(error: unknown): HttpProblem | undefined {
   if (typeof error !== "object" || error === null) {
     return undefined;

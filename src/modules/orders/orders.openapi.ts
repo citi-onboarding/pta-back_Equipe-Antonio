@@ -2,6 +2,7 @@ import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 
 import {
   problemSchema,
+  unreadableBodyResponses,
   validationProblemSchema,
 } from "../../shared/http/problem.js";
 import { z } from "../../shared/http/openapi-zod.js";
@@ -93,6 +94,7 @@ export function registerOrdersOpenApi(
           "application/problem+json": { schema: notEligibleProblemSchema },
         },
       },
+      ...unreadableBodyResponses,
     },
   });
   registry.registerPath({
@@ -158,6 +160,7 @@ export function registerOrdersOpenApi(
           "application/problem+json": { schema: orderConflictProblemSchema },
         },
       },
+      ...unreadableBodyResponses,
       422: {
         description:
           "A product is inactive or unknown (type product-not-available, with productCodes), a summed quantity is above 9,999 (type quantity-too-large, with productCodes), there are more than 50 lines, or the total does not fit.",

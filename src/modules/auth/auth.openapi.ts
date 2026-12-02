@@ -2,6 +2,7 @@ import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 
 import {
   problemSchema,
+  unreadableBodyResponses,
   validationProblemSchema,
 } from "../../shared/http/problem.js";
 import {
@@ -53,6 +54,7 @@ export function registerAuthOpenApi(registry: OpenAPIRegistry): void {
         },
       },
       401: { ...unauthorized, description: "Invalid email or password." },
+      ...unreadableBodyResponses,
     },
   });
   registry.registerPath({
