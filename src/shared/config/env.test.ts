@@ -9,13 +9,25 @@ const validEnvironment = {
 };
 
 describe("parseEnvironment", () => {
-  it("uses the documented AI prices and spending limit by default", () => {
-    expect(parseEnvironment(validEnvironment)).toMatchObject({
-      AI_PRICE_INPUT_PER_MTOK_MICROS: 4_000_000,
-      AI_PRICE_OUTPUT_PER_MTOK_MICROS: 20_000_000,
-      AI_SPEND_LIMIT_MICROS: 18_000_000,
-    });
-  });
+  // A default here would always beat the price table of the configured model.
+  it.each(["", undefined])(
+    "leaves the four AI prices unset when they are %j and defaults the spending limit",
+    (value) => {
+      const environment = parseEnvironment({
+        ...validEnvironment,
+        AI_PRICE_INPUT_PER_MTOK_MICROS: value,
+        AI_PRICE_OUTPUT_PER_MTOK_MICROS: value,
+        AI_PRICE_CACHE_WRITE_PER_MTOK_MICROS: value,
+        AI_PRICE_CACHE_READ_PER_MTOK_MICROS: value,
+      });
+
+      expect(environment.AI_PRICE_INPUT_PER_MTOK_MICROS).toBeUndefined();
+      expect(environment.AI_PRICE_OUTPUT_PER_MTOK_MICROS).toBeUndefined();
+      expect(environment.AI_PRICE_CACHE_WRITE_PER_MTOK_MICROS).toBeUndefined();
+      expect(environment.AI_PRICE_CACHE_READ_PER_MTOK_MICROS).toBeUndefined();
+      expect(environment.AI_SPEND_LIMIT_MICROS).toBe(18_000_000);
+    },
+  );
 
   it.each(["0", "-1", "NaN", "9007199254740992"])(
     "rejects an unsafe AI price or limit: %s",
@@ -23,6 +35,8 @@ describe("parseEnvironment", () => {
       for (const key of [
         "AI_PRICE_INPUT_PER_MTOK_MICROS",
         "AI_PRICE_OUTPUT_PER_MTOK_MICROS",
+        "AI_PRICE_CACHE_WRITE_PER_MTOK_MICROS",
+        "AI_PRICE_CACHE_READ_PER_MTOK_MICROS",
         "AI_SPEND_LIMIT_MICROS",
       ]) {
         expect(() =>

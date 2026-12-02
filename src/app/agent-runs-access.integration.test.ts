@@ -124,7 +124,6 @@ it("serves run details with ordered steps and returns 404/400 on the mounted rou
   expect(detail.body).toMatchObject({
     estimatedSpentMicros: 600,
     spendLimitMicros: 18_000_000,
-    hasUnpricedUsage: false,
     run: {
       id: created?.id,
       status: "completed",

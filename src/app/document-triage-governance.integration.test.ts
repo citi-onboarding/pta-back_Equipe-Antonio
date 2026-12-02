@@ -112,9 +112,10 @@ it("records the real HTTP triage run, safe steps and priced model usage", async 
   expect(result.status).toBe(201);
   expect(result.body.status).toBe("classified");
   expect(create).toHaveBeenCalledTimes(1);
-  expect(JSON.stringify(create.mock.calls[0]?.[0])).not.toContain(
-    "cache_control",
-  );
+  expect(create.mock.calls[0]?.[0].messages[0].content[0]).toMatchObject({
+    type: "document",
+    cache_control: { type: "ephemeral" },
+  });
   const runs = await database.agentRun.findMany({ include: { steps: true } });
   expect(runs).toHaveLength(1);
   expect(runs[0]).toMatchObject({
@@ -127,6 +128,31 @@ it("records the real HTTP triage run, safe steps and priced model usage", async 
   expect(runs[0]?.steps.map((step) => step.kind)).toEqual([
     "reading",
     "conclusion",
+  ]);
+});
+
+it("prices cached tokens and analyzes the next upload normally", async () => {
+  const cached = {
+    ...response(classified()),
+    usage: {
+      input_tokens: 10,
+      output_tokens: 5,
+      cache_creation_input_tokens: 1_000,
+      cache_read_input_tokens: 500,
+    },
+  };
+  const { app } = appWithResponses([cached, response(classified())]);
+
+  expect((await upload(app)).body.status).toBe("classified");
+  expect((await upload(app)).body.status).toBe("classified");
+
+  const runs = await database.agentRun.findMany({
+    orderBy: { startedAt: "asc" },
+  });
+  // 140 for input and output, plus 1,000 x 5 and 500 x 0.2.
+  expect(runs.map((run) => [run.status, run.estimatedCostMicros])).toEqual([
+    ["completed", 5_240n],
+    ["completed", 140n],
   ]);
 });
 

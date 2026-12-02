@@ -86,11 +86,10 @@ it("persists a run, ordered safe steps, usage totals and completion", async () =
   ]);
   expect(await repository.spending()).toEqual({
     estimatedSpentMicros: 22_680,
-    hasUnpricedUsage: false,
   });
 });
 
-it("includes in-progress usage in spending and blocks an unknown cache cost", async () => {
+it("includes in-progress usage, cached tokens included, in spending", async () => {
   const repository = createAgentRunRepository(connected());
   const id = await repository.open({
     documentId,
@@ -107,21 +106,19 @@ it("includes in-progress usage in spending and blocks an unknown cache cost", as
     cacheReadInputTokens: 0,
     estimatedCostMicros: 180,
   });
-  expect(await repository.spending()).toEqual({
-    estimatedSpentMicros: 180,
-    hasUnpricedUsage: false,
-  });
+  expect(await repository.spending()).toEqual({ estimatedSpentMicros: 180 });
   await repository.recordUsage(id, {
     model: "synthetic-model",
     inputTokens: 10,
     outputTokens: 2,
-    cacheCreationInputTokens: 1,
+    cacheCreationInputTokens: 100,
     cacheReadInputTokens: 0,
-    estimatedCostMicros: null,
+    estimatedCostMicros: 580,
   });
-  expect(await repository.spending()).toEqual({
-    estimatedSpentMicros: 180,
-    hasUnpricedUsage: true,
+  expect(await repository.spending()).toEqual({ estimatedSpentMicros: 760 });
+  expect(await repository.find(id)).toMatchObject({
+    cacheCreationInputTokens: 100,
+    estimatedCostMicros: 760,
   });
 });
 
@@ -214,6 +211,8 @@ it("aggregates multiple model responses in one Postgres run with ordered steps",
     prices: {
       inputPerMtokMicros: 4_000_000,
       outputPerMtokMicros: 20_000_000,
+      cacheWritePerMtokMicros: 5_000_000,
+      cacheReadPerMtokMicros: 200_000,
     },
     spendLimitMicros: 18_000_000,
   });
@@ -296,7 +295,7 @@ it("orders newest runs first with deterministic ID tie-breaker and paginates", a
   ]);
 });
 
-it("marks unpriced cache read usage with null cost and blocks spending", async () => {
+it("refuses a stored cost that is null or negative", async () => {
   const repository = createAgentRunRepository(connected());
   const id = await repository.open({
     documentId,
@@ -305,22 +304,14 @@ it("marks unpriced cache read usage with null cost and blocks spending", async (
     status: "running",
     errorKind: null,
   });
-  await repository.recordUsage(id, {
-    model: "synthetic-model",
-    inputTokens: 10,
-    outputTokens: 2,
-    cacheCreationInputTokens: 0,
-    cacheReadInputTokens: 4,
-    estimatedCostMicros: null,
-  });
-  expect(await repository.spending()).toEqual({
-    estimatedSpentMicros: 0,
-    hasUnpricedUsage: true,
-  });
-  expect(await repository.find(id)).toMatchObject({
-    cacheReadInputTokens: 4,
-    estimatedCostMicros: null,
-  });
+  await expect(
+    connected()
+      .$executeRaw`UPDATE agent_runs SET estimated_cost_micros = NULL WHERE id = ${id}::uuid`,
+  ).rejects.toThrow();
+  await expect(
+    connected()
+      .$executeRaw`UPDATE agent_runs SET estimated_cost_micros = -1 WHERE id = ${id}::uuid`,
+  ).rejects.toThrow();
 });
 
 it("rejects unsafe integer counts before persisting usage", async () => {

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { Writable } from "node:stream";
 
 import { PDFDocument } from "pdf-lib";
 import request from "supertest";
@@ -6,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
+import { createLogger } from "../shared/logging/logger.js";
 import { createApp } from "./create-app.js";
 
 const sessionToken = "a".repeat(43);
@@ -68,6 +70,72 @@ function enabledTriage() {
 }
 
 describe("document triage PDF admission", () => {
+  it("answers 503 and logs only the code and model when the model has no price", async () => {
+    let logOutput = "";
+    const destination = new Writable({
+      write(chunk, _encoding, callback) {
+        logOutput += chunk.toString();
+        callback();
+      },
+    });
+    const { database, create } = signedInDatabase();
+    const triage = enabledTriage();
+    const app = createApp({
+      database,
+      environment: {
+        ...enabledEnvironment,
+        LOG_LEVEL: "info",
+        AI_MODEL: "claude-unlisted-1",
+        AI_PRICE_INPUT_PER_MTOK_MICROS: undefined,
+        AI_PRICE_OUTPUT_PER_MTOK_MICROS: undefined,
+      },
+      documentTriage: triage,
+      logger: createLogger({ LOG_LEVEL: "info" }, destination),
+    });
+    const pdf = await PDFDocument.create();
+    pdf.addPage();
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", Buffer.from(await pdf.save()), "unpriced.pdf");
+
+    expect(response.status).toBe(503);
+    expect(create).not.toHaveBeenCalled();
+    expect(triage.analyzer.analyze).not.toHaveBeenCalled();
+    expect(logOutput).toContain('"code":"AI_MODEL_WITHOUT_PRICE"');
+    expect(logOutput).toContain('"model":"claude-unlisted-1"');
+    expect(logOutput).not.toContain("synthetic-test-key");
+  });
+
+  it("stores the upload when an unlisted model has its four prices", async () => {
+    const { database, create } = signedInDatabase();
+    create.mockImplementation(({ data }) =>
+      Promise.resolve({ id: "00000000-0000-4000-8000-000000000002", ...data }),
+    );
+    const app = createApp({
+      database,
+      environment: {
+        ...enabledEnvironment,
+        AI_MODEL: "claude-unlisted-1",
+        AI_PRICE_CACHE_WRITE_PER_MTOK_MICROS: 1,
+        AI_PRICE_CACHE_READ_PER_MTOK_MICROS: 1,
+      },
+      documentTriage: enabledTriage(),
+    });
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", Buffer.from("%PDF-1.7\ncorrupt synthetic pages"), {
+        filename: "priced.pdf",
+        contentType: "application/pdf",
+      });
+
+    expect(response.status).toBe(201);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps a Portuguese filename through multipart storage and JSON", async () => {
     const { database, create } = signedInDatabase();
     const id = "00000000-0000-4000-8000-000000000002";

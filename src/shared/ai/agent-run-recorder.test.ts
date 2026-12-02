@@ -12,6 +12,8 @@ import { SpendLimitError } from "./spend-guard.js";
 const prices = {
   inputPerMtokMicros: 4_000_000,
   outputPerMtokMicros: 20_000_000,
+  cacheWritePerMtokMicros: 5_000_000,
+  cacheReadPerMtokMicros: 200_000,
 };
 const context = {
   documentId: "11111111-1111-4111-8111-111111111111",
@@ -75,9 +77,7 @@ function analyzeGoverned(
 
 function fakeStore() {
   const store = {
-    spending: vi
-      .fn()
-      .mockResolvedValue({ estimatedSpentMicros: 0, hasUnpricedUsage: false }),
+    spending: vi.fn().mockResolvedValue({ estimatedSpentMicros: 0 }),
     open: vi.fn().mockResolvedValue("33333333-3333-4333-8333-333333333333"),
     recordUsage: vi.fn().mockResolvedValue(undefined),
     recordStep: vi.fn().mockResolvedValue(undefined),
@@ -126,10 +126,7 @@ describe("AI run governance", () => {
 
   it("records a spend refusal without invoking the model", async () => {
     const store = fakeStore();
-    store.spending.mockResolvedValue({
-      estimatedSpentMicros: 18_000_000,
-      hasUnpricedUsage: false,
-    });
+    store.spending.mockResolvedValue({ estimatedSpentMicros: 18_000_000 });
     const operation = vi.fn();
     const governance = createAiRunGovernance(store, {
       prices,
@@ -318,33 +315,6 @@ describe("AI run governance", () => {
     );
   });
 
-  it("does not report success when the caller swallows unexpected cache usage", async () => {
-    const store = fakeStore();
-    const governance = createAiRunGovernance(store, {
-      prices,
-      spendLimitMicros: 18_000_000,
-    });
-    const operation = vi.fn(async (events) => {
-      try {
-        await events.recordModelUsage({
-          ...usage,
-          cacheCreationInputTokens: 1,
-        });
-      } catch {
-        // The run boundary must still know that the usage is unpriced.
-      }
-      return { documentType: "order" };
-    });
-
-    await expect(governance.execute(context, operation)).rejects.toThrow(
-      "AI execution failed.",
-    );
-    expect(store.finish).toHaveBeenCalledWith(
-      "33333333-3333-4333-8333-333333333333",
-      { status: "failed", errorKind: "unsupported_cache_usage" },
-    );
-  });
-
   it("does not report success when the caller swallows invalid usage", async () => {
     const store = fakeStore();
     const governance = createAiRunGovernance(store, {
@@ -462,41 +432,32 @@ describe("AI run governance", () => {
     );
   });
 
-  it("blocks subsequent admissions after an unpriced cache response", async () => {
+  it("prices a cached response and lets the next run start", async () => {
     const store = fakeStore();
-    let hasUnpriced = false;
-    store.spending.mockImplementation(() =>
-      Promise.resolve({
-        estimatedSpentMicros: 0,
-        hasUnpricedUsage: hasUnpriced,
-      }),
-    );
-    store.recordUsage.mockImplementation((_id, recorded) => {
-      if (
-        recorded.cacheReadInputTokens > 0 ||
-        recorded.estimatedCostMicros === null
-      ) {
-        hasUnpriced = true;
-      }
-      return Promise.resolve();
-    });
     const governance = createAiRunGovernance(store, {
       prices,
       spendLimitMicros: 18_000_000,
     });
-    const firstOperation = vi.fn(async (events) => {
+    const operation = vi.fn(async (events) => {
       await events.recordModelUsage({
         ...usage,
-        cacheReadInputTokens: 5,
+        cacheCreationInputTokens: 3_000,
+        cacheReadInputTokens: 5_000,
       });
+      return { documentType: "order" };
     });
-    const secondOperation = vi.fn();
 
-    await expect(governance.execute(context, firstOperation)).rejects.toThrow();
-    await expect(
-      governance.execute(context, secondOperation),
-    ).rejects.toThrow();
-    expect(secondOperation).not.toHaveBeenCalled();
+    await expect(governance.execute(context, operation)).resolves.toEqual({
+      documentType: "order",
+    });
+    await expect(governance.execute(context, operation)).resolves.toEqual({
+      documentType: "order",
+    });
+    // 22,680 for input and output, plus 3,000 x 5 and 5,000 x 0.2.
+    expect(store.recordUsage).toHaveBeenCalledWith(
+      "33333333-3333-4333-8333-333333333333",
+      expect.objectContaining({ estimatedCostMicros: 38_680 }),
+    );
   });
 
   it("allows two concurrent admissions near the limit and refuses the next one", async () => {
@@ -509,12 +470,7 @@ describe("AI run governance", () => {
     let openedCount = 0;
 
     const store: AgentRunStore = {
-      spending: vi.fn(() =>
-        Promise.resolve({
-          estimatedSpentMicros: spent,
-          hasUnpricedUsage: false,
-        }),
-      ),
+      spending: vi.fn(() => Promise.resolve({ estimatedSpentMicros: spent })),
       open: vi.fn(() => {
         nextId += 1;
         if (nextId === 2) {
@@ -523,7 +479,7 @@ describe("AI run governance", () => {
         return Promise.resolve(`33333333-3333-4333-8333-33333333330${nextId}`);
       }),
       recordUsage: vi.fn((_id, recorded) => {
-        spent += recorded.estimatedCostMicros ?? 0;
+        spent += recorded.estimatedCostMicros;
         return Promise.resolve();
       }),
       recordStep: vi.fn().mockResolvedValue(undefined),

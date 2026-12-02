@@ -897,6 +897,7 @@ describe("document triage classification", () => {
                 data: pdf.toString("base64"),
               },
               title: "Submitted PDF",
+              cache_control: { type: "ephemeral" },
             },
             expect.any(Object),
           ],

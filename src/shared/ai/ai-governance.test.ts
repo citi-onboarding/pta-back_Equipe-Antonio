@@ -1,15 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  calculateEstimatedCostMicros,
-  UnsupportedCacheUsageError,
-} from "./agent-run-recorder.js";
+import { calculateEstimatedCostMicros } from "./agent-run-recorder.js";
 import { createToolGuard } from "./tool-guard.js";
 import { assertSpendAvailable, SpendLimitError } from "./spend-guard.js";
 
 const prices = {
   inputPerMtokMicros: 4_000_000,
   outputPerMtokMicros: 20_000_000,
+  cacheWritePerMtokMicros: 5_000_000,
+  cacheReadPerMtokMicros: 200_000,
 };
 
 describe("agent cost accounting", () => {
@@ -33,7 +32,7 @@ describe("agent cost accounting", () => {
           cacheCreationInputTokens: 0,
           cacheReadInputTokens: 0,
         },
-        { inputPerMtokMicros: 1, outputPerMtokMicros: 1 },
+        { ...prices, inputPerMtokMicros: 1, outputPerMtokMicros: 1 },
       ),
     ).toBe(1);
   });
@@ -68,10 +67,12 @@ describe("agent cost accounting", () => {
   });
 
   it.each([
-    { inputPerMtokMicros: 0, outputPerMtokMicros: 20_000_000 },
-    { inputPerMtokMicros: 4_000_000, outputPerMtokMicros: 0 },
-    { inputPerMtokMicros: -1, outputPerMtokMicros: 20_000_000 },
-    { inputPerMtokMicros: Number.NaN, outputPerMtokMicros: 20_000_000 },
+    { ...prices, inputPerMtokMicros: 0 },
+    { ...prices, outputPerMtokMicros: 0 },
+    { ...prices, cacheWritePerMtokMicros: 0 },
+    { ...prices, cacheReadPerMtokMicros: 0 },
+    { ...prices, inputPerMtokMicros: -1 },
+    { ...prices, inputPerMtokMicros: Number.NaN },
   ])("refuses invalid configured prices: %j", (badPrices) => {
     expect(() =>
       calculateEstimatedCostMicros(
@@ -86,24 +87,34 @@ describe("agent cost accounting", () => {
     ).toThrow();
   });
 
-  it.each([
-    { cacheCreationInputTokens: 1, cacheReadInputTokens: 0 },
-    { cacheCreationInputTokens: 0, cacheReadInputTokens: 1 },
-  ])(
-    "stops on unexpected cache usage instead of assigning a free cost: %j",
-    (cacheCounts) => {
-      expect(() =>
-        calculateEstimatedCostMicros(
-          {
-            inputTokens: 10,
-            outputTokens: 2,
-            ...cacheCounts,
-          },
-          prices,
-        ),
-      ).toThrow(UnsupportedCacheUsageError);
-    },
-  );
+  it("prices cache writes and cache reads with their own prices", () => {
+    // 1,000 x 4 + 200 x 20 + 3,000 x 5 + 5,000 x 0.2 micros.
+    expect(
+      calculateEstimatedCostMicros(
+        {
+          inputTokens: 1_000,
+          outputTokens: 200,
+          cacheCreationInputTokens: 3_000,
+          cacheReadInputTokens: 5_000,
+        },
+        prices,
+      ),
+    ).toBe(24_000);
+  });
+
+  it("rounds the sum of the four parts up to a whole micro", () => {
+    expect(
+      calculateEstimatedCostMicros(
+        {
+          inputTokens: 0,
+          outputTokens: 0,
+          cacheCreationInputTokens: 0,
+          cacheReadInputTokens: 1,
+        },
+        prices,
+      ),
+    ).toBe(1);
+  });
 });
 
 describe("tool admission", () => {
@@ -160,16 +171,10 @@ describe("tool admission", () => {
 describe("spending admission", () => {
   it("admits below the limit and refuses exactly at the limit", () => {
     expect(() => {
-      assertSpendAvailable(17_999_999, 18_000_000, false);
+      assertSpendAvailable(17_999_999, 18_000_000);
     }).not.toThrow();
     expect(() => {
-      assertSpendAvailable(18_000_000, 18_000_000, false);
+      assertSpendAvailable(18_000_000, 18_000_000);
     }).toThrow(SpendLimitError);
-  });
-
-  it("blocks later admissions after unpriced cache usage", () => {
-    expect(() => {
-      assertSpendAvailable(10, 18_000_000, true);
-    }).toThrow(UnsupportedCacheUsageError);
   });
 });

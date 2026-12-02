@@ -35,10 +35,7 @@ function setup() {
   const reader = {
     list: vi.fn().mockResolvedValue({ items: [run], total: 1 }),
     find: vi.fn().mockResolvedValue({ ...run, steps: [step] }),
-    spending: vi.fn().mockResolvedValue({
-      estimatedSpentMicros: 22_680,
-      hasUnpricedUsage: false,
-    }),
+    spending: vi.fn().mockResolvedValue({ estimatedSpentMicros: 22_680 }),
   };
   const app = express();
   app.use((req, res, next) => {
@@ -83,18 +80,13 @@ describe("agent run reading", () => {
     expect(response.text).not.toContain("content");
   });
 
-  it("shows unpriced cache counts without claiming a complete cost", async () => {
+  it("shows cache counts together with a priced cost", async () => {
     const { app, reader } = setup();
     reader.find.mockResolvedValue({
       ...run,
       cacheCreationInputTokens: 2,
       cacheReadInputTokens: 3,
-      estimatedCostMicros: null,
       steps: [],
-    });
-    reader.spending.mockResolvedValue({
-      estimatedSpentMicros: 22_680,
-      hasUnpricedUsage: true,
     });
     const response = await request(app)
       .get(`/api/v1/agent-runs/${runId}`)
@@ -104,12 +96,9 @@ describe("agent run reading", () => {
     expect(response.body.run).toMatchObject({
       cacheCreationInputTokens: 2,
       cacheReadInputTokens: 3,
-      estimatedCostMicros: null,
+      estimatedCostMicros: 22_680,
     });
-    expect(response.body).toMatchObject({
-      estimatedSpentMicros: 22_680,
-      hasUnpricedUsage: true,
-    });
+    expect(response.body).not.toHaveProperty("hasUnpricedUsage");
   });
 
   it("reads ordered safe steps in the detail", async () => {
