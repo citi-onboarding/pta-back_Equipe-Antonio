@@ -27,6 +27,7 @@ describe("parseEnvironment", () => {
       expect(environment.AI_PRICE_CACHE_READ_PER_MTOK_MICROS).toBeUndefined();
       expect(environment.AI_SPEND_LIMIT_MICROS).toBe(18_000_000);
       expect(environment.AI_RUN_RESERVE_MICROS).toBe(1_000_000);
+      expect(environment.AI_TRIAGE_USER_LIMIT_PER_HOUR).toBe(10);
     },
   );
 
@@ -61,6 +62,7 @@ describe("parseEnvironment", () => {
         "AI_PRICE_CACHE_READ_PER_MTOK_MICROS",
         "AI_SPEND_LIMIT_MICROS",
         "AI_RUN_RESERVE_MICROS",
+        "AI_TRIAGE_USER_LIMIT_PER_HOUR",
       ]) {
         expect(() =>
           parseEnvironment({ ...validEnvironment, [key]: invalid }),
