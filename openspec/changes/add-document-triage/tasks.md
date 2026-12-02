@@ -77,9 +77,9 @@
 
 ## 14. Third round after Antonio's decisions (2026-12-02)
 
-- [ ] 14.1 Red then Green: look up on the server a 14-digit CNPJ that the model answered without looking it up, and only offer the matches as options (scenarios "Model answers a CNPJ it did not look up", "Unlooked-up CNPJ outside the seller portfolio" and "Unlooked-up CNPJ with no match falls back to the name search").
-- [ ] 14.2 Red then Green: make the triage name search ignore case and accents (scenario "Name search ignores case and accents"), with an integration test against PostgreSQL.
-- [ ] 14.3 Update ADR-0015, this design and the change summary, then run the gates and strict change validation.
+- [x] 14.1 Red then Green: look up on the server a 14-digit CNPJ that the model answered without looking it up, and only offer the matches as options (scenarios "Model answers a CNPJ it did not look up", "Unlooked-up CNPJ outside the seller portfolio" and "Unlooked-up CNPJ with no match falls back to the name search").
+- [x] 14.2 Red then Green: make the triage name search ignore case and accents (scenario "Name search ignores case and accents"), with an integration test against PostgreSQL.
+- [x] 14.3 Update ADR-0015, this design and the change summary, then run the gates and strict change validation. Gates run on 2026-12-02: `format:check`, `verify` (725 tests, 11 spec items), `test:coverage`, `test:integration` (335 tests in 18 files), `build` and `test:container`.
 
 ## Open until S2-14 and the evaluation
 
