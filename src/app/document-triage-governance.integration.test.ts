@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { Writable } from "node:stream";
 
 import { PDFDocument } from "pdf-lib";
 import request from "supertest";
@@ -13,6 +14,7 @@ import {
   createDatabase,
   type Database,
 } from "../shared/database/create-database.js";
+import { createLogger } from "../shared/logging/logger.js";
 import { createApp } from "./create-app.js";
 
 let postgres: TestPostgres | undefined;
@@ -135,6 +137,44 @@ it("records the real HTTP triage run, safe steps and priced model usage", async 
     "reading",
     "conclusion",
   ]);
+});
+
+it("warns, under the ai-runs module, when another model answers", async () => {
+  let logOutput = "";
+  const destination = new Writable({
+    write(chunk, _encoding, callback) {
+      logOutput += chunk.toString();
+      callback();
+    },
+  });
+  const app = createApp({
+    database,
+    environment: parseEnvironment({
+      NODE_ENV: "test",
+      DATABASE_URL: postgresUrl(),
+      LOG_LEVEL: "info",
+      ANTHROPIC_API_KEY: "synthetic-test-key",
+      AI_TRIAGE_ENABLED: "true",
+    }),
+    documentTriage: {
+      client: {
+        messages: { create: vi.fn().mockResolvedValue(response(classified())) },
+      } as never,
+    },
+    logger: createLogger({ LOG_LEVEL: "info" }, destination),
+  });
+
+  expect((await upload(app)).body.status).toBe("classified");
+  await new Promise((resolve) => setImmediate(resolve));
+
+  const warning = logOutput
+    .split("\n")
+    .find((line) => line.includes("AI_MODEL_PRICE_MISMATCH"));
+  expect(JSON.parse(warning ?? "{}")).toMatchObject({
+    module: "ai-runs",
+    configuredModel: "claude-opus-5-5",
+    responseModel: "synthetic-model",
+  });
 });
 
 it("prices cached tokens and analyzes the next upload normally", async () => {

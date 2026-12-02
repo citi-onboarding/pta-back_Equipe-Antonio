@@ -215,6 +215,8 @@ it("lists newest runs and returns details without document content", async () =>
 it("aggregates multiple model responses in one Postgres run with ordered steps", async () => {
   const repository = createAgentRunRepository(connected());
   const governance = createAiRunGovernance(repository, {
+    model: "synthetic-model",
+    logger: { warn: () => undefined },
     prices: {
       inputPerMtokMicros: 4_000_000,
       outputPerMtokMicros: 20_000_000,

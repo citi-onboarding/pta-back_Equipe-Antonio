@@ -417,6 +417,40 @@ describe("document triage classification", () => {
     );
   });
 
+  it("keeps only the steps of the attempt that produced the result", async () => {
+    const { app, analyzer, governance, events } = dependencies();
+    analyzer.analyze
+      .mockImplementationOnce(async ({ events: runEvents }) => {
+        await runEvents.authorizeTool("findCustomerByCnpj", true);
+        return { invalid: true };
+      })
+      .mockResolvedValue({
+        kind: "classified",
+        documentType: "order",
+        reason: "A synthetic order was found.",
+        customerCnpj: null,
+        customerSearch: null,
+      });
+    governance.execute.mockImplementation(async (_context, operation) => {
+      try {
+        return await operation(events);
+      } catch {
+        return operation(events);
+      }
+    });
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", await validPdf(), "retry-steps.pdf");
+
+    expect(response.body.status).toBe("classified");
+    expect(analyzer.analyze).toHaveBeenCalledTimes(2);
+    expect(
+      response.body.steps.map((step: { kind: string }) => step.kind),
+    ).toEqual(["reading", "conclusion"]);
+  });
+
   it("keeps retry usage in one run and accepts a valid second result", async () => {
     const { app, analyzer, governance, events, update } = dependencies();
     let attempt = 0;
@@ -690,6 +724,8 @@ describe("document triage classification", () => {
         environment: { ...environment, LOG_LEVEL: "info" },
         documentTriage: {
           governance: createAiRunGovernance(store, {
+            model: "claude-opus-5-5",
+            logger: { warn: vi.fn() },
             prices: {
               inputPerMtokMicros: 4_000_000,
               outputPerMtokMicros: 20_000_000,

@@ -16,10 +16,13 @@ const prices = {
   cacheWritePerMtokMicros: 5_000_000,
   cacheReadPerMtokMicros: 200_000,
 };
+const warn = vi.fn();
 const options = {
+  model: "synthetic-model",
   prices,
   spendLimitMicros: 18_000_000,
   reserveMicros: 1_000_000,
+  logger: { warn },
 };
 const context = {
   documentId: "11111111-1111-4111-8111-111111111111",
@@ -656,4 +659,47 @@ describe("the budget check made before a PDF is stored", () => {
       createAiRunGovernance(store, options).assertCanStart(caller),
     ).rejects.toThrow("AI execution failed.");
   });
+});
+
+describe("a response from another model", () => {
+  async function recordFrom(model: string) {
+    const logger = { warn: vi.fn() };
+    const store = fakeStore();
+    const governance = createAiRunGovernance(store, { ...options, logger });
+
+    await governance.execute(context, async (events) => {
+      await events.recordModelUsage({ ...usage, model });
+      return { documentType: "order" };
+    });
+
+    return { logger, store };
+  }
+
+  it("is priced all the same and reported with both model names only", async () => {
+    const { logger, store } = await recordFrom("synthetic-other-model");
+
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(logger.warn.mock.calls[0]?.[0]).toEqual({
+      code: "AI_MODEL_PRICE_MISMATCH",
+      configuredModel: "synthetic-model",
+      responseModel: "synthetic-other-model",
+    });
+    expect(store.recordUsage).toHaveBeenCalledWith(
+      "33333333-3333-4333-8333-333333333333",
+      expect.objectContaining({ estimatedCostMicros: 140 }),
+    );
+    expect(store.finish).toHaveBeenCalledWith(
+      "33333333-3333-4333-8333-333333333333",
+      { status: "completed", errorKind: null },
+    );
+  });
+
+  it.each(["synthetic-model", "synthetic-model-20260101"])(
+    "is not reported for %s",
+    async (model) => {
+      const { logger } = await recordFrom(model);
+
+      expect(logger.warn).not.toHaveBeenCalled();
+    },
+  );
 });
