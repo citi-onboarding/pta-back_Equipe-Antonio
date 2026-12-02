@@ -6,6 +6,7 @@ import type {
 } from "@anthropic-ai/sdk/resources/messages";
 import { z } from "zod";
 
+import { ClaudeAnalysisError } from "./ai-errors.js";
 import type { AiRunEvents } from "./ai-run-events.js";
 
 interface ClaudeScope {
@@ -93,15 +94,6 @@ const outputSchema = {
   ],
   additionalProperties: false,
 };
-
-export class ClaudeAnalysisError extends Error {
-  constructor(
-    public readonly kind:
-      "refusal" | "invalid_output" | "unknown_tool" | "unavailable",
-  ) {
-    super("Document analysis failed.");
-  }
-}
 
 async function callLocalTool(
   name: string,

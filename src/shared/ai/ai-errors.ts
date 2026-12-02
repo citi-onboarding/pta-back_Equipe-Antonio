@@ -3,3 +3,12 @@ export class AiSpendLimitError extends Error {
     super("AI spending limit reached.");
   }
 }
+
+export class ClaudeAnalysisError extends Error {
+  constructor(
+    public readonly kind:
+      "refusal" | "invalid_output" | "unknown_tool" | "unavailable",
+  ) {
+    super("Document analysis failed.");
+  }
+}
