@@ -189,14 +189,16 @@ export function createClaudeDocumentAnalyzer(
   }): Promise<unknown>;
 } {
   return {
-    async analyze({ content, fileName, scope, customers, events }) {
+    async analyze({ content, scope, customers, events }) {
       const messages: MessageParam[] = [
         {
           role: "user",
           content: [
             {
               type: "document",
-              title: fileName,
+              // The file name is text from the user. It stays in the database and
+              // is never sent to the model, outside the block marked as data.
+              title: "Submitted PDF",
               source: {
                 type: "base64",
                 media_type: "application/pdf",
