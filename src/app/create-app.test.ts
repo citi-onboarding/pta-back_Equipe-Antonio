@@ -605,17 +605,66 @@ describe("a request body that cannot be read", () => {
     }
   });
 
-  it("answers a body above the size limit with 413", async () => {
-    const app = createApp({ database: createDatabaseDouble(), environment });
+  it("answers a body above the size limit with 413 and logs no part of it", async () => {
+    const logs = captureLogs();
+    try {
+      const app = createApp({
+        database: createDatabaseDouble(),
+        environment: { ...environment, LOG_LEVEL: "info" },
+      });
 
-    const response = await request(app)
-      .post("/api/v1/auth/login")
-      .set("Content-Type", "application/json")
-      .send(
-        JSON.stringify({ email: "a@b.com", password: "x".repeat(1_100_000) }),
+      const response = await request(app)
+        .post("/api/v1/auth/login")
+        .set("Content-Type", "application/json")
+        .send(
+          JSON.stringify({
+            email: "alvo@example.com",
+            password: "x".repeat(1_100_000),
+          }),
+        );
+
+      expect(response.status).toBe(413);
+      expect(response.type).toBe("application/problem+json");
+      expect((response.body as { detail: string }).detail).toBe(
+        "The request body is too large.",
       );
+      const output = logs.output();
+      expect(output).toContain("/api/v1/auth/login");
+      expect(output).not.toContain("alvo@example.com");
+      expect(output).not.toContain("xxxxxxxxxx");
+      expect(output).not.toContain("Unhandled request error");
+    } finally {
+      logs.stop();
+    }
+  });
 
-    expect(response.status).toBe(413);
-    expect(response.type).toBe("application/problem+json");
+  it("answers a body in an unsupported charset with 415 and logs no part of it", async () => {
+    const logs = captureLogs();
+    try {
+      const app = createApp({
+        database: createDatabaseDouble(),
+        environment: { ...environment, LOG_LEVEL: "info" },
+      });
+
+      const response = await request(app)
+        .post("/api/v1/auth/login")
+        .set("Content-Type", "application/json; charset=iso-8859-1")
+        .send('{"email":"alvo@example.com","password":"segredo123"}');
+
+      expect(response.status).toBe(415);
+      expect(response.type).toBe("application/problem+json");
+      expect((response.body as { detail: string }).detail).toBe(
+        "The request body uses an unsupported charset or content encoding.",
+      );
+      expect(JSON.stringify(response.body)).not.toContain("segredo123");
+      expect(JSON.stringify(response.body)).not.toMatch(/iso-8859-1/i);
+      const output = logs.output();
+      expect(output).toContain("/api/v1/auth/login");
+      expect(output).not.toContain("segredo123");
+      expect(output).not.toContain("alvo@example.com");
+      expect(output).not.toContain("Unhandled request error");
+    } finally {
+      logs.stop();
+    }
   });
 });
