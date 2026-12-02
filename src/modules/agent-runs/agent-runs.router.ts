@@ -12,6 +12,7 @@ import {
 
 interface RunView {
   id: string;
+  userId: string;
   documentId: string | null;
   purpose: string;
   startedAt: Date;

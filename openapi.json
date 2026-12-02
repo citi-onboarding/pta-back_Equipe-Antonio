@@ -77,6 +77,11 @@
             "type": "string",
             "format": "uuid"
           },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The user who asked for it."
+          },
           "documentId": {
             "type": [
               "string",
@@ -151,6 +156,7 @@
         },
         "required": [
           "id",
+          "userId",
           "documentId",
           "purpose",
           "startedAt",

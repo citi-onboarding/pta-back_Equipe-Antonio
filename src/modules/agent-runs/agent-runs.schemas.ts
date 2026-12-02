@@ -12,6 +12,7 @@ export const agentRunIdParamSchema = z.object({ id: z.uuid() });
 export const agentRunSchema = z
   .object({
     id: z.uuid(),
+    userId: z.uuid().openapi({ description: "The user who asked for it." }),
     documentId: z.uuid().nullable().openapi({
       description: "Null when the run was refused before a PDF was stored.",
     }),

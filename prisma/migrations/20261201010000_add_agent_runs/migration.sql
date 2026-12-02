@@ -2,6 +2,8 @@ CREATE TYPE "AgentRunStatus" AS ENUM ('running', 'completed', 'failed', 'refused
 
 CREATE TABLE "agent_runs" (
     "id" UUID NOT NULL,
+    "user_id" UUID NOT NULL,
+    -- No foreign key on purpose: the record must outlive the stored PDF.
     "document_id" UUID,
     "purpose" VARCHAR(40) NOT NULL,
     "started_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -16,6 +18,7 @@ CREATE TABLE "agent_runs" (
     "reserved_micros" BIGINT NOT NULL DEFAULT 0,
     "error_kind" VARCHAR(40),
     CONSTRAINT "agent_runs_pkey" PRIMARY KEY ("id"),
+    CONSTRAINT "agent_runs_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "agent_runs_usage_non_negative" CHECK (
         "input_tokens" >= 0 AND "output_tokens" >= 0
         AND "cache_creation_input_tokens" >= 0 AND "cache_read_input_tokens" >= 0

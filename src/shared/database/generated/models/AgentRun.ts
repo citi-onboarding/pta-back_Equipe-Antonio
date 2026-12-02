@@ -46,6 +46,7 @@ export type AgentRunSumAggregateOutputType = {
 
 export type AgentRunMinAggregateOutputType = {
   id: string | null
+  userId: string | null
   documentId: string | null
   purpose: string | null
   startedAt: Date | null
@@ -63,6 +64,7 @@ export type AgentRunMinAggregateOutputType = {
 
 export type AgentRunMaxAggregateOutputType = {
   id: string | null
+  userId: string | null
   documentId: string | null
   purpose: string | null
   startedAt: Date | null
@@ -80,6 +82,7 @@ export type AgentRunMaxAggregateOutputType = {
 
 export type AgentRunCountAggregateOutputType = {
   id: number
+  userId: number
   documentId: number
   purpose: number
   startedAt: number
@@ -117,6 +120,7 @@ export type AgentRunSumAggregateInputType = {
 
 export type AgentRunMinAggregateInputType = {
   id?: true
+  userId?: true
   documentId?: true
   purpose?: true
   startedAt?: true
@@ -134,6 +138,7 @@ export type AgentRunMinAggregateInputType = {
 
 export type AgentRunMaxAggregateInputType = {
   id?: true
+  userId?: true
   documentId?: true
   purpose?: true
   startedAt?: true
@@ -151,6 +156,7 @@ export type AgentRunMaxAggregateInputType = {
 
 export type AgentRunCountAggregateInputType = {
   id?: true
+  userId?: true
   documentId?: true
   purpose?: true
   startedAt?: true
@@ -255,6 +261,7 @@ export type AgentRunGroupByArgs<ExtArgs extends runtime.Types.Extensions.Interna
 
 export type AgentRunGroupByOutputType = {
   id: string
+  userId: string
   documentId: string | null
   purpose: string
   startedAt: Date
@@ -295,6 +302,7 @@ export type AgentRunWhereInput = {
   OR?: Prisma.AgentRunWhereInput[]
   NOT?: Prisma.AgentRunWhereInput | Prisma.AgentRunWhereInput[]
   id?: Prisma.UuidFilter<"AgentRun"> | string
+  userId?: Prisma.UuidFilter<"AgentRun"> | string
   documentId?: Prisma.UuidNullableFilter<"AgentRun"> | string | null
   purpose?: Prisma.StringFilter<"AgentRun"> | string
   startedAt?: Prisma.DateTimeFilter<"AgentRun"> | Date | string
@@ -308,11 +316,13 @@ export type AgentRunWhereInput = {
   estimatedCostMicros?: Prisma.BigIntFilter<"AgentRun"> | bigint | number
   reservedMicros?: Prisma.BigIntFilter<"AgentRun"> | bigint | number
   errorKind?: Prisma.StringNullableFilter<"AgentRun"> | string | null
+  user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   steps?: Prisma.AgentRunStepListRelationFilter
 }
 
 export type AgentRunOrderByWithRelationInput = {
   id?: Prisma.SortOrder
+  userId?: Prisma.SortOrder
   documentId?: Prisma.SortOrderInput | Prisma.SortOrder
   purpose?: Prisma.SortOrder
   startedAt?: Prisma.SortOrder
@@ -326,6 +336,7 @@ export type AgentRunOrderByWithRelationInput = {
   estimatedCostMicros?: Prisma.SortOrder
   reservedMicros?: Prisma.SortOrder
   errorKind?: Prisma.SortOrderInput | Prisma.SortOrder
+  user?: Prisma.UserOrderByWithRelationInput
   steps?: Prisma.AgentRunStepOrderByRelationAggregateInput
 }
 
@@ -334,6 +345,7 @@ export type AgentRunWhereUniqueInput = Prisma.AtLeast<{
   AND?: Prisma.AgentRunWhereInput | Prisma.AgentRunWhereInput[]
   OR?: Prisma.AgentRunWhereInput[]
   NOT?: Prisma.AgentRunWhereInput | Prisma.AgentRunWhereInput[]
+  userId?: Prisma.UuidFilter<"AgentRun"> | string
   documentId?: Prisma.UuidNullableFilter<"AgentRun"> | string | null
   purpose?: Prisma.StringFilter<"AgentRun"> | string
   startedAt?: Prisma.DateTimeFilter<"AgentRun"> | Date | string
@@ -347,11 +359,13 @@ export type AgentRunWhereUniqueInput = Prisma.AtLeast<{
   estimatedCostMicros?: Prisma.BigIntFilter<"AgentRun"> | bigint | number
   reservedMicros?: Prisma.BigIntFilter<"AgentRun"> | bigint | number
   errorKind?: Prisma.StringNullableFilter<"AgentRun"> | string | null
+  user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   steps?: Prisma.AgentRunStepListRelationFilter
 }, "id">
 
 export type AgentRunOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
+  userId?: Prisma.SortOrder
   documentId?: Prisma.SortOrderInput | Prisma.SortOrder
   purpose?: Prisma.SortOrder
   startedAt?: Prisma.SortOrder
@@ -377,6 +391,7 @@ export type AgentRunScalarWhereWithAggregatesInput = {
   OR?: Prisma.AgentRunScalarWhereWithAggregatesInput[]
   NOT?: Prisma.AgentRunScalarWhereWithAggregatesInput | Prisma.AgentRunScalarWhereWithAggregatesInput[]
   id?: Prisma.UuidWithAggregatesFilter<"AgentRun"> | string
+  userId?: Prisma.UuidWithAggregatesFilter<"AgentRun"> | string
   documentId?: Prisma.UuidNullableWithAggregatesFilter<"AgentRun"> | string | null
   purpose?: Prisma.StringWithAggregatesFilter<"AgentRun"> | string
   startedAt?: Prisma.DateTimeWithAggregatesFilter<"AgentRun"> | Date | string
@@ -407,11 +422,13 @@ export type AgentRunCreateInput = {
   estimatedCostMicros?: bigint | number
   reservedMicros?: bigint | number
   errorKind?: string | null
+  user: Prisma.UserCreateNestedOneWithoutAgentRunsInput
   steps?: Prisma.AgentRunStepCreateNestedManyWithoutRunInput
 }
 
 export type AgentRunUncheckedCreateInput = {
   id?: string
+  userId: string
   documentId?: string | null
   purpose: string
   startedAt?: Date | string
@@ -443,11 +460,13 @@ export type AgentRunUpdateInput = {
   estimatedCostMicros?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   reservedMicros?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   errorKind?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  user?: Prisma.UserUpdateOneRequiredWithoutAgentRunsNestedInput
   steps?: Prisma.AgentRunStepUpdateManyWithoutRunNestedInput
 }
 
 export type AgentRunUncheckedUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
   documentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   purpose?: Prisma.StringFieldUpdateOperationsInput | string
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -466,6 +485,7 @@ export type AgentRunUncheckedUpdateInput = {
 
 export type AgentRunCreateManyInput = {
   id?: string
+  userId: string
   documentId?: string | null
   purpose: string
   startedAt?: Date | string
@@ -500,6 +520,7 @@ export type AgentRunUpdateManyMutationInput = {
 
 export type AgentRunUncheckedUpdateManyInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
   documentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   purpose?: Prisma.StringFieldUpdateOperationsInput | string
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -517,6 +538,7 @@ export type AgentRunUncheckedUpdateManyInput = {
 
 export type AgentRunCountOrderByAggregateInput = {
   id?: Prisma.SortOrder
+  userId?: Prisma.SortOrder
   documentId?: Prisma.SortOrder
   purpose?: Prisma.SortOrder
   startedAt?: Prisma.SortOrder
@@ -543,6 +565,7 @@ export type AgentRunAvgOrderByAggregateInput = {
 
 export type AgentRunMaxOrderByAggregateInput = {
   id?: Prisma.SortOrder
+  userId?: Prisma.SortOrder
   documentId?: Prisma.SortOrder
   purpose?: Prisma.SortOrder
   startedAt?: Prisma.SortOrder
@@ -560,6 +583,7 @@ export type AgentRunMaxOrderByAggregateInput = {
 
 export type AgentRunMinOrderByAggregateInput = {
   id?: Prisma.SortOrder
+  userId?: Prisma.SortOrder
   documentId?: Prisma.SortOrder
   purpose?: Prisma.SortOrder
   startedAt?: Prisma.SortOrder
@@ -589,6 +613,16 @@ export type AgentRunScalarRelationFilter = {
   isNot?: Prisma.AgentRunWhereInput
 }
 
+export type AgentRunListRelationFilter = {
+  every?: Prisma.AgentRunWhereInput
+  some?: Prisma.AgentRunWhereInput
+  none?: Prisma.AgentRunWhereInput
+}
+
+export type AgentRunOrderByRelationAggregateInput = {
+  _count?: Prisma.SortOrder
+}
+
 export type EnumAgentRunStatusFieldUpdateOperationsInput = {
   set?: $Enums.AgentRunStatus
 }
@@ -615,6 +649,48 @@ export type AgentRunUpdateOneRequiredWithoutStepsNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.AgentRunUpdateToOneWithWhereWithoutStepsInput, Prisma.AgentRunUpdateWithoutStepsInput>, Prisma.AgentRunUncheckedUpdateWithoutStepsInput>
 }
 
+export type AgentRunCreateNestedManyWithoutUserInput = {
+  create?: Prisma.XOR<Prisma.AgentRunCreateWithoutUserInput, Prisma.AgentRunUncheckedCreateWithoutUserInput> | Prisma.AgentRunCreateWithoutUserInput[] | Prisma.AgentRunUncheckedCreateWithoutUserInput[]
+  connectOrCreate?: Prisma.AgentRunCreateOrConnectWithoutUserInput | Prisma.AgentRunCreateOrConnectWithoutUserInput[]
+  createMany?: Prisma.AgentRunCreateManyUserInputEnvelope
+  connect?: Prisma.AgentRunWhereUniqueInput | Prisma.AgentRunWhereUniqueInput[]
+}
+
+export type AgentRunUncheckedCreateNestedManyWithoutUserInput = {
+  create?: Prisma.XOR<Prisma.AgentRunCreateWithoutUserInput, Prisma.AgentRunUncheckedCreateWithoutUserInput> | Prisma.AgentRunCreateWithoutUserInput[] | Prisma.AgentRunUncheckedCreateWithoutUserInput[]
+  connectOrCreate?: Prisma.AgentRunCreateOrConnectWithoutUserInput | Prisma.AgentRunCreateOrConnectWithoutUserInput[]
+  createMany?: Prisma.AgentRunCreateManyUserInputEnvelope
+  connect?: Prisma.AgentRunWhereUniqueInput | Prisma.AgentRunWhereUniqueInput[]
+}
+
+export type AgentRunUpdateManyWithoutUserNestedInput = {
+  create?: Prisma.XOR<Prisma.AgentRunCreateWithoutUserInput, Prisma.AgentRunUncheckedCreateWithoutUserInput> | Prisma.AgentRunCreateWithoutUserInput[] | Prisma.AgentRunUncheckedCreateWithoutUserInput[]
+  connectOrCreate?: Prisma.AgentRunCreateOrConnectWithoutUserInput | Prisma.AgentRunCreateOrConnectWithoutUserInput[]
+  upsert?: Prisma.AgentRunUpsertWithWhereUniqueWithoutUserInput | Prisma.AgentRunUpsertWithWhereUniqueWithoutUserInput[]
+  createMany?: Prisma.AgentRunCreateManyUserInputEnvelope
+  set?: Prisma.AgentRunWhereUniqueInput | Prisma.AgentRunWhereUniqueInput[]
+  disconnect?: Prisma.AgentRunWhereUniqueInput | Prisma.AgentRunWhereUniqueInput[]
+  delete?: Prisma.AgentRunWhereUniqueInput | Prisma.AgentRunWhereUniqueInput[]
+  connect?: Prisma.AgentRunWhereUniqueInput | Prisma.AgentRunWhereUniqueInput[]
+  update?: Prisma.AgentRunUpdateWithWhereUniqueWithoutUserInput | Prisma.AgentRunUpdateWithWhereUniqueWithoutUserInput[]
+  updateMany?: Prisma.AgentRunUpdateManyWithWhereWithoutUserInput | Prisma.AgentRunUpdateManyWithWhereWithoutUserInput[]
+  deleteMany?: Prisma.AgentRunScalarWhereInput | Prisma.AgentRunScalarWhereInput[]
+}
+
+export type AgentRunUncheckedUpdateManyWithoutUserNestedInput = {
+  create?: Prisma.XOR<Prisma.AgentRunCreateWithoutUserInput, Prisma.AgentRunUncheckedCreateWithoutUserInput> | Prisma.AgentRunCreateWithoutUserInput[] | Prisma.AgentRunUncheckedCreateWithoutUserInput[]
+  connectOrCreate?: Prisma.AgentRunCreateOrConnectWithoutUserInput | Prisma.AgentRunCreateOrConnectWithoutUserInput[]
+  upsert?: Prisma.AgentRunUpsertWithWhereUniqueWithoutUserInput | Prisma.AgentRunUpsertWithWhereUniqueWithoutUserInput[]
+  createMany?: Prisma.AgentRunCreateManyUserInputEnvelope
+  set?: Prisma.AgentRunWhereUniqueInput | Prisma.AgentRunWhereUniqueInput[]
+  disconnect?: Prisma.AgentRunWhereUniqueInput | Prisma.AgentRunWhereUniqueInput[]
+  delete?: Prisma.AgentRunWhereUniqueInput | Prisma.AgentRunWhereUniqueInput[]
+  connect?: Prisma.AgentRunWhereUniqueInput | Prisma.AgentRunWhereUniqueInput[]
+  update?: Prisma.AgentRunUpdateWithWhereUniqueWithoutUserInput | Prisma.AgentRunUpdateWithWhereUniqueWithoutUserInput[]
+  updateMany?: Prisma.AgentRunUpdateManyWithWhereWithoutUserInput | Prisma.AgentRunUpdateManyWithWhereWithoutUserInput[]
+  deleteMany?: Prisma.AgentRunScalarWhereInput | Prisma.AgentRunScalarWhereInput[]
+}
+
 export type AgentRunCreateWithoutStepsInput = {
   id?: string
   documentId?: string | null
@@ -630,10 +706,12 @@ export type AgentRunCreateWithoutStepsInput = {
   estimatedCostMicros?: bigint | number
   reservedMicros?: bigint | number
   errorKind?: string | null
+  user: Prisma.UserCreateNestedOneWithoutAgentRunsInput
 }
 
 export type AgentRunUncheckedCreateWithoutStepsInput = {
   id?: string
+  userId: string
   documentId?: string | null
   purpose: string
   startedAt?: Date | string
@@ -680,9 +758,164 @@ export type AgentRunUpdateWithoutStepsInput = {
   estimatedCostMicros?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   reservedMicros?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   errorKind?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  user?: Prisma.UserUpdateOneRequiredWithoutAgentRunsNestedInput
 }
 
 export type AgentRunUncheckedUpdateWithoutStepsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
+  documentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  purpose?: Prisma.StringFieldUpdateOperationsInput | string
+  startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  status?: Prisma.EnumAgentRunStatusFieldUpdateOperationsInput | $Enums.AgentRunStatus
+  model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  inputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  outputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  cacheCreationInputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  cacheReadInputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  estimatedCostMicros?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  reservedMicros?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  errorKind?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+}
+
+export type AgentRunCreateWithoutUserInput = {
+  id?: string
+  documentId?: string | null
+  purpose: string
+  startedAt?: Date | string
+  endedAt?: Date | string | null
+  status: $Enums.AgentRunStatus
+  model?: string | null
+  inputTokens?: bigint | number
+  outputTokens?: bigint | number
+  cacheCreationInputTokens?: bigint | number
+  cacheReadInputTokens?: bigint | number
+  estimatedCostMicros?: bigint | number
+  reservedMicros?: bigint | number
+  errorKind?: string | null
+  steps?: Prisma.AgentRunStepCreateNestedManyWithoutRunInput
+}
+
+export type AgentRunUncheckedCreateWithoutUserInput = {
+  id?: string
+  documentId?: string | null
+  purpose: string
+  startedAt?: Date | string
+  endedAt?: Date | string | null
+  status: $Enums.AgentRunStatus
+  model?: string | null
+  inputTokens?: bigint | number
+  outputTokens?: bigint | number
+  cacheCreationInputTokens?: bigint | number
+  cacheReadInputTokens?: bigint | number
+  estimatedCostMicros?: bigint | number
+  reservedMicros?: bigint | number
+  errorKind?: string | null
+  steps?: Prisma.AgentRunStepUncheckedCreateNestedManyWithoutRunInput
+}
+
+export type AgentRunCreateOrConnectWithoutUserInput = {
+  where: Prisma.AgentRunWhereUniqueInput
+  create: Prisma.XOR<Prisma.AgentRunCreateWithoutUserInput, Prisma.AgentRunUncheckedCreateWithoutUserInput>
+}
+
+export type AgentRunCreateManyUserInputEnvelope = {
+  data: Prisma.AgentRunCreateManyUserInput | Prisma.AgentRunCreateManyUserInput[]
+  skipDuplicates?: boolean
+}
+
+export type AgentRunUpsertWithWhereUniqueWithoutUserInput = {
+  where: Prisma.AgentRunWhereUniqueInput
+  update: Prisma.XOR<Prisma.AgentRunUpdateWithoutUserInput, Prisma.AgentRunUncheckedUpdateWithoutUserInput>
+  create: Prisma.XOR<Prisma.AgentRunCreateWithoutUserInput, Prisma.AgentRunUncheckedCreateWithoutUserInput>
+}
+
+export type AgentRunUpdateWithWhereUniqueWithoutUserInput = {
+  where: Prisma.AgentRunWhereUniqueInput
+  data: Prisma.XOR<Prisma.AgentRunUpdateWithoutUserInput, Prisma.AgentRunUncheckedUpdateWithoutUserInput>
+}
+
+export type AgentRunUpdateManyWithWhereWithoutUserInput = {
+  where: Prisma.AgentRunScalarWhereInput
+  data: Prisma.XOR<Prisma.AgentRunUpdateManyMutationInput, Prisma.AgentRunUncheckedUpdateManyWithoutUserInput>
+}
+
+export type AgentRunScalarWhereInput = {
+  AND?: Prisma.AgentRunScalarWhereInput | Prisma.AgentRunScalarWhereInput[]
+  OR?: Prisma.AgentRunScalarWhereInput[]
+  NOT?: Prisma.AgentRunScalarWhereInput | Prisma.AgentRunScalarWhereInput[]
+  id?: Prisma.UuidFilter<"AgentRun"> | string
+  userId?: Prisma.UuidFilter<"AgentRun"> | string
+  documentId?: Prisma.UuidNullableFilter<"AgentRun"> | string | null
+  purpose?: Prisma.StringFilter<"AgentRun"> | string
+  startedAt?: Prisma.DateTimeFilter<"AgentRun"> | Date | string
+  endedAt?: Prisma.DateTimeNullableFilter<"AgentRun"> | Date | string | null
+  status?: Prisma.EnumAgentRunStatusFilter<"AgentRun"> | $Enums.AgentRunStatus
+  model?: Prisma.StringNullableFilter<"AgentRun"> | string | null
+  inputTokens?: Prisma.BigIntFilter<"AgentRun"> | bigint | number
+  outputTokens?: Prisma.BigIntFilter<"AgentRun"> | bigint | number
+  cacheCreationInputTokens?: Prisma.BigIntFilter<"AgentRun"> | bigint | number
+  cacheReadInputTokens?: Prisma.BigIntFilter<"AgentRun"> | bigint | number
+  estimatedCostMicros?: Prisma.BigIntFilter<"AgentRun"> | bigint | number
+  reservedMicros?: Prisma.BigIntFilter<"AgentRun"> | bigint | number
+  errorKind?: Prisma.StringNullableFilter<"AgentRun"> | string | null
+}
+
+export type AgentRunCreateManyUserInput = {
+  id?: string
+  documentId?: string | null
+  purpose: string
+  startedAt?: Date | string
+  endedAt?: Date | string | null
+  status: $Enums.AgentRunStatus
+  model?: string | null
+  inputTokens?: bigint | number
+  outputTokens?: bigint | number
+  cacheCreationInputTokens?: bigint | number
+  cacheReadInputTokens?: bigint | number
+  estimatedCostMicros?: bigint | number
+  reservedMicros?: bigint | number
+  errorKind?: string | null
+}
+
+export type AgentRunUpdateWithoutUserInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  documentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  purpose?: Prisma.StringFieldUpdateOperationsInput | string
+  startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  status?: Prisma.EnumAgentRunStatusFieldUpdateOperationsInput | $Enums.AgentRunStatus
+  model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  inputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  outputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  cacheCreationInputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  cacheReadInputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  estimatedCostMicros?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  reservedMicros?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  errorKind?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  steps?: Prisma.AgentRunStepUpdateManyWithoutRunNestedInput
+}
+
+export type AgentRunUncheckedUpdateWithoutUserInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  documentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  purpose?: Prisma.StringFieldUpdateOperationsInput | string
+  startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  status?: Prisma.EnumAgentRunStatusFieldUpdateOperationsInput | $Enums.AgentRunStatus
+  model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  inputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  outputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  cacheCreationInputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  cacheReadInputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  estimatedCostMicros?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  reservedMicros?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  errorKind?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  steps?: Prisma.AgentRunStepUncheckedUpdateManyWithoutRunNestedInput
+}
+
+export type AgentRunUncheckedUpdateManyWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   documentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   purpose?: Prisma.StringFieldUpdateOperationsInput | string
@@ -732,6 +965,7 @@ export type AgentRunCountOutputTypeCountStepsArgs<ExtArgs extends runtime.Types.
 
 export type AgentRunSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
+  userId?: boolean
   documentId?: boolean
   purpose?: boolean
   startedAt?: boolean
@@ -745,12 +979,14 @@ export type AgentRunSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs
   estimatedCostMicros?: boolean
   reservedMicros?: boolean
   errorKind?: boolean
+  user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   steps?: boolean | Prisma.AgentRun$stepsArgs<ExtArgs>
   _count?: boolean | Prisma.AgentRunCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["agentRun"]>
 
 export type AgentRunSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
+  userId?: boolean
   documentId?: boolean
   purpose?: boolean
   startedAt?: boolean
@@ -764,10 +1000,12 @@ export type AgentRunSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Exte
   estimatedCostMicros?: boolean
   reservedMicros?: boolean
   errorKind?: boolean
+  user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["agentRun"]>
 
 export type AgentRunSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
+  userId?: boolean
   documentId?: boolean
   purpose?: boolean
   startedAt?: boolean
@@ -781,10 +1019,12 @@ export type AgentRunSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Exte
   estimatedCostMicros?: boolean
   reservedMicros?: boolean
   errorKind?: boolean
+  user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["agentRun"]>
 
 export type AgentRunSelectScalar = {
   id?: boolean
+  userId?: boolean
   documentId?: boolean
   purpose?: boolean
   startedAt?: boolean
@@ -800,21 +1040,28 @@ export type AgentRunSelectScalar = {
   errorKind?: boolean
 }
 
-export type AgentRunOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "documentId" | "purpose" | "startedAt" | "endedAt" | "status" | "model" | "inputTokens" | "outputTokens" | "cacheCreationInputTokens" | "cacheReadInputTokens" | "estimatedCostMicros" | "reservedMicros" | "errorKind", ExtArgs["result"]["agentRun"]>
+export type AgentRunOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "documentId" | "purpose" | "startedAt" | "endedAt" | "status" | "model" | "inputTokens" | "outputTokens" | "cacheCreationInputTokens" | "cacheReadInputTokens" | "estimatedCostMicros" | "reservedMicros" | "errorKind", ExtArgs["result"]["agentRun"]>
 export type AgentRunInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   steps?: boolean | Prisma.AgentRun$stepsArgs<ExtArgs>
   _count?: boolean | Prisma.AgentRunCountOutputTypeDefaultArgs<ExtArgs>
 }
-export type AgentRunIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
-export type AgentRunIncludeUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
+export type AgentRunIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
+}
+export type AgentRunIncludeUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
+}
 
 export type $AgentRunPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "AgentRun"
   objects: {
+    user: Prisma.$UserPayload<ExtArgs>
     steps: Prisma.$AgentRunStepPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
+    userId: string
     documentId: string | null
     purpose: string
     startedAt: Date
@@ -1222,6 +1469,7 @@ readonly fields: AgentRunFieldRefs;
  */
 export interface Prisma__AgentRunClient<T, Null = never, ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
   readonly [Symbol.toStringTag]: "PrismaPromise"
+  user<T extends Prisma.UserDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.UserDefaultArgs<ExtArgs>>): Prisma.Prisma__UserClient<runtime.Types.Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   steps<T extends Prisma.AgentRun$stepsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.AgentRun$stepsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AgentRunStepPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
@@ -1253,6 +1501,7 @@ export interface Prisma__AgentRunClient<T, Null = never, ExtArgs extends runtime
  */
 export interface AgentRunFieldRefs {
   readonly id: Prisma.FieldRef<"AgentRun", 'String'>
+  readonly userId: Prisma.FieldRef<"AgentRun", 'String'>
   readonly documentId: Prisma.FieldRef<"AgentRun", 'String'>
   readonly purpose: Prisma.FieldRef<"AgentRun", 'String'>
   readonly startedAt: Prisma.FieldRef<"AgentRun", 'DateTime'>
@@ -1520,6 +1769,10 @@ export type AgentRunCreateManyAndReturnArgs<ExtArgs extends runtime.Types.Extens
    */
   data: Prisma.AgentRunCreateManyInput | Prisma.AgentRunCreateManyInput[]
   skipDuplicates?: boolean
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.AgentRunIncludeCreateManyAndReturn<ExtArgs> | null
 }
 
 /**
@@ -1590,6 +1843,10 @@ export type AgentRunUpdateManyAndReturnArgs<ExtArgs extends runtime.Types.Extens
    * Limit how many AgentRuns to update.
    */
   limit?: number
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.AgentRunIncludeUpdateManyAndReturn<ExtArgs> | null
 }
 
 /**

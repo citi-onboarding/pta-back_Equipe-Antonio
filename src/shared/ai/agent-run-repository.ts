@@ -44,6 +44,7 @@ interface NewRun {
 
 function newRunData(input: NewRun) {
   return {
+    userId: z.uuid().parse(input.userId),
     documentId: z.uuid().nullable().parse(input.documentId),
     purpose: purposeSchema.parse(input.purpose),
     status: input.status,
@@ -63,6 +64,7 @@ function safeNumber(value: bigint | number): number {
 
 function view(run: {
   id: string;
+  userId: string;
   documentId: string | null;
   purpose: string;
   startedAt: Date;
@@ -79,6 +81,7 @@ function view(run: {
 }) {
   return {
     id: run.id,
+    userId: run.userId,
     documentId: run.documentId,
     purpose: run.purpose,
     startedAt: run.startedAt,

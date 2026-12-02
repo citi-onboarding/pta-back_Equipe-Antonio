@@ -150,6 +150,8 @@ enum AgentRunStatus {
 
 model AgentRun {
   id                       String         @id @default(uuid()) @db.Uuid
+  userId                   String         @map("user_id") @db.Uuid
+  user                     User           @relation(fields: [userId], references: [id], onDelete: Restrict)
   documentId               String?        @map("document_id") @db.Uuid
   purpose                  String         @db.VarChar(40)
   startedAt                DateTime       @default(now()) @map("started_at") @db.Timestamptz(3)
@@ -208,6 +210,7 @@ model User {
   triageDocuments TriageDocument[]
   orders          Order[]
   statusChanges   OrderStatusChange[]
+  agentRuns       AgentRun[]
 
   @@map("users")
 }

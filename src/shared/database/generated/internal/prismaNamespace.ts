@@ -1832,6 +1832,7 @@ export type SyncRunScalarFieldEnum = (typeof SyncRunScalarFieldEnum)[keyof typeo
 
 export const AgentRunScalarFieldEnum = {
   id: 'id',
+  userId: 'userId',
   documentId: 'documentId',
   purpose: 'purpose',
   startedAt: 'startedAt',
