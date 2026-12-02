@@ -6,12 +6,12 @@ Keep AI agent activity auditable, constrain its tools and estimated spending, an
 
 ### Requirement: Every attempted agent execution is auditable
 
-The system SHALL open an execution record before any model call and SHALL retain its document identifier, purpose, start/end times, outcome, model, token totals, estimated cost when usage can be priced, and ordered safe steps. Unpriced usage MUST be identified as unavailable rather than reported as zero. A failed record opening MUST prevent the model call. The system SHALL retain already observed usage and an auditable partial state if later recording fails; it MUST NOT claim successful auditing in that case.
+The system SHALL open an execution record before any model call and SHALL retain the requesting user ID, the document identifier when a document was stored, purpose, start/end times, outcome, model, token totals including cache creation and cache read tokens, estimated cost, and ordered safe steps. A failed record opening MUST prevent the model call. The system SHALL retain already observed usage and an auditable partial state if later recording fails; it MUST NOT claim successful auditing in that case. A user who has execution records MUST NOT be removable from the database. The document reference MUST NOT be a database constraint, so that the record survives deletion of the document.
 
 #### Scenario: Successful execution record
 
 - **WHEN** an admitted document analysis reads a document, consults an authorized customer source, and completes
-- **THEN** one execution records the document ID, purpose, ordered reading/query/conclusion steps, result, elapsed time, model, summed input/output tokens, and estimated cost
+- **THEN** one execution records the requesting user ID, document ID, purpose, ordered reading/query/conclusion steps, result, elapsed time, model, summed input, output and cache tokens, and estimated cost
 
 #### Scenario: Multiple model responses in one execution
 
@@ -33,9 +33,38 @@ The system SHALL open an execution record before any model call and SHALL retain
 - **WHEN** a step, usage update, or completion cannot be recorded after a model response
 - **THEN** the caller does not receive a claimed audited success, no further model call begins, and an existing partial run remains inspectable as unfinished or failed
 
+#### Scenario: Audit record outlives the document
+
+- **WHEN** a stored document is deleted after its analysis
+- **THEN** its execution records remain, still carrying the former document ID and the requesting user ID
+
+### Requirement: Failures keep their category
+
+The system SHALL end a failed or refused execution with exactly one code from a closed list: `spend_limit`, `recording_error`, `invalid_usage`, `invalid_output`, `unknown_tool`, `unexpected`, `refusal`, `truncated`, `too_many_tool_calls`, `too_many_turns`, `run_budget_exceeded`, `auth`, `forbidden`, `not_found`, `rate_limited`, `timeout`, `connection`, `bad_request`, `provider_error`, and `tool_failed`. A categorized provider or analysis failure MUST reach the triage log with the same category, and with the provider status and request ID when they exist. The record and the log MUST NOT contain the original exception, its message, or a provider body.
+
+#### Scenario: Categorized provider failure
+
+- **WHEN** a model call ends in a categorized failure such as `rate_limited`, `timeout`, `refusal`, or `bad_request`
+- **THEN** the execution records that code and the triage failure log carries the same category
+
+#### Scenario: Customer lookup fails inside a tool
+
+- **WHEN** the local customer lookup fails while a declared tool runs
+- **THEN** the execution records `tool_failed`, the log carries `tool_failed` without the underlying message, and no further model call or retry happens
+
+#### Scenario: Unexpected stop reason
+
+- **WHEN** a response without a tool request stops for a reason other than the end of its turn or a stop sequence, such as `pause_turn`
+- **THEN** exactly one model call is made and the execution records `invalid_output`
+
+#### Scenario: Invalid result after the retry is logged
+
+- **WHEN** both structured results of one execution fail validation
+- **THEN** the triage failure log carries the category `invalid_output`
+
 ### Requirement: Only declared tools can execute
 
-The system MUST allow tools only from a closed set declared for the execution's purpose. It SHALL record each tool decision as an ordered step. An undeclared or disallowed tool MUST NOT be invoked. Document instructions MUST NOT expand permissions or trigger approval, discount, ERP submission, or another business action.
+The system MUST allow tools only from a closed set declared for the execution's purpose. It SHALL record each tool decision as an ordered step. An undeclared or disallowed tool MUST NOT be invoked. The denied step SHALL name the requested tool reduced to ASCII letters, digits, `_` and `-` and cut to 64 characters; when nothing remains, or the reduced name carries eight or more digits, the step SHALL name the fixed code `unknown_tool`. Document instructions MUST NOT expand permissions or trigger approval, discount, ERP submission, or another business action.
 
 #### Scenario: Declared read-only customer tool
 
@@ -45,7 +74,22 @@ The system MUST allow tools only from a closed set declared for the execution's 
 #### Scenario: Undeclared tool request
 
 - **WHEN** a model asks for `sendOrderToErp` or another tool outside the purpose's declared allowlist
-- **THEN** the tool is not invoked and a denied step is recorded with `allowed=false` and a safe tool code
+- **THEN** the tool is not invoked and a denied step is recorded with `allowed=false` and the tool name `sendOrderToErp`
+
+#### Scenario: Unsafe characters or excessive length in a requested name
+
+- **WHEN** a model asks for a tool whose name has spaces, punctuation, accents, or more than 64 characters
+- **THEN** only the allowed characters are recorded, cut to 64, and a name with none of them is recorded as `unknown_tool`
+
+#### Scenario: Requested name carrying a document number
+
+- **WHEN** a hostile document makes the model ask for a tool whose name carries eight or more digits, such as a CNPJ
+- **THEN** the step records `unknown_tool` and the digits appear in no row, log, or client error
+
+#### Scenario: Invalid input for a declared tool
+
+- **WHEN** a model calls a declared tool with input that fails the tool's contract
+- **THEN** the allowed tool step is recorded, the model receives an error result, no lookup runs with that input, and the execution can still complete
 
 #### Scenario: Hostile document instruction
 
@@ -54,61 +98,133 @@ The system MUST allow tools only from a closed set declared for the execution's 
 
 ### Requirement: Structured output has one bounded retry
 
-The system SHALL validate a model's structured final result against the expected contract. It SHALL permit exactly one additional attempt only after an invalid structured result. Both attempts MUST belong to the same execution and contribute to its usage and cost. A second invalid result MUST produce a safe `invalid_output` failure without a business result. A refusal, timeout, denied tool, or storage failure MUST NOT use the invalid-output retry.
+The system SHALL validate a model's structured final result against the expected contract. It SHALL permit exactly one additional attempt only after a final result that is not JSON or does not match the contract. Both attempts MUST belong to the same execution and contribute to its usage and cost. A second invalid result MUST produce a safe `invalid_output` failure without a business result. A refusal, timeout, truncated response, exhausted tool turns, unexpected stop reason, denied tool, tool failure, spent run budget, or storage failure MUST NOT use the invalid-output retry. The processing steps stored with a triage result MUST describe only the attempt that produced it.
 
 #### Scenario: Valid result on second attempt
 
 - **WHEN** the first structured result is invalid and the one additional result is valid
-- **THEN** the valid result is returned and both attempts' usage is recorded in one execution
+- **THEN** the valid result is returned, both attempts' usage is recorded in one execution, and the stored triage steps contain a single reading step
 
 #### Scenario: Two invalid structured results
 
 - **WHEN** the initial result and the one additional result both fail validation
 - **THEN** the run ends with `invalid_output`, no third model request occurs, and no invalid business result is stored
 
+#### Scenario: Truncated response is not repeated
+
+- **WHEN** the first response is cut by the output token limit
+- **THEN** exactly one model call is made and the execution records `truncated`
+
+#### Scenario: Exhausted tool turns are not repeated
+
+- **WHEN** the model still requests tools after the fourth turn
+- **THEN** exactly four model calls are made and the execution records `too_many_turns`
+
 #### Scenario: Non-format failure does not retry
 
 - **WHEN** the model refuses, times out, requests a denied tool, or run recording fails
 - **THEN** no invalid-output retry is attempted and the safe failure is recorded when a run was opened
 
-### Requirement: Estimated spending gates model admission
+### Requirement: Estimated spending reserves budget before a run starts
 
-The system SHALL estimate each model response's cost from non-negative integer usage and configured input/output prices per million tokens, sum all responses in one run, and persist the estimate in integer micros of US dollars. The default prices SHALL be 4,000,000 input and 20,000,000 output micros per million tokens. The default spending limit SHALL be 18,000,000 micros. Before a model execution, the system SHALL compare the accumulated persisted estimated cost of all runs, including usage already written on in-progress runs, with the limit; at or above it, the execution MUST be refused without calling the model. Concurrent admissions close to the limit may exceed it slightly; the US$2 difference from the workspace credit is reserved for that race and MUST be disclosed. Invalid configuration or usage MUST NOT produce an underestimated accepted execution.
+The system SHALL estimate each model response's cost from non-negative integer input, output, cache creation and cache read token counts and their four prices per million tokens, sum all responses in one run, and persist the estimate in integer micros of US dollars, rounding up. The default spending limit SHALL be 18,000,000 micros and the default reservation per run 1,000,000 micros. An execution SHALL be opened only when the persisted spending of all runs, counting for each run the larger of its cost and its open reservation, plus one reservation does not exceed the limit; this check and the opening MUST be serialized in the database. A running execution SHALL keep its reservation and a finished one SHALL release it. Before each model call, a run whose accumulated cost has reached its reservation MUST stop without that call and without a retry, so a response already paid for is never discarded. The reservation MUST be smaller than the limit. Invalid configuration or usage MUST NOT produce an underestimated accepted execution.
 
 #### Scenario: Cost of a normal run
 
-- **WHEN** one run reports 4,120 input tokens and 310 output tokens at the default prices without caching
+- **WHEN** one run reports 4,120 input tokens and 310 output tokens at the default Opus prices without caching
 - **THEN** its estimated cost is 22,680 micros (US$0.02268)
 
-#### Scenario: Budget below limit
+#### Scenario: Cost of a run with cached tokens
 
-- **WHEN** the accumulated estimate remains below the configured limit at admission
-- **THEN** the run may start and its later usage contributes to future admission checks
+- **WHEN** one run reports input, output, cache creation and cache read tokens
+- **THEN** its estimated cost is the sum of the four priced parts, rounded up to a whole micro
 
-#### Scenario: Budget exactly at limit
+#### Scenario: Reservation that fits exactly
 
-- **WHEN** the accumulated estimate is 18,000,000 micros at the default limit
-- **THEN** a new execution is recorded as `refused` with `spend_limit`, no model call occurs, and the caller receives 503 “Limite de uso da IA atingido”
+- **WHEN** the spending and open reservations plus one new reservation equal the limit
+- **THEN** the run is opened with that reservation
 
-#### Scenario: Triage budget refusal after upload
+#### Scenario: Reservation that does not fit
 
-- **WHEN** the triage has saved a PDF and the spending check refuses its analysis
-- **THEN** the PDF remains `failed` with no business result, the refused run references that document, the model is not called, and the upload responds 503
+- **WHEN** the spending and open reservations plus one new reservation exceed the limit, including a spending already at the limit
+- **THEN** a new execution is recorded as `refused` with `spend_limit`, without a reservation, no model call occurs, and the caller receives 503 “Limite de uso da IA atingido”
+
+#### Scenario: Concurrent openings near the limit
+
+- **WHEN** two executions are opened at the same time while the spending is one and a half reservations below the limit
+- **THEN** exactly one is opened, the other is recorded as refused, and a later opening sees the open reservation
+
+#### Scenario: Run reaches its reservation
+
+- **WHEN** the accumulated cost of one run, across both attempts, reaches the reservation while the model still needs another call
+- **THEN** the next call is not made and the execution records `run_budget_exceeded` with the usage already paid
+
+#### Scenario: Finished run releases its reservation
+
+- **WHEN** an execution ends as completed or failed
+- **THEN** its reservation becomes zero and only its cost counts toward later openings
+
+#### Scenario: Invalid price, limit, reservation, or usage
+
+- **WHEN** a configured price, limit, or reservation is zero, negative, non-numeric, or outside the safe range, the reservation is not below the limit, or a model usage count is missing, negative, fractional, or outside the safe range
+- **THEN** the system rejects the invalid configuration at startup or fails the run closed before accepting further model activity, without treating invalid usage as zero
+
+### Requirement: Spending is checked before a document is stored
+
+The system SHALL apply the same spending computation before storing an uploaded PDF. When one more reservation does not fit, the upload MUST be answered with 503 “Limite de uso da IA atingido”, no PDF may be stored, no model may be called, and a refused execution without a document reference SHALL be recorded. This check SHALL NOT replace the serialized check made when the execution is opened.
+
+#### Scenario: Upload with the budget spent
+
+- **WHEN** US$18.00 are already spent and a seller uploads a PDF
+- **THEN** the upload responds 503 “Limite de uso da IA atingido”, no document row or PDF is stored, no model call is made, and a refused `spend_limit` execution with no document ID is recorded
+
+#### Scenario: Budget refused only when the execution opens
+
+- **WHEN** the check before storage passes and the serialized check at opening refuses
+- **THEN** the stored PDF remains `failed` with no business result, the refused run references that document, the model is not called, and the upload responds 503
 
 #### Scenario: Missing model key before upload
 
 - **WHEN** a triage upload arrives without the configured Anthropic key
 - **THEN** the route responds 503 before saving a PDF or opening a model execution
 
-#### Scenario: Concurrent admissions near the limit
+### Requirement: Prices come from the configured model
 
-- **WHEN** two admissions observe spending below the limit before either has posted its usage
-- **THEN** both may proceed, their usage is recorded, and the next admission observes the updated total; the service does not claim a strict reservation lock
+The system SHALL take its four default prices from a table keyed by the prefix of the configured model, in micros per million tokens for input, output, cache write and cache read: `claude-opus-5-5` 4,000,000, 20,000,000, 5,000,000 and 200,000; `claude-sonnet-5-5` 2,000,000, 10,000,000, 2,500,000 and 100,000. Each configured price variable SHALL override the matching table value. A model outside the table without all four variables MUST leave the AI analysis off, with a log carrying only a code and the model name. A response from a model that does not start with the configured one SHALL be logged with the code `AI_MODEL_PRICE_MISMATCH` and the two model names, without blocking.
 
-#### Scenario: Invalid price, limit, or usage
+#### Scenario: Cheaper model from the table
 
-- **WHEN** a configured price or limit is zero, negative, non-numeric, or outside the safe range, or a model usage count is missing, negative, fractional, or outside the safe range
-- **THEN** the system rejects the invalid configuration at startup or fails the run closed before accepting further model activity, without treating invalid usage as zero
+- **WHEN** the configured model starts with `claude-sonnet-5-5` and no price variable is set
+- **THEN** the same usage costs half of what it costs on `claude-opus-5-5`
+
+#### Scenario: Price variable overrides the table
+
+- **WHEN** a price variable is set for a model that is in the table
+- **THEN** the configured value is used for that price and the table for the others
+
+#### Scenario: Model without a price
+
+- **WHEN** the configured model is not in the table and any of the four price variables is missing
+- **THEN** uploads respond 503 before storage, no model is called, and one log names only the code and the model
+
+#### Scenario: Response from another model
+
+- **WHEN** a response reports a model that does not start with the configured one
+- **THEN** a warning with `AI_MODEL_PRICE_MISMATCH` and both model names is logged without document data, and the run continues
+
+### Requirement: Document prompt caching is priced
+
+The system SHALL request ephemeral prompt caching for the document block of the governed triage execution and SHALL price cache creation and cache read tokens with their own prices. Cached usage MUST NOT be counted as free, MUST NOT fail the execution, and MUST NOT block later executions. A response without cached tokens, as happens for a prefix below the provider's minimum, is valid usage.
+
+#### Scenario: Cache requested on the document
+
+- **WHEN** a governed triage request is sent to the model
+- **THEN** the document block asks for ephemeral caching
+
+#### Scenario: Cached usage does not block the next run
+
+- **WHEN** a response reports cache creation or cache read tokens
+- **THEN** the run completes with those tokens priced and the next upload is analyzed normally
 
 ### Requirement: Triage analysis needs an explicit switch
 
@@ -139,19 +255,19 @@ The system SHALL analyze uploaded PDFs only when a provider credential is config
 - **WHEN** an ADMIN reads the execution history while the switch is off
 - **THEN** the history is returned as usual
 
-### Requirement: Prompt caching is disabled until it can be priced
+### Requirement: Uploads are limited per user
 
-The system MUST NOT request prompt caching for the governed triage execution until cache-specific prices are decided. If a response unexpectedly reports cache creation or cache read tokens, the system MUST preserve the counts in a safe failure record, stop further model calls for that execution, and MUST NOT treat cached usage as free or return a business result.
+The system SHALL accept at most the configured number of triage uploads per authenticated user per hour, 10 by default. Further uploads MUST be answered with 429 Problem Details “Limite de envios por hora atingido.” before any PDF is stored or any model is called. Every upload attempt by a permitted role SHALL count, including ones refused later. The limit SHALL be active in every environment and documented in the OpenAPI contract of the upload.
 
-#### Scenario: Uncached execution
+#### Scenario: Upload beyond the hourly limit
 
-- **WHEN** a governed triage request is sent to the model
-- **THEN** it does not enable prompt caching and normal input/output usage is priced by the configured rates
+- **WHEN** the limit is 2 and the same seller sends a third PDF, of several megabytes, within the hour
+- **THEN** the third upload responds 429 in Problem Details and nothing is stored or called for it
 
-#### Scenario: Unexpected cache usage
+#### Scenario: Another user is unaffected
 
-- **WHEN** a response reports nonzero cache creation or read tokens despite caching being disabled
-- **THEN** the execution stops before another model request, keeps an auditable failure and the reported token counts, and does not claim a valid cost or business result; later admissions are blocked until that unpriced usage is reconciled
+- **WHEN** one seller has reached the limit and another user uploads
+- **THEN** the other upload proceeds normally
 
 ### Requirement: Execution records are private and bounded
 
@@ -160,7 +276,7 @@ The system SHALL store only metadata and server-generated bounded summaries of a
 #### Scenario: Safe audit during hostile content and failures
 
 - **WHEN** a hostile document, provider error, or tool denial is handled
-- **THEN** audit rows, logs, and client errors contain only safe codes and summaries without sensitive input or provider body
+- **THEN** audit rows, logs, and client errors contain only safe codes, reduced tool names, and summaries without sensitive input or provider body
 
 #### Scenario: Summary at and beyond its limit
 
@@ -169,17 +285,17 @@ The system SHALL store only metadata and server-generated bounded summaries of a
 
 ### Requirement: Only administrators can read execution history
 
-The system SHALL expose `GET /api/v1/agent-runs` and `GET /api/v1/agent-runs/:id` to ADMIN only. It SHALL validate pagination and IDs, return ordered safe run metadata and steps, including separate cache creation/read token counts, and show the total estimated spending and configured limit. For a run with unpriced cache usage, its estimated cost SHALL be `null` and the aggregate SHALL signal `hasUnpricedUsage=true` while retaining the sum of known priced usage. Its published OpenAPI contract MUST match validated runtime requests and serialized responses. The list follows the existing API convention of page 1, page size 20 by default and at most 100, ordered newest first with ID as a stable tie-breaker.
+The system SHALL expose `GET /api/v1/agent-runs` and `GET /api/v1/agent-runs/:id` to ADMIN only. It SHALL validate pagination and IDs and return ordered safe run metadata and steps, including the requesting user ID, the document ID or `null`, cache creation and cache read token counts, estimated cost, and each run's open reservation. It SHALL also show the total estimated spending, the open reservation not yet covered by that spending, and the configured limit, so that spending plus reservation is the amount used to admit a new run. Its published OpenAPI contract MUST match validated runtime requests and serialized responses. The list follows the existing API convention of page 1, page size 20 by default and at most 100, ordered newest first with ID as a stable tie-breaker.
 
 #### Scenario: Administrator lists runs
 
 - **WHEN** an ADMIN requests a valid page of execution history
-- **THEN** the response contains ordered safe items, pagination, accumulated estimated spending, and the configured limit, without document content
+- **THEN** the response contains ordered safe items, pagination, accumulated estimated spending, the open reservation, and the configured limit, without document content
 
 #### Scenario: Administrator reads run detail
 
 - **WHEN** an ADMIN requests an existing execution ID
-- **THEN** the response contains its safe fields and ordered steps, including a refused or unfinished run, plus accumulated spending and limit
+- **THEN** the response contains its safe fields and ordered steps, including a refused or unfinished run, plus accumulated spending, open reservation, and limit
 
 #### Scenario: Empty page and missing run
 
@@ -200,3 +316,17 @@ The system SHALL expose `GET /api/v1/agent-runs` and `GET /api/v1/agent-runs/:id
 
 - **WHEN** the OpenAPI document is generated
 - **THEN** it describes both protected routes, validated response fields, and the success/error statuses emitted by the API
+
+### Requirement: The provider smoke accounts like the service
+
+The manual smoke against the real provider SHALL price usage with the same model price table and the same price overrides as the service, SHALL provide the pre-call check without cutting the run, and SHALL print only codes and numbers.
+
+#### Scenario: Smoke priced from the model table
+
+- **WHEN** the smoke runs against a model in the price table without price variables
+- **THEN** its reported cost uses that model's four prices, including cache creation and cache read tokens
+
+#### Scenario: Model without a price in the smoke
+
+- **WHEN** the smoke runs with a model outside the table and without the four price variables
+- **THEN** it stops before any call and reports only a code and the model name
