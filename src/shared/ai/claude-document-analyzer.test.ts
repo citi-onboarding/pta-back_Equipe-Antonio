@@ -443,3 +443,68 @@ describe("what the model is told about the file", () => {
     expect(JSON.stringify(sent)).not.toContain(".pdf");
   });
 });
+
+describe("an answer that ends with a refusal", () => {
+  it("fails with a refusal error, without a second call, and still records the usage", async () => {
+    const client = clientAnswering(
+      finalResponse({
+        stop_reason: "refusal",
+        stop_details: { type: "refusal", category: null, explanation: null },
+        content: [],
+      }),
+      finalResponse(),
+    );
+    const { promise, events } = analyze(client);
+
+    await expect(promise).rejects.toBeInstanceOf(ClaudeAnalysisError);
+    await expect(promise).rejects.toMatchObject({ kind: "refusal" });
+    expect(client.messages.create).toHaveBeenCalledTimes(1);
+    // The refused call was paid for, so its usage is recorded.
+    expect(events.recordModelUsage).toHaveBeenCalledTimes(1);
+    expect(events.authorizeTool).not.toHaveBeenCalled();
+  });
+
+  it("never returns the text of a refused answer as a result", async () => {
+    const client = clientAnswering(
+      finalResponse({ stop_reason: "refusal" }),
+      finalResponse(),
+    );
+    const { promise } = analyze(client);
+
+    // The text is a valid result, but the stop reason says the model refused.
+    await expect(promise).rejects.toMatchObject({ kind: "refusal" });
+    expect(client.messages.create).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the options of the request", () => {
+  it("sends the effort in the output configuration and the timeout, with no SDK retry", async () => {
+    const client = clientAnswering(finalResponse());
+
+    await analyze(client).promise;
+
+    const [body, requestOptions] = client.messages.create.mock.calls[0] ?? [];
+    expect(body).toMatchObject({ output_config: { effort: "low" } });
+    // The SDK's own retry stays off: only the retry rule of the run counts.
+    expect(requestOptions).toEqual({ timeout: 1_000, maxRetries: 0 });
+  });
+
+  it("sends the effort it was configured with", async () => {
+    const client = clientAnswering(finalResponse());
+
+    await createClaudeDocumentAnalyzer(client, {
+      ...options,
+      effort: "medium",
+    }).analyze({
+      content: pdf,
+      fileName: "synthetic-order.pdf",
+      scope,
+      customers: customersDouble(),
+      events: eventsDouble(),
+    });
+
+    expect(client.messages.create.mock.calls[0]?.[0]).toMatchObject({
+      output_config: { effort: "medium" },
+    });
+  });
+});
