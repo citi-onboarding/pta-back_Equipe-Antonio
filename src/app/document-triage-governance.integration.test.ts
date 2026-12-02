@@ -415,3 +415,81 @@ it("returns 503 before storing a PDF when the model key is absent", async () => 
   expect(await database.triageDocument.count()).toBe(0);
   expect(await database.agentRun.count()).toBe(0);
 });
+
+const thinkingBlock = {
+  type: "thinking",
+  thinking: "SYNTHETIC_REASONING_SENTINEL",
+  signature: "synthetic-signature",
+};
+
+it("records the tool step and completes after an invalid tool input", async () => {
+  const invalidInput = {
+    model: "synthetic-model",
+    stop_reason: "tool_use",
+    content: [
+      thinkingBlock,
+      {
+        type: "tool_use",
+        id: "synthetic-lookup",
+        name: "findCustomerByCnpj",
+        input: { cnpj: 123 },
+      },
+    ],
+    usage: { input_tokens: 10, output_tokens: 5 },
+  };
+  const answer = response(classified());
+  const { app, create } = appWithResponses([
+    invalidInput,
+    { ...answer, content: [thinkingBlock, ...answer.content] },
+  ]);
+  const result = await upload(app);
+
+  expect(result.status).toBe(201);
+  expect(result.body.status).toBe("classified");
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(create.mock.calls[1]?.[0].messages.at(-1).content[0]).toMatchObject({
+    type: "tool_result",
+    tool_use_id: "synthetic-lookup",
+    is_error: true,
+  });
+  const run = await database.agentRun.findFirstOrThrow({
+    include: { steps: { orderBy: { position: "asc" } } },
+  });
+  expect(run).toMatchObject({ status: "completed", errorKind: null });
+  expect(run.steps.map((step) => [step.kind, step.toolName])).toEqual([
+    ["reading", null],
+    ["tool", "findCustomerByCnpj"],
+    ["conclusion", null],
+  ]);
+  expect(JSON.stringify([run.steps, result.body])).not.toContain(
+    "SYNTHETIC_REASONING_SENTINEL",
+  );
+});
+
+it("pays once for an answer cut by max_tokens and keeps no business result", async () => {
+  const cut = {
+    model: "synthetic-model",
+    stop_reason: "max_tokens",
+    content: [thinkingBlock],
+    usage: { input_tokens: 10, output_tokens: 16_000 },
+  };
+  const { app, create } = appWithResponses([cut, response(classified())]);
+  const result = await upload(app);
+
+  expect(result.status).toBe(201);
+  expect(result.body).toMatchObject({ status: "failed", documentType: null });
+  expect(create).toHaveBeenCalledTimes(1);
+  const run = await database.agentRun.findFirstOrThrow({
+    include: { steps: true },
+  });
+  expect(run).toMatchObject({
+    status: "failed",
+    errorKind: "truncated",
+    outputTokens: 16_000n,
+    estimatedCostMicros: 320_040n,
+    reservedMicros: 0n,
+  });
+  expect(JSON.stringify([run.steps, result.body])).not.toContain(
+    "SYNTHETIC_REASONING_SENTINEL",
+  );
+});
