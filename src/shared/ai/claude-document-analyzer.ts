@@ -1,9 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import type {
-  ContentBlockParam,
-  MessageParam,
-  Tool,
-} from "@anthropic-ai/sdk/resources/messages";
+import type { MessageParam, Tool } from "@anthropic-ai/sdk/resources/messages";
 import { z } from "zod";
 
 import { ClaudeAnalysisError } from "./ai-errors.js";
@@ -206,20 +202,6 @@ export function createClaudeDocumentAnalyzer(
           if (uses.length > 4) {
             throw new ClaudeAnalysisError("unknown_tool");
           }
-          const assistantContent: ContentBlockParam[] = [];
-          for (const block of response.content) {
-            if (block.type === "text") {
-              assistantContent.push({ type: "text", text: block.text });
-            }
-            if (block.type === "tool_use") {
-              assistantContent.push({
-                type: "tool_use",
-                id: block.id,
-                name: block.name,
-                input: block.input,
-              });
-            }
-          }
           const results = [];
           for (const use of uses) {
             const declared = tools.some((tool) => tool.name === use.name);
@@ -242,7 +224,10 @@ export function createClaudeDocumentAnalyzer(
               content: JSON.stringify(result),
             });
           }
-          messages.push({ role: "assistant", content: assistantContent });
+          // The answer goes back exactly as the API returned it. Reasoning
+          // blocks (and any block type added later) must not be edited, so the
+          // history is never rebuilt block by block.
+          messages.push({ role: "assistant", content: response.content });
           messages.push({ role: "user", content: results });
           continue;
         }
