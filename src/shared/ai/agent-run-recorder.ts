@@ -1,3 +1,4 @@
+import { ClaudeAnalysisError } from "./ai-errors.js";
 import {
   assertSpendAvailable,
   SpendLimitError,
@@ -221,6 +222,12 @@ export function createAiRunGovernance(
         }
         return result;
       } catch (error) {
+        // Neither is repeated: the same call would fail again and cost twice.
+        const stoppedKind =
+          error instanceof ClaudeAnalysisError &&
+          (error.kind === "truncated" || error.kind === "too_many_turns")
+            ? error.kind
+            : undefined;
         const errorKind = failureState.recordingFailed
           ? "recording_error"
           : failureState.unpricedUsage ||
@@ -232,7 +239,7 @@ export function createAiRunGovernance(
                 ? "invalid_output"
                 : failureState.deniedTool
                   ? "unknown_tool"
-                  : "unexpected";
+                  : (stoppedKind ?? "unexpected");
         try {
           await store.finish(id, { status: "failed", errorKind });
         } catch {

@@ -26,6 +26,8 @@ const errorKindSchema = z
     "unknown_tool",
     "invalid_usage",
     "unexpected",
+    "truncated",
+    "too_many_turns",
   ])
   .nullable();
 
