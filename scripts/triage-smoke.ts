@@ -3,8 +3,9 @@
 //
 //   $env:ANTHROPIC_API_KEY = "<key from the password manager>"; pnpm triage:smoke
 //
-// It reads only ANTHROPIC_API_KEY, AI_MODEL and AI_EFFORT, and it does not load
-// a .env file on purpose. It uses no database and prints numbers only.
+// It reads only ANTHROPIC_API_KEY, AI_MODEL, AI_EFFORT and the four AI_PRICE_*
+// variables, and it does not load a .env file on purpose. It uses no database
+// and prints numbers only. A model without a price is not called.
 import Anthropic from "@anthropic-ai/sdk";
 
 import {
@@ -33,6 +34,7 @@ if (!checked.ok) {
     model: checked.model,
     effort: checked.effort,
     timeoutMs: TIMEOUT_MS,
+    prices: checked.prices,
   });
   for (const line of formatSmokeReport(report)) {
     process.stdout.write(`${line}\n`);

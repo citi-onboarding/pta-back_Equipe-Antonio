@@ -22,6 +22,7 @@ describe("document triage OpenAPI contract", () => {
       "403",
       "413",
       "415",
+      "429",
       "503",
     ]);
     expect(Object.keys(list?.responses ?? {}).sort()).toEqual([

@@ -58,6 +58,8 @@ export const ModelName = {
   SyncState: 'SyncState',
   ErpSyncStatus: 'ErpSyncStatus',
   SyncRun: 'SyncRun',
+  AgentRun: 'AgentRun',
+  AgentRunStep: 'AgentRunStep',
   ErpSyncLease: 'ErpSyncLease',
   User: 'User',
   Session: 'Session',
@@ -182,6 +184,40 @@ export const SyncRunScalarFieldEnum = {
 } as const
 
 export type SyncRunScalarFieldEnum = (typeof SyncRunScalarFieldEnum)[keyof typeof SyncRunScalarFieldEnum]
+
+
+export const AgentRunScalarFieldEnum = {
+  id: 'id',
+  userId: 'userId',
+  documentId: 'documentId',
+  purpose: 'purpose',
+  startedAt: 'startedAt',
+  endedAt: 'endedAt',
+  status: 'status',
+  model: 'model',
+  inputTokens: 'inputTokens',
+  outputTokens: 'outputTokens',
+  cacheCreationInputTokens: 'cacheCreationInputTokens',
+  cacheReadInputTokens: 'cacheReadInputTokens',
+  estimatedCostMicros: 'estimatedCostMicros',
+  reservedMicros: 'reservedMicros',
+  errorKind: 'errorKind'
+} as const
+
+export type AgentRunScalarFieldEnum = (typeof AgentRunScalarFieldEnum)[keyof typeof AgentRunScalarFieldEnum]
+
+
+export const AgentRunStepScalarFieldEnum = {
+  runId: 'runId',
+  position: 'position',
+  kind: 'kind',
+  toolName: 'toolName',
+  summary: 'summary',
+  allowed: 'allowed',
+  createdAt: 'createdAt'
+} as const
+
+export type AgentRunStepScalarFieldEnum = (typeof AgentRunStepScalarFieldEnum)[keyof typeof AgentRunStepScalarFieldEnum]
 
 
 export const ErpSyncLeaseScalarFieldEnum = {

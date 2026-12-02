@@ -5,6 +5,7 @@ import { PDFDocument, PDFName, PDFString } from "pdf-lib";
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 
+import { createAiRunGovernance } from "../shared/ai/agent-run-recorder.js";
 import { AiSpendLimitError } from "../shared/ai/ai-errors.js";
 import type { AiRunEvents } from "../shared/ai/ai-run-events.js";
 import type { Environment } from "../shared/config/env.js";
@@ -27,6 +28,12 @@ const environment = {
   DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/test",
   DATABASE_CONNECTION_TIMEOUT_MS: 5_000,
   ANTHROPIC_API_KEY: "synthetic-test-key",
+  AI_PRICE_INPUT_PER_MTOK_MICROS: 4_000_000,
+  AI_PRICE_OUTPUT_PER_MTOK_MICROS: 20_000_000,
+  AI_SPEND_LIMIT_MICROS: 18_000_000,
+  AI_RUN_RESERVE_MICROS: 1_000_000,
+  AI_TRIAGE_USER_LIMIT_PER_HOUR: 10,
+  AI_TRIAGE_ENABLED: true,
   corsOrigins: ["http://localhost:5173"],
 } satisfies Environment;
 
@@ -140,6 +147,7 @@ function dependencies(role: "SELLER" | "MANAGER" = "SELLER") {
     ),
   };
   const events = {
+    beforeModelCall: vi.fn().mockResolvedValue(undefined),
     recordModelUsage: vi.fn().mockResolvedValue(undefined),
     authorizeTool: vi
       .fn()
@@ -148,6 +156,7 @@ function dependencies(role: "SELLER" | "MANAGER" = "SELLER") {
       ),
   };
   const governance = {
+    assertCanStart: vi.fn().mockResolvedValue(undefined),
     execute: vi.fn(
       (_context, operation: (events: AiRunEvents) => Promise<unknown>) =>
         operation(events),
@@ -408,6 +417,40 @@ describe("document triage classification", () => {
     );
   });
 
+  it("keeps only the steps of the attempt that produced the result", async () => {
+    const { app, analyzer, governance, events } = dependencies();
+    analyzer.analyze
+      .mockImplementationOnce(async ({ events: runEvents }) => {
+        await runEvents.authorizeTool("findCustomerByCnpj", true);
+        return { invalid: true };
+      })
+      .mockResolvedValue({
+        kind: "classified",
+        documentType: "order",
+        reason: "A synthetic order was found.",
+        customerCnpj: null,
+        customerSearch: null,
+      });
+    governance.execute.mockImplementation(async (_context, operation) => {
+      try {
+        return await operation(events);
+      } catch {
+        return operation(events);
+      }
+    });
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", await validPdf(), "retry-steps.pdf");
+
+    expect(response.body.status).toBe("classified");
+    expect(analyzer.analyze).toHaveBeenCalledTimes(2);
+    expect(
+      response.body.steps.map((step: { kind: string }) => step.kind),
+    ).toEqual(["reading", "conclusion"]);
+  });
+
   it("keeps retry usage in one run and accepts a valid second result", async () => {
     const { app, analyzer, governance, events, update } = dependencies();
     let attempt = 0;
@@ -607,6 +650,116 @@ describe("document triage classification", () => {
     expectNoPdfInLog(logOutput, pdf, "SYNTHETIC_PDF_SECRET");
   });
 
+  it.each([
+    {
+      category: "rate_limited",
+      create: () =>
+        vi
+          .fn()
+          .mockRejectedValue(
+            new Anthropic.RateLimitError(
+              429,
+              { error: { message: "SYNTHETIC_PROVIDER_SECRET" } },
+              "SYNTHETIC_PROVIDER_SECRET",
+              new Headers(),
+            ),
+          ),
+      calls: 1,
+    },
+    {
+      category: "tool_failed",
+      create: () =>
+        vi.fn().mockResolvedValue({
+          model: "claude-opus-5-5",
+          stop_reason: "tool_use",
+          content: [
+            {
+              type: "tool_use",
+              id: "toolu_synthetic",
+              name: "findCustomerByCnpj",
+              input: { cnpj: "00.000.000/0001-91" },
+            },
+          ],
+          usage: { input_tokens: 10, output_tokens: 5 },
+        }),
+      calls: 1,
+    },
+    {
+      category: "invalid_output",
+      create: () =>
+        vi.fn().mockResolvedValue({
+          model: "claude-opus-5-5",
+          stop_reason: "end_turn",
+          content: [{ type: "text", text: '{"unexpected":true}' }],
+          usage: { input_tokens: 10, output_tokens: 5 },
+        }),
+      calls: 2,
+    },
+  ])(
+    "logs $category when the real governance ends the run",
+    async ({ category, create, calls }) => {
+      const { database, customers } = dependencies();
+      customers.findByCnpj.mockRejectedValue(
+        new Error("SYNTHETIC_PROVIDER_SECRET"),
+      );
+      let logOutput = "";
+      const destination = new Writable({
+        write(chunk, _encoding, callback) {
+          logOutput += chunk.toString();
+          callback();
+        },
+      });
+      const store = {
+        checkBudget: vi.fn().mockResolvedValue("fits"),
+        openWithinBudget: vi
+          .fn()
+          .mockResolvedValue({ status: "running", id: documentId }),
+        recordUsage: vi.fn().mockResolvedValue(undefined),
+        recordStep: vi.fn().mockResolvedValue(undefined),
+        finish: vi.fn().mockResolvedValue(undefined),
+      };
+      const providerCall = create();
+      const app = createApp({
+        database,
+        environment: { ...environment, LOG_LEVEL: "info" },
+        documentTriage: {
+          governance: createAiRunGovernance(store, {
+            model: "claude-opus-5-5",
+            logger: { warn: vi.fn() },
+            prices: {
+              inputPerMtokMicros: 4_000_000,
+              outputPerMtokMicros: 20_000_000,
+              cacheWritePerMtokMicros: 5_000_000,
+              cacheReadPerMtokMicros: 200_000,
+            },
+            spendLimitMicros: 18_000_000,
+            reserveMicros: 1_000_000,
+          }),
+          customers,
+          client: { messages: { create: providerCall } },
+        },
+        logger: createLogger({ LOG_LEVEL: "info" }, destination),
+      } as unknown as Parameters<typeof createApp>[0]);
+
+      const response = await request(app)
+        .post("/api/v1/document-triage")
+        .set("Authorization", `Bearer ${sessionToken}`)
+        .attach("file", await validPdf(), "synthetic.pdf");
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(response.status).toBe(201);
+      expect(response.body.status).toBe("failed");
+      expect(providerCall).toHaveBeenCalledTimes(calls);
+      expect(logOutput).toContain('"code":"TRIAGE_ANALYSIS_FAILED"');
+      expect(logOutput).toContain(`"providerError":"${category}"`);
+      expect(logOutput).not.toContain("SYNTHETIC_PROVIDER_SECRET");
+      expect(store.finish).toHaveBeenCalledWith(documentId, {
+        status: "failed",
+        errorKind: category,
+      });
+    },
+  );
+
   it("stores a refused answer as failed and logs only the refusal category", async () => {
     const { database, governance, customers } = dependencies();
     let logOutput = "";
@@ -704,6 +857,57 @@ describe("document triage classification", () => {
         data: expect.objectContaining({ status: "failed" }),
       }),
     );
+  });
+
+  it("refuses with 503 before storing the PDF when no run fits the budget", async () => {
+    const { database, governance, analyzer, create, customers } =
+      dependencies();
+    governance.assertCanStart.mockRejectedValue(new AiSpendLimitError());
+    let logOutput = "";
+    const destination = new Writable({
+      write(chunk, _encoding, callback) {
+        logOutput += chunk.toString();
+        callback();
+      },
+    });
+    const app = createApp({
+      database,
+      environment: { ...environment, LOG_LEVEL: "info" },
+      documentTriage: { analyzer, governance, customers },
+      logger: createLogger({ LOG_LEVEL: "info" }, destination),
+    });
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", await validPdf(), "no-budget.pdf");
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(response.status).toBe(503);
+    expect(response.body.detail).toBe("Limite de uso da IA atingido");
+    expect(governance.assertCanStart).toHaveBeenCalledWith({ userId });
+    expect(create).not.toHaveBeenCalled();
+    expect(governance.execute).not.toHaveBeenCalled();
+    expect(analyzer.analyze).not.toHaveBeenCalled();
+    expect(logOutput).toContain('"code":"TRIAGE_BUDGET_EXCEEDED"');
+    expect(logOutput).not.toContain("no-budget.pdf");
+  });
+
+  it("stores nothing when the budget cannot be checked", async () => {
+    const { app, governance, create, analyzer } = dependencies();
+    governance.assertCanStart.mockRejectedValue(
+      new Error("SYNTHETIC_DATABASE_DETAIL"),
+    );
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", await validPdf(), "unchecked.pdf");
+
+    expect(response.status).toBe(500);
+    expect(response.text).not.toContain("SYNTHETIC_DATABASE_DETAIL");
+    expect(create).not.toHaveBeenCalled();
+    expect(analyzer.analyze).not.toHaveBeenCalled();
   });
 
   it("does not select a customer absent from the permitted local copy", async () => {
@@ -893,6 +1097,7 @@ describe("document triage classification", () => {
                 data: pdf.toString("base64"),
               },
               title: "Submitted PDF",
+              cache_control: { type: "ephemeral" },
             },
             expect.any(Object),
           ],
@@ -908,6 +1113,7 @@ describe("document triage classification", () => {
       { name: "findCustomerByCnpj", strict: true },
       { name: "searchCustomers", strict: true },
     ]);
+    expect(events.beforeModelCall).toHaveBeenCalledTimes(1);
     expect(events.recordModelUsage).toHaveBeenCalledWith({
       model: "claude-opus-5-5",
       inputTokens: 100,
@@ -1531,7 +1737,8 @@ describe("document triage classification", () => {
     expect(customers.findByCnpj).not.toHaveBeenCalled();
     expect(customers.searchByName).not.toHaveBeenCalled();
     expect(client.messages.create).toHaveBeenCalledTimes(1);
-    expect(events.authorizeTool).toHaveBeenCalledWith("unknown_tool", false);
+    // The name asked for reaches the governance, which decides what to keep.
+    expect(events.authorizeTool).toHaveBeenCalledWith("approveOrder", false);
   });
 
   it("queries the seller's portfolio in the local database", async () => {

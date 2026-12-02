@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { Writable } from "node:stream";
 
 import { PDFDocument } from "pdf-lib";
 import request from "supertest";
@@ -6,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
+import { createLogger } from "../shared/logging/logger.js";
 import { createApp } from "./create-app.js";
 
 const sessionToken = "a".repeat(43);
@@ -18,6 +20,12 @@ const environment: Environment = {
   SESSION_TTL_HOURS: 2,
   TRUST_PROXY_HOPS: 0,
   DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/test",
+  AI_PRICE_INPUT_PER_MTOK_MICROS: 4_000_000,
+  AI_PRICE_OUTPUT_PER_MTOK_MICROS: 20_000_000,
+  AI_SPEND_LIMIT_MICROS: 18_000_000,
+  AI_RUN_RESERVE_MICROS: 1_000_000,
+  AI_TRIAGE_USER_LIMIT_PER_HOUR: 10,
+  AI_TRIAGE_ENABLED: false,
   DATABASE_CONNECTION_TIMEOUT_MS: 5_000,
   corsOrigins: ["http://localhost:5173"],
 };
@@ -25,19 +33,22 @@ const configuredEnvironment = {
   ...environment,
   ANTHROPIC_API_KEY: "synthetic-test-key",
 };
+const enabledEnvironment = {
+  ...configuredEnvironment,
+  AI_TRIAGE_ENABLED: true,
+};
 
 function signedInDatabase(role: "SELLER" | "FINANCE" | "ADMIN" = "SELLER") {
   const create = vi.fn();
+  let userId = "00000000-0000-4000-8000-000000000001";
   const transaction = {
     session: {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
-      findUniqueOrThrow: vi.fn().mockResolvedValue({
-        user: {
-          id: "00000000-0000-4000-8000-000000000001",
-          email: "seller@example.test",
-          role,
-        },
-      }),
+      findUniqueOrThrow: vi.fn(() =>
+        Promise.resolve({
+          user: { id: userId, email: "seller@example.test", role },
+        }),
+      ),
     },
   };
   const database = {
@@ -46,7 +57,10 @@ function signedInDatabase(role: "SELLER" | "FINANCE" | "ADMIN" = "SELLER") {
     ),
     triageDocument: { create },
   } as unknown as Database;
-  return { database, create };
+  const signInAs = (id: string) => {
+    userId = id;
+  };
+  return { database, create, signInAs };
 }
 
 // A triage service built from fakes. An unreadable PDF is stored without ever
@@ -54,12 +68,78 @@ function signedInDatabase(role: "SELLER" | "FINANCE" | "ADMIN" = "SELLER") {
 function enabledTriage() {
   return {
     analyzer: { analyze: vi.fn() },
-    governance: { execute: vi.fn() },
+    governance: { assertCanStart: vi.fn(), execute: vi.fn() },
     customers: { findByCnpj: vi.fn(), searchByName: vi.fn() },
   };
 }
 
 describe("document triage PDF admission", () => {
+  it("answers 503 and logs only the code and model when the model has no price", async () => {
+    let logOutput = "";
+    const destination = new Writable({
+      write(chunk, _encoding, callback) {
+        logOutput += chunk.toString();
+        callback();
+      },
+    });
+    const { database, create } = signedInDatabase();
+    const triage = enabledTriage();
+    const app = createApp({
+      database,
+      environment: {
+        ...enabledEnvironment,
+        LOG_LEVEL: "info",
+        AI_MODEL: "claude-unlisted-1",
+        AI_PRICE_INPUT_PER_MTOK_MICROS: undefined,
+        AI_PRICE_OUTPUT_PER_MTOK_MICROS: undefined,
+      },
+      documentTriage: triage,
+      logger: createLogger({ LOG_LEVEL: "info" }, destination),
+    });
+    const pdf = await PDFDocument.create();
+    pdf.addPage();
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", Buffer.from(await pdf.save()), "unpriced.pdf");
+
+    expect(response.status).toBe(503);
+    expect(create).not.toHaveBeenCalled();
+    expect(triage.analyzer.analyze).not.toHaveBeenCalled();
+    expect(logOutput).toContain('"code":"AI_MODEL_WITHOUT_PRICE"');
+    expect(logOutput).toContain('"model":"claude-unlisted-1"');
+    expect(logOutput).not.toContain("synthetic-test-key");
+  });
+
+  it("stores the upload when an unlisted model has its four prices", async () => {
+    const { database, create } = signedInDatabase();
+    create.mockImplementation(({ data }) =>
+      Promise.resolve({ id: "00000000-0000-4000-8000-000000000002", ...data }),
+    );
+    const app = createApp({
+      database,
+      environment: {
+        ...enabledEnvironment,
+        AI_MODEL: "claude-unlisted-1",
+        AI_PRICE_CACHE_WRITE_PER_MTOK_MICROS: 1,
+        AI_PRICE_CACHE_READ_PER_MTOK_MICROS: 1,
+      },
+      documentTriage: enabledTriage(),
+    });
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", Buffer.from("%PDF-1.7\ncorrupt synthetic pages"), {
+        filename: "priced.pdf",
+        contentType: "application/pdf",
+      });
+
+    expect(response.status).toBe(201);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps a Portuguese filename through multipart storage and JSON", async () => {
     const { database, create } = signedInDatabase();
     const id = "00000000-0000-4000-8000-000000000002";
@@ -67,7 +147,7 @@ describe("document triage PDF admission", () => {
     const response = await request(
       createApp({
         database,
-        environment: configuredEnvironment,
+        environment: enabledEnvironment,
         documentTriage: enabledTriage(),
       }),
     )
@@ -171,7 +251,7 @@ describe("document triage PDF admission", () => {
     const response = await request(
       createApp({
         database,
-        environment: configuredEnvironment,
+        environment: enabledEnvironment,
         documentTriage: enabledTriage(),
       }),
     )
@@ -255,6 +335,42 @@ describe("document triage PDF admission", () => {
     },
   );
 
+  it.each([
+    {
+      name: "a PDF that cannot be read",
+      content: Buffer.from("%PDF-1.7\ncorrupt synthetic pages"),
+    },
+    { name: "a readable PDF", content: undefined },
+  ])(
+    "answers 503, stores nothing and calls nothing for $name while the triage switch is off",
+    async ({ content }) => {
+      const { database, create } = signedInDatabase();
+      const triage = enabledTriage();
+      const document = await PDFDocument.create();
+      document.addPage();
+
+      const response = await request(
+        createApp({
+          database,
+          environment: configuredEnvironment,
+          documentTriage: triage,
+        }),
+      )
+        .post("/api/v1/document-triage")
+        .set("Authorization", `Bearer ${sessionToken}`)
+        .attach("file", content ?? Buffer.from(await document.save()), {
+          filename: "switched-off.pdf",
+          contentType: "application/pdf",
+        });
+
+      expect(response.status).toBe(503);
+      expect(response.type).toBe("application/problem+json");
+      expect(create).not.toHaveBeenCalled();
+      expect(triage.governance.execute).not.toHaveBeenCalled();
+      expect(triage.analyzer.analyze).not.toHaveBeenCalled();
+    },
+  );
+
   it("answers 503 before storage when the Anthropic key is absent", async () => {
     const { database, create } = signedInDatabase();
     const document = await PDFDocument.create();
@@ -294,7 +410,7 @@ describe("document triage encrypted PDFs", () => {
     const response = await request(
       createApp({
         database,
-        environment: configuredEnvironment,
+        environment: enabledEnvironment,
         documentTriage: triage,
       }),
     )
@@ -318,5 +434,78 @@ describe("document triage encrypted PDFs", () => {
     // The Claude API does not accept an encrypted PDF, so it is not sent.
     expect(triage.governance.execute).not.toHaveBeenCalled();
     expect(triage.analyzer.analyze).not.toHaveBeenCalled();
+  });
+});
+
+describe("document triage upload limit per user", () => {
+  function limitedApp(limit: number, environment = enabledEnvironment) {
+    const context = signedInDatabase();
+    context.create.mockImplementation(({ data }) =>
+      Promise.resolve({ id: "00000000-0000-4000-8000-000000000002", ...data }),
+    );
+    const app = createApp({
+      database: context.database,
+      environment: { ...environment, AI_TRIAGE_USER_LIMIT_PER_HOUR: limit },
+      documentTriage: enabledTriage(),
+    });
+    return { app, ...context };
+  }
+
+  function send(app: ReturnType<typeof createApp>, content: Buffer) {
+    return request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", content, {
+        filename: "synthetic.pdf",
+        contentType: "application/pdf",
+      });
+  }
+
+  const small = Buffer.from("%PDF-1.7\ncorrupt synthetic pages");
+  const large = Buffer.alloc(9_999_000, 0x20);
+  large.write("%PDF-1.7\n", 0, "ascii");
+
+  it("refuses the upload over the hourly limit of one user and lets another through", async () => {
+    const { app, create, signInAs } = limitedApp(2);
+    expect((await send(app, small)).status).toBe(201);
+    expect((await send(app, small)).status).toBe(201);
+
+    // A large body: the refusal must reach a client that is still sending.
+    const refused = await send(app, large);
+
+    expect(refused.status).toBe(429);
+    expect(refused.type).toBe("application/problem+json");
+    expect(refused.body).toMatchObject({
+      status: 429,
+      title: "Too Many Requests",
+      detail: "Limite de envios por hora atingido.",
+    });
+    expect(create).toHaveBeenCalledTimes(2);
+
+    signInAs("00000000-0000-4000-8000-000000000009");
+    expect((await send(app, small)).status).toBe(201);
+  });
+
+  it("counts an upload refused later, and only uploads", async () => {
+    const { app, create } = limitedApp(1, configuredEnvironment);
+    // The triage switch is off.
+    expect((await send(app, small)).status).toBe(503);
+
+    expect((await send(app, small)).status).toBe(429);
+    expect(create).not.toHaveBeenCalled();
+
+    const read = await request(app)
+      .get("/api/v1/document-triage/not-a-uuid")
+      .set("Authorization", `Bearer ${sessionToken}`);
+    expect(read.status).toBe(400);
+  });
+
+  it("does not count a file refused by the upload checks", async () => {
+    const { app } = limitedApp(1);
+    const notPdf = Buffer.from("not a PDF");
+
+    expect((await send(app, notPdf)).status).toBe(415);
+    expect((await send(app, small)).status).toBe(201);
+    expect((await send(app, small)).status).toBe(429);
   });
 });

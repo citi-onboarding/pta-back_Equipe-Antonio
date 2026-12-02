@@ -141,6 +141,50 @@ model SyncRun {
   @@map("sync_runs")
 }
 
+enum AgentRunStatus {
+  running
+  completed
+  failed
+  refused
+}
+
+model AgentRun {
+  id                       String         @id @default(uuid()) @db.Uuid
+  userId                   String         @map("user_id") @db.Uuid
+  user                     User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  documentId               String?        @map("document_id") @db.Uuid
+  purpose                  String         @db.VarChar(40)
+  startedAt                DateTime       @default(now()) @map("started_at") @db.Timestamptz(3)
+  endedAt                  DateTime?      @map("ended_at") @db.Timestamptz(3)
+  status                   AgentRunStatus
+  model                    String?        @db.VarChar(100)
+  inputTokens              BigInt         @default(0) @map("input_tokens")
+  outputTokens             BigInt         @default(0) @map("output_tokens")
+  cacheCreationInputTokens BigInt         @default(0) @map("cache_creation_input_tokens")
+  cacheReadInputTokens     BigInt         @default(0) @map("cache_read_input_tokens")
+  estimatedCostMicros      BigInt         @default(0) @map("estimated_cost_micros")
+  reservedMicros           BigInt         @default(0) @map("reserved_micros")
+  errorKind                String?        @map("error_kind") @db.VarChar(40)
+  steps                    AgentRunStep[]
+
+  @@index([startedAt(sort: Desc), id(sort: Desc)])
+  @@map("agent_runs")
+}
+
+model AgentRunStep {
+  runId     String   @map("run_id") @db.Uuid
+  position  Int
+  kind      String   @db.VarChar(32)
+  toolName  String?  @map("tool_name") @db.VarChar(64)
+  summary   String   @db.VarChar(200)
+  allowed   Boolean?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  run       AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@id([runId, position])
+  @@map("agent_run_steps")
+}
+
 model ErpSyncLease {
   id        Int      @id @default(1)
   owner     String
@@ -166,6 +210,7 @@ model User {
   triageDocuments TriageDocument[]
   orders          Order[]
   statusChanges   OrderStatusChange[]
+  agentRuns       AgentRun[]
 
   @@map("users")
 }
