@@ -3230,7 +3230,7 @@
             }
           },
           "429": {
-            "description": "The user reached the hourly upload limit. Every attempt counts.",
+            "description": "The user reached the hourly upload limit. An upload counts once its file passed the upload checks.",
             "content": {
               "application/problem+json": {
                 "schema": {

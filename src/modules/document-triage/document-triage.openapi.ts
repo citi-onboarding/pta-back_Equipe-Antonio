@@ -59,7 +59,7 @@ export function registerDocumentTriageOpenApi(
       413: problem("The PDF exceeds the byte or page limit."),
       415: problem("The file is not a PDF."),
       429: problem(
-        "The user reached the hourly upload limit. Every attempt counts.",
+        "The user reached the hourly upload limit. An upload counts once its file passed the upload checks.",
       ),
       503: problem(
         "The model key or run governance is unavailable, or its budget is exhausted.",
