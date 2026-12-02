@@ -1,8 +1,10 @@
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 
 import {
+  jsonBodyBadRequestDescription,
+  jsonBodyBadRequestSchema,
   problemSchema,
-  validationProblemSchema,
+  unreadableBodyResponses,
 } from "../../shared/http/problem.js";
 import {
   currentUserSchema,
@@ -47,12 +49,13 @@ export function registerAuthOpenApi(registry: OpenAPIRegistry): void {
         },
       },
       400: {
-        description: "Invalid login request.",
+        description: jsonBodyBadRequestDescription("Invalid login request."),
         content: {
-          "application/problem+json": { schema: validationProblemSchema },
+          "application/problem+json": { schema: jsonBodyBadRequestSchema },
         },
       },
       401: { ...unauthorized, description: "Invalid email or password." },
+      ...unreadableBodyResponses,
     },
   });
   registry.registerPath({

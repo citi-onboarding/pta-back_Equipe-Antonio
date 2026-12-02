@@ -4,6 +4,8 @@ import { registerAuthOpenApi } from "../modules/auth/auth.openapi.js";
 import { registerCustomersOpenApi } from "../modules/customers/customers.openapi.js";
 import { registerDocumentTriageOpenApi } from "../modules/document-triage/document-triage.openapi.js";
 import { registerErpSyncOpenApi } from "../modules/erp-sync/erp-sync.openapi.js";
+import { registerOrdersOpenApi } from "../modules/orders/orders.openapi.js";
+import { registerProductsOpenApi } from "../modules/products/products.openapi.js";
 import { registerSalesDashboardOpenApi } from "../modules/sales-dashboard/sales-dashboard.openapi.js";
 import {
   createOpenApiDocument,
@@ -17,6 +19,8 @@ export function createApiContract() {
   registerErpSyncOpenApi(registry, "bearerAuth");
   registerCustomersOpenApi(registry, "bearerAuth");
   registerDocumentTriageOpenApi(registry, "bearerAuth");
+  registerProductsOpenApi(registry, "bearerAuth");
+  registerOrdersOpenApi(registry, "bearerAuth");
   registerSalesDashboardOpenApi(registry, "bearerAuth");
   return createOpenApiDocument(registry);
 }

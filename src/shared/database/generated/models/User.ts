@@ -184,6 +184,8 @@ export type UserWhereInput = {
   sellerCode?: Prisma.StringNullableFilter<"User"> | string | null
   sessions?: Prisma.SessionListRelationFilter
   triageDocuments?: Prisma.TriageDocumentListRelationFilter
+  orders?: Prisma.OrderListRelationFilter
+  statusChanges?: Prisma.OrderStatusChangeListRelationFilter
 }
 
 export type UserOrderByWithRelationInput = {
@@ -194,6 +196,8 @@ export type UserOrderByWithRelationInput = {
   sellerCode?: Prisma.SortOrderInput | Prisma.SortOrder
   sessions?: Prisma.SessionOrderByRelationAggregateInput
   triageDocuments?: Prisma.TriageDocumentOrderByRelationAggregateInput
+  orders?: Prisma.OrderOrderByRelationAggregateInput
+  statusChanges?: Prisma.OrderStatusChangeOrderByRelationAggregateInput
 }
 
 export type UserWhereUniqueInput = Prisma.AtLeast<{
@@ -207,6 +211,8 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
   sellerCode?: Prisma.StringNullableFilter<"User"> | string | null
   sessions?: Prisma.SessionListRelationFilter
   triageDocuments?: Prisma.TriageDocumentListRelationFilter
+  orders?: Prisma.OrderListRelationFilter
+  statusChanges?: Prisma.OrderStatusChangeListRelationFilter
 }, "id" | "email">
 
 export type UserOrderByWithAggregationInput = {
@@ -239,6 +245,8 @@ export type UserCreateInput = {
   sellerCode?: string | null
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   triageDocuments?: Prisma.TriageDocumentCreateNestedManyWithoutUploadedByInput
+  orders?: Prisma.OrderCreateNestedManyWithoutCreatedByInput
+  statusChanges?: Prisma.OrderStatusChangeCreateNestedManyWithoutChangedByInput
 }
 
 export type UserUncheckedCreateInput = {
@@ -249,6 +257,8 @@ export type UserUncheckedCreateInput = {
   sellerCode?: string | null
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   triageDocuments?: Prisma.TriageDocumentUncheckedCreateNestedManyWithoutUploadedByInput
+  orders?: Prisma.OrderUncheckedCreateNestedManyWithoutCreatedByInput
+  statusChanges?: Prisma.OrderStatusChangeUncheckedCreateNestedManyWithoutChangedByInput
 }
 
 export type UserUpdateInput = {
@@ -259,6 +269,8 @@ export type UserUpdateInput = {
   sellerCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   triageDocuments?: Prisma.TriageDocumentUpdateManyWithoutUploadedByNestedInput
+  orders?: Prisma.OrderUpdateManyWithoutCreatedByNestedInput
+  statusChanges?: Prisma.OrderStatusChangeUpdateManyWithoutChangedByNestedInput
 }
 
 export type UserUncheckedUpdateInput = {
@@ -269,6 +281,8 @@ export type UserUncheckedUpdateInput = {
   sellerCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   triageDocuments?: Prisma.TriageDocumentUncheckedUpdateManyWithoutUploadedByNestedInput
+  orders?: Prisma.OrderUncheckedUpdateManyWithoutCreatedByNestedInput
+  statusChanges?: Prisma.OrderStatusChangeUncheckedUpdateManyWithoutChangedByNestedInput
 }
 
 export type UserCreateManyInput = {
@@ -356,6 +370,34 @@ export type UserUpdateOneRequiredWithoutTriageDocumentsNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutTriageDocumentsInput, Prisma.UserUpdateWithoutTriageDocumentsInput>, Prisma.UserUncheckedUpdateWithoutTriageDocumentsInput>
 }
 
+export type UserCreateNestedOneWithoutOrdersInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutOrdersInput, Prisma.UserUncheckedCreateWithoutOrdersInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutOrdersInput
+  connect?: Prisma.UserWhereUniqueInput
+}
+
+export type UserUpdateOneRequiredWithoutOrdersNestedInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutOrdersInput, Prisma.UserUncheckedCreateWithoutOrdersInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutOrdersInput
+  upsert?: Prisma.UserUpsertWithoutOrdersInput
+  connect?: Prisma.UserWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutOrdersInput, Prisma.UserUpdateWithoutOrdersInput>, Prisma.UserUncheckedUpdateWithoutOrdersInput>
+}
+
+export type UserCreateNestedOneWithoutStatusChangesInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutStatusChangesInput, Prisma.UserUncheckedCreateWithoutStatusChangesInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutStatusChangesInput
+  connect?: Prisma.UserWhereUniqueInput
+}
+
+export type UserUpdateOneRequiredWithoutStatusChangesNestedInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutStatusChangesInput, Prisma.UserUncheckedCreateWithoutStatusChangesInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutStatusChangesInput
+  upsert?: Prisma.UserUpsertWithoutStatusChangesInput
+  connect?: Prisma.UserWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutStatusChangesInput, Prisma.UserUpdateWithoutStatusChangesInput>, Prisma.UserUncheckedUpdateWithoutStatusChangesInput>
+}
+
 export type UserCreateWithoutSessionsInput = {
   id?: string
   email: string
@@ -363,6 +405,8 @@ export type UserCreateWithoutSessionsInput = {
   role: $Enums.Role
   sellerCode?: string | null
   triageDocuments?: Prisma.TriageDocumentCreateNestedManyWithoutUploadedByInput
+  orders?: Prisma.OrderCreateNestedManyWithoutCreatedByInput
+  statusChanges?: Prisma.OrderStatusChangeCreateNestedManyWithoutChangedByInput
 }
 
 export type UserUncheckedCreateWithoutSessionsInput = {
@@ -372,6 +416,8 @@ export type UserUncheckedCreateWithoutSessionsInput = {
   role: $Enums.Role
   sellerCode?: string | null
   triageDocuments?: Prisma.TriageDocumentUncheckedCreateNestedManyWithoutUploadedByInput
+  orders?: Prisma.OrderUncheckedCreateNestedManyWithoutCreatedByInput
+  statusChanges?: Prisma.OrderStatusChangeUncheckedCreateNestedManyWithoutChangedByInput
 }
 
 export type UserCreateOrConnectWithoutSessionsInput = {
@@ -397,6 +443,8 @@ export type UserUpdateWithoutSessionsInput = {
   role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
   sellerCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   triageDocuments?: Prisma.TriageDocumentUpdateManyWithoutUploadedByNestedInput
+  orders?: Prisma.OrderUpdateManyWithoutCreatedByNestedInput
+  statusChanges?: Prisma.OrderStatusChangeUpdateManyWithoutChangedByNestedInput
 }
 
 export type UserUncheckedUpdateWithoutSessionsInput = {
@@ -406,6 +454,8 @@ export type UserUncheckedUpdateWithoutSessionsInput = {
   role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
   sellerCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   triageDocuments?: Prisma.TriageDocumentUncheckedUpdateManyWithoutUploadedByNestedInput
+  orders?: Prisma.OrderUncheckedUpdateManyWithoutCreatedByNestedInput
+  statusChanges?: Prisma.OrderStatusChangeUncheckedUpdateManyWithoutChangedByNestedInput
 }
 
 export type UserCreateWithoutTriageDocumentsInput = {
@@ -415,6 +465,8 @@ export type UserCreateWithoutTriageDocumentsInput = {
   role: $Enums.Role
   sellerCode?: string | null
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
+  orders?: Prisma.OrderCreateNestedManyWithoutCreatedByInput
+  statusChanges?: Prisma.OrderStatusChangeCreateNestedManyWithoutChangedByInput
 }
 
 export type UserUncheckedCreateWithoutTriageDocumentsInput = {
@@ -424,6 +476,8 @@ export type UserUncheckedCreateWithoutTriageDocumentsInput = {
   role: $Enums.Role
   sellerCode?: string | null
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
+  orders?: Prisma.OrderUncheckedCreateNestedManyWithoutCreatedByInput
+  statusChanges?: Prisma.OrderStatusChangeUncheckedCreateNestedManyWithoutChangedByInput
 }
 
 export type UserCreateOrConnectWithoutTriageDocumentsInput = {
@@ -449,6 +503,8 @@ export type UserUpdateWithoutTriageDocumentsInput = {
   role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
   sellerCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
+  orders?: Prisma.OrderUpdateManyWithoutCreatedByNestedInput
+  statusChanges?: Prisma.OrderStatusChangeUpdateManyWithoutChangedByNestedInput
 }
 
 export type UserUncheckedUpdateWithoutTriageDocumentsInput = {
@@ -458,6 +514,128 @@ export type UserUncheckedUpdateWithoutTriageDocumentsInput = {
   role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
   sellerCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
+  orders?: Prisma.OrderUncheckedUpdateManyWithoutCreatedByNestedInput
+  statusChanges?: Prisma.OrderStatusChangeUncheckedUpdateManyWithoutChangedByNestedInput
+}
+
+export type UserCreateWithoutOrdersInput = {
+  id?: string
+  email: string
+  passwordHash: string
+  role: $Enums.Role
+  sellerCode?: string | null
+  sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
+  triageDocuments?: Prisma.TriageDocumentCreateNestedManyWithoutUploadedByInput
+  statusChanges?: Prisma.OrderStatusChangeCreateNestedManyWithoutChangedByInput
+}
+
+export type UserUncheckedCreateWithoutOrdersInput = {
+  id?: string
+  email: string
+  passwordHash: string
+  role: $Enums.Role
+  sellerCode?: string | null
+  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
+  triageDocuments?: Prisma.TriageDocumentUncheckedCreateNestedManyWithoutUploadedByInput
+  statusChanges?: Prisma.OrderStatusChangeUncheckedCreateNestedManyWithoutChangedByInput
+}
+
+export type UserCreateOrConnectWithoutOrdersInput = {
+  where: Prisma.UserWhereUniqueInput
+  create: Prisma.XOR<Prisma.UserCreateWithoutOrdersInput, Prisma.UserUncheckedCreateWithoutOrdersInput>
+}
+
+export type UserUpsertWithoutOrdersInput = {
+  update: Prisma.XOR<Prisma.UserUpdateWithoutOrdersInput, Prisma.UserUncheckedUpdateWithoutOrdersInput>
+  create: Prisma.XOR<Prisma.UserCreateWithoutOrdersInput, Prisma.UserUncheckedCreateWithoutOrdersInput>
+  where?: Prisma.UserWhereInput
+}
+
+export type UserUpdateToOneWithWhereWithoutOrdersInput = {
+  where?: Prisma.UserWhereInput
+  data: Prisma.XOR<Prisma.UserUpdateWithoutOrdersInput, Prisma.UserUncheckedUpdateWithoutOrdersInput>
+}
+
+export type UserUpdateWithoutOrdersInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  passwordHash?: Prisma.StringFieldUpdateOperationsInput | string
+  role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
+  sellerCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
+  triageDocuments?: Prisma.TriageDocumentUpdateManyWithoutUploadedByNestedInput
+  statusChanges?: Prisma.OrderStatusChangeUpdateManyWithoutChangedByNestedInput
+}
+
+export type UserUncheckedUpdateWithoutOrdersInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  passwordHash?: Prisma.StringFieldUpdateOperationsInput | string
+  role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
+  sellerCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
+  triageDocuments?: Prisma.TriageDocumentUncheckedUpdateManyWithoutUploadedByNestedInput
+  statusChanges?: Prisma.OrderStatusChangeUncheckedUpdateManyWithoutChangedByNestedInput
+}
+
+export type UserCreateWithoutStatusChangesInput = {
+  id?: string
+  email: string
+  passwordHash: string
+  role: $Enums.Role
+  sellerCode?: string | null
+  sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
+  triageDocuments?: Prisma.TriageDocumentCreateNestedManyWithoutUploadedByInput
+  orders?: Prisma.OrderCreateNestedManyWithoutCreatedByInput
+}
+
+export type UserUncheckedCreateWithoutStatusChangesInput = {
+  id?: string
+  email: string
+  passwordHash: string
+  role: $Enums.Role
+  sellerCode?: string | null
+  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
+  triageDocuments?: Prisma.TriageDocumentUncheckedCreateNestedManyWithoutUploadedByInput
+  orders?: Prisma.OrderUncheckedCreateNestedManyWithoutCreatedByInput
+}
+
+export type UserCreateOrConnectWithoutStatusChangesInput = {
+  where: Prisma.UserWhereUniqueInput
+  create: Prisma.XOR<Prisma.UserCreateWithoutStatusChangesInput, Prisma.UserUncheckedCreateWithoutStatusChangesInput>
+}
+
+export type UserUpsertWithoutStatusChangesInput = {
+  update: Prisma.XOR<Prisma.UserUpdateWithoutStatusChangesInput, Prisma.UserUncheckedUpdateWithoutStatusChangesInput>
+  create: Prisma.XOR<Prisma.UserCreateWithoutStatusChangesInput, Prisma.UserUncheckedCreateWithoutStatusChangesInput>
+  where?: Prisma.UserWhereInput
+}
+
+export type UserUpdateToOneWithWhereWithoutStatusChangesInput = {
+  where?: Prisma.UserWhereInput
+  data: Prisma.XOR<Prisma.UserUpdateWithoutStatusChangesInput, Prisma.UserUncheckedUpdateWithoutStatusChangesInput>
+}
+
+export type UserUpdateWithoutStatusChangesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  passwordHash?: Prisma.StringFieldUpdateOperationsInput | string
+  role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
+  sellerCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
+  triageDocuments?: Prisma.TriageDocumentUpdateManyWithoutUploadedByNestedInput
+  orders?: Prisma.OrderUpdateManyWithoutCreatedByNestedInput
+}
+
+export type UserUncheckedUpdateWithoutStatusChangesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  passwordHash?: Prisma.StringFieldUpdateOperationsInput | string
+  role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
+  sellerCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
+  triageDocuments?: Prisma.TriageDocumentUncheckedUpdateManyWithoutUploadedByNestedInput
+  orders?: Prisma.OrderUncheckedUpdateManyWithoutCreatedByNestedInput
 }
 
 
@@ -468,11 +646,15 @@ export type UserUncheckedUpdateWithoutTriageDocumentsInput = {
 export type UserCountOutputType = {
   sessions: number
   triageDocuments: number
+  orders: number
+  statusChanges: number
 }
 
 export type UserCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   sessions?: boolean | UserCountOutputTypeCountSessionsArgs
   triageDocuments?: boolean | UserCountOutputTypeCountTriageDocumentsArgs
+  orders?: boolean | UserCountOutputTypeCountOrdersArgs
+  statusChanges?: boolean | UserCountOutputTypeCountStatusChangesArgs
 }
 
 /**
@@ -499,6 +681,20 @@ export type UserCountOutputTypeCountTriageDocumentsArgs<ExtArgs extends runtime.
   where?: Prisma.TriageDocumentWhereInput
 }
 
+/**
+ * UserCountOutputType without action
+ */
+export type UserCountOutputTypeCountOrdersArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.OrderWhereInput
+}
+
+/**
+ * UserCountOutputType without action
+ */
+export type UserCountOutputTypeCountStatusChangesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.OrderStatusChangeWhereInput
+}
+
 
 export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -508,6 +704,8 @@ export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   sellerCode?: boolean
   sessions?: boolean | Prisma.User$sessionsArgs<ExtArgs>
   triageDocuments?: boolean | Prisma.User$triageDocumentsArgs<ExtArgs>
+  orders?: boolean | Prisma.User$ordersArgs<ExtArgs>
+  statusChanges?: boolean | Prisma.User$statusChangesArgs<ExtArgs>
   _count?: boolean | Prisma.UserCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["user"]>
 
@@ -539,6 +737,8 @@ export type UserOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = run
 export type UserInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   sessions?: boolean | Prisma.User$sessionsArgs<ExtArgs>
   triageDocuments?: boolean | Prisma.User$triageDocumentsArgs<ExtArgs>
+  orders?: boolean | Prisma.User$ordersArgs<ExtArgs>
+  statusChanges?: boolean | Prisma.User$statusChangesArgs<ExtArgs>
   _count?: boolean | Prisma.UserCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type UserIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
@@ -549,6 +749,8 @@ export type $UserPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
   objects: {
     sessions: Prisma.$SessionPayload<ExtArgs>[]
     triageDocuments: Prisma.$TriageDocumentPayload<ExtArgs>[]
+    orders: Prisma.$OrderPayload<ExtArgs>[]
+    statusChanges: Prisma.$OrderStatusChangePayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -952,6 +1154,8 @@ export interface Prisma__UserClient<T, Null = never, ExtArgs extends runtime.Typ
   readonly [Symbol.toStringTag]: "PrismaPromise"
   sessions<T extends Prisma.User$sessionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$sessionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$SessionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   triageDocuments<T extends Prisma.User$triageDocumentsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$triageDocumentsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$TriageDocumentPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  orders<T extends Prisma.User$ordersArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$ordersArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$OrderPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  statusChanges<T extends Prisma.User$statusChangesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$statusChangesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$OrderStatusChangePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -1424,6 +1628,54 @@ export type User$triageDocumentsArgs<ExtArgs extends runtime.Types.Extensions.In
   take?: number
   skip?: number
   distinct?: Prisma.TriageDocumentScalarFieldEnum | Prisma.TriageDocumentScalarFieldEnum[]
+}
+
+/**
+ * User.orders
+ */
+export type User$ordersArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the Order
+   */
+  select?: Prisma.OrderSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the Order
+   */
+  omit?: Prisma.OrderOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.OrderInclude<ExtArgs> | null
+  where?: Prisma.OrderWhereInput
+  orderBy?: Prisma.OrderOrderByWithRelationInput | Prisma.OrderOrderByWithRelationInput[]
+  cursor?: Prisma.OrderWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.OrderScalarFieldEnum | Prisma.OrderScalarFieldEnum[]
+}
+
+/**
+ * User.statusChanges
+ */
+export type User$statusChangesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the OrderStatusChange
+   */
+  select?: Prisma.OrderStatusChangeSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the OrderStatusChange
+   */
+  omit?: Prisma.OrderStatusChangeOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.OrderStatusChangeInclude<ExtArgs> | null
+  where?: Prisma.OrderStatusChangeWhereInput
+  orderBy?: Prisma.OrderStatusChangeOrderByWithRelationInput | Prisma.OrderStatusChangeOrderByWithRelationInput[]
+  cursor?: Prisma.OrderStatusChangeWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.OrderStatusChangeScalarFieldEnum | Prisma.OrderStatusChangeScalarFieldEnum[]
 }
 
 /**

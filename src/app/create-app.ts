@@ -29,6 +29,12 @@ import {
   createErpSyncStatusRouter,
   type ErpSyncHttpDependencies,
 } from "../modules/erp-sync/erp-sync.router.js";
+import { createOrdersRepository } from "../modules/orders/orders.repository.js";
+import { createOrdersRouter } from "../modules/orders/orders.router.js";
+import { createOrdersService } from "../modules/orders/orders.service.js";
+import { createProductsRepository } from "../modules/products/products.repository.js";
+import { createProductsRouter } from "../modules/products/products.router.js";
+import { createProductsService } from "../modules/products/products.service.js";
 import { createSalesDashboardRouter } from "../modules/sales-dashboard/sales-dashboard.router.js";
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
@@ -193,6 +199,18 @@ export function createApp({
       now: () => new Date(),
       logger: logger.child({ module: "document-triage" }),
     }),
+  );
+  app.use(
+    "/api/v1/products",
+    createProductsRouter(
+      createProductsService(createProductsRepository(database)),
+    ),
+  );
+  app.use(
+    "/api/v1/orders",
+    createOrdersRouter(
+      createOrdersService(createOrdersRepository(database), () => new Date()),
+    ),
   );
   app.use(
     "/api/v1/sales-dashboard",

@@ -101,3 +101,18 @@ export type LoginAttempt = Prisma.LoginAttemptModel
  * 
  */
 export type TriageDocument = Prisma.TriageDocumentModel
+/**
+ * Model Order
+ * 
+ */
+export type Order = Prisma.OrderModel
+/**
+ * Model OrderItem
+ * 
+ */
+export type OrderItem = Prisma.OrderItemModel
+/**
+ * Model OrderStatusChange
+ * 
+ */
+export type OrderStatusChange = Prisma.OrderStatusChangeModel

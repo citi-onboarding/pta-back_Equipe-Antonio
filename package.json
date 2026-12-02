@@ -36,6 +36,7 @@
     "db:migrate": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
+    "users:provision": "node --import tsx scripts/provision-users.ts",
     "db:studio": "prisma studio",
     "init:project": "node scripts/initialize-project.mjs",
     "gen:module": "node scripts/generate-module.mjs",
