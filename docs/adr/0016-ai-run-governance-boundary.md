@@ -34,9 +34,11 @@ Prices come from one table row chosen at start-up by the prefix of `AI_MODEL`, i
 
 Source: https://platform.claude.com/docs/en/about-claude/pricing, checked on 2026-12-01 and 2026-12-02 (the page carries no update date). The four `AI_PRICE_*` variables have no default and override the row when set. A model outside the table without all four has no price: the analysis stays off and the log names only a code and the model. A response from another model is priced with the chosen row and reported as `AI_MODEL_PRICE_MISMATCH`. The PDF block is marked for prompt caching; a prefix below the provider's minimum is simply not cached.
 
-A run is admitted in one short transaction under an advisory lock: the sum over all runs of the larger of cost and reservation, plus one reservation (`AI_RUN_RESERVE_MICROS`, US$1.00 by default, below the limit), must not exceed `AI_SPEND_LIMIT_MICROS` (US$18.00 by default). Otherwise a refused run is recorded and no call is made. Finishing releases the reservation. A run left `running` by a crash keeps it, which is the safe side; ADMIN sees those rows and the open reservation.
+A run is admitted in one short transaction under an advisory lock: the sum over all runs of the larger of cost and reservation, plus one reservation (`AI_RUN_RESERVE_MICROS`, US$1.00 by default, below the limit), must not exceed `AI_SPEND_LIMIT_MICROS` (US$18.00 by default). Otherwise a refused run is recorded and no call is made. Finishing releases the reservation, except when a response was received and its usage could not be priced or written: that run keeps holding the larger of its reservation and the cost known to the service, so a paid call does not leave the limit. A run left `running` by a crash keeps it, which is the safe side; ADMIN sees those rows and the open reservation.
 
-No model call starts once the run's own cost, both attempts together, has reached its reservation. The check is made before a call and never after one, so an answer already paid for is not discarded. A run can therefore pass its reservation by at most one response, up to about US$0.70 for a 30-page PDF read without cache; without this rule one upload could cost about US$5.50 (two attempts of four calls). The excesses of runs open at the same time add up. With few users and the per-user limit below, the US$2.00 between the limit and the workspace credit absorbs them. This is not a guaranteed cap on the provider's invoice.
+No model call starts once the run's own cost, both attempts together, has reached its reservation. The check is made before a call and never after one, so an answer already paid for is not discarded. A run can therefore pass its reservation by at most one response, estimated at about US$0.80 for a 30-page PDF whose first call writes the cache; without this rule one upload could cost several dollars (two attempts of four calls). The excesses of runs open at the same time add up, and the hourly limit below does not bound how many runs a user has open: one user can have ten at once. Three large runs overshooting together would already pass the US$2.00 between the limit and the workspace credit, and past the credit the provider refuses calls and the analysis fails. How often that can happen is to be measured on the evaluation documents.
+
+A request that the service abandons, on a timeout or a lost connection, reports no usage: nothing is counted for it, although the provider may bill it. None of this is a guaranteed cap on the provider's invoice.
 
 The same sum, without the lock, is checked before a PDF is stored, so a spent budget leaves no copy of a document that will not be analyzed.
 
@@ -67,7 +69,8 @@ Records and ADMIN responses contain metadata and bounded server-written summarie
 ### Negative
 
 - The configured limit can still be passed by one response per open run.
-- A `running` row left by a crash holds its reservation until someone corrects it.
+- A `running` row left by a crash, and a failed run with a usage that could not be counted, keep holding their amount; no route or script releases it.
+- A request abandoned on a timeout or a lost connection is not counted, although the provider may bill it.
 - A user with runs cannot be deleted.
 - The requested name of a denied tool could still carry a word copied from the document.
 - A database outage after a provider call can leave a partial `running` record; the caller receives a safe failure.

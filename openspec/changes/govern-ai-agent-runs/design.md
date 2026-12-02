@@ -42,7 +42,7 @@ Alternative rejected: retry any thrown error. It could duplicate model costs and
 
 Four prices (input, output, cache write, cache read, in micro-dollars per million tokens) are applied with BigInt arithmetic and rounded up. The default limit is 18,000,000 micros and the default reservation 1,000,000 micros; both are positive safe integers and the reservation must be below the limit.
 
-Opening a run happens in one short interactive transaction that first takes `pg_advisory_xact_lock` with a literal number used by nothing else, sums `GREATEST(cost, reserved)` over all runs, and inserts either a `refused` row (when that sum plus one reservation exceeds the limit) or a `running` row holding the reservation. The lock serializes only this admission, never the model call. `finish` sets the reservation to zero. A run left `running` by a crash keeps its reservation, which is the safe side and visible to ADMIN.
+Opening a run happens in one short interactive transaction that first takes `pg_advisory_xact_lock` with a literal number used by nothing else, sums `GREATEST(cost, reserved)` over all runs, and inserts either a `refused` row (when that sum plus one reservation exceeds the limit) or a `running` row holding the reservation. The lock serializes only this admission, never the model call. `finish` sets the reservation to zero, except when a response was received and its usage could not be priced or written: the run then keeps holding the larger of its reservation and the cost known to the service. A run left `running` by a crash keeps its reservation. Both are the safe side and visible to ADMIN.
 
 The analyzer calls `events.beforeModelCall()` immediately before each request. The recorder throws `RunBudgetExceededError` when the run's accumulated cost has already reached the reservation, ending it as `run_budget_exceeded` with no new request and no retry. A response already paid for is never discarded, so one run can exceed its reservation by at most one response; the ADR states this bound and its numbers.
 
@@ -56,7 +56,7 @@ Alternative rejected: keep caching off and fail on any cache token. One response
 
 ### 7. Administrator API and contract
 
-Use a new `src/modules/agent-runs/` read module. Compose it after authentication in `src/app/create-app.ts`, guarded by `requireRole("ADMIN")`. Follow ERP sync pagination: `page` defaults to 1, `pageSize` to 20 with max 100, stable `startedAt DESC, id DESC`, `total` count. List returns safe metadata (including the requesting user ID, nullable document ID, cache token counts, and each run's open reservation) plus `estimatedSpentMicros`, `reservedMicros`, and `spendLimitMicros`; detail returns one run and ordered steps with those totals. `reservedMicros` in the totals is the open reservation not yet covered by cost, so spending plus reservation is exactly what admission compares with the limit. Unknown valid UUID returns 404; malformed ID/query returns 400. Validate request/serialized response with Zod, and generate OpenAPI from those same schemas.
+Use a new `src/modules/agent-runs/` read module. Compose it after authentication in `src/app/create-app.ts`, guarded by `requireRole("ADMIN")`. Follow ERP sync pagination: `page` defaults to 1, `pageSize` to 20 with max 100, stable `startedAt DESC, id DESC`, `total` count. List returns safe metadata (including the requesting user ID, nullable document ID, cache token counts, and each run's open reservation) plus `estimatedSpentMicros`, `reservedMicros`, and `spendLimitMicros`; detail returns one run and ordered steps with those totals. `reservedMicros` in the totals is the held amount not yet covered by cost, so spending plus reservation is exactly what admission compares with the limit. Unknown valid UUID returns 404; malformed ID/query returns 400. Validate request/serialized response with Zod, and generate OpenAPI from those same schemas.
 
 Alternative rejected: reuse the ERP sync router or allow MANAGER access. The card expressly grants audit reads only to ADMIN.
 
@@ -82,8 +82,9 @@ Before storing a PDF, the service asks the governance `assertCanStart`: the same
 
 ## Risks / Trade-offs
 
-- **One response beyond the reservation** → bounded to one response per run and reduced by the per-user limit; the US$2 gap to the workspace credit absorbs it with few users.
-- **Run left running by a crash** → its reservation stays counted until someone fixes the row; visible to ADMIN.
+- **One response beyond the reservation** → bounded to one response per run. The excesses of simultaneous runs add up and the hourly limit does not bound open runs, so a few large ones can pass the US$2 gap to the workspace credit; the provider then refuses calls. Measure on the evaluation documents.
+- **Request abandoned on a timeout or a lost connection** → no usage is reported and nothing is counted, although it may be billed.
+- **Run left running by a crash, or finished with an uncounted usage** → its amount stays counted until someone fixes the row; visible to ADMIN.
 - **User with runs cannot be deleted** → accepted; nothing deletes users today. Decide together with the PDF retention work.
 - **Requested tool name is written by the model** → reduced charset, 64 characters, and digit-heavy names replaced; a name could still carry a word taken from the document.
 - **Per-user counter resets on restart** → accepted with a single instance.

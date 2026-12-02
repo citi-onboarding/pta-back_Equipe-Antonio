@@ -28,6 +28,7 @@ Make AI execution attempts auditable, constrain tool use and estimated spending,
 - ADMIN can list paginated run metadata and read ordered steps, with the requesting user, the spending, the open reservation and the limit. Other roles receive 403 and anonymous callers 401.
 - When one more reservation does not fit, the upload answers 503 "Limite de uso da IA atingido" before the PDF is stored, and a refused run without a document is recorded.
 - A run that reaches its reservation makes no further call and ends as `run_budget_exceeded`.
+- A run whose received response could not be priced or written keeps holding the larger of its reservation and its known cost.
 - Each failed run records its category, and the triage log keeps it. A denied tool records the requested name, reduced to a safe form.
 - The stored triage steps come only from the attempt that ended the run.
 - A user's upload beyond the hourly limit answers 429 "Limite de envios por hora atingido." before anything is written.
@@ -39,7 +40,7 @@ Make AI execution attempts auditable, constrain tool use and estimated spending,
 - **Database:** two tables and an enum in `20261201010000_add_agent_runs`, not yet applied to any shared database. Apply it before enabling model operations; roll back the application keeping the additive tables, and use a new migration for any later schema change. A user with runs cannot be deleted.
 - **Configuration:** `AI_SPEND_LIMIT_MICROS` (18,000,000), `AI_RUN_RESERVE_MICROS` (1,000,000, below the limit), `AI_TRIAGE_USER_LIMIT_PER_HOUR` (10), `AI_TRIAGE_ENABLED` (`false`), and four optional `AI_PRICE_*_PER_MTOK_MICROS` that override the model's price table. A model outside the table needs all four.
 - **Security/privacy:** execution records hold bounded server-written summaries and fixed codes. No real PDF or provider key was used in automated tests.
-- **Operations:** each open run can pass the limit by at most one response (ADR-0016). The upload counter lives in process memory.
+- **Operations:** each open run can pass the limit by at most one response, and a request abandoned on a timeout is not counted (ADR-0016). A held amount of a crashed or unrecorded run has no route to release it. The upload counter lives in process memory.
 
 ## Validations executed
 
