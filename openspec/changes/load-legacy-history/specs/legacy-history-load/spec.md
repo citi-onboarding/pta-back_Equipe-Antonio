@@ -150,7 +150,7 @@ Legacy receivables SHALL be eligible only when emitted before 2026-10-01. Titles
 
 ### Requirement: Line-level audit and balanced counts
 
-Each read source row SHALL have a final `loaded`, `discarded` or `pending` outcome. Corrections SHALL be associated with a loaded row, not counted as an extra final outcome. The preparation and import SHALL expose aggregate counts by source and fixed reason such that `read = loaded + discarded + pending`. The audit SHALL identify the original file and line without storing personal contact names, phone numbers or email addresses.
+Each read source row SHALL have a final `loaded`, `discarded` or `pending` outcome within its prepared generation. Corrections SHALL be associated with a loaded row, not counted as an extra final outcome. The preparation and import SHALL expose aggregate counts by source and fixed reason such that `read = loaded + discarded + pending`. Persisted decisions and linked run counts SHALL identify their preparation generation so that an approved later correction does not obscure the earlier decision. The audit SHALL identify the original file and line without storing personal contact names, phone numbers or email addresses.
 
 #### Scenario: Correction and discard trace
 
@@ -166,6 +166,11 @@ Each read source row SHALL have a final `loaded`, `discarded` or `pending` outco
 
 - **WHEN** the customer source contains a contact's name, phone or email
 - **THEN** those contact fields are absent from prepared import files, persisted history/issues, logs and displayed diagnostics
+
+#### Scenario: Decision changes in a later generation
+
+- **WHEN** the same source line is pending in one generation and becomes accepted after an approved mapping in a later generation
+- **THEN** both decisions remain attributable to their respective generations, and the latest completed run identifies the current generation's decision and counts
 
 ### Requirement: Complete and stable prepared generation
 

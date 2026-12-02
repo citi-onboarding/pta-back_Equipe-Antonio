@@ -6,33 +6,33 @@
 
 ## 2. Red: preparation and audit
 
-- [ ] 2.1 Write synthetic Python tests for the three-file happy path, full source validation, empty input, canonical dates/cents/status/quantity and formula totals; run the narrow test and record assertion failures.
-- [ ] 2.2 Write synthetic Python tests for ERP-confirmed customer/product/seller matching, ambiguous rows, duplicate safeguards, cancellation, title cutoff/conflicts/reversals and balanced issue counts; run and record assertion failures.
-- [ ] 2.3 Write synthetic CLI tests for a stable generation manifest, changed snapshot/file rejection, failed publication preserving the prior generation and privacy allowlists; run and record assertion failures.
+- [x] 2.1 Write synthetic Python tests for the three-file happy path, full source validation, empty input, canonical dates/cents/status/quantity and formula totals; run the narrow test and record assertion failures.
+- [x] 2.2 Write synthetic Python tests for ERP-confirmed customer/product/seller matching, ambiguous rows, duplicate safeguards, cancellation, title cutoff/conflicts/reversals and balanced issue counts; run and record assertion failures.
+- [x] 2.3 Write synthetic CLI tests for a stable generation manifest, changed snapshot/file rejection, failed publication preserving the prior generation and privacy allowlists; run and record assertion failures.
 
 ## 3. Green and Refactor: preparation
 
-- [ ] 3.1 Implement the smallest reusable `analysis/clean-history.py` preparation path to satisfy the first synthetic tests without changing diagnostic CLI behavior.
-- [ ] 3.2 Implement safe identity resolution, duplicate/status/title decisions and line-level issues with the approved quarantine policy; run each focused Python test.
-- [ ] 3.3 Implement complete generation staging, manifest checks and safe publication; run each focused CLI test.
-- [ ] 3.4 Refactor proven duplication without changing behavior, keep diagnostic output stable and rerun the relevant Python tests.
+- [x] 3.1 Implement the smallest reusable `analysis/clean-history.py` preparation path to satisfy the first synthetic tests without changing diagnostic CLI behavior.
+- [x] 3.2 Implement safe identity resolution, duplicate/status/title decisions and line-level issues with the approved quarantine policy; run each focused Python test.
+- [x] 3.3 Implement complete generation staging, manifest checks and safe publication; run each focused CLI test.
+- [x] 3.4 Refactor proven duplication without changing behavior, keep diagnostic output stable and rerun the relevant Python tests.
 
 ## 4. Red: persistence and command
 
 - [ ] 4.1 Write PostgreSQL integration tests for a migrated database with empty ERP tables, natural-key uniqueness, identical rerun, changed-payload refusal, canceled flags, title cutoff and linked counts; run and record assertion failures.
-- [ ] 4.2 Write integration tests for full rollback, fixed-code failed/interrupted runs and concurrent writers; run and record assertion failures.
+- [x] 4.2 Write integration tests for full rollback, fixed-code failed/interrupted runs and concurrent writers; run and record assertion failures.
 - [ ] 4.3 Write command/preflight tests for missing/malformed CSVs, empty generation, dry run with zero writes, production confirmation refusal, safe host-only output and backup-guard refusal; run and record assertion failures.
 
 ## 5. Green and Refactor: persistence and command
 
-- [ ] 5.1 Add Prisma models and a new migration containing only `CREATE TABLE` statements for history orders/items/receivables/issues/linked counts; generate the client and satisfy the fresh-DB schema tests.
-- [ ] 5.2 Implement validated preflight and the testable load command, then wire `scripts/load-history.ts` and the `pnpm history:load` script; satisfy dry-run and production-guard tests.
-- [ ] 5.3 Implement exclusive transactional persistence and fixed-code run outcomes; satisfy repeatability, rollback, concurrency and linked-count integration tests.
-- [ ] 5.4 Refactor proven duplication/readability without changing behavior and rerun the focused tests and typecheck.
+- [x] 5.1 Add Prisma models and a new migration containing only `CREATE TABLE` statements for history orders/items/receivables/issues/linked counts; generate the client and satisfy the fresh-DB schema tests.
+- [x] 5.2 Implement validated preflight and the testable load command, then wire `scripts/load-history.ts` and the `pnpm history:load` script; satisfy dry-run and production-guard tests.
+- [x] 5.3 Implement exclusive transactional persistence and fixed-code run outcomes; satisfy repeatability, rollback, concurrency and linked-count integration tests.
+- [x] 5.4 Refactor proven duplication/readability without changing behavior and rerun the focused tests and typecheck.
 
 ## 6. Consolidation and independent verification
 
-- [ ] 6.1 Add the new synthetic Python test invocation to `.github/workflows/ci.yml`; verify `git check-ignore` covers all original/generated client files and `git status` contains none of them.
+- [x] 6.1 Add the new synthetic Python test invocation to `.github/workflows/ci.yml`; verify `git check-ignore` covers all original/generated client files and `git status` contains none of them.
 - [ ] 6.2 Write and rehearse `docs/operations/history-load-production.md` on a fresh disposable database, including verified backup, migrations, dry run, guarded first and second load, count SQL, failed-backup refusal and rollback recovery. Record actual aggregate outputs without personal data.
 - [ ] 6.3 Run `pnpm format:check`, `pnpm verify` (including typecheck), `pnpm test:coverage`, `pnpm test:integration`, `pnpm build`, `pnpm test:container`, the Python analysis tests and strict OpenSpec validation; record commands, environment and observed results.
 - [ ] 6.4 Write `docs/changes/load-legacy-history.md` from the required template, evaluate an ADR for the durable history identity/run contract, and complete `citi-verify-scope`/`citi-close-change` evidence.
