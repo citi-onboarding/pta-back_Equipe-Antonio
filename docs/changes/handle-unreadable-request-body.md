@@ -29,22 +29,22 @@ A body that is not valid JSON was answered 500 and the shared error handler logg
 
 ## Impact
 
-- **API**: the status of an unreadable body changes from 500 to 400, 413 or 415 with Problem Details; `POST /api/v1/orders`, `PUT /api/v1/orders/{id}/items` and `POST /api/v1/auth/login` document the 413 and the 415. **Security**: closes the leak of credentials and personal data that arrive in a malformed body, login first. **Operations**: fewer 500s caused by client mistakes; no new log line.
+- **API**: the status of an unreadable body changes from 500 to 400, 413 or 415 with Problem Details; `POST /api/v1/orders`, `PUT /api/v1/orders/{id}/items` and `POST /api/v1/auth/login` document the 413 and the 415, and their 400 accepts a problem without `errors` (a body that is not valid JSON) as well as the validation problem. **Security**: closes the leak of credentials and personal data that arrive in a malformed body, login first. **Operations**: fewer 500s caused by client mistakes; no new log line.
 - **Risk: high** (login logs). The change is carried by the PR of S2-02 (#21), so Antonio reviews it there.
 - Not covered: redacting free text in logs in general, the size limit, rate limiting. A future parser error with another `type` would still be a 500 with the body in the log; a follow-up can redact `err.body` in the logger for every error.
 
 ## Validations executed
 
-Node.js v24.12.0, on 2026-12-01, on the S2-02 branch after merging `develop` (`cf0e924`, with the S2-01 production database work) and the review fixes of item 21.5.
+Node.js v24.12.0, on 2026-12-02, on the S2-02 branch after merging `develop` (`cf0e924`, with the S2-01 production database work), the review fixes of item 21.5 and the 400 of a body that is not valid JSON in the contract.
 
 | Command                 | Result                                                                                                                                                             |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `pnpm format:check`     | `All matched files use Prettier code style!`                                                                                                                       |
-| `pnpm verify`           | exit 0: `Test Files 37 passed (37)`, `Tests 601 passed (601)`, architecture `3 passed (3)`, `spec:validate` `10 passed, 0 failed`, `openapi:check`, `skills:check` |
-| `pnpm test:coverage`    | exit 0: statements 96.89%, branches 94.31%, functions 96.68%, lines 97.8% (thresholds 90/90/90/85)                                                                 |
+| `pnpm verify`           | exit 0: `Test Files 37 passed (37)`, `Tests 604 passed (604)`, architecture `3 passed (3)`, `spec:validate` `10 passed, 0 failed`, `openapi:check`, `skills:check` |
+| `pnpm test:coverage`    | exit 0: statements 96.9%, branches 94.31%, functions 96.69%, lines 97.81% (thresholds 90/90/90/85)                                                                 |
 | `pnpm build`            | exit 0                                                                                                                                                             |
 | `pnpm test:integration` | exit 0: `Test Files 16 passed (16)`, `Tests 325 passed (325)`                                                                                                      |
-| `pnpm openapi:check`    | passes; `openapi.json` regenerated with the 413 and 415 of the three JSON-body routes                                                                              |
+| `pnpm openapi:check`    | passes; `openapi.json` regenerated with the 413 and 415 of the three JSON-body routes and their 400 as `anyOf`                                                     |
 | `pnpm test:container`   | exit 0: `Production container smoke test passed.` (the branch has the orders migration, so the container check applies)                                            |
 
 Red evidence: `vitest run src/shared/http/problem src/app/create-app.test.ts` before the code: 6 failed, 45 passed (`expected 500 to be 400`, `expected 500 to be 413`, `expected "vi.fn()" to be called with arguments: [ 400 ]`). Green: 51 passed. A defect of the first version (an error without `type` crashed the guard) was caught by the existing test "logs and hides unexpected errors" and by `tsc`. Mutation checks: with the new branch disabled, the two app tests fail; with the 400 kept but the error still logged, six tests fail, among them `expected '{"level":50,…' not to contain 'segredo123'`, which shows that the log of the previous behavior contained the password.
