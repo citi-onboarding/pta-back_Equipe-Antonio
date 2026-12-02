@@ -28,7 +28,7 @@ export const agentRunSchema = z
     estimatedCostMicros: nonNegative,
     reservedMicros: nonNegative.openapi({
       description:
-        "Reservation held while the run is open; zero once finished.",
+        "Amount held against the limit: the reservation while the run is open, and zero once finished, unless a received usage could not be counted.",
     }),
     errorKind: z.string().nullable(),
   })
@@ -49,7 +49,7 @@ const spendingSchema = z.object({
   estimatedSpentMicros: nonNegative,
   reservedMicros: nonNegative.openapi({
     description:
-      "Open reservations not yet covered by cost. Added to the estimated spending, it is the amount compared with the limit when a run starts.",
+      "Held amounts not yet covered by cost. Added to the estimated spending, it is the amount compared with the limit when a run starts.",
   }),
   spendLimitMicros: nonNegative,
 });

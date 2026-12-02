@@ -61,9 +61,17 @@ export interface AgentRunStore {
       allowed: boolean | null;
     },
   ): Promise<void>;
+  /**
+   * Releases the reservation, unless `heldMicros` says how much the run must keep
+   * counting because a received usage could not be added to its cost.
+   */
   finish(
     id: string,
-    result: { status: "completed" | "failed"; errorKind: string | null },
+    result: {
+      status: "completed" | "failed";
+      errorKind: string | null;
+      heldMicros?: number;
+    },
   ): Promise<void>;
 }
 
@@ -121,6 +129,8 @@ export function createAiRunGovernance(
         recordingFailed: false,
         invalidUsage: false,
         budgetExceeded: false,
+        // A response was received and its usage is not in the recorded cost.
+        usageUncounted: false,
       };
       function assertNoFatalEvent() {
         if (
@@ -175,6 +185,7 @@ export function createAiRunGovernance(
             );
           } catch (error) {
             failureState.invalidUsage = true;
+            failureState.usageUncounted = true;
             throw error;
           }
           runCostMicros += estimatedCostMicros;
@@ -193,6 +204,7 @@ export function createAiRunGovernance(
             await store.recordUsage(id, { ...usage, estimatedCostMicros });
           } catch {
             failureState.recordingFailed = true;
+            failureState.usageUncounted = true;
             throw new AiRunExecutionError();
           }
         },
@@ -244,7 +256,14 @@ export function createAiRunGovernance(
                     ? error.kind
                     : "unexpected";
         try {
-          await store.finish(id, { status: "failed", errorKind });
+          await store.finish(id, {
+            status: "failed",
+            errorKind,
+            // The call is paid for either way: it must not leave the limit.
+            ...(failureState.usageUncounted
+              ? { heldMicros: Math.max(options.reserveMicros, runCostMicros) }
+              : {}),
+          });
         } catch {
           // The opened run remains visibly unfinished when storage is unavailable.
         }

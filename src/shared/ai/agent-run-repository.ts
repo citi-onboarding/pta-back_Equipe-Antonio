@@ -219,8 +219,9 @@ export function createAgentRunRepository(database: Database) {
         data: {
           status: result.status,
           errorKind: errorKindSchema.parse(result.errorKind),
-          // A finished run counts only what it cost.
-          reservedMicros: 0n,
+          // A finished run counts only what it cost, unless an amount stays held
+          // because a received usage could not be added to that cost.
+          reservedMicros: BigInt(safeCount.parse(result.heldMicros ?? 0)),
           endedAt: new Date(),
         },
       });
