@@ -26,8 +26,30 @@ describe("parseEnvironment", () => {
       expect(environment.AI_PRICE_CACHE_WRITE_PER_MTOK_MICROS).toBeUndefined();
       expect(environment.AI_PRICE_CACHE_READ_PER_MTOK_MICROS).toBeUndefined();
       expect(environment.AI_SPEND_LIMIT_MICROS).toBe(18_000_000);
+      expect(environment.AI_RUN_RESERVE_MICROS).toBe(1_000_000);
     },
   );
+
+  it("accepts a reservation just below the spending limit", () => {
+    expect(
+      parseEnvironment({
+        ...validEnvironment,
+        AI_SPEND_LIMIT_MICROS: "100",
+        AI_RUN_RESERVE_MICROS: "99",
+      }),
+    ).toMatchObject({ AI_RUN_RESERVE_MICROS: 99 });
+  });
+
+  // Otherwise no analysis could ever start, and every upload would be refused.
+  it.each([
+    { AI_SPEND_LIMIT_MICROS: "100", AI_RUN_RESERVE_MICROS: "100" },
+    { AI_SPEND_LIMIT_MICROS: "100", AI_RUN_RESERVE_MICROS: "101" },
+    { AI_SPEND_LIMIT_MICROS: "1000000" },
+  ])("refuses a reservation that is not below the limit: %j", (values) => {
+    expect(() => parseEnvironment({ ...validEnvironment, ...values })).toThrow(
+      /AI_RUN_RESERVE_MICROS must be lower than AI_SPEND_LIMIT_MICROS/,
+    );
+  });
 
   it.each(["0", "-1", "NaN", "9007199254740992"])(
     "rejects an unsafe AI price or limit: %s",
@@ -38,6 +60,7 @@ describe("parseEnvironment", () => {
         "AI_PRICE_CACHE_WRITE_PER_MTOK_MICROS",
         "AI_PRICE_CACHE_READ_PER_MTOK_MICROS",
         "AI_SPEND_LIMIT_MICROS",
+        "AI_RUN_RESERVE_MICROS",
       ]) {
         expect(() =>
           parseEnvironment({ ...validEnvironment, [key]: invalid }),

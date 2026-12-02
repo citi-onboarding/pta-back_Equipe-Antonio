@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { calculateEstimatedCostMicros } from "./agent-run-recorder.js";
 import { createToolGuard } from "./tool-guard.js";
-import { assertSpendAvailable, SpendLimitError } from "./spend-guard.js";
+import { hasRoomForRun } from "./spend-guard.js";
 
 const prices = {
   inputPerMtokMicros: 4_000_000,
@@ -169,12 +169,23 @@ describe("tool admission", () => {
 });
 
 describe("spending admission", () => {
-  it("admits below the limit and refuses exactly at the limit", () => {
-    expect(() => {
-      assertSpendAvailable(17_999_999, 18_000_000);
-    }).not.toThrow();
-    expect(() => {
-      assertSpendAvailable(18_000_000, 18_000_000);
-    }).toThrow(SpendLimitError);
+  it.each([
+    [0, true],
+    [16_999_999, true],
+    [17_000_000, true],
+    [17_000_001, false],
+    [18_000_000, false],
+  ])("with %i micros committed, a new run fits: %s", (committed, fits) => {
+    expect(hasRoomForRun(committed, 1_000_000, 18_000_000)).toBe(fits);
+  });
+
+  it.each([
+    [-1, 1_000_000, 18_000_000],
+    [Number.NaN, 1_000_000, 18_000_000],
+    [0, 0, 18_000_000],
+    [0, 1_000_000, 0],
+    [0, 1.5, 18_000_000],
+  ])("rejects unsafe accounting: %j", (committed, reserve, limit) => {
+    expect(() => hasRoomForRun(committed, reserve, limit)).toThrow();
   });
 });

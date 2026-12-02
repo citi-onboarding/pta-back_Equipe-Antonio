@@ -51,6 +51,7 @@ function clientAnswering(...answers: unknown[]) {
 
 function eventsDouble() {
   return {
+    beforeModelCall: vi.fn().mockResolvedValue(undefined),
     recordModelUsage: vi.fn().mockResolvedValue(undefined),
     authorizeTool: vi
       .fn()

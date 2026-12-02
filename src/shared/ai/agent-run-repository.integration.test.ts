@@ -86,6 +86,7 @@ it("persists a run, ordered safe steps, usage totals and completion", async () =
   ]);
   expect(await repository.spending()).toEqual({
     estimatedSpentMicros: 22_680,
+    reservedMicros: 0,
   });
 });
 
@@ -106,7 +107,10 @@ it("includes in-progress usage, cached tokens included, in spending", async () =
     cacheReadInputTokens: 0,
     estimatedCostMicros: 180,
   });
-  expect(await repository.spending()).toEqual({ estimatedSpentMicros: 180 });
+  expect(await repository.spending()).toEqual({
+    estimatedSpentMicros: 180,
+    reservedMicros: 0,
+  });
   await repository.recordUsage(id, {
     model: "synthetic-model",
     inputTokens: 10,
@@ -115,7 +119,10 @@ it("includes in-progress usage, cached tokens included, in spending", async () =
     cacheReadInputTokens: 0,
     estimatedCostMicros: 580,
   });
-  expect(await repository.spending()).toEqual({ estimatedSpentMicros: 760 });
+  expect(await repository.spending()).toEqual({
+    estimatedSpentMicros: 760,
+    reservedMicros: 0,
+  });
   expect(await repository.find(id)).toMatchObject({
     cacheCreationInputTokens: 100,
     estimatedCostMicros: 760,
@@ -215,6 +222,7 @@ it("aggregates multiple model responses in one Postgres run with ordered steps",
       cacheReadPerMtokMicros: 200_000,
     },
     spendLimitMicros: 18_000_000,
+    reserveMicros: 1_000_000,
   });
 
   await governance.execute({ documentId, userId }, async (events) => {
@@ -332,5 +340,118 @@ it("rejects unsafe integer counts before persisting usage", async () => {
       cacheReadInputTokens: 0,
       estimatedCostMicros: 0,
     }),
+  ).rejects.toThrow();
+});
+
+const budget = {
+  documentId,
+  userId,
+  purpose: "document_triage",
+  reserveMicros: 1_000_000,
+  limitMicros: 18_000_000,
+};
+
+async function alreadySpent(micros: number) {
+  await connected().agentRun.create({
+    data: {
+      documentId,
+      purpose: "document_triage",
+      status: "completed",
+      estimatedCostMicros: BigInt(micros),
+    },
+  });
+}
+
+it("opens only one of the runs asked for at the same time near the limit", async () => {
+  const repository = createAgentRunRepository(connected());
+  // Room for one reservation and a half.
+  await alreadySpent(18_000_000 - 1_500_000);
+
+  const admissions = await Promise.all(
+    Array.from({ length: 5 }, () => repository.openWithinBudget(budget)),
+  );
+
+  expect(admissions.map((admission) => admission.status).sort()).toEqual([
+    "refused",
+    "refused",
+    "refused",
+    "refused",
+    "running",
+  ]);
+  const refused = await connected().agentRun.findMany({
+    where: { status: "refused" },
+  });
+  expect(refused).toHaveLength(4);
+  for (const run of refused) {
+    expect(run).toMatchObject({ errorKind: "spend_limit", reservedMicros: 0n });
+    expect(run.endedAt).toBeInstanceOf(Date);
+  }
+  expect(await repository.spending()).toEqual({
+    estimatedSpentMicros: 16_500_000,
+    reservedMicros: 1_000_000,
+  });
+});
+
+it("opens a run whose reservation fits exactly", async () => {
+  const repository = createAgentRunRepository(connected());
+  await alreadySpent(17_000_000);
+
+  await expect(repository.openWithinBudget(budget)).resolves.toMatchObject({
+    status: "running",
+  });
+});
+
+it("counts the larger of cost and reservation, and releases it on finish", async () => {
+  const repository = createAgentRunRepository(connected());
+  const admission = await repository.openWithinBudget(budget);
+  if (admission.status !== "running") throw new Error("not opened");
+  const counted = {
+    model: "synthetic-model",
+    inputTokens: 1,
+    outputTokens: 1,
+    cacheCreationInputTokens: 0,
+    cacheReadInputTokens: 0,
+  };
+  await repository.recordUsage(admission.id, {
+    ...counted,
+    estimatedCostMicros: 300_000,
+  });
+
+  expect(await repository.spending()).toEqual({
+    estimatedSpentMicros: 300_000,
+    reservedMicros: 700_000,
+  });
+  expect(await repository.find(admission.id)).toMatchObject({
+    reservedMicros: 1_000_000,
+  });
+
+  // Past its reservation, the run counts what it cost.
+  await repository.recordUsage(admission.id, {
+    ...counted,
+    estimatedCostMicros: 900_000,
+  });
+  expect(await repository.spending()).toEqual({
+    estimatedSpentMicros: 1_200_000,
+    reservedMicros: 0,
+  });
+
+  await repository.finish(admission.id, {
+    status: "failed",
+    errorKind: "run_budget_exceeded",
+  });
+  expect(await repository.find(admission.id)).toMatchObject({
+    reservedMicros: 0,
+    errorKind: "run_budget_exceeded",
+  });
+});
+
+it("refuses a negative reservation in the database", async () => {
+  const repository = createAgentRunRepository(connected());
+  const admission = await repository.openWithinBudget(budget);
+  if (admission.status !== "running") throw new Error("not opened");
+
+  await expect(
+    connected()
+      .$executeRaw`UPDATE agent_runs SET reserved_micros = -1 WHERE id = ${admission.id}::uuid`,
   ).rejects.toThrow();
 });

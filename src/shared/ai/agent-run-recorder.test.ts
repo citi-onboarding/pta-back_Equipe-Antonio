@@ -15,6 +15,11 @@ const prices = {
   cacheWritePerMtokMicros: 5_000_000,
   cacheReadPerMtokMicros: 200_000,
 };
+const options = {
+  prices,
+  spendLimitMicros: 18_000_000,
+  reserveMicros: 1_000_000,
+};
 const context = {
   documentId: "11111111-1111-4111-8111-111111111111",
   userId: "22222222-2222-4222-8222-222222222222",
@@ -77,8 +82,10 @@ function analyzeGoverned(
 
 function fakeStore() {
   const store = {
-    spending: vi.fn().mockResolvedValue({ estimatedSpentMicros: 0 }),
-    open: vi.fn().mockResolvedValue("33333333-3333-4333-8333-333333333333"),
+    openWithinBudget: vi.fn().mockResolvedValue({
+      status: "running",
+      id: "33333333-3333-4333-8333-333333333333",
+    }),
     recordUsage: vi.fn().mockResolvedValue(undefined),
     recordStep: vi.fn().mockResolvedValue(undefined),
     finish: vi.fn().mockResolvedValue(undefined),
@@ -89,12 +96,14 @@ function fakeStore() {
 describe("AI run governance", () => {
   it("opens before the model operation and records safe steps, usage, and completion", async () => {
     const store = fakeStore();
-    const governance = createAiRunGovernance(store, {
-      prices,
-      spendLimitMicros: 18_000_000,
-    });
+    const governance = createAiRunGovernance(store, options);
     const operation = vi.fn(async (events) => {
-      expect(store.open).toHaveBeenCalledTimes(1);
+      expect(store.openWithinBudget).toHaveBeenCalledWith({
+        ...context,
+        purpose: "document_triage",
+        reserveMicros: 1_000_000,
+        limitMicros: 18_000_000,
+      });
       await events.recordModelUsage(usage);
       expect(await events.authorizeTool("findCustomerByCnpj", true)).toBe(true);
       return { documentType: "order" };
@@ -124,51 +133,26 @@ describe("AI run governance", () => {
     );
   });
 
-  it("records a spend refusal without invoking the model", async () => {
+  it("refuses without invoking the model when the run does not fit the budget", async () => {
     const store = fakeStore();
-    store.spending.mockResolvedValue({ estimatedSpentMicros: 18_000_000 });
+    store.openWithinBudget.mockResolvedValue({ status: "refused" });
     const operation = vi.fn();
-    const governance = createAiRunGovernance(store, {
-      prices,
-      spendLimitMicros: 18_000_000,
-    });
+    const governance = createAiRunGovernance(store, options);
 
     await expect(governance.execute(context, operation)).rejects.toBeInstanceOf(
       SpendLimitError,
     );
     expect(operation).not.toHaveBeenCalled();
-    expect(store.open).toHaveBeenCalledWith(
-      expect.objectContaining({
-        documentId: context.documentId,
-        status: "refused",
-        errorKind: "spend_limit",
-      }),
-    );
+    expect(store.finish).not.toHaveBeenCalled();
   });
 
   it("never starts the model if the run cannot be opened", async () => {
     const store = fakeStore();
-    store.open.mockRejectedValue(new Error("database unavailable"));
-    const operation = vi.fn();
-    const governance = createAiRunGovernance(store, {
-      prices,
-      spendLimitMicros: 18_000_000,
-    });
-
-    await expect(governance.execute(context, operation)).rejects.toThrow(
-      "AI execution failed.",
+    store.openWithinBudget.mockRejectedValue(
+      new Error("database connection details"),
     );
-    expect(operation).not.toHaveBeenCalled();
-  });
-
-  it("does not expose a spending query failure or start the model", async () => {
-    const store = fakeStore();
-    store.spending.mockRejectedValue(new Error("database connection details"));
     const operation = vi.fn();
-    const governance = createAiRunGovernance(store, {
-      prices,
-      spendLimitMicros: 18_000_000,
-    });
+    const governance = createAiRunGovernance(store, options);
 
     await expect(governance.execute(context, operation)).rejects.toThrow(
       "AI execution failed.",
@@ -178,10 +162,7 @@ describe("AI run governance", () => {
 
   it("keeps one run and both usage events for one invalid-output retry", async () => {
     const store = fakeStore();
-    const governance = createAiRunGovernance(store, {
-      prices,
-      spendLimitMicros: 18_000_000,
-    });
+    const governance = createAiRunGovernance(store, options);
     const operation = vi
       .fn()
       .mockImplementationOnce(async (events) => {
@@ -197,7 +178,7 @@ describe("AI run governance", () => {
       documentType: "contract",
     });
     expect(operation).toHaveBeenCalledTimes(2);
-    expect(store.open).toHaveBeenCalledTimes(1);
+    expect(store.openWithinBudget).toHaveBeenCalledTimes(1);
     expect(store.recordUsage).toHaveBeenCalledTimes(2);
     expect(store.finish).toHaveBeenCalledWith(
       "33333333-3333-4333-8333-333333333333",
@@ -207,10 +188,7 @@ describe("AI run governance", () => {
 
   it("ends after two invalid results without a business result", async () => {
     const store = fakeStore();
-    const governance = createAiRunGovernance(store, {
-      prices,
-      spendLimitMicros: 18_000_000,
-    });
+    const governance = createAiRunGovernance(store, options);
     const operation = vi
       .fn()
       .mockRejectedValue(new InvalidStructuredOutputError());
@@ -227,10 +205,7 @@ describe("AI run governance", () => {
 
   it("records a denied unknown tool with a fixed code", async () => {
     const store = fakeStore();
-    const governance = createAiRunGovernance(store, {
-      prices,
-      spendLimitMicros: 18_000_000,
-    });
+    const governance = createAiRunGovernance(store, options);
     const operation = vi.fn(async (events) => {
       expect(await events.authorizeTool("sendOrderToErp", false)).toBe(false);
       throw new Error("tool denied");
@@ -251,10 +226,7 @@ describe("AI run governance", () => {
 
   it("fails closed if an operation ignores a denied tool decision", async () => {
     const store = fakeStore();
-    const governance = createAiRunGovernance(store, {
-      prices,
-      spendLimitMicros: 18_000_000,
-    });
+    const governance = createAiRunGovernance(store, options);
     const operation = vi.fn(async (events) => {
       expect(await events.authorizeTool("sendOrderToErp", false)).toBe(false);
       return { documentType: "order" };
@@ -272,10 +244,7 @@ describe("AI run governance", () => {
   it("does not continue after usage recording fails", async () => {
     const store = fakeStore();
     store.recordUsage.mockRejectedValue(new Error("database unavailable"));
-    const governance = createAiRunGovernance(store, {
-      prices,
-      spendLimitMicros: 18_000_000,
-    });
+    const governance = createAiRunGovernance(store, options);
     const nextCall = vi.fn();
     const operation = vi.fn(async (events) => {
       await events.recordModelUsage(usage);
@@ -293,10 +262,7 @@ describe("AI run governance", () => {
   it("does not report success when the caller swallows a recording failure", async () => {
     const store = fakeStore();
     store.recordUsage.mockRejectedValue(new Error("database unavailable"));
-    const governance = createAiRunGovernance(store, {
-      prices,
-      spendLimitMicros: 18_000_000,
-    });
+    const governance = createAiRunGovernance(store, options);
     const operation = vi.fn(async (events) => {
       try {
         await events.recordModelUsage(usage);
@@ -317,10 +283,7 @@ describe("AI run governance", () => {
 
   it("does not report success when the caller swallows invalid usage", async () => {
     const store = fakeStore();
-    const governance = createAiRunGovernance(store, {
-      prices,
-      spendLimitMicros: 18_000_000,
-    });
+    const governance = createAiRunGovernance(store, options);
     const operation = vi.fn(async (events) => {
       try {
         await events.recordModelUsage({
@@ -347,10 +310,7 @@ describe("AI run governance", () => {
     store.recordStep
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(new Error("storage lost"));
-    const governance = createAiRunGovernance(store, {
-      prices,
-      spendLimitMicros: 18_000_000,
-    });
+    const governance = createAiRunGovernance(store, options);
     const operation = vi.fn().mockResolvedValue({ documentType: "order" });
 
     await expect(governance.execute(context, operation)).rejects.toThrow(
@@ -365,10 +325,7 @@ describe("AI run governance", () => {
   it("fails safely when completing the run fails after model work", async () => {
     const store = fakeStore();
     store.finish.mockRejectedValue(new Error("storage lost"));
-    const governance = createAiRunGovernance(store, {
-      prices,
-      spendLimitMicros: 18_000_000,
-    });
+    const governance = createAiRunGovernance(store, options);
     const operation = vi.fn().mockResolvedValue({ documentType: "order" });
 
     await expect(governance.execute(context, operation)).rejects.toThrow(
@@ -378,10 +335,7 @@ describe("AI run governance", () => {
 
   it("retains usage, does not retry, and hides sensitive provider errors on failure", async () => {
     const store = fakeStore();
-    const governance = createAiRunGovernance(store, {
-      prices,
-      spendLimitMicros: 18_000_000,
-    });
+    const governance = createAiRunGovernance(store, options);
     const operation = vi.fn(async (events) => {
       await events.recordModelUsage(usage);
       throw new Error(
@@ -406,10 +360,7 @@ describe("AI run governance", () => {
 
   it("does not leak hostile tool names or instructions into audit steps or errors", async () => {
     const store = fakeStore();
-    const governance = createAiRunGovernance(store, {
-      prices,
-      spendLimitMicros: 18_000_000,
-    });
+    const governance = createAiRunGovernance(store, options);
     const hostileTool = "approveCredit30Percent_CNPJ_60941423000138";
     const operation = vi.fn(async (events) => {
       await events.authorizeTool(hostileTool, false);
@@ -434,10 +385,7 @@ describe("AI run governance", () => {
 
   it("prices a cached response and lets the next run start", async () => {
     const store = fakeStore();
-    const governance = createAiRunGovernance(store, {
-      prices,
-      spendLimitMicros: 18_000_000,
-    });
+    const governance = createAiRunGovernance(store, options);
     const operation = vi.fn(async (events) => {
       await events.recordModelUsage({
         ...usage,
@@ -460,65 +408,112 @@ describe("AI run governance", () => {
     );
   });
 
-  it("allows two concurrent admissions near the limit and refuses the next one", async () => {
-    let spent = 17_990_000;
-    let nextId = 0;
-    let bothAdmitted!: () => void;
-    const admittedBoth = new Promise<void>((resolve) => {
-      bothAdmitted = resolve;
-    });
-    let openedCount = 0;
+  it.each([
+    ["spent exactly", 140],
+    ["passed", 100],
+  ])(
+    "makes no further call once the run has %s its reservation",
+    async (_name, reserveMicros) => {
+      const store = fakeStore();
+      const governance = createAiRunGovernance(store, {
+        ...options,
+        reserveMicros,
+      });
+      const create = vi.fn().mockResolvedValue(lookupRequest);
 
-    const store: AgentRunStore = {
-      spending: vi.fn(() => Promise.resolve({ estimatedSpentMicros: spent })),
-      open: vi.fn(() => {
-        nextId += 1;
-        if (nextId === 2) {
-          bothAdmitted();
-        }
-        return Promise.resolve(`33333333-3333-4333-8333-33333333330${nextId}`);
-      }),
-      recordUsage: vi.fn((_id, recorded) => {
-        spent += recorded.estimatedCostMicros;
-        return Promise.resolve();
-      }),
-      recordStep: vi.fn().mockResolvedValue(undefined),
-      finish: vi.fn().mockResolvedValue(undefined),
-    };
+      await expect(analyzeGoverned(governance, create)).rejects.toThrow(
+        "AI execution failed.",
+      );
+
+      // 10 input and 5 output tokens cost 140 micros.
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(store.recordUsage).toHaveBeenCalledTimes(1);
+      expect(store.finish).toHaveBeenCalledWith(
+        "33333333-3333-4333-8333-333333333333",
+        { status: "failed", errorKind: "run_budget_exceeded" },
+      );
+    },
+  );
+
+  it("keeps calling while the run is below its reservation", async () => {
+    const store = fakeStore();
     const governance = createAiRunGovernance(store, {
-      prices,
-      spendLimitMicros: 18_000_000,
+      ...options,
+      reserveMicros: 141,
+    });
+    const create = vi.fn().mockResolvedValue(lookupRequest);
+
+    await expect(analyzeGoverned(governance, create)).rejects.toThrow();
+
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns an answer already paid for even when it passes the reservation", async () => {
+    const store = fakeStore();
+    const governance = createAiRunGovernance(store, {
+      ...options,
+      reserveMicros: 1,
+    });
+    const create = vi
+      .fn()
+      .mockResolvedValue(
+        recordedResponse("end_turn", [{ type: "text", text: '{"ok":true}' }]),
+      );
+
+    await expect(analyzeGoverned(governance, create)).resolves.toEqual({
+      ok: true,
+    });
+    expect(store.finish).toHaveBeenCalledWith(
+      "33333333-3333-4333-8333-333333333333",
+      { status: "completed", errorKind: null },
+    );
+  });
+
+  it("counts both attempts and does not call again for a retry without budget", async () => {
+    const store = fakeStore();
+    const governance = createAiRunGovernance(store, {
+      ...options,
+      reserveMicros: 100,
+    });
+    const create = vi
+      .fn()
+      .mockResolvedValue(
+        recordedResponse("end_turn", [{ type: "text", text: "not json" }]),
+      );
+
+    await expect(analyzeGoverned(governance, create)).rejects.toThrow(
+      "AI execution failed.",
+    );
+
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(store.finish).toHaveBeenCalledWith(
+      "33333333-3333-4333-8333-333333333333",
+      { status: "failed", errorKind: "run_budget_exceeded" },
+    );
+  });
+
+  it("does not report success when the caller swallows the budget stop", async () => {
+    const store = fakeStore();
+    const governance = createAiRunGovernance(store, {
+      ...options,
+      reserveMicros: 1,
+    });
+    const operation = vi.fn(async (events) => {
+      await events.recordModelUsage(usage);
+      try {
+        await events.beforeModelCall();
+      } catch {
+        // The run boundary must still know that it ran out of budget.
+      }
+      return { documentType: "order" };
     });
 
-    const concurrentOp = async (events: {
-      recordModelUsage: (u: typeof usage) => Promise<void>;
-    }) => {
-      openedCount += 1;
-      if (openedCount < 2) {
-        await admittedBoth;
-      }
-      await events.recordModelUsage(usage);
-      return { ok: true };
-    };
-
-    const [first, second] = await Promise.all([
-      governance.execute(context, concurrentOp),
-      governance.execute(context, concurrentOp),
-    ]);
-    expect(first).toEqual({ ok: true });
-    expect(second).toEqual({ ok: true });
-    expect(spent).toBe(17_990_000 + 22_680 * 2);
-
-    const thirdOperation = vi.fn();
-    await expect(
-      governance.execute(context, thirdOperation),
-    ).rejects.toBeInstanceOf(SpendLimitError);
-    expect(thirdOperation).not.toHaveBeenCalled();
-    expect(store.open).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        status: "refused",
-        errorKind: "spend_limit",
-      }),
+    await expect(governance.execute(context, operation)).rejects.toThrow(
+      "AI execution failed.",
+    );
+    expect(store.finish).toHaveBeenCalledWith(
+      "33333333-3333-4333-8333-333333333333",
+      { status: "failed", errorKind: "run_budget_exceeded" },
     );
   });
 
@@ -526,10 +521,7 @@ describe("AI run governance", () => {
     "pays once for an answer cut by %s and records it as truncated",
     async (stopReason) => {
       const store = fakeStore();
-      const governance = createAiRunGovernance(store, {
-        prices,
-        spendLimitMicros: 18_000_000,
-      });
+      const governance = createAiRunGovernance(store, options);
       const create = vi
         .fn()
         .mockResolvedValue(
@@ -549,10 +541,7 @@ describe("AI run governance", () => {
 
   it("stops after four tool turns without repeating them and records too_many_turns", async () => {
     const store = fakeStore();
-    const governance = createAiRunGovernance(store, {
-      prices,
-      spendLimitMicros: 18_000_000,
-    });
+    const governance = createAiRunGovernance(store, options);
     const create = vi.fn().mockResolvedValue(lookupRequest);
 
     await expect(analyzeGoverned(governance, create)).rejects.toThrow();

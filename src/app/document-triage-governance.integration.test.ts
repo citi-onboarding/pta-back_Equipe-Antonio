@@ -59,7 +59,12 @@ afterAll(async () => {
   await postgres?.stop();
 });
 
-function appWithResponses(responses: unknown[], spendLimitMicros = 18_000_000) {
+function appWithResponses(
+  responses: unknown[],
+  spendLimitMicros = 18_000_000,
+  // Well above the cost of the recorded answers, and below the smallest limit.
+  reserveMicros = Math.min(1_000_000, spendLimitMicros - 1),
+) {
   const create = vi
     .fn()
     .mockImplementation(() => Promise.resolve(responses.shift()));
@@ -72,6 +77,7 @@ function appWithResponses(responses: unknown[], spendLimitMicros = 18_000_000) {
       ANTHROPIC_API_KEY: "synthetic-test-key",
       AI_TRIAGE_ENABLED: "true",
       AI_SPEND_LIMIT_MICROS: String(spendLimitMicros),
+      AI_RUN_RESERVE_MICROS: String(reserveMicros),
     }),
     documentTriage: { client: { messages: { create } } as never },
   });
@@ -154,6 +160,38 @@ it("prices cached tokens and analyzes the next upload normally", async () => {
     ["completed", 5_240n],
     ["completed", 140n],
   ]);
+});
+
+it("stops a run that spent its reservation before the next call", async () => {
+  const lookup = {
+    model: "synthetic-model",
+    stop_reason: "tool_use",
+    content: [
+      {
+        type: "tool_use",
+        id: "synthetic-lookup",
+        name: "findCustomerByCnpj",
+        input: { cnpj: "00.000.000/0001-91" },
+      },
+    ],
+    usage: { input_tokens: 10, output_tokens: 5 },
+  };
+  const { app, create } = appWithResponses(
+    [lookup, response(classified())],
+    18_000_000,
+    100,
+  );
+  const result = await upload(app);
+
+  expect(result.status).toBe(201);
+  expect(result.body.status).toBe("failed");
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(await database.agentRun.findFirstOrThrow()).toMatchObject({
+    status: "failed",
+    errorKind: "run_budget_exceeded",
+    estimatedCostMicros: 140n,
+    reservedMicros: 0n,
+  });
 });
 
 it("retries only one malformed final result in the same run", async () => {

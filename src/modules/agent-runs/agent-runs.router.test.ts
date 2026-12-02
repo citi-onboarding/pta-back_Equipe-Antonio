@@ -20,6 +20,7 @@ const run = {
   cacheCreationInputTokens: 0,
   cacheReadInputTokens: 0,
   estimatedCostMicros: 22_680,
+  reservedMicros: 0,
   errorKind: null,
 };
 const step = {
@@ -35,7 +36,9 @@ function setup() {
   const reader = {
     list: vi.fn().mockResolvedValue({ items: [run], total: 1 }),
     find: vi.fn().mockResolvedValue({ ...run, steps: [step] }),
-    spending: vi.fn().mockResolvedValue({ estimatedSpentMicros: 22_680 }),
+    spending: vi
+      .fn()
+      .mockResolvedValue({ estimatedSpentMicros: 22_680, reservedMicros: 0 }),
   };
   const app = express();
   app.use((req, res, next) => {
@@ -78,6 +81,31 @@ describe("agent run reading", () => {
       estimatedCostMicros: 22_680,
     });
     expect(response.text).not.toContain("content");
+  });
+
+  it("shows the open reservation of a running run and of the total", async () => {
+    const { app, reader } = setup();
+    reader.find.mockResolvedValue({
+      ...run,
+      status: "running",
+      endedAt: null,
+      reservedMicros: 1_000_000,
+      steps: [],
+    });
+    reader.spending.mockResolvedValue({
+      estimatedSpentMicros: 22_680,
+      reservedMicros: 977_320,
+    });
+    const response = await request(app)
+      .get(`/api/v1/agent-runs/${runId}`)
+      .set("x-test-role", "ADMIN")
+      .expect(200);
+
+    expect(response.body.run).toMatchObject({ reservedMicros: 1_000_000 });
+    expect(response.body).toMatchObject({
+      estimatedSpentMicros: 22_680,
+      reservedMicros: 977_320,
+    });
   });
 
   it("shows cache counts together with a priced cost", async () => {
