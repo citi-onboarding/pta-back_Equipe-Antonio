@@ -54,7 +54,7 @@ Accepted historical records SHALL carry one canonical status, date and monetary 
 
 ### Requirement: ERP-confirmed identity
 
-The ERP SHALL be the authority for customer and product codes. A customer MAY be accepted by a unique confirmed CNPJ, an existing ERP code, or a unique confirmed ERP code present elsewhere in the same order. A name-only candidate without confirmed code or CNPJ MUST remain pending. A product with no code MAY be accepted only when its normalized description identifies exactly one code in the source and that code exists in the ERP product snapshot; conflicting or absent candidates MUST remain pending. A seller spelling MUST be linked to an ERP seller identity only through an approved mapping or an exact ERP identity; unresolved seller identities MUST remain pending.
+The ERP SHALL be the authority for customer and product codes. A customer SHALL be accepted only by a unique ERP-confirmed CNPJ, an existing ERP code, a unique confirmed ERP code present elsewhere in the same order, or a unique name in the customer cross-reference whose CNPJ has been confirmed against the ERP. A name-only candidate without a confirmed code or CNPJ MUST remain pending. A product with no code SHALL be accepted only when its normalized description identifies exactly one code in the source and that code exists in the ERP product snapshot; conflicting or absent candidates MUST remain pending. A seller spelling MUST be linked to an ERP seller identity only through an approved mapping or an exact ERP identity; unresolved seller identities MUST remain pending.
 
 #### Scenario: Spreadsheet name conflicts with ERP customer
 
@@ -65,6 +65,11 @@ The ERP SHALL be the authority for customer and product codes. A customer MAY be
 
 - **WHEN** a name-only line belongs to an order whose other lines all identify the same confirmed ERP customer code
 - **THEN** the line uses that code and records how it was resolved
+
+#### Scenario: Name linked through a confirmed customer cross-reference
+
+- **WHEN** an order line contains only a company name and the customer workbook maps that unique normalized name to one CNPJ confirmed by the ERP
+- **THEN** the line uses that ERP customer code and records the cross-reference correction
 
 #### Scenario: Name-only customer without confirmed code
 
