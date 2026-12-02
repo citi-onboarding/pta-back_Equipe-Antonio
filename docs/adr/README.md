@@ -23,8 +23,8 @@ Skip it for routine implementation details, formatting choices, or a local and r
 
 | Number | Title                                                                                                                                    | Status   | Superseded by |
 | ------ | ---------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------- |
-| 0014   | [Unreadable request bodies are client errors and are never logged](0014-unreadable-request-bodies-are-client-errors-and-never-logged.md) | Proposed | —             |
-| 0012   | [Order drafts: server-owned prices, DRAFT-only edits, and shared credit rules](0012-order-draft-ownership-and-price-snapshot.md)         | Proposed | —             |
+| 0014   | [Unreadable request bodies are client errors and are never logged](0014-unreadable-request-bodies-are-client-errors-and-never-logged.md) | Accepted | —             |
+| 0012   | [Order drafts: server-owned prices, DRAFT-only edits, and shared credit rules](0012-order-draft-ownership-and-price-snapshot.md)         | Accepted | —             |
 | 0011   | [The API verifies the database server with the provider root certificate in the image](0011-database-server-verification.md)             | Accepted | —             |
 | 0010   | [A maintained record of personal data sent abroad](0010-international-data-transfer-record.md)                                           | Accepted | —             |
 | 0009   | [The portal is hosted on Vercel, not Railway](0009-portal-hosting-moves-to-vercel.md)                                                    | Accepted | —             |

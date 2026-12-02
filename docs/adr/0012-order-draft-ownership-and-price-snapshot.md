@@ -1,6 +1,6 @@
 ---
 title: ADR-0012
-status: proposed
+status: accepted
 date: 2026-11-30
 owners: [Bruno Rodrigues]
 tags: [orders, security, credit, rn-04, rn-05, rn-06, rn-08, rn-12, rn-13]
