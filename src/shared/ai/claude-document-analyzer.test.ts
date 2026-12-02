@@ -1,4 +1,4 @@
-import type Anthropic from "@anthropic-ai/sdk";
+import Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it, vi } from "vitest";
 
 import { ClaudeAnalysisError } from "./ai-errors.js";
@@ -168,5 +168,139 @@ describe("reasoning across tool turns", () => {
       messages: { content: unknown }[];
     };
     expect(next.messages[1]?.content).toEqual(earlier);
+  });
+});
+
+describe("a failing provider call", () => {
+  const secret = "SYNTHETIC_PROVIDER_SECRET";
+  const headers = new Headers({ "request-id": "req_synthetic_123" });
+  const body = { error: { message: secret } };
+
+  // Built with the public constructors of the SDK, as the real client throws them.
+  const cases: [string, () => Error, string, number | undefined][] = [
+    [
+      "a rejected key",
+      () => new Anthropic.AuthenticationError(401, body, secret, headers),
+      "auth",
+      401,
+    ],
+    [
+      "a missing permission",
+      () => new Anthropic.PermissionDeniedError(403, body, secret, headers),
+      "forbidden",
+      403,
+    ],
+    [
+      "an unknown model",
+      () => new Anthropic.NotFoundError(404, body, secret, headers),
+      "not_found",
+      404,
+    ],
+    [
+      "a rate limit",
+      () => new Anthropic.RateLimitError(429, body, secret, headers),
+      "rate_limited",
+      429,
+    ],
+    [
+      "a timeout",
+      () => new Anthropic.APIConnectionTimeoutError({ message: secret }),
+      "timeout",
+      undefined,
+    ],
+    [
+      "a connection failure",
+      () => new Anthropic.APIConnectionError({ message: secret }),
+      "connection",
+      undefined,
+    ],
+    [
+      "a refused request",
+      () => new Anthropic.BadRequestError(400, body, secret, headers),
+      "bad_request",
+      400,
+    ],
+    [
+      "a server error",
+      () => new Anthropic.InternalServerError(500, body, secret, headers),
+      "provider_error",
+      500,
+    ],
+    [
+      "an overloaded provider",
+      () => new Anthropic.OverloadedError(529, body, secret, headers),
+      "provider_error",
+      529,
+    ],
+    [
+      "another client status",
+      () => new Anthropic.APIError(402, body, secret, headers),
+      "unexpected",
+      402,
+    ],
+    [
+      "an error that is not from the SDK",
+      () => new TypeError(secret),
+      "unexpected",
+      undefined,
+    ],
+  ];
+
+  it.each(
+    cases.map(([name, makeError, kind, status]) => ({
+      name,
+      makeError,
+      kind,
+      status,
+    })),
+  )(
+    "classifies $name as $kind without keeping the provider message",
+    async ({ makeError, kind, status }) => {
+      const client = clientAnswering(makeError(), finalResponse());
+      const { promise, events } = analyze(client);
+
+      const error = (await promise.catch(
+        (caught: unknown) => caught,
+      )) as ClaudeAnalysisError;
+
+      expect(error).toBeInstanceOf(ClaudeAnalysisError);
+      expect(error.kind).toBe(kind);
+      expect(error.status).toBe(status);
+      expect(error.message).toBe("Document analysis failed.");
+      expect(error.cause).toBeUndefined();
+      const everything = JSON.stringify(
+        error,
+        Object.getOwnPropertyNames(error),
+      );
+      expect(everything).not.toContain(secret);
+      // No retry: the provider call is made once and nothing was recorded.
+      expect(client.messages.create).toHaveBeenCalledTimes(1);
+      expect(events.recordModelUsage).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps the provider request ID when the SDK has one", async () => {
+    const client = clientAnswering(
+      new Anthropic.RateLimitError(429, body, secret, headers),
+    );
+
+    const error = (await analyze(client).promise.catch(
+      (caught: unknown) => caught,
+    )) as ClaudeAnalysisError;
+
+    expect(error.requestId).toBe("req_synthetic_123");
+  });
+
+  it("drops a request ID that is not a plain identifier", async () => {
+    const odd = new Headers({ "request-id": "req_1\nforged log line" });
+    const client = clientAnswering(
+      new Anthropic.RateLimitError(429, body, secret, odd),
+    );
+
+    const error = (await analyze(client).promise.catch(
+      (caught: unknown) => caught,
+    )) as ClaudeAnalysisError;
+
+    expect(error.requestId).toBeUndefined();
   });
 });

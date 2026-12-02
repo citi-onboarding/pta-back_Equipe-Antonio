@@ -1,5 +1,6 @@
 import { Writable } from "node:stream";
 
+import Anthropic from "@anthropic-ai/sdk";
 import { PDFDocument } from "pdf-lib";
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
@@ -515,6 +516,63 @@ describe("document triage classification", () => {
     ]) {
       expect(logOutput).not.toContain(secret);
       expect(JSON.stringify(response.body)).not.toContain(secret);
+    }
+  });
+
+  it("logs the provider failure category, status and request ID and nothing the provider said", async () => {
+    const { database, governance, customers } = dependencies();
+    let logOutput = "";
+    const destination = new Writable({
+      write(chunk, _encoding, callback) {
+        logOutput += chunk.toString();
+        callback();
+      },
+    });
+    const secret = "SYNTHETIC_PROVIDER_SECRET";
+    const client = {
+      messages: {
+        create: vi
+          .fn()
+          .mockRejectedValue(
+            new Anthropic.RateLimitError(
+              429,
+              { error: { message: secret } },
+              secret,
+              new Headers({ "request-id": "req_synthetic_123" }),
+            ),
+          ),
+      },
+    };
+    const app = createApp({
+      database,
+      environment: { ...environment, LOG_LEVEL: "info" },
+      documentTriage: { governance, customers, client },
+      logger: createLogger({ LOG_LEVEL: "info" }, destination),
+    } as unknown as Parameters<typeof createApp>[0]);
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach(
+        "file",
+        await textPdf("SYNTHETIC_PDF_SECRET"),
+        "Cliente 00.000.000-0001-91.pdf",
+      );
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(response.status).toBe(201);
+    expect(response.body.status).toBe("failed");
+    expect(logOutput).toContain('"code":"TRIAGE_ANALYSIS_FAILED"');
+    expect(logOutput).toContain('"providerError":"rate_limited"');
+    expect(logOutput).toContain('"httpStatus":429');
+    expect(logOutput).toContain('"providerRequestId":"req_synthetic_123"');
+    for (const hidden of [
+      secret,
+      "SYNTHETIC_PDF_SECRET",
+      "Cliente 00.000.000",
+    ]) {
+      expect(logOutput).not.toContain(hidden);
+      expect(JSON.stringify(response.body)).not.toContain(hidden);
     }
   });
 
