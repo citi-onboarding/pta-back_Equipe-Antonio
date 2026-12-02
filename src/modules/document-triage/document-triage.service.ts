@@ -267,21 +267,31 @@ export function createDocumentTriageService(
         const cnpj = outcome.customerCnpj?.replace(/\D/g, "") ?? "";
         const hasObservedCnpjLookup =
           cnpj.length === 14 && observedCnpjLookups.has(cnpj);
-        const candidates = hasObservedCnpjLookup
-          ? await execution.customers.findByCnpj(cnpj, scope)
-          : outcome.customerSearch
-            ? await execution.customers.searchByName(
-                outcome.customerSearch,
-                scope,
-              )
-            : observedNameCandidates;
-        const options = uniqueOptions(
-          hasObservedCnpjLookup
-            ? candidates.filter(
-                (candidate) => candidate.cnpj.replace(/\D/g, "") === cnpj,
-              )
-            : candidates,
-        );
+        let options: LocalCustomer[] = [];
+        if (cnpj.length === 14) {
+          const matches = await execution.customers.findByCnpj(cnpj, scope);
+          options = uniqueOptions(
+            matches.filter(
+              (candidate) => candidate.cnpj.replace(/\D/g, "") === cnpj,
+            ),
+          );
+          // The model answered a CNPJ it did not look up: the server looks it up
+          // so a person can choose, and says so. It never selects it below.
+          if (!hasObservedCnpjLookup)
+            steps.push({
+              kind: "query",
+              summary: "Consulta local por CNPJ feita pelo sistema.",
+            });
+        }
+        if (!hasObservedCnpjLookup && options.length === 0)
+          options = uniqueOptions(
+            outcome.customerSearch
+              ? await execution.customers.searchByName(
+                  outcome.customerSearch,
+                  scope,
+                )
+              : observedNameCandidates,
+          );
         const soleOption = options.length === 1 ? options[0] : undefined;
         const customer =
           hasObservedCnpjLookup && soleOption
