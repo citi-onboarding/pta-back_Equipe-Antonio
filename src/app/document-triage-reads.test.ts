@@ -132,6 +132,28 @@ describe("authorized triage reads", () => {
     );
   });
 
+  it("never asks the database for the PDF bytes in the list or in the detail", async () => {
+    const { database, findMany, findFirst } = signedInDatabase();
+    const app = createApp({ database, environment });
+
+    await request(app)
+      .get("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`);
+    await request(app)
+      .get(`/api/v1/document-triage/${documentId}`)
+      .set("Authorization", `Bearer ${sessionToken}`);
+
+    type Query = { select?: Record<string, unknown> } | undefined;
+    const listSelect = (findMany.mock.calls[0]?.[0] as Query)?.select;
+    const detailSelect = (findFirst.mock.calls[0]?.[0] as Query)?.select;
+    // Without a `select`, the database would return every column, the bytes
+    // included, so the explicit list of columns is the protection.
+    expect(listSelect).toBeDefined();
+    expect(detailSelect).toBeDefined();
+    expect(listSelect).not.toHaveProperty("content");
+    expect(detailSelect).not.toHaveProperty("content");
+  });
+
   it("paginates 21 records in descending creation and ID order", async () => {
     const rows = Array.from({ length: 21 }, (_, index) => ({
       ...unreadableRow,
