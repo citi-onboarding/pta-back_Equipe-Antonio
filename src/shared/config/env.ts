@@ -76,6 +76,11 @@ const envSchema = z.object({
       .default(18_000_000),
   ),
   ANTHROPIC_API_KEY: z.preprocess(emptyAsUndefined, z.string().optional()),
+  // The key alone never sends a PDF to the provider. Not z.coerce.boolean(),
+  // which reads the string "false" as true.
+  AI_TRIAGE_ENABLED: z
+    .preprocess(emptyAsUndefined, z.enum(["true", "false"]).default("false"))
+    .transform((value) => value === "true"),
   AI_MODEL: z.preprocess(emptyAsUndefined, z.string().optional()),
   AI_EFFORT: z.preprocess(
     emptyAsUndefined,

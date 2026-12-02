@@ -179,7 +179,7 @@ export function createApp({
   );
   app.use("/api/v1/customers", createCustomersRouter(customersService));
   const triageExecution: DocumentTriageExecution | undefined =
-    environment.ANTHROPIC_API_KEY
+    environment.ANTHROPIC_API_KEY && environment.AI_TRIAGE_ENABLED
       ? {
           governance:
             documentTriage?.governance ??

@@ -36,4 +36,4 @@
 
 ## 6. Review corrections (2026-12-02)
 
-- [ ] 6.1 Write failing assertions for the `AI_TRIAGE_ENABLED` switch (accepted and rejected values; 503 before storage with the key and the switch off), then compose the triage execution only with the key and the switch on.
+- [x] 6.1 Write failing assertions for the `AI_TRIAGE_ENABLED` switch (accepted and rejected values; 503 before storage with the key and the switch off), then compose the triage execution only with the key and the switch on.

@@ -22,6 +22,8 @@ Only tools declared for the execution and present in its purpose policy may run.
 
 The S2-14 branch connects the governance adapter to the S2-13 port. Its PR remains dependent on S2-13 PR #23 and must be retargeted to `develop` after that PR merges.
 
+The triage runs only with the provider key and `AI_TRIAGE_ENABLED=true`. The switch accepts only lowercase `true` or `false`, defaults to `false`, and stays off in production until the ADR-0010 decisions are approved. With it off, an upload answers 503 before anything is stored, recorded or sent, and the read routes for runs keep working. A written rule not to set the key in production was rejected: it fails the day someone sets the key to test something.
+
 ## Consequences
 
 ### Positive

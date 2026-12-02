@@ -19,7 +19,7 @@ Make AI execution attempts auditable, constrain tool use and estimated spending,
 - Added an additive Prisma migration for `agent_runs` and ordered `agent_run_steps`, generated the Prisma client, and added a database repository for run opening, steps, usage, completion, spending, and reads.
 - Added a governance wrapper with purpose-scoped tool decisions, fixed step summaries, one typed invalid-output retry, integer-micro cost calculation, and fail-closed behavior for unavailable recording and unpriced cache usage.
 - Added positive safe-integer price and limit configuration, ADMIN list/detail routes, shared Zod request/response schemas, and generated OpenAPI paths.
-- Composed the real governance adapter into document triage when an Anthropic key is configured. A caller-supplied adapter remains available for isolated tests.
+- Composed the real governance adapter into document triage when an Anthropic key is configured and `AI_TRIAGE_ENABLED=true`. A caller-supplied adapter remains available for isolated tests.
 - Aligned the typed spend-limit error with S2-13's 503 mapping and used one typed structured-output retry controller in the recorder.
 
 ## Resulting behavior
@@ -28,12 +28,13 @@ Make AI execution attempts auditable, constrain tool use and estimated spending,
 - An admitted execution opens its run before its operation, records fixed reading, tool-decision, and conclusion steps, and adds each reported response's token usage and estimated cost.
 - A denied tool, invalid output after one retry, storage failure, or unexpected cache usage ends the run without claiming a business result. Unexpected cache counts remain visible and later admissions are blocked.
 - At or above the spending limit, governance records a refused run without invoking the model; the triage upload marks the stored PDF failed and returns 503 with the agreed Portuguese message.
+- While `AI_TRIAGE_ENABLED` is absent or `false`, every upload answers 503 before a PDF is stored, a run is recorded or the model is called, even with the key configured.
 
 ## Impact
 
 - **API/OpenAPI:** Adds `GET /api/v1/agent-runs` and `GET /api/v1/agent-runs/:id` for ADMIN, including cache token counts and spending metadata. Existing routes are unchanged.
 - **Database:** Adds two tables and an enum. Deploy migrations before enabling model operations; rollback the application while retaining the additive tables, and use a new migration for any later schema reversal.
-- **Configuration:** Adds `AI_PRICE_INPUT_PER_MTOK_MICROS`, `AI_PRICE_OUTPUT_PER_MTOK_MICROS`, and `AI_SPEND_LIMIT_MICROS` with positive safe defaults.
+- **Configuration:** Adds `AI_PRICE_INPUT_PER_MTOK_MICROS`, `AI_PRICE_OUTPUT_PER_MTOK_MICROS`, and `AI_SPEND_LIMIT_MICROS` with positive safe defaults, and `AI_TRIAGE_ENABLED`, off by default.
 - **Security/privacy:** Execution records use bounded server-generated summaries and fixed codes. No real PDF or provider key was used in automated tests.
 - **Operations:** Concurrent admissions may slightly exceed the estimated limit. Unknown cache pricing blocks further admissions. PR #23 must merge before this stacked PR can target `develop`.
 
@@ -65,7 +66,7 @@ The standalone foundation was validated on Windows with Node 22.23.2 using direc
 
 ## Usage
 
-Configure the optional AI price and spending-limit environment variables before starting the API. With `ANTHROPIC_API_KEY`, the triage route uses the concrete governance adapter. ADMIN can inspect the two read routes with a valid session.
+Configure the optional AI price and spending-limit environment variables before starting the API. With `ANTHROPIC_API_KEY` and `AI_TRIAGE_ENABLED=true`, the triage route uses the concrete governance adapter; keep the switch off in production until the ADR-0010 decisions are approved. ADMIN can inspect the two read routes with a valid session.
 
 ## Implementation notes
 
