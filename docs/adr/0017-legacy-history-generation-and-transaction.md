@@ -1,5 +1,5 @@
 ---
-title: ADR-0012
+title: ADR-0017
 status: proposed
 date: 2026-12-02
 owners: [Kaio]
@@ -8,7 +8,7 @@ supersedes: null
 superseded_by: null
 ---
 
-# 0012: Version historical decisions by generation and commit each load atomically
+# 0017: Version historical decisions by generation and commit each load atomically
 
 ## Context
 

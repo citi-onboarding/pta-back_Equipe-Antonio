@@ -31,6 +31,7 @@
     "openapi:check": "node --import tsx scripts/check-openapi.ts",
     "sync:erp": "node --import tsx scripts/sync-erp.ts",
     "history:load": "node --import tsx scripts/load-history.ts",
+    "triage:smoke": "node --import tsx scripts/triage-smoke.ts",
     "verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm test:architecture && pnpm spec:validate && pnpm openapi:check && pnpm skills:check",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
@@ -44,14 +45,17 @@
     "prepare": "husky && node scripts/check-agent-skills.mjs --sync"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.14.0",
     "@asteasolutions/zod-to-openapi": "9.1.0",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
+    "busboy": "1.6.0",
     "cors": "2.8.6",
     "dotenv": "17.3.1",
     "express": "5.3.0",
     "express-rate-limit": "8.7.4",
     "helmet": "8.3.0",
+    "pdf-lib": "1.17.1",
     "pg": "8.23.1",
     "pino": "9.14.0",
     "pino-http": "10.5.0",
@@ -61,6 +65,7 @@
   "devDependencies": {
     "@eslint/js": "9.39.2",
     "@fission-ai/openspec": "1.9.0",
+    "@types/busboy": "1.5.4",
     "@types/cors": "2.8.19",
     "@types/express": "5.0.6",
     "@types/node": "22.19.15",

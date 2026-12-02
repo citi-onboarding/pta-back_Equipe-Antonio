@@ -33,7 +33,7 @@
 ## 6. Consolidation and independent verification
 
 - [x] 6.1 Add the new synthetic Python test invocation to `.github/workflows/ci.yml`; verify `git check-ignore` covers all original/generated client files and `git status` contains none of them.
-- [ ] 6.2 Write and rehearse `docs/operations/history-load-production.md` on a fresh disposable database, including verified backup, migrations, dry run, guarded first and second load, count SQL, failed-backup refusal and rollback recovery. Record actual aggregate outputs without personal data.
+- [x] 6.2 Write and rehearse `docs/operations/history-load-production.md` on a fresh disposable database, including verified backup, migrations, dry run, guarded first and second load, count SQL, failed-backup refusal and rollback recovery. Record actual aggregate outputs without personal data.
 - [ ] 6.3 Run `pnpm format:check`, `pnpm verify` (including typecheck), `pnpm test:coverage`, `pnpm test:integration`, `pnpm build`, `pnpm test:container`, the Python analysis tests and strict OpenSpec validation; record commands, environment and observed results.
 - [ ] 6.4 Write `docs/changes/load-legacy-history.md` from the required template, evaluate an ADR for the durable history identity/run contract, and complete `citi-verify-scope`/`citi-close-change` evidence.
 - [ ] 6.5 Obtain an independent Portão 2 diff review and correct only proven blockers; rerun affected gates before the one allowed conference. Prepare the PR body with the plan, two verdicts, aggregate counts, rollout and remaining business decisions, without pushing or opening a PR unless Kaio asks.

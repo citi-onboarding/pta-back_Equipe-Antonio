@@ -21,6 +21,12 @@ const environment: Environment = {
   TRUST_PROXY_HOPS: 0,
   DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/test",
   DATABASE_CONNECTION_TIMEOUT_MS: 5_000,
+  AI_PRICE_INPUT_PER_MTOK_MICROS: 4_000_000,
+  AI_PRICE_OUTPUT_PER_MTOK_MICROS: 20_000_000,
+  AI_SPEND_LIMIT_MICROS: 18_000_000,
+  AI_RUN_RESERVE_MICROS: 1_000_000,
+  AI_TRIAGE_USER_LIMIT_PER_HOUR: 10,
+  AI_TRIAGE_ENABLED: false,
   corsOrigins: ["http://localhost:5173"],
 };
 
@@ -554,5 +560,179 @@ describe("API documentation in production", () => {
       .get("/api/v1/auth/me")
       .expect(401)
       .expect("Content-Type", /problem\+json/);
+  });
+});
+
+describe("a request body that cannot be read, in the API documentation", () => {
+  it.each([
+    ["post", "/api/v1/orders"],
+    ["put", "/api/v1/orders/{id}/items"],
+    ["post", "/api/v1/auth/login"],
+  ])(
+    "documents 413 and 415 as Problem Details on %s %s",
+    async (method, path) => {
+      const app = createApp({ database: createDatabaseDouble(), environment });
+
+      const result = await request(app).get("/openapi.json");
+
+      const responses = result.body.paths[path][method].responses;
+      for (const status of ["413", "415"]) {
+        expect(responses[status]).toBeDefined();
+        expect(
+          responses[status].content["application/problem+json"].schema,
+        ).toBeDefined();
+      }
+    },
+  );
+
+  it.each([
+    ["post", "/api/v1/orders", "/api/v1/orders"],
+    [
+      "put",
+      "/api/v1/orders/{id}/items",
+      "/api/v1/orders/00000000-0000-4000-8000-000000000000/items",
+    ],
+    ["post", "/api/v1/auth/login", "/api/v1/auth/login"],
+  ])(
+    "documents a 400 that accepts the answer to a body that is not valid JSON on %s %s",
+    async (method, path, url) => {
+      const app = createApp({ database: createDatabaseDouble(), environment });
+      const call =
+        method === "put" ? request(app).put(url) : request(app).post(url);
+
+      const answer = await call
+        .set("Content-Type", "application/json")
+        .send('{"items":');
+      const contract = await request(app).get("/openapi.json");
+
+      expect(answer.status).toBe(400);
+      const body = answer.body as Record<string, unknown>;
+      const schema = contract.body.paths[path][method].responses["400"].content[
+        "application/problem+json"
+      ].schema as {
+        anyOf?: { required?: string[] }[];
+        required?: string[];
+      };
+      const options = schema.anyOf ?? [schema];
+      // The documented 400 must accept the answer: some option of the schema
+      // requires only keys the answer has (it carries no `errors`).
+      expect(
+        options.some((option) =>
+          (option.required ?? []).every((key) => key in body),
+        ),
+      ).toBe(true);
+    },
+  );
+});
+
+describe("a request body that cannot be read", () => {
+  function captureLogs() {
+    let output = "";
+    const destination = new Writable({
+      write(chunk, _encoding, callback) {
+        output += chunk.toString();
+        callback();
+      },
+    });
+    const logger = logging.createLogger({ LOG_LEVEL: "info" }, destination);
+    const factory = vi.spyOn(logging, "createLogger").mockReturnValue(logger);
+    return {
+      output: () => output,
+      stop: () => {
+        factory.mockRestore();
+      },
+    };
+  }
+
+  it("answers a login body cut in the middle with 400 and logs no part of it", async () => {
+    const logs = captureLogs();
+    try {
+      const app = createApp({
+        database: createDatabaseDouble(),
+        environment: { ...environment, LOG_LEVEL: "info" },
+      });
+
+      const response = await request(app)
+        .post("/api/v1/auth/login")
+        .set("Content-Type", "application/json")
+        .send('{"email":"alvo@example.com","password":"segredo123",');
+
+      expect(response.status).toBe(400);
+      expect(response.type).toBe("application/problem+json");
+      expect((response.body as { detail: string }).detail).toBe(
+        "The request body is not valid JSON.",
+      );
+      expect(JSON.stringify(response.body)).not.toContain("segredo123");
+      const output = logs.output();
+      expect(output).toContain("/api/v1/auth/login");
+      expect(output).not.toContain("segredo123");
+      expect(output).not.toContain("alvo@example.com");
+      expect(output).not.toContain("Unhandled request error");
+    } finally {
+      logs.stop();
+    }
+  });
+
+  it("answers a body above the size limit with 413 and logs no part of it", async () => {
+    const logs = captureLogs();
+    try {
+      const app = createApp({
+        database: createDatabaseDouble(),
+        environment: { ...environment, LOG_LEVEL: "info" },
+      });
+
+      const response = await request(app)
+        .post("/api/v1/auth/login")
+        .set("Content-Type", "application/json")
+        .send(
+          JSON.stringify({
+            email: "alvo@example.com",
+            password: "x".repeat(1_100_000),
+          }),
+        );
+
+      expect(response.status).toBe(413);
+      expect(response.type).toBe("application/problem+json");
+      expect((response.body as { detail: string }).detail).toBe(
+        "The request body is too large.",
+      );
+      const output = logs.output();
+      expect(output).toContain("/api/v1/auth/login");
+      expect(output).not.toContain("alvo@example.com");
+      expect(output).not.toContain("xxxxxxxxxx");
+      expect(output).not.toContain("Unhandled request error");
+    } finally {
+      logs.stop();
+    }
+  });
+
+  it("answers a body in an unsupported charset with 415 and logs no part of it", async () => {
+    const logs = captureLogs();
+    try {
+      const app = createApp({
+        database: createDatabaseDouble(),
+        environment: { ...environment, LOG_LEVEL: "info" },
+      });
+
+      const response = await request(app)
+        .post("/api/v1/auth/login")
+        .set("Content-Type", "application/json; charset=iso-8859-1")
+        .send('{"email":"alvo@example.com","password":"segredo123"}');
+
+      expect(response.status).toBe(415);
+      expect(response.type).toBe("application/problem+json");
+      expect((response.body as { detail: string }).detail).toBe(
+        "The request body uses an unsupported charset or content encoding.",
+      );
+      expect(JSON.stringify(response.body)).not.toContain("segredo123");
+      expect(JSON.stringify(response.body)).not.toMatch(/iso-8859-1/i);
+      const output = logs.output();
+      expect(output).toContain("/api/v1/auth/login");
+      expect(output).not.toContain("segredo123");
+      expect(output).not.toContain("alvo@example.com");
+      expect(output).not.toContain("Unhandled request error");
+    } finally {
+      logs.stop();
+    }
   });
 });

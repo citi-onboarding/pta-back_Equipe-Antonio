@@ -16,6 +16,19 @@ export const validationProblemSchema = problemSchema.extend({
   errors: z.array(z.object({ path: z.string(), message: z.string() })),
 });
 
+/**
+ * The 400 of a route that takes a JSON body: a validation problem with
+ * `errors`, or a body that is not valid JSON, answered without `errors`
+ * (ADR-0014).
+ */
+export const jsonBodyBadRequestSchema =
+  validationProblemSchema.or(problemSchema);
+
+const notValidJsonNote = " Also a body that is not valid JSON, without errors.";
+export function jsonBodyBadRequestDescription(description: string): string {
+  return `${description}${notValidJsonNote}`;
+}
+
 export class HttpProblem extends Error {
   constructor(
     public readonly status: number,
@@ -29,6 +42,8 @@ export class HttpProblem extends Error {
   }
 }
 
+export class SafeOperationalError extends Error {}
+
 export const notFoundHandler: RequestHandler = (request, _response, next) => {
   next(
     new HttpProblem(
@@ -39,12 +54,79 @@ export const notFoundHandler: RequestHandler = (request, _response, next) => {
   );
 };
 
+// The JSON body reader of Express raises these errors for a body that cannot
+// be read. The parse error carries the raw text of the body in `body`, which
+// can hold a password, so the error is answered with a fixed detail and is
+// never written to the log.
+const unsupportedMediaDetail =
+  "The request body uses an unsupported charset or content encoding.";
+const unreadableBodyProblems: Record<
+  string,
+  { status: number; title: string; detail: string }
+> = {
+  "entity.parse.failed": {
+    status: 400,
+    title: "Bad Request",
+    detail: "The request body is not valid JSON.",
+  },
+  "entity.too.large": {
+    status: 413,
+    title: "Payload Too Large",
+    detail: "The request body is too large.",
+  },
+  "charset.unsupported": {
+    status: 415,
+    title: "Unsupported Media Type",
+    detail: unsupportedMediaDetail,
+  },
+  "encoding.unsupported": {
+    status: 415,
+    title: "Unsupported Media Type",
+    detail: unsupportedMediaDetail,
+  },
+};
+
+/**
+ * The OpenAPI answers of a body that cannot be read, shared by every route that
+ * takes a JSON body. The detail is fixed and never carries the body.
+ */
+export const unreadableBodyResponses = {
+  413: {
+    description: "The request body is larger than the limit.",
+    content: { "application/problem+json": { schema: problemSchema } },
+  },
+  415: {
+    description: unsupportedMediaDetail,
+    content: { "application/problem+json": { schema: problemSchema } },
+  },
+};
+
+function unreadableBodyProblem(error: unknown): HttpProblem | undefined {
+  if (typeof error !== "object" || error === null) {
+    return undefined;
+  }
+  const { type, status } = error as { type?: unknown; status?: unknown };
+  // `Object.hasOwn` keeps an inherited member such as "constructor" from
+  // matching, because a plain object lookup would return it.
+  const known =
+    typeof type === "string" && Object.hasOwn(unreadableBodyProblems, type)
+      ? unreadableBodyProblems[type]
+      : undefined;
+  if (known === undefined || known.status !== status) {
+    return undefined;
+  }
+  return new HttpProblem(known.status, known.title, known.detail);
+}
+
 export const problemHandler: ErrorRequestHandler = (
   error: unknown,
   request,
   response,
   _next,
 ) => {
+  const instance = request.originalUrl.startsWith("/api/v1/document-triage")
+    ? "/api/v1/document-triage"
+    : request.originalUrl;
   if (error instanceof ZodError) {
     response
       .status(400)
@@ -55,7 +137,7 @@ export const problemHandler: ErrorRequestHandler = (
           title: "Validation Error",
           status: 400,
           detail: "The request did not satisfy the expected contract.",
-          instance: request.originalUrl,
+          instance,
           requestId: request.id,
           errors: error.issues.map((issue) => ({
             path: issue.path.join("."),
@@ -66,16 +148,17 @@ export const problemHandler: ErrorRequestHandler = (
     return;
   }
 
+  const expected =
+    error instanceof HttpProblem ? error : unreadableBodyProblem(error);
   const problem =
-    error instanceof HttpProblem
-      ? error
-      : new HttpProblem(
-          500,
-          "Internal Server Error",
-          "An unexpected error occurred.",
-        );
+    expected ??
+    new HttpProblem(
+      500,
+      "Internal Server Error",
+      "An unexpected error occurred.",
+    );
 
-  if (!(error instanceof HttpProblem)) {
+  if (expected === undefined && !(error instanceof SafeOperationalError)) {
     request.log.error({ err: error }, "Unhandled request error");
   }
 
@@ -88,7 +171,7 @@ export const problemHandler: ErrorRequestHandler = (
         title: problem.title,
         status: problem.status,
         detail: problem.message,
-        instance: request.originalUrl,
+        instance,
         requestId: request.id,
         ...problem.extensions,
       }),
