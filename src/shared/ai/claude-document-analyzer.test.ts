@@ -509,3 +509,33 @@ describe("the options of the request", () => {
     });
   });
 });
+
+describe("a local lookup that fails inside a tool", () => {
+  it("fails as tool_failed without the original error", async () => {
+    const client = clientAnswering(
+      toolUseResponse([lookupByCnpj]),
+      finalResponse(),
+    );
+    const events = eventsDouble();
+    const customers = customersDouble();
+    customers.findByCnpj.mockRejectedValue(
+      new Error("PRIVATE_DATABASE_DETAIL"),
+    );
+
+    const failure = await createClaudeDocumentAnalyzer(client, options)
+      .analyze({
+        content: pdf,
+        fileName: "synthetic-order.pdf",
+        scope,
+        customers,
+        events,
+      })
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ClaudeAnalysisError);
+    expect(failure).toMatchObject({ kind: "tool_failed" });
+    expect((failure as Error).cause).toBeUndefined();
+    expect((failure as Error).message).not.toContain("PRIVATE");
+    expect(client.messages.create).toHaveBeenCalledTimes(1);
+  });
+});

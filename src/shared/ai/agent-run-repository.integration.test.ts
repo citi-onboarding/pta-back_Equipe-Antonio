@@ -455,3 +455,47 @@ it("refuses a negative reservation in the database", async () => {
       .$executeRaw`UPDATE agent_runs SET reserved_micros = -1 WHERE id = ${admission.id}::uuid`,
   ).rejects.toThrow();
 });
+
+it.each([
+  "spend_limit",
+  "recording_error",
+  "invalid_usage",
+  "invalid_output",
+  "unknown_tool",
+  "unexpected",
+  "refusal",
+  "truncated",
+  "too_many_tool_calls",
+  "too_many_turns",
+  "run_budget_exceeded",
+  "auth",
+  "forbidden",
+  "not_found",
+  "rate_limited",
+  "timeout",
+  "connection",
+  "bad_request",
+  "provider_error",
+  "tool_failed",
+])("stores the error kind %s", async (errorKind) => {
+  const repository = createAgentRunRepository(connected());
+  const admission = await repository.openWithinBudget(budget);
+  if (admission.status !== "running") throw new Error("not opened");
+
+  await repository.finish(admission.id, { status: "failed", errorKind });
+
+  expect(await repository.find(admission.id)).toMatchObject({ errorKind });
+});
+
+it("refuses an error kind outside the closed list", async () => {
+  const repository = createAgentRunRepository(connected());
+  const admission = await repository.openWithinBudget(budget);
+  if (admission.status !== "running") throw new Error("not opened");
+
+  await expect(
+    repository.finish(admission.id, {
+      status: "failed",
+      errorKind: "unsupported_cache_usage",
+    }),
+  ).rejects.toThrow();
+});

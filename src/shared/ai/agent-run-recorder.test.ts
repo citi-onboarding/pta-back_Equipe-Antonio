@@ -5,6 +5,7 @@ import {
   createAiRunGovernance,
   type AgentRunStore,
 } from "./agent-run-recorder.js";
+import { ClaudeAnalysisError, claudeAnalysisErrorKinds } from "./ai-errors.js";
 import { createClaudeDocumentAnalyzer } from "./claude-document-analyzer.js";
 import { InvalidStructuredOutputError } from "./structured-output.js";
 import { SpendLimitError } from "./spend-guard.js";
@@ -550,6 +551,70 @@ describe("AI run governance", () => {
     expect(store.finish).toHaveBeenCalledWith(
       "33333333-3333-4333-8333-333333333333",
       { status: "failed", errorKind: "too_many_turns" },
+    );
+  });
+});
+
+describe("AI run failure categories", () => {
+  it.each(claudeAnalysisErrorKinds)(
+    "records %s as the error kind and rethrows the same failure",
+    async (kind) => {
+      const store = fakeStore();
+      const governance = createAiRunGovernance(store, options);
+      const failure = new ClaudeAnalysisError(kind, {
+        status: 429,
+        requestId: "req_synthetic",
+      });
+      const operation = vi.fn().mockRejectedValue(failure);
+
+      await expect(governance.execute(context, operation)).rejects.toBe(
+        failure,
+      );
+      expect(operation).toHaveBeenCalledTimes(1);
+      expect(store.finish).toHaveBeenCalledWith(
+        "33333333-3333-4333-8333-333333333333",
+        { status: "failed", errorKind: kind },
+      );
+    },
+  );
+
+  it("records a failed customer lookup as tool_failed, with one call", async () => {
+    const store = fakeStore();
+    const governance = createAiRunGovernance(store, options);
+    const create = vi.fn().mockResolvedValue(lookupRequest);
+
+    await expect(
+      analyzeGoverned(governance, create, {
+        findByCnpj: vi
+          .fn()
+          .mockRejectedValue(new Error("PRIVATE_DATABASE_DETAIL")),
+        searchByName: vi.fn(),
+      }),
+    ).rejects.toMatchObject({ kind: "tool_failed" });
+
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(store.finish).toHaveBeenCalledWith(
+      "33333333-3333-4333-8333-333333333333",
+      { status: "failed", errorKind: "tool_failed" },
+    );
+    expect(JSON.stringify(store.finish.mock.calls)).not.toContain("PRIVATE");
+  });
+
+  it("does not repeat an answer with an unexpected stop reason", async () => {
+    const store = fakeStore();
+    const governance = createAiRunGovernance(store, options);
+    const create = vi
+      .fn()
+      .mockResolvedValue(recordedResponse("pause_turn", []));
+
+    await expect(analyzeGoverned(governance, create)).rejects.toMatchObject({
+      kind: "invalid_output",
+    });
+
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(store.finish).toHaveBeenCalledWith(
+      "33333333-3333-4333-8333-333333333333",
+      { status: "failed", errorKind: "invalid_output" },
     );
   });
 });

@@ -5,6 +5,7 @@ import { PDFDocument, PDFName, PDFString } from "pdf-lib";
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 
+import { createAiRunGovernance } from "../shared/ai/agent-run-recorder.js";
 import { AiSpendLimitError } from "../shared/ai/ai-errors.js";
 import type { AiRunEvents } from "../shared/ai/ai-run-events.js";
 import type { Environment } from "../shared/config/env.js";
@@ -612,6 +613,113 @@ describe("document triage classification", () => {
     }
     expectNoPdfInLog(logOutput, pdf, "SYNTHETIC_PDF_SECRET");
   });
+
+  it.each([
+    {
+      category: "rate_limited",
+      create: () =>
+        vi
+          .fn()
+          .mockRejectedValue(
+            new Anthropic.RateLimitError(
+              429,
+              { error: { message: "SYNTHETIC_PROVIDER_SECRET" } },
+              "SYNTHETIC_PROVIDER_SECRET",
+              new Headers(),
+            ),
+          ),
+      calls: 1,
+    },
+    {
+      category: "tool_failed",
+      create: () =>
+        vi.fn().mockResolvedValue({
+          model: "claude-opus-5-5",
+          stop_reason: "tool_use",
+          content: [
+            {
+              type: "tool_use",
+              id: "toolu_synthetic",
+              name: "findCustomerByCnpj",
+              input: { cnpj: "00.000.000/0001-91" },
+            },
+          ],
+          usage: { input_tokens: 10, output_tokens: 5 },
+        }),
+      calls: 1,
+    },
+    {
+      category: "invalid_output",
+      create: () =>
+        vi.fn().mockResolvedValue({
+          model: "claude-opus-5-5",
+          stop_reason: "end_turn",
+          content: [{ type: "text", text: '{"unexpected":true}' }],
+          usage: { input_tokens: 10, output_tokens: 5 },
+        }),
+      calls: 2,
+    },
+  ])(
+    "logs $category when the real governance ends the run",
+    async ({ category, create, calls }) => {
+      const { database, customers } = dependencies();
+      customers.findByCnpj.mockRejectedValue(
+        new Error("SYNTHETIC_PROVIDER_SECRET"),
+      );
+      let logOutput = "";
+      const destination = new Writable({
+        write(chunk, _encoding, callback) {
+          logOutput += chunk.toString();
+          callback();
+        },
+      });
+      const store = {
+        openWithinBudget: vi
+          .fn()
+          .mockResolvedValue({ status: "running", id: documentId }),
+        recordUsage: vi.fn().mockResolvedValue(undefined),
+        recordStep: vi.fn().mockResolvedValue(undefined),
+        finish: vi.fn().mockResolvedValue(undefined),
+      };
+      const providerCall = create();
+      const app = createApp({
+        database,
+        environment: { ...environment, LOG_LEVEL: "info" },
+        documentTriage: {
+          governance: createAiRunGovernance(store, {
+            prices: {
+              inputPerMtokMicros: 4_000_000,
+              outputPerMtokMicros: 20_000_000,
+              cacheWritePerMtokMicros: 5_000_000,
+              cacheReadPerMtokMicros: 200_000,
+            },
+            spendLimitMicros: 18_000_000,
+            reserveMicros: 1_000_000,
+          }),
+          customers,
+          client: { messages: { create: providerCall } },
+        },
+        logger: createLogger({ LOG_LEVEL: "info" }, destination),
+      } as unknown as Parameters<typeof createApp>[0]);
+
+      const response = await request(app)
+        .post("/api/v1/document-triage")
+        .set("Authorization", `Bearer ${sessionToken}`)
+        .attach("file", await validPdf(), "synthetic.pdf");
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(response.status).toBe(201);
+      expect(response.body.status).toBe("failed");
+      expect(providerCall).toHaveBeenCalledTimes(calls);
+      expect(logOutput).toContain('"code":"TRIAGE_ANALYSIS_FAILED"');
+      expect(logOutput).toContain(`"providerError":"${category}"`);
+      expect(logOutput).not.toContain("SYNTHETIC_PROVIDER_SECRET");
+      expect(store.finish).toHaveBeenCalledWith(documentId, {
+        status: "failed",
+        errorKind: category,
+      });
+    },
+  );
 
   it("stores a refused answer as failed and logs only the refusal category", async () => {
     const { database, governance, customers } = dependencies();
