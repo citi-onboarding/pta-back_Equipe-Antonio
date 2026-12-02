@@ -1,5 +1,5 @@
 ---
-title: ADR-0012
+title: ADR-0015
 status: proposed
 date: 2026-12-01
 owners: [Kaio]
@@ -8,7 +8,7 @@ supersedes: null
 superseded_by: null
 ---
 
-# 0012: Read triage PDFs with Claude and retain originals in Postgres
+# 0015: Read triage PDFs with Claude and retain originals in Postgres
 
 ## Context
 

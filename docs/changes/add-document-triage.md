@@ -4,7 +4,7 @@ date: 2026-12-01
 status: in-progress
 owners: [Kaio]
 tags: [ai, documents, privacy, api]
-related_adrs: [ADR-0010, ADR-0012]
+related_adrs: [ADR-0010, ADR-0015]
 openspec_change: openspec/changes/add-document-triage/
 ---
 
@@ -71,7 +71,7 @@ the AI authority to create an order or contract.
   measured before selecting a global budget or another storage policy.
 - The new API contract is intended for S2-26. The endpoint is fail-closed for
   readable PDFs until S2-14's recorder, tool and spend guards are integrated.
-- ADR-0012 records the Claude and Postgres decision. The international-transfer
+- ADR-0015 records the Claude and Postgres decision. The international-transfer
   inventory remains explicit that real-PDF transfer and provider retention
   require DistriLux and Antonio's decision.
 
@@ -113,7 +113,7 @@ the AI authority to create an order or contract.
 - [Document-triage spec](../../openspec/changes/add-document-triage/specs/document-triage/spec.md)
 - [Design](../../openspec/changes/add-document-triage/design.md)
 - [Tasks](../../openspec/changes/add-document-triage/tasks.md)
-- [ADR-0012](../adr/0012-claude-pdf-triage-and-retention.md)
+- [ADR-0015](../adr/0015-claude-pdf-triage-and-retention.md)
 - [Privacy inventory](../privacy/international-data-transfer.md)
 
 ## Usage
