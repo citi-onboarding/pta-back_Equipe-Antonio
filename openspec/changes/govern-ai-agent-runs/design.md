@@ -58,6 +58,12 @@ Use a new `src/modules/agent-runs/` read module. Compose it after authentication
 
 Alternative rejected: reuse the ERP sync router or allow MANAGER access. The card expressly grants audit reads only to ADMIN.
 
+### 8. Explicit switch for triage analysis
+
+`AI_TRIAGE_ENABLED` accepts only `true` or `false` and defaults to `false`. The app composes the triage execution only with a provider key and the switch on; otherwise the upload keeps the S2-13 answer of 503 before storage. Configuring the key alone therefore never sends a PDF abroad while the ADR-0010 decisions are open. The read routes for runs do not depend on the switch.
+
+Alternative rejected: a written rule not to set the key in production. It fails the day someone sets the key to test something. Also reject `z.coerce.boolean()`, which reads the string `false` as true.
+
 ## Risks / Trade-offs
 
 - **Unmerged S2-13** → S2-14 is a stacked branch and PR. Merge PR #23 first, then retarget S2-14 to `develop` and verify the resulting diff.

@@ -11,6 +11,7 @@ An AI document may contain hostile instructions, and model responses may be inva
 - Add administrator-only list and detail APIs for runs, including total estimated spending and the configured limit.
 - Integrate the governance implementation with the published S2-13 branch in a stacked S2-14 branch. Keep the S2-14 PR dependent on S2-13 until that PR merges into `develop`.
 - Keep prompt caching disabled until its prices are decided. Reject unexpected cache usage safely rather than counting it as free.
+- Analyze uploaded PDFs only when `AI_TRIAGE_ENABLED=true`, so that configuring the provider key alone never sends a PDF abroad while the ADR-0010 decisions are open.
 
 No PDF classification, order/contract mutation, audit UI, F31 metrics, real-document evaluation, or new AI tool implementation is included.
 

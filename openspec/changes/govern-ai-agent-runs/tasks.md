@@ -33,3 +33,7 @@
 - [x] 5.3 Write the change summary from `docs/templates/change.md`, evaluate an ADR using `docs/templates/adr.md`, and prepare the PR text with the research plan, migration/rollback, concurrency margin, fake-vs-real evidence, and actual gates.
 - [ ] 5.4 Obtain independent Portão 2 review; correct only proved blockers, rerun affected gates, and seek the same reviewer's single limited conference if required.
 - [ ] 5.5 Push, PR, review request, DocuData changes, and OpenSpec archive only under their applicable explicit Kaio authorizations; observe CI and Antonio's actual approval before declaring the task complete.
+
+## 6. Review corrections (2026-12-02)
+
+- [ ] 6.1 Write failing assertions for the `AI_TRIAGE_ENABLED` switch (accepted and rejected values; 503 before storage with the key and the switch off), then compose the triage execution only with the key and the switch on.

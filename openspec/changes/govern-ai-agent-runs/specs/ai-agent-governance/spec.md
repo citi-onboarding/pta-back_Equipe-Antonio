@@ -110,6 +110,35 @@ The system SHALL estimate each model response's cost from non-negative integer u
 - **WHEN** a configured price or limit is zero, negative, non-numeric, or outside the safe range, or a model usage count is missing, negative, fractional, or outside the safe range
 - **THEN** the system rejects the invalid configuration at startup or fails the run closed before accepting further model activity, without treating invalid usage as zero
 
+### Requirement: Triage analysis needs an explicit switch
+
+The system SHALL analyze uploaded PDFs only when a provider credential is configured and the triage switch is explicitly on. The switch MUST be off by default. While it is off, every upload by a permitted role MUST be answered with 503 before any PDF is stored, any execution is recorded, or any model is called. The switch SHALL accept only `true` or `false` in lowercase, and any other value MUST stop the service from starting. Reading the execution history SHALL NOT depend on the switch.
+
+#### Scenario: Credential configured and switch off
+
+- **WHEN** a seller uploads a readable or an unreadable PDF while the provider credential is configured and the switch is absent or `false`
+- **THEN** the upload responds 503, no PDF is stored, no execution is recorded, and no model is called
+
+#### Scenario: Credential configured and switch on
+
+- **WHEN** a seller uploads a PDF while the provider credential is configured and the switch is `true`
+- **THEN** the PDF is analyzed through a governed execution
+
+#### Scenario: Accepted switch values
+
+- **WHEN** the service starts with the switch absent, empty, `true`, or `false`
+- **THEN** only `true` turns the triage analysis on
+
+#### Scenario: Unknown switch value
+
+- **WHEN** the service starts with any other switch value, such as `yes` or `TRUE`
+- **THEN** it refuses to start with a configuration error
+
+#### Scenario: Execution history while the switch is off
+
+- **WHEN** an ADMIN reads the execution history while the switch is off
+- **THEN** the history is returned as usual
+
 ### Requirement: Prompt caching is disabled until it can be priced
 
 The system MUST NOT request prompt caching for the governed triage execution until cache-specific prices are decided. If a response unexpectedly reports cache creation or cache read tokens, the system MUST preserve the counts in a safe failure record, stop further model calls for that execution, and MUST NOT treat cached usage as free or return a business result.
