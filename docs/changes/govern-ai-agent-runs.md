@@ -51,7 +51,7 @@ Run locally on 2026-12-02, Windows with Node 24.12.0, pnpm 12.5.1 and Docker 29.
 - `pnpm test:integration`: 22 files, 392 tests against migrated PostgreSQL containers.
 - `pnpm build`: passed.
 - `pnpm test:container`: 17 migrations applied; `Production container smoke test passed.`
-- Not run yet: the manual provider smoke (`pnpm triage:smoke`), which needs a real key.
+- `pnpm triage:smoke` with a real key and a synthetic PDF, run by Antonio on 2026-12-02 (`claude-opus-5-5`, effort `medium`): `PASS`. First call: stop `tool_use`, 190 input, 135 output, 4,450 cache write tokens; second call: stop `end_turn`, 379 input, 145 output, 4,450 cache read tokens; `findCustomerByCnpj` ran and the synthetic CNPJ came back; estimated cost US$ 0.0310.
 
 ## Related artifacts
 
@@ -67,4 +67,4 @@ With `ANTHROPIC_API_KEY` and `AI_TRIAGE_ENABLED=true`, the triage upload runs un
 
 ## Implementation notes
 
-The review corrections of 2026-12-02 were made on top of `develop` after S2-13 merged. The manual provider smoke, Antonio's review and the merge are pending.
+The review corrections of 2026-12-02 were made on top of `develop` after S2-13 merged. Antonio's review and the merge are pending.
