@@ -189,6 +189,21 @@ describe("checkSmokeEnvironment", () => {
   });
 });
 
+describe("the smoke module", () => {
+  // The script runs in a bare terminal: only the key is set.
+  it("loads without the environment of the service", async () => {
+    vi.stubEnv("DATABASE_URL", undefined);
+    vi.resetModules();
+    try {
+      await expect(import("./run-triage-smoke.js")).resolves.toHaveProperty(
+        "runTriageSmoke",
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
 describe("the synthetic order PDF", () => {
   it("has two pages and a CNPJ with valid check digits", async () => {
     const { content, cnpj } = await buildSyntheticOrderPdf();
