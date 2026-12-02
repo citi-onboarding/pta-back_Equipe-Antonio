@@ -16,6 +16,15 @@ const userId = "22222222-2222-4222-8222-222222222222";
 beforeAll(async () => {
   postgres = await startMigratedPostgres();
   database = createDatabase(postgres.url);
+  // Every run belongs to a user who exists.
+  await database.user.create({
+    data: {
+      id: userId,
+      email: "agent-run-repository@example.test",
+      passwordHash: "not-used",
+      role: "SELLER",
+    },
+  });
 });
 
 afterEach(async () => {
@@ -272,6 +281,7 @@ it("orders newest runs first with deterministic ID tie-breaker and paginates", a
       {
         id: "00000000-0000-4000-8000-000000000001",
         documentId,
+        userId,
         purpose: "document_triage",
         startedAt: fixedDate,
         status: "completed",
@@ -279,6 +289,7 @@ it("orders newest runs first with deterministic ID tie-breaker and paginates", a
       {
         id: "00000000-0000-4000-8000-000000000002",
         documentId,
+        userId,
         purpose: "document_triage",
         startedAt: fixedDate,
         status: "completed",
@@ -286,6 +297,7 @@ it("orders newest runs first with deterministic ID tie-breaker and paginates", a
       {
         id: "00000000-0000-4000-8000-000000000003",
         documentId,
+        userId,
         purpose: "document_triage",
         startedAt: new Date("2026-12-01T13:00:00.000Z"),
         status: "completed",
@@ -357,6 +369,7 @@ async function alreadySpent(micros: number) {
   await connected().agentRun.create({
     data: {
       documentId,
+      userId,
       purpose: "document_triage",
       status: "completed",
       estimatedCostMicros: BigInt(micros),
@@ -561,4 +574,33 @@ it("stores the reduced name of a denied tool and nothing outside the charset", a
   expect(run?.steps.map((stored) => stored.toolName)).toEqual([
     "sendOrderToErp",
   ]);
+});
+
+it("keeps who asked for each run, whatever its outcome", async () => {
+  const repository = createAgentRunRepository(connected());
+  const admission = await repository.openWithinBudget(budget);
+  if (admission.status !== "running") throw new Error("not opened");
+  await alreadySpent(18_000_000);
+  await repository.checkBudget(preCheck);
+
+  const { items } = await repository.list({ page: 1, pageSize: 20 });
+
+  expect(items).toHaveLength(3);
+  expect(items.map((run) => run.userId)).toEqual([userId, userId, userId]);
+});
+
+it("refuses a run of an unknown user, and keeps a user who has runs", async () => {
+  const repository = createAgentRunRepository(connected());
+
+  await expect(
+    repository.openWithinBudget({
+      ...budget,
+      userId: "99999999-9999-4999-8999-999999999999",
+    }),
+  ).rejects.toThrow();
+  await repository.openWithinBudget(budget);
+  await expect(
+    connected().user.delete({ where: { id: userId } }),
+  ).rejects.toThrow();
+  expect(await connected().user.count({ where: { id: userId } })).toBe(1);
 });

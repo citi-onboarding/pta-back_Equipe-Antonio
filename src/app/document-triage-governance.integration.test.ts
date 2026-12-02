@@ -20,6 +20,7 @@ import { createApp } from "./create-app.js";
 let postgres: TestPostgres | undefined;
 let database: Database;
 let token: string;
+let sellerId: string;
 let pdf: Buffer;
 
 function postgresUrl(): string {
@@ -38,6 +39,7 @@ beforeAll(async () => {
       sellerCode: "S001",
     },
   });
+  sellerId = user.id;
   token = randomBytes(32).toString("base64url");
   await database.session.create({
     data: {
@@ -128,6 +130,7 @@ it("records the real HTTP triage run, safe steps and priced model usage", async 
   expect(runs).toHaveLength(1);
   expect(runs[0]).toMatchObject({
     documentId: result.body.id,
+    userId: sellerId,
     status: "completed",
     inputTokens: 10n,
     outputTokens: 5n,
@@ -278,6 +281,7 @@ it("refuses an upload with US$18 already spent, storing no PDF and calling nothi
   await database.agentRun.create({
     data: {
       documentId: "00000000-0000-4000-8000-000000000099",
+      userId: sellerId,
       purpose: "document_triage",
       status: "completed",
       estimatedCostMicros: 18_000_000n,

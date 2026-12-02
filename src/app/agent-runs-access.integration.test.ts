@@ -18,6 +18,7 @@ let postgres: TestPostgres | undefined;
 let database: Database | undefined;
 let app: ReturnType<typeof createApp>;
 const tokens = { ADMIN: "", SELLER: "", MANAGER: "", FINANCE: "" };
+let sellerId = "";
 
 beforeAll(async () => {
   postgres = await startMigratedPostgres();
@@ -39,6 +40,7 @@ beforeAll(async () => {
       },
     });
     tokens[role] = token;
+    if (role === "SELLER") sellerId = user.id;
   }
   app = createApp({
     database,
@@ -90,6 +92,7 @@ it("serves run details with ordered steps and returns 404/400 on the mounted rou
   const created = await database?.agentRun.create({
     data: {
       documentId: "11111111-1111-4111-8111-111111111111",
+      userId: sellerId,
       purpose: "document_triage",
       status: "completed",
       model: "synthetic-model",
@@ -126,6 +129,7 @@ it("serves run details with ordered steps and returns 404/400 on the mounted rou
     spendLimitMicros: 18_000_000,
     run: {
       id: created?.id,
+      userId: sellerId,
       status: "completed",
       steps: [
         { position: 1, kind: "reading" },

@@ -7,8 +7,10 @@ import { createAgentRunsRouter } from "./agent-runs.router.js";
 
 const runId = "33333333-3333-4333-8333-333333333333";
 const documentId = "11111111-1111-4111-8111-111111111111";
+const userId = "22222222-2222-4222-8222-222222222222";
 const run = {
   id: runId,
+  userId,
   documentId,
   purpose: "document_triage",
   startedAt: new Date("2026-12-01T12:00:00.000Z"),
@@ -106,6 +108,17 @@ describe("agent run reading", () => {
       estimatedSpentMicros: 22_680,
       reservedMicros: 977_320,
     });
+  });
+
+  it("shows who asked for each run, as an identifier only", async () => {
+    const { app } = setup();
+
+    const response = await request(app)
+      .get("/api/v1/agent-runs")
+      .set("x-test-role", "ADMIN")
+      .expect(200);
+
+    expect(response.body.items[0].userId).toBe(userId);
   });
 
   it("shows a refusal made before any document was stored", async () => {
