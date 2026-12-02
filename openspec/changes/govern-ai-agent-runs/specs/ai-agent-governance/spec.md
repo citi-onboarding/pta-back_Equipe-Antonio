@@ -127,7 +127,7 @@ The system SHALL validate a model's structured final result against the expected
 
 ### Requirement: Estimated spending reserves budget before a run starts
 
-The system SHALL estimate each model response's cost from non-negative integer input, output, cache creation and cache read token counts and their four prices per million tokens, sum all responses in one run, and persist the estimate in integer micros of US dollars, rounding up. The default spending limit SHALL be 18,000,000 micros and the default reservation per run 1,000,000 micros. An execution SHALL be opened only when the persisted spending of all runs, counting for each run the larger of its cost and its open reservation, plus one reservation does not exceed the limit; this check and the opening MUST be serialized in the database. A running execution SHALL keep its reservation and a finished one SHALL release it. Before each model call, a run whose accumulated cost has reached its reservation MUST stop without that call and without a retry, so a response already paid for is never discarded. The reservation MUST be smaller than the limit. Invalid configuration or usage MUST NOT produce an underestimated accepted execution.
+The system SHALL estimate each model response's cost from non-negative integer input, output, cache creation and cache read token counts and their four prices per million tokens, sum all responses in one run, and persist the estimate in integer micros of US dollars, rounding up. The default spending limit SHALL be 18,000,000 micros and the default reservation per run 1,000,000 micros. An execution SHALL be opened only when the persisted spending of all runs, counting for each run the larger of its cost and its open reservation, plus one reservation does not exceed the limit; this check and the opening MUST be serialized in the database. A running execution SHALL keep its reservation and a finished one SHALL release it, except when a response was received and its usage could not be counted: that execution MUST keep holding the larger of its reservation and the cost known to the service, so that a call already paid for never leaves the limit. Before each model call, a run whose accumulated cost has reached its reservation MUST stop without that call and without a retry, so a response already paid for is never discarded. The reservation MUST be smaller than the limit. Invalid configuration or usage MUST NOT produce an underestimated accepted execution.
 
 #### Scenario: Cost of a normal run
 
@@ -161,8 +161,13 @@ The system SHALL estimate each model response's cost from non-negative integer i
 
 #### Scenario: Finished run releases its reservation
 
-- **WHEN** an execution ends as completed or failed
+- **WHEN** an execution ends as completed or failed with every received usage counted
 - **THEN** its reservation becomes zero and only its cost counts toward later openings
+
+#### Scenario: Received usage that cannot be counted
+
+- **WHEN** a model response is received, its usage cannot be priced or written, and the execution can still be finished
+- **THEN** the execution ends as `invalid_usage` or `recording_error` holding the larger of its reservation and its known cost, and later openings count that amount
 
 #### Scenario: Invalid price, limit, reservation, or usage
 
