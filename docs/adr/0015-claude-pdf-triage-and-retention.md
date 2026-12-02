@@ -64,10 +64,18 @@ the production composition until S2-14 is integrated.
   reasoning blocks. An invalid tool input goes back as an error result and the
   loop continues within four calls. The uploaded file name is stored but never
   sent to the model.
-- A provider failure is logged only as a category (`auth`, `forbidden`,
-  `not_found`, `rate_limited`, `timeout`, `connection`, `bad_request`,
-  `provider_error` or `unexpected`), the HTTP status and the provider request
-  ID. The provider message is never kept, because it can quote the request.
+- A failed analysis is logged only as a category, the HTTP status and the
+  provider request ID. The category is `auth`, `forbidden`, `not_found`,
+  `rate_limited`, `timeout`, `connection`, `bad_request`, `provider_error` or
+  `unexpected` for a provider failure, and `refusal`, `truncated`,
+  `too_many_tool_calls`, `too_many_turns`, `invalid_output` or `unknown_tool`
+  for an answer the service cannot use. The provider message is never kept,
+  because it can quote the request.
+- A customer is selected only for a CNPJ that the model looked up with the
+  tool during the run, and the lookup compares digits, because the customer
+  table keeps the CNPJ as the ERP sent it. When the model skips the tool, no
+  customer is selected and the options come only from name searches. How often
+  the model skips it at each `effort` is measured on the 18 documents.
 
 ## Consequences
 

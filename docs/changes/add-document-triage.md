@@ -58,7 +58,12 @@ the AI authority to create an order or contract.
   and ADMIN are forbidden. Expired or `processing` rows are absent from list
   totals and inaccessible by detail or file routes. The original is downloaded
   as a PDF attachment.
-- A real Anthropic call, audit entry, budget enforcement and the 18-document
+- One real Anthropic call was demonstrated on 2026-12-02 with a synthetic PDF
+  and a synthetic CNPJ (`pnpm triage:smoke`, `AI_EFFORT=medium`, no database):
+  two calls (`tool_use`, then `end_turn`), the `findCustomerByCnpj` tool ran,
+  the CNPJ answered was the synthetic one, no call ended at the output limit and
+  the estimated cost was US$ 0.0432. At `AI_EFFORT=low` the model answered
+  without calling the tool. Audit entry, budget enforcement and the 18-document
   evaluation are **not yet demonstrated**. No real customer PDF was used.
 
 ## Impact
@@ -135,9 +140,25 @@ production composition until S2-14 governance is connected.
   model calls per analysis; this has an upper-bound transfer and memory cost
   documented in the task review. No prompt cache or retention policy was
   changed in this follow-up.
-- PR #21 overlaps the schema, generated Prisma client, application composition
-  and OpenAPI files, and proposes the same ADR number. Merge order and
-  reconciliation remain open; no applied migration was edited.
+- PR #21 (S2-02) was merged into `develop` on 2026-12-02 and `develop` was
+  merged into this branch. The schema, generated client, composition and
+  OpenAPI files were reconciled (the generated files were regenerated, not
+  merged by hand). This ADR is 0015, because 0012 and 0014 belong to S2-02 and
+  0013 is reserved for S2-15, and the migration follows `add_orders`. No applied
+  migration was edited.
+- The model call allows 16,000 output tokens, returns the answer of a tool turn
+  unchanged, sends a fixed `title` instead of the file name, and answers an
+  invalid tool input with an error result. The tool loop stops at four calls.
+  The failure log has a category, never the provider message.
+- `observations` carries one fixed sentence when the model reports an
+  instruction inside the PDF; it never carries a part of the PDF. The card's
+  example shows the instruction text itself, so this deviates from it, to keep
+  the PDF text out of every result until Antonio decides otherwise.
+- A customer is selected only for a CNPJ that the model looked up with the
+  tool. When it skips the tool (it did at `AI_EFFORT=low` in one smoke run), no
+  customer is selected and the options come from name searches only. The
+  default effort and a server-side lookup of an unobserved CNPJ are open
+  decisions; measure on the 18 documents first.
 - No real customer document may be sent to Anthropic until the controller and
   Antonio decide transfer and provider retention conditions under ADR-0010.
 

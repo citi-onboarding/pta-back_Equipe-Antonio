@@ -236,8 +236,10 @@ function acceptanceChecks(
   const firstToolTurn = turns.findIndex((turn) => turn.tools.length > 0);
   const afterLookup =
     firstToolTurn === -1 ? undefined : turns[firstToolTurn + 1];
-  // Calling a tool is the model's choice: the service checks the CNPJ itself
-  // after the answer. Without a tool turn these two checks have nothing to see.
+  // Calling a tool is the model's choice, and the service selects a customer
+  // only for a CNPJ the model looked up with the tool; without that lookup no
+  // customer is selected. Without a tool turn these two checks have nothing to
+  // see.
   const noToolTurn = firstToolTurn === -1;
   return [
     {

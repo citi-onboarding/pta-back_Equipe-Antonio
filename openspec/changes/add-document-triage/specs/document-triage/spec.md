@@ -59,12 +59,17 @@ The system SHALL classify a readable PDF containing text or scanned pages as `or
 
 ### Requirement: Customer identification is verified and reviewable
 
-The system SHALL return a customer only when a CNPJ attributed to the document has been checked through a permitted CNPJ lookup and matched to one local customer record in the caller's scope; the returned code SHALL be that record's ERP code. A name-search result sent to the model MUST NOT include a CNPJ. A SELLER's customer queries MUST be restricted to that seller's portfolio; a MANAGER may query all local customers. Without one permitted unambiguous match, the result SHALL leave `customer` null and present only permitted candidate options with `code`, `companyName` and `cnpj` for a person's choice.
+The system SHALL return a customer only when a CNPJ attributed to the document has been checked through a permitted CNPJ lookup and matched to one local customer record in the caller's scope; the returned code SHALL be that record's ERP code. A name-search result sent to the model MUST NOT include a CNPJ. A SELLER's customer queries MUST be restricted to that seller's portfolio; a MANAGER may query all local customers. Without one permitted unambiguous match, the result SHALL leave `customer` null and present only permitted candidate options with `code`, `companyName` and `cnpj` for a person's choice. A CNPJ lookup SHALL compare digits only, because the local customer record keeps the CNPJ as the ERP sent it, with or without punctuation.
 
 #### Scenario: Unique matching CNPJ
 
 - **WHEN** a PDF contains a formatted CNPJ with exactly one matching customer in the caller's permitted local scope
 - **THEN** the result contains that customer's ERP code and company name
+
+#### Scenario: Stored CNPJ with or without punctuation
+
+- **WHEN** the 14 digits of a CNPJ looked up for a PDF equal the digits of one local customer's stored CNPJ in the caller's permitted scope, and that customer's stored CNPJ is `11.222.333/0001-81` or `11222333000181`
+- **THEN** the permitted CNPJ lookup finds that customer, a different CNPJ that shares only some digits finds nothing, and at most five customers are answered, in code order
 
 #### Scenario: CNPJ outside seller portfolio
 
