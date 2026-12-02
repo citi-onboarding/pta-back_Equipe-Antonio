@@ -61,26 +61,6 @@ describe("demo contract seed", () => {
     }
   });
 
-  async function insertCustomers(codes: string[]) {
-    for (const erpCode of codes) {
-      await database.customer.create({
-        data: {
-          erpCode,
-          companyName: `Fictional Company ${erpCode}`,
-          cnpj: "00000000000100",
-          city: "Recife",
-          state: "PE",
-          segment: "Revenda",
-          creditLimitCents: 5_000_000,
-          sellerCode: "Seller One",
-          registeredOn: new Date("2026-01-01T00:00:00Z"),
-          status: "ATIVO",
-          erpUpdatedAt: new Date("2026-11-24T00:00:00Z"),
-        },
-      });
-    }
-  }
-
   function runSeed() {
     const result = spawnSync(process.execPath, [prismaCli, "db", "seed"], {
       env: {
@@ -96,8 +76,6 @@ describe("demo contract seed", () => {
   }
 
   it("creates 6 contracts and the users, and a second run changes nothing (T18)", async () => {
-    await insertCustomers(customerCodes);
-
     const first = runSeed();
     expect(first.status, first.stderr).toBe(0);
     expect(await database.contract.count()).toBe(6);
@@ -121,20 +99,15 @@ describe("demo contract seed", () => {
     ).toEqual(original);
   });
 
-  it("skips the contracts of missing customers with one warning each and still creates the users (T18)", async () => {
-    await insertCustomers(customerCodes.slice(0, 3));
-
+  it("links all demo contracts to dedicated demo customers", async () => {
     const result = runSeed();
-
     expect(result.status, result.stderr).toBe(0);
-    expect(await database.contract.count()).toBe(3);
-    expect(await database.user.count()).toBe(4);
-    const lines = result.stderr.split("\n");
-    for (const missing of customerCodes.slice(3)) {
-      expect(lines.filter((line) => line.includes(missing))).toHaveLength(1);
-    }
-    for (const present of customerCodes.slice(0, 3)) {
-      expect(lines.some((line) => line.includes(present))).toBe(false);
-    }
+    const contracts = await database.contract.findMany({
+      include: { customer: true },
+      orderBy: { number: "asc" },
+    });
+    expect(contracts.map(({ customer }) => customer.erpCode)).toEqual(
+      customerCodes.map((_, index) => `DEMO-CUSTOMER-00${index + 1}`),
+    );
   });
 });

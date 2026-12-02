@@ -1,11 +1,17 @@
 import { z } from "zod";
 
-import { createDatabase } from "../src/shared/database/create-database.js";
 import { hashPassword } from "../src/shared/security/password.js";
 import { todayInRecife } from "../src/shared/time/business-date.js";
 
 import { buildSeedContracts } from "./seed-contracts.js";
 import { seedUsers } from "./seed-users.js";
+
+if (process.env.NODE_ENV === "production") {
+  throw new Error("The test user seed cannot run in production.");
+}
+
+const { createDatabase } =
+  await import("../src/shared/database/create-database.js");
 
 const minimumPasswordLength = 16;
 // The seeded accounts include ADMIN and are used on the public staging portal.
@@ -49,34 +55,47 @@ try {
     });
   }
 
-  // Demo contracts need their customer (loaded by the ERP sync). A contract
-  // whose customer is missing is skipped with a warning; the seed still succeeds.
-  const demoContracts = buildSeedContracts(todayInRecife(new Date()));
-  const knownCustomers = await database.customer.findMany({
-    where: { erpCode: { in: demoContracts.map((c) => c.customerCode) } },
-    select: { erpCode: true },
-  });
-  const knownCodes = new Set(knownCustomers.map((c) => c.erpCode));
-  const contractsToCreate = [];
-  for (const contract of demoContracts) {
-    if (!knownCodes.has(contract.customerCode)) {
-      console.warn(
-        `Skipping contract ${contract.number}: customer ${contract.customerCode} is not in the database (run the ERP sync first).`,
-      );
-      continue;
+  const today = todayInRecife(new Date());
+  const demoContracts = buildSeedContracts(today);
+  await database.$transaction(async (transaction) => {
+    for (const [index, contract] of demoContracts.entries()) {
+      const suffix = String(index + 1).padStart(3, "0");
+      const customerCode = `DEMO-CUSTOMER-${suffix}`;
+      await transaction.customer.upsert({
+        where: { erpCode: customerCode },
+        update: {},
+        create: {
+          erpCode: customerCode,
+          companyName: `Demo Company ${suffix}`,
+          cnpj: `DEMO-${suffix}`,
+          city: "Recife",
+          state: "PE",
+          segment: "Demo",
+          creditLimitCents: 0,
+          sellerCode: "DEMO",
+          registeredOn: new Date(`${today}T00:00:00Z`),
+          status: "ATIVO",
+          erpUpdatedAt: new Date(`${today}T00:00:00Z`),
+        },
+      });
+      // Repair links created by the previous seed without changing the dates.
+      await transaction.contract.updateMany({
+        where: { number: contract.number, customerCode: contract.customerCode },
+        data: { customerCode },
+      });
+      await transaction.contract.createMany({
+        data: [
+          {
+            ...contract,
+            customerCode,
+            startsOn: new Date(`${contract.startsOn}T00:00:00Z`),
+            endsOn: new Date(`${contract.endsOn}T00:00:00Z`),
+          },
+        ],
+        skipDuplicates: true,
+      });
     }
-    contractsToCreate.push({
-      ...contract,
-      startsOn: new Date(`${contract.startsOn}T00:00:00Z`),
-      endsOn: new Date(`${contract.endsOn}T00:00:00Z`),
-    });
-  }
-  if (contractsToCreate.length > 0) {
-    await database.contract.createMany({
-      data: contractsToCreate,
-      skipDuplicates: true,
-    });
-  }
+  });
 } finally {
   await database.$disconnect();
 }

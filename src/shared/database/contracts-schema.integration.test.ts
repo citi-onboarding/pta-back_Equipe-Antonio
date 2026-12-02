@@ -132,4 +132,31 @@ describe("contracts table", () => {
   ])("rejects $name", async ({ overrides, code }) => {
     await expect(insertContract(overrides)).rejects.toThrow(code);
   });
+  it("rejects a deadline before the supported date range", async () => {
+    await expect(
+      insertContract({
+        number: "T-RANGE-1",
+        startsOn: "0001-01-01",
+        endsOn: "0001-01-01",
+        noticeDays: 1,
+      }),
+    ).rejects.toThrow("23514");
+  });
+
+  it("rejects an extreme notice period", async () => {
+    await expect(
+      insertContract({ number: "T-RANGE-2", noticeDays: 2_147_483_647 }),
+    ).rejects.toThrow("23514");
+  });
+
+  it("accepts the earliest supported deadline", async () => {
+    await expect(
+      insertContract({
+        number: "T-RANGE-3",
+        startsOn: "0001-01-01",
+        endsOn: "0001-01-02",
+        noticeDays: 1,
+      }),
+    ).resolves.toBeUndefined();
+  });
 });

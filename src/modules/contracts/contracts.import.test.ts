@@ -126,3 +126,31 @@ describe("importContracts", () => {
     expect(repository.upsertContracts).not.toHaveBeenCalled();
   });
 });
+
+describe("notice deadline range", () => {
+  it("rejects an import whose deadline precedes the supported range", () => {
+    expect(
+      parseContractImport([
+        {
+          ...validRow,
+          startsOn: "0001-01-01",
+          endsOn: "0001-01-01",
+          noticeDays: 1,
+        },
+      ]),
+    ).toEqual({ ok: false, issues: ["0.noticeDays"] });
+  });
+
+  it("accepts the earliest representable deadline", () => {
+    expect(
+      parseContractImport([
+        {
+          ...validRow,
+          startsOn: "0001-01-01",
+          endsOn: "0001-01-02",
+          noticeDays: 1,
+        },
+      ]).ok,
+    ).toBe(true);
+  });
+});

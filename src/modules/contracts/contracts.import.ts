@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { isCivilDate } from "../../shared/time/business-date.js";
+import { daysBetween, isCivilDate } from "../../shared/time/business-date.js";
 
 const maxRows = 1000;
 const postgresIntegerMax = 2_147_483_647;
@@ -20,7 +20,14 @@ const contractImportRowSchema = z
     minimumMonthlyCents: z.number().int().min(0).max(postgresIntegerMax),
     hasAmendment: z.boolean(),
   })
-  .refine((row) => row.endsOn >= row.startsOn, { path: ["endsOn"] });
+  .refine((row) => row.endsOn >= row.startsOn, { path: ["endsOn"] })
+  .refine(
+    (row) =>
+      !isCivilDate(row.endsOn) ||
+      (row.endsOn >= "0001-01-01" &&
+        row.noticeDays <= daysBetween("0001-01-01", row.endsOn)),
+    { path: ["noticeDays"] },
+  );
 
 const contractImportFileSchema = z
   .array(contractImportRowSchema)

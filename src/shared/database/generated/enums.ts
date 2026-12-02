@@ -71,3 +71,36 @@ export const Role = {
 } as const
 
 export type Role = (typeof Role)[keyof typeof Role]
+
+
+export const TriageDocumentStatus = {
+  processing: 'processing',
+  classified: 'classified',
+  unreadable: 'unreadable',
+  failed: 'failed'
+} as const
+
+export type TriageDocumentStatus = (typeof TriageDocumentStatus)[keyof typeof TriageDocumentStatus]
+
+
+export const TriageDocumentType = {
+  order: 'order',
+  contract: 'contract',
+  other: 'other'
+} as const
+
+export type TriageDocumentType = (typeof TriageDocumentType)[keyof typeof TriageDocumentType]
+
+
+export const OrderStatus = {
+  DRAFT: 'DRAFT',
+  SENDING: 'SENDING',
+  SENT: 'SENT',
+  SEND_ERROR: 'SEND_ERROR',
+  CREDIT_BLOCKED: 'CREDIT_BLOCKED',
+  AWAITING_FINANCE: 'AWAITING_FINANCE',
+  APPROVED: 'APPROVED',
+  REJECTED: 'REJECTED'
+} as const
+
+export type OrderStatus = (typeof OrderStatus)[keyof typeof OrderStatus]
