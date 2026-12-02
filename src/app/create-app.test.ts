@@ -557,6 +557,29 @@ describe("API documentation in production", () => {
   });
 });
 
+describe("a request body that cannot be read, in the API documentation", () => {
+  it.each([
+    ["post", "/api/v1/orders"],
+    ["put", "/api/v1/orders/{id}/items"],
+    ["post", "/api/v1/auth/login"],
+  ])(
+    "documents 413 and 415 as Problem Details on %s %s",
+    async (method, path) => {
+      const app = createApp({ database: createDatabaseDouble(), environment });
+
+      const result = await request(app).get("/openapi.json");
+
+      const responses = result.body.paths[path][method].responses;
+      for (const status of ["413", "415"]) {
+        expect(responses[status]).toBeDefined();
+        expect(
+          responses[status].content["application/problem+json"].schema,
+        ).toBeDefined();
+      }
+    },
+  );
+});
+
 describe("a request body that cannot be read", () => {
   function captureLogs() {
     let output = "";

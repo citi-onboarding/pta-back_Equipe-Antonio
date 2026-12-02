@@ -44,6 +44,8 @@ describe("registerOrdersOpenApi", () => {
   it("documents the statuses of each route", () => {
     const { create, read, replace } = generate();
 
+    // The routes with a JSON body also document 413 and 415 (an unreadable
+    // body, ADR-0014); reading takes no body and documents neither.
     expect(statuses(create)).toEqual([
       "201",
       "400",
@@ -51,6 +53,8 @@ describe("registerOrdersOpenApi", () => {
       "403",
       "404",
       "409",
+      "413",
+      "415",
     ]);
     expect(statuses(read)).toEqual(["200", "400", "401", "403", "404"]);
     expect(statuses(replace)).toEqual([
@@ -60,6 +64,8 @@ describe("registerOrdersOpenApi", () => {
       "403",
       "404",
       "409",
+      "413",
+      "415",
       "422",
     ]);
   });
