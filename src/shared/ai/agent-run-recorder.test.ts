@@ -1,9 +1,11 @@
+import type Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it, vi } from "vitest";
 
 import {
   createAiRunGovernance,
   type AgentRunStore,
 } from "./agent-run-recorder.js";
+import { createClaudeDocumentAnalyzer } from "./claude-document-analyzer.js";
 import { InvalidStructuredOutputError } from "./structured-output.js";
 import { SpendLimitError } from "./spend-guard.js";
 
@@ -22,6 +24,54 @@ const usage = {
   cacheCreationInputTokens: 0,
   cacheReadInputTokens: 0,
 };
+
+const thinking = {
+  type: "thinking",
+  thinking: "Synthetic reasoning.",
+  signature: "synthetic-signature",
+};
+
+function recordedResponse(stopReason: string, content: unknown[]) {
+  return {
+    model: "synthetic-model",
+    stop_reason: stopReason,
+    content: [thinking, ...content],
+    usage: { input_tokens: 10, output_tokens: 5 },
+  };
+}
+
+const lookupRequest = recordedResponse("tool_use", [
+  {
+    type: "tool_use",
+    id: "toolu_synthetic",
+    name: "findCustomerByCnpj",
+    input: { cnpj: "00.000.000/0001-91" },
+  },
+]);
+
+/** The real analyzer running inside the real governance, on recorded answers. */
+function analyzeGoverned(
+  governance: ReturnType<typeof createAiRunGovernance>,
+  create: (...args: unknown[]) => Promise<unknown>,
+  customers = {
+    findByCnpj: vi.fn().mockResolvedValue([]),
+    searchByName: vi.fn().mockResolvedValue([]),
+  },
+) {
+  const analyzer = createClaudeDocumentAnalyzer(
+    { messages: { create } } as unknown as Pick<Anthropic, "messages">,
+    { model: "synthetic-model", effort: "low", timeoutMs: 1_000 },
+  );
+  return governance.execute(context, (events) =>
+    analyzer.analyze({
+      content: Buffer.from("%PDF-synthetic"),
+      fileName: "synthetic.pdf",
+      scope: { id: context.userId, role: "SELLER" },
+      customers,
+      events,
+    }),
+  );
+}
 
 function fakeStore() {
   const store = {
@@ -513,6 +563,48 @@ describe("AI run governance", () => {
         status: "refused",
         errorKind: "spend_limit",
       }),
+    );
+  });
+
+  it.each(["max_tokens", "model_context_window_exceeded"])(
+    "pays once for an answer cut by %s and records it as truncated",
+    async (stopReason) => {
+      const store = fakeStore();
+      const governance = createAiRunGovernance(store, {
+        prices,
+        spendLimitMicros: 18_000_000,
+      });
+      const create = vi
+        .fn()
+        .mockResolvedValue(
+          recordedResponse(stopReason, [{ type: "text", text: '{"kind":' }]),
+        );
+
+      await expect(analyzeGoverned(governance, create)).rejects.toThrow();
+
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(store.recordUsage).toHaveBeenCalledTimes(1);
+      expect(store.finish).toHaveBeenCalledWith(
+        "33333333-3333-4333-8333-333333333333",
+        { status: "failed", errorKind: "truncated" },
+      );
+    },
+  );
+
+  it("stops after four tool turns without repeating them and records too_many_turns", async () => {
+    const store = fakeStore();
+    const governance = createAiRunGovernance(store, {
+      prices,
+      spendLimitMicros: 18_000_000,
+    });
+    const create = vi.fn().mockResolvedValue(lookupRequest);
+
+    await expect(analyzeGoverned(governance, create)).rejects.toThrow();
+
+    expect(create).toHaveBeenCalledTimes(4);
+    expect(store.finish).toHaveBeenCalledWith(
+      "33333333-3333-4333-8333-333333333333",
+      { status: "failed", errorKind: "too_many_turns" },
     );
   });
 });
