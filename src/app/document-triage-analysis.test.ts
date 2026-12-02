@@ -607,6 +607,71 @@ describe("document triage classification", () => {
     expectNoPdfInLog(logOutput, pdf, "SYNTHETIC_PDF_SECRET");
   });
 
+  it("stores a refused answer as failed and logs only the refusal category", async () => {
+    const { database, governance, customers } = dependencies();
+    let logOutput = "";
+    const destination = new Writable({
+      write(chunk, _encoding, callback) {
+        logOutput += chunk.toString();
+        callback();
+      },
+    });
+    const refusedText = "SYNTHETIC_REFUSAL_TEXT";
+    const client = {
+      messages: {
+        create: vi.fn().mockResolvedValue({
+          model: "claude-opus-5-5",
+          stop_reason: "refusal",
+          stop_details: {
+            type: "refusal",
+            category: null,
+            explanation: refusedText,
+          },
+          // A valid-looking result inside a refused answer must not be used.
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                kind: "classified",
+                documentType: "order",
+                reason: refusedText,
+                customerCnpj: null,
+                customerSearch: null,
+                maliciousInstruction: false,
+              }),
+            },
+          ],
+          usage: { input_tokens: 10, output_tokens: 5 },
+        }),
+      },
+    };
+    const app = createApp({
+      database,
+      environment: { ...environment, LOG_LEVEL: "info" },
+      documentTriage: { governance, customers, client },
+      logger: createLogger({ LOG_LEVEL: "info" }, destination),
+    } as unknown as Parameters<typeof createApp>[0]);
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", await validPdf(), "refused.pdf");
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(response.status).toBe(201);
+    expect(response.body).toMatchObject({
+      status: "failed",
+      documentType: null,
+      reason: null,
+      customer: null,
+    });
+    expect(client.messages.create).toHaveBeenCalledTimes(1);
+    expect(logOutput).toContain('"code":"TRIAGE_ANALYSIS_FAILED"');
+    expect(logOutput).toContain('"providerError":"refusal"');
+    expect(logOutput).not.toContain(refusedText);
+    expect(JSON.stringify(response.body)).not.toContain(refusedText);
+  });
+
   it("does not return 201 when storing a classified result fails", async () => {
     const { app, update } = dependencies();
     update.mockRejectedValueOnce(new Error("PRIVATE_DB_SENTINEL"));
