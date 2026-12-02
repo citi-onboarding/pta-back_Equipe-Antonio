@@ -156,6 +156,7 @@ function dependencies(role: "SELLER" | "MANAGER" = "SELLER") {
       ),
   };
   const governance = {
+    assertCanStart: vi.fn().mockResolvedValue(undefined),
     execute: vi.fn(
       (_context, operation: (events: AiRunEvents) => Promise<unknown>) =>
         operation(events),
@@ -675,6 +676,7 @@ describe("document triage classification", () => {
         },
       });
       const store = {
+        checkBudget: vi.fn().mockResolvedValue("fits"),
         openWithinBudget: vi
           .fn()
           .mockResolvedValue({ status: "running", id: documentId }),
@@ -819,6 +821,57 @@ describe("document triage classification", () => {
         data: expect.objectContaining({ status: "failed" }),
       }),
     );
+  });
+
+  it("refuses with 503 before storing the PDF when no run fits the budget", async () => {
+    const { database, governance, analyzer, create, customers } =
+      dependencies();
+    governance.assertCanStart.mockRejectedValue(new AiSpendLimitError());
+    let logOutput = "";
+    const destination = new Writable({
+      write(chunk, _encoding, callback) {
+        logOutput += chunk.toString();
+        callback();
+      },
+    });
+    const app = createApp({
+      database,
+      environment: { ...environment, LOG_LEVEL: "info" },
+      documentTriage: { analyzer, governance, customers },
+      logger: createLogger({ LOG_LEVEL: "info" }, destination),
+    });
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", await validPdf(), "no-budget.pdf");
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(response.status).toBe(503);
+    expect(response.body.detail).toBe("Limite de uso da IA atingido");
+    expect(governance.assertCanStart).toHaveBeenCalledWith({ userId });
+    expect(create).not.toHaveBeenCalled();
+    expect(governance.execute).not.toHaveBeenCalled();
+    expect(analyzer.analyze).not.toHaveBeenCalled();
+    expect(logOutput).toContain('"code":"TRIAGE_BUDGET_EXCEEDED"');
+    expect(logOutput).not.toContain("no-budget.pdf");
+  });
+
+  it("stores nothing when the budget cannot be checked", async () => {
+    const { app, governance, create, analyzer } = dependencies();
+    governance.assertCanStart.mockRejectedValue(
+      new Error("SYNTHETIC_DATABASE_DETAIL"),
+    );
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", await validPdf(), "unchecked.pdf");
+
+    expect(response.status).toBe(500);
+    expect(response.text).not.toContain("SYNTHETIC_DATABASE_DETAIL");
+    expect(create).not.toHaveBeenCalled();
+    expect(analyzer.analyze).not.toHaveBeenCalled();
   });
 
   it("does not select a customer absent from the permitted local copy", async () => {

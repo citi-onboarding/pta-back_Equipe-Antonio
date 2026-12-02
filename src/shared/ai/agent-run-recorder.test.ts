@@ -83,6 +83,7 @@ function analyzeGoverned(
 
 function fakeStore() {
   const store = {
+    checkBudget: vi.fn().mockResolvedValue("fits"),
     openWithinBudget: vi.fn().mockResolvedValue({
       status: "running",
       id: "33333333-3333-4333-8333-333333333333",
@@ -616,5 +617,43 @@ describe("AI run failure categories", () => {
       "33333333-3333-4333-8333-333333333333",
       { status: "failed", errorKind: "invalid_output" },
     );
+  });
+});
+
+describe("the budget check made before a PDF is stored", () => {
+  const caller = { userId: context.userId };
+
+  it("asks with the same limit and reservation and opens no run", async () => {
+    const store = fakeStore();
+
+    await createAiRunGovernance(store, options).assertCanStart(caller);
+
+    expect(store.checkBudget).toHaveBeenCalledWith({
+      ...caller,
+      purpose: "document_triage",
+      reserveMicros: 1_000_000,
+      limitMicros: 18_000_000,
+    });
+    expect(store.openWithinBudget).not.toHaveBeenCalled();
+  });
+
+  it("refuses when no run fits", async () => {
+    const store = fakeStore();
+    store.checkBudget.mockResolvedValue("refused");
+
+    await expect(
+      createAiRunGovernance(store, options).assertCanStart(caller),
+    ).rejects.toBeInstanceOf(SpendLimitError);
+  });
+
+  it("fails closed, without the storage detail, when it cannot read", async () => {
+    const store = fakeStore();
+    store.checkBudget.mockRejectedValue(
+      new Error("database connection details"),
+    );
+
+    await expect(
+      createAiRunGovernance(store, options).assertCanStart(caller),
+    ).rejects.toThrow("AI execution failed.");
   });
 });

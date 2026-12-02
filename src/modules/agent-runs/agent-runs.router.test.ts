@@ -108,6 +108,27 @@ describe("agent run reading", () => {
     });
   });
 
+  it("shows a refusal made before any document was stored", async () => {
+    const { app, reader } = setup();
+    reader.find.mockResolvedValue({
+      ...run,
+      documentId: null,
+      status: "refused",
+      errorKind: "spend_limit",
+      steps: [],
+    });
+
+    const response = await request(app)
+      .get(`/api/v1/agent-runs/${runId}`)
+      .set("x-test-role", "ADMIN")
+      .expect(200);
+
+    expect(response.body.run).toMatchObject({
+      documentId: null,
+      status: "refused",
+    });
+  });
+
   it("shows cache counts together with a priced cost", async () => {
     const { app, reader } = setup();
     reader.find.mockResolvedValue({

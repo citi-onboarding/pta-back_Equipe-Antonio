@@ -499,3 +499,38 @@ it("refuses an error kind outside the closed list", async () => {
     }),
   ).rejects.toThrow();
 });
+
+const preCheck = {
+  userId,
+  purpose: "document_triage",
+  reserveMicros: 1_000_000,
+  limitMicros: 18_000_000,
+};
+
+it("records nothing when one more run fits the budget", async () => {
+  const repository = createAgentRunRepository(connected());
+  await alreadySpent(17_000_000);
+
+  await expect(repository.checkBudget(preCheck)).resolves.toBe("fits");
+  expect(await connected().agentRun.count()).toBe(1);
+});
+
+it("records a refusal without a document when no run fits", async () => {
+  const repository = createAgentRunRepository(connected());
+  await alreadySpent(17_000_001);
+
+  await expect(repository.checkBudget(preCheck)).resolves.toBe("refused");
+
+  const refused = await connected().agentRun.findFirstOrThrow({
+    where: { status: "refused" },
+  });
+  expect(refused).toMatchObject({
+    documentId: null,
+    errorKind: "spend_limit",
+    reservedMicros: 0n,
+    estimatedCostMicros: 0n,
+  });
+  expect(await repository.find(refused.id)).toMatchObject({
+    documentId: null,
+  });
+});

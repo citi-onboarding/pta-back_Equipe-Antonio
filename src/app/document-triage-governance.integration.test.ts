@@ -234,36 +234,30 @@ it("ends after two malformed final results without a business result", async () 
   });
 });
 
-it("refuses a spent budget with 503, failed PDF and no provider call", async () => {
+it("refuses an upload with US$18 already spent, storing no PDF and calling nothing", async () => {
   await database.agentRun.create({
     data: {
       documentId: "00000000-0000-4000-8000-000000000099",
       purpose: "document_triage",
       status: "completed",
-      estimatedCostMicros: 140n,
+      estimatedCostMicros: 18_000_000n,
     },
   });
-  const { app, create } = appWithResponses([response(classified())], 140);
+  const { app, create } = appWithResponses([response(classified())]);
   const result = await upload(app);
 
   expect(result.status).toBe(503);
   expect(result.body.detail).toBe("Limite de uso da IA atingido");
   expect(create).not.toHaveBeenCalled();
-  const document = await database.triageDocument.findUniqueOrThrow({
-    where: {
-      id: (
-        await database.agentRun.findFirstOrThrow({
-          where: { status: "refused" },
-        })
-      ).documentId,
-    },
+  expect(await database.triageDocument.count()).toBe(0);
+  const refused = await database.agentRun.findMany({
+    where: { status: "refused" },
   });
-  expect(document.status).toBe("failed");
-  expect(
-    await database.agentRun.count({
-      where: { status: "refused", errorKind: "spend_limit" },
-    }),
-  ).toBe(1);
+  expect(refused).toHaveLength(1);
+  expect(refused[0]).toMatchObject({
+    documentId: null,
+    errorKind: "spend_limit",
+  });
 });
 
 it("denies an undeclared model tool without invoking it or retrying", async () => {

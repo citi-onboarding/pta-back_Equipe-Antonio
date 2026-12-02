@@ -68,7 +68,7 @@ function signedInDatabase(role: "SELLER" | "FINANCE" | "ADMIN" = "SELLER") {
 function enabledTriage() {
   return {
     analyzer: { analyze: vi.fn() },
-    governance: { execute: vi.fn() },
+    governance: { assertCanStart: vi.fn(), execute: vi.fn() },
     customers: { findByCnpj: vi.fn(), searchByName: vi.fn() },
   };
 }
