@@ -1386,10 +1386,10 @@ describe("document triage classification", () => {
       code: "C0001",
       companyName: "Synthetic Customer",
     });
+    // The portfolio is the filter of the query. The CNPJ is compared by its
+    // digits afterwards, because the table keeps it as the ERP sent it.
     expect(findCustomers).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { cnpj: "00000000000191", sellerCode: "SELL-1" },
-      }),
+      expect.objectContaining({ where: { sellerCode: "SELL-1" } }),
     );
   });
 
@@ -1445,12 +1445,11 @@ describe("document triage classification", () => {
       companyName: "Outside Portfolio",
     });
     expect(seller.findCustomers).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { cnpj: outside.cnpj, sellerCode: "SELL-1" },
-      }),
+      expect.objectContaining({ where: { sellerCode: "SELL-1" } }),
     );
+    // A manager reads every portfolio: no seller code in the filter.
     expect(manager.findCustomers).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { cnpj: outside.cnpj } }),
+      expect.objectContaining({ where: {} }),
     );
   });
 });
