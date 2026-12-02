@@ -2,8 +2,14 @@ import type {
   CustomerStatus,
   Role,
 } from "../../shared/database/generated/enums.js";
+import { calculateCredit, decideNewOrder } from "../../shared/credit/credit.js";
+import type {
+  CustomerCredit,
+  NewOrder,
+  UnpaidReceivable,
+} from "../../shared/credit/credit.js";
 import { HttpProblem } from "../../shared/http/problem.js";
-import { daysBetween, todayInRecife } from "../../shared/time/business-date.js";
+import { todayInRecife } from "../../shared/time/business-date.js";
 
 export interface CustomerSummary {
   code: string;
@@ -18,31 +24,6 @@ export interface CustomerSummary {
 export interface CustomerRow extends CustomerSummary {
   segment: string;
   creditLimitCents: number;
-}
-
-export interface UnpaidReceivable {
-  number: number;
-  amountCents: number;
-  dueOn: string;
-}
-
-export interface OverdueReceivable extends UnpaidReceivable {
-  daysOverdue: number;
-}
-
-export type NewOrderReason =
-  "OVERDUE_RECEIVABLES" | "CUSTOMER_BLOCKED" | "CUSTOMER_INACTIVE";
-
-export interface NewOrder {
-  allowed: boolean;
-  reasons: NewOrderReason[];
-}
-
-export interface CustomerCredit {
-  openCents: number;
-  overdueCents: number;
-  availableCents: number;
-  overdueReceivables: OverdueReceivable[];
 }
 
 export interface CustomerRecord extends CustomerRow, CustomerCredit {
@@ -64,57 +45,6 @@ export interface CustomersRepository {
   ): Promise<CustomerRow | null>;
   customerExists(code: string): Promise<boolean>;
   listUnpaidReceivables(customerCode: string): Promise<UnpaidReceivable[]>;
-}
-
-export function calculateCredit(
-  creditLimitCents: number,
-  unpaidReceivables: UnpaidReceivable[],
-  asOf: string,
-): CustomerCredit {
-  let openCents = 0;
-  let overdueCents = 0;
-  const overdueReceivables: OverdueReceivable[] = [];
-
-  for (const receivable of unpaidReceivables) {
-    if (receivable.dueOn < asOf) {
-      overdueCents += receivable.amountCents;
-      overdueReceivables.push({
-        ...receivable,
-        daysOverdue: daysBetween(receivable.dueOn, asOf),
-      });
-    } else {
-      openCents += receivable.amountCents;
-    }
-  }
-
-  overdueReceivables.sort(
-    (left, right) =>
-      left.dueOn.localeCompare(right.dueOn) || left.number - right.number,
-  );
-
-  return {
-    openCents,
-    overdueCents,
-    availableCents: creditLimitCents - openCents - overdueCents,
-    overdueReceivables,
-  };
-}
-
-export function decideNewOrder(
-  status: CustomerStatus,
-  hasOverdueReceivables: boolean,
-): NewOrder {
-  const reasons: NewOrderReason[] = [];
-  if (hasOverdueReceivables) {
-    reasons.push("OVERDUE_RECEIVABLES");
-  }
-  if (status === "BLOQUEADO") {
-    reasons.push("CUSTOMER_BLOCKED");
-  }
-  if (status === "INATIVO") {
-    reasons.push("CUSTOMER_INACTIVE");
-  }
-  return { allowed: reasons.length === 0, reasons };
 }
 
 const maxSearchResults = 20;

@@ -96,3 +96,18 @@ export type Session = Prisma.SessionModel
  * 
  */
 export type LoginAttempt = Prisma.LoginAttemptModel
+/**
+ * Model Order
+ * 
+ */
+export type Order = Prisma.OrderModel
+/**
+ * Model OrderItem
+ * 
+ */
+export type OrderItem = Prisma.OrderItemModel
+/**
+ * Model OrderStatusChange
+ * 
+ */
+export type OrderStatusChange = Prisma.OrderStatusChangeModel
