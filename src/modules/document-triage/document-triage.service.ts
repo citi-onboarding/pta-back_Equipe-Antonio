@@ -190,6 +190,8 @@ export function createDocumentTriageService(
           async (events) => {
             observedCnpjLookups.clear();
             observedNameCandidates.length = 0;
+            // Only the attempt that ends the run is told in the result.
+            steps.length = 0;
             steps.push({
               kind: "reading",
               summary: "Leitura do PDF recebido iniciada.",

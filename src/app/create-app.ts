@@ -209,6 +209,8 @@ export function createApp({
           governance:
             documentTriage?.governance ??
             createAiRunGovernance(createAgentRunRepository(database), {
+              model: aiModel,
+              logger: logger.child({ module: "ai-runs" }),
               prices: aiPrices,
               spendLimitMicros: environment.AI_SPEND_LIMIT_MICROS,
               reserveMicros: environment.AI_RUN_RESERVE_MICROS,

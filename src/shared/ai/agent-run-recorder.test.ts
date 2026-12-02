@@ -684,9 +684,10 @@ describe("a response from another model", () => {
       configuredModel: "synthetic-model",
       responseModel: "synthetic-other-model",
     });
+    // 4,120 x 4 plus 310 x 20, with the configured prices.
     expect(store.recordUsage).toHaveBeenCalledWith(
       "33333333-3333-4333-8333-333333333333",
-      expect.objectContaining({ estimatedCostMicros: 140 }),
+      expect.objectContaining({ estimatedCostMicros: 22_680 }),
     );
     expect(store.finish).toHaveBeenCalledWith(
       "33333333-3333-4333-8333-333333333333",

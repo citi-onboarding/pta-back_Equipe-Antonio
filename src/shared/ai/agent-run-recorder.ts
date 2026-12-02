@@ -1,3 +1,5 @@
+import type { Logger } from "pino";
+
 import { ClaudeAnalysisError, RunBudgetExceededError } from "./ai-errors.js";
 import type { AiModelUsage, AiRunEvents } from "./ai-run-events.js";
 import { SpendLimitError } from "./spend-guard.js";
@@ -68,9 +70,12 @@ export interface AgentRunStore {
 export function createAiRunGovernance(
   store: AgentRunStore,
   options: {
+    /** The configured model, whose prices are the ones below. */
+    model: string;
     prices: AiPrices;
     spendLimitMicros: number;
     reserveMicros: number;
+    logger: Pick<Logger, "warn">;
   },
 ) {
   return {
@@ -173,6 +178,17 @@ export function createAiRunGovernance(
             throw error;
           }
           runCostMicros += estimatedCostMicros;
+          // Priced all the same: refusing it would not undo the call.
+          if (!usage.model.startsWith(options.model)) {
+            options.logger.warn(
+              {
+                code: "AI_MODEL_PRICE_MISMATCH",
+                configuredModel: options.model,
+                responseModel: usage.model,
+              },
+              "Another model answered; the configured prices were applied.",
+            );
+          }
           try {
             await store.recordUsage(id, { ...usage, estimatedCostMicros });
           } catch {
