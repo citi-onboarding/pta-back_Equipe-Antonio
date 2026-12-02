@@ -72,9 +72,15 @@
 - [x] 13.2 Make the checks that the PDF never reaches the log able to fail, and pin that the list and detail queries never select `content`.
 - [x] 13.3 Red then Green: look a customer up by the digits of its CNPJ (scenario "Stored CNPJ with or without punctuation"), with an integration test against PostgreSQL.
 - [x] 13.4 Correct the stale documentation: the change summary, this design, ADR-0015, `.env.example` and a comment of the smoke script.
-- [ ] 13.5 Decide what happens when the model skips the CNPJ lookup (a server-side lookup that only offers the customer as an option, a default `AI_EFFORT` of `medium`, or a stronger instruction in the prompt), after the 18-document measurement. Antonio decides.
+- [x] 13.5 Decide what happens when the model skips the CNPJ lookup (a server-side lookup that only offers the customer as an option, a default `AI_EFFORT` of `medium`, or a stronger instruction in the prompt). Antonio decided on 2026-12-02: the server looks the CNPJ up and only offers the matches as options. How often the model skips the lookup is still measured on the 18 documents.
 - [ ] 13.6 Give a customer lookup failure during a tool call, and an answer outside the schema, their own log category. Left for S2-14 (its item A5), which rewrites the same error mapping.
+
+## 14. Third round after Antonio's decisions (2026-12-02)
+
+- [ ] 14.1 Red then Green: look up on the server a 14-digit CNPJ that the model answered without looking it up, and only offer the matches as options (scenarios "Model answers a CNPJ it did not look up", "Unlooked-up CNPJ outside the seller portfolio" and "Unlooked-up CNPJ with no match falls back to the name search").
+- [ ] 14.2 Red then Green: make the triage name search ignore case and accents (scenario "Name search ignores case and accents"), with an integration test against PostgreSQL.
+- [ ] 14.3 Update ADR-0015, this design and the change summary, then run the gates and strict change validation.
 
 ## Open until S2-14 and the evaluation
 
-The boxes above stay unchecked on purpose when they depend on S2-14 being merged (11.1, 13.6), on the 18 real PDFs evaluated after the ADR-0010 decisions (11.4, 11.5, 12.6, 13.5), or on a review step that is not recorded in this repository (1.1 to 1.4, the refactor phases 4.1, 7.1 and 10.1, 12.2, 12.5). Box 11.2 stays unchecked because ADR-0010's inventory is not updated: ADR-0015 is written, but the transfer and retention decisions belong to DistriLux and Antonio. Do not archive this change before they are done.
+The boxes above stay unchecked on purpose when they depend on S2-14 being merged (11.1, 13.6), on the 18 real PDFs evaluated after the ADR-0010 decisions (11.4, 11.5, 12.6), or on a review step that is not recorded in this repository (1.1 to 1.4, the refactor phases 4.1, 7.1 and 10.1, 12.2, 12.5). Box 11.2 stays unchecked because ADR-0010's inventory is not updated: ADR-0015 is written, but the transfer and retention decisions belong to DistriLux and Antonio. Do not archive this change before they are done.

@@ -59,7 +59,7 @@ The system SHALL classify a readable PDF containing text or scanned pages as `or
 
 ### Requirement: Customer identification is verified and reviewable
 
-The system SHALL return a customer only when a CNPJ attributed to the document has been checked through a permitted CNPJ lookup and matched to one local customer record in the caller's scope; the returned code SHALL be that record's ERP code. A name-search result sent to the model MUST NOT include a CNPJ. A SELLER's customer queries MUST be restricted to that seller's portfolio; a MANAGER may query all local customers. Without one permitted unambiguous match, the result SHALL leave `customer` null and present only permitted candidate options with `code`, `companyName` and `cnpj` for a person's choice. A CNPJ lookup SHALL compare digits only, because the local customer record keeps the CNPJ as the ERP sent it, with or without punctuation.
+The system SHALL return a customer only when a CNPJ attributed to the document has been checked through a permitted CNPJ lookup that the model asked for, and matched to one local customer record in the caller's scope; the returned code SHALL be that record's ERP code. A name-search result sent to the model MUST NOT include a CNPJ. A SELLER's customer queries MUST be restricted to that seller's portfolio; a MANAGER may query all local customers. Without one permitted unambiguous match, the result SHALL leave `customer` null and present only permitted candidate options with `code`, `companyName` and `cnpj` for a person's choice. A CNPJ lookup SHALL compare digits only, because the local customer record keeps the CNPJ as the ERP sent it, with or without punctuation. When the model answers a 14-digit CNPJ that it did not look up, the system SHALL look it up itself in the caller's scope and SHALL only offer the matching records as options, never as the selected customer, even when exactly one record matches; a step SHALL say that the system made that lookup. When that lookup matches nothing, the options SHALL come from the name search. A name search SHALL ignore case and accents.
 
 #### Scenario: Unique matching CNPJ
 
@@ -96,6 +96,26 @@ The system SHALL return a customer only when a CNPJ attributed to the document h
 - **WHEN** the model returns a customer code or CNPJ that no permitted local record confirms
 - **THEN** the result does not use that code as the selected customer
 
+#### Scenario: Model answers a CNPJ it did not look up
+
+- **WHEN** the model classifies a PDF and answers the 14-digit CNPJ of one customer in the caller's permitted scope without having looked it up
+- **THEN** the result has `customer: null`, offers that customer as the only option, and has a step saying that the system looked the CNPJ up
+
+#### Scenario: Unlooked-up CNPJ outside the seller portfolio
+
+- **WHEN** the model answers, without having looked it up, a CNPJ that matches only a customer outside the SELLER's portfolio
+- **THEN** the result neither selects nor offers that customer
+
+#### Scenario: Unlooked-up CNPJ with no match falls back to the name search
+
+- **WHEN** the model answers a CNPJ that it did not look up and that matches no permitted customer, together with a name to search
+- **THEN** the result offers the permitted customers found by that name and selects none
+
+#### Scenario: Name search ignores case and accents
+
+- **WHEN** a SELLER's name search for `acai comercio` runs against a portfolio that holds `AÇAÍ COMÉRCIO LTDA`
+- **THEN** that customer is found, and the same search by a seller of another portfolio finds nothing
+
 ### Requirement: Reviewable safe triage result
 
 The system SHALL return `{id,fileName,createdAt,status,documentType,reason,customer,customerOptions,observations,steps}`. `status` SHALL be `classified`, `unreadable` or `failed`; `documentType` SHALL be `order`, `contract`, `other` or null; `customer` SHALL be `{code,companyName}` or null; each option SHALL be `{code,companyName,cnpj}`; each step SHALL be `{kind,summary}`. For `unreadable`, `reason` SHALL be “Não foi possível ler este arquivo”; for `failed`, `reason` and all business fields SHALL be null. Arrays remain present. Steps SHALL summarize only observed reading, tool decisions and terminal outcomes, in Brazilian Portuguese, without inventing a query. The model SHALL be instructed to produce a concise Brazilian-Portuguese reason. A classification is provisional and MUST NOT itself create, approve, save or send an order or contract or change an ERP record.
@@ -107,7 +127,7 @@ The system SHALL return `{id,fileName,createdAt,status,documentType,reason,custo
 
 #### Scenario: No tool was requested
 
-- **WHEN** a PDF is classified without any tool request
+- **WHEN** a PDF is classified without any tool request and the answer carries no CNPJ and no name to search
 - **THEN** the result contains observed reading and conclusion steps but no query step
 
 #### Scenario: Multiple or denied tool requests
