@@ -2,17 +2,24 @@ import { AiSpendLimitError } from "./ai-errors.js";
 
 export { AiSpendLimitError as SpendLimitError };
 
-export function assertSpendAvailable(
-  spentMicros: number,
+/**
+ * The admission rule: what is already spent or reserved, plus the reservation of
+ * one more run, fits the limit.
+ */
+export function hasRoomForRun(
+  committedMicros: number,
+  reserveMicros: number,
   limitMicros: number,
-): void {
+): boolean {
   if (
-    !Number.isSafeInteger(spentMicros) ||
-    spentMicros < 0 ||
+    !Number.isSafeInteger(committedMicros) ||
+    committedMicros < 0 ||
+    !Number.isSafeInteger(reserveMicros) ||
+    reserveMicros <= 0 ||
     !Number.isSafeInteger(limitMicros) ||
     limitMicros <= 0
   ) {
     throw new Error("AI spending configuration is invalid.");
   }
-  if (spentMicros >= limitMicros) throw new AiSpendLimitError();
+  return BigInt(committedMicros) + BigInt(reserveMicros) <= BigInt(limitMicros);
 }

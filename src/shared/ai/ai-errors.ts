@@ -4,6 +4,13 @@ export class AiSpendLimitError extends Error {
   }
 }
 
+/** The run has spent its reservation; no further model call may be made. */
+export class RunBudgetExceededError extends Error {
+  constructor() {
+    super("AI run budget exceeded.");
+  }
+}
+
 export type ClaudeAnalysisErrorKind =
   | "refusal"
   | "invalid_output"

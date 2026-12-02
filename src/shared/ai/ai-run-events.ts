@@ -7,6 +7,8 @@ export interface AiModelUsage {
 }
 
 export interface AiRunEvents {
+  /** Awaited right before every model call; rejects when none may be made. */
+  beforeModelCall(): Promise<void>;
   recordModelUsage(usage: AiModelUsage): Promise<void>;
   authorizeTool(name: string, declared: boolean): Promise<boolean>;
 }

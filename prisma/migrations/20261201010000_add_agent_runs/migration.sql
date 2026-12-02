@@ -13,13 +13,15 @@ CREATE TABLE "agent_runs" (
     "cache_creation_input_tokens" BIGINT NOT NULL DEFAULT 0,
     "cache_read_input_tokens" BIGINT NOT NULL DEFAULT 0,
     "estimated_cost_micros" BIGINT NOT NULL DEFAULT 0,
+    "reserved_micros" BIGINT NOT NULL DEFAULT 0,
     "error_kind" VARCHAR(40),
     CONSTRAINT "agent_runs_pkey" PRIMARY KEY ("id"),
     CONSTRAINT "agent_runs_usage_non_negative" CHECK (
         "input_tokens" >= 0 AND "output_tokens" >= 0
         AND "cache_creation_input_tokens" >= 0 AND "cache_read_input_tokens" >= 0
         AND "estimated_cost_micros" >= 0
-    )
+    ),
+    CONSTRAINT "agent_runs_reserved_non_negative" CHECK ("reserved_micros" >= 0)
 );
 
 CREATE TABLE "agent_run_steps" (

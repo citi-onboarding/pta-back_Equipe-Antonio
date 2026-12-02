@@ -68,6 +68,17 @@ const envSchema = z.object({
       .refine(Number.isSafeInteger)
       .default(18_000_000),
   ),
+  // Held for each run while it is open, so that simultaneous runs cannot all
+  // pass the limit. A run stops before the next call once it has spent this.
+  AI_RUN_RESERVE_MICROS: z.preprocess(
+    emptyAsUndefined,
+    z.coerce
+      .number()
+      .int()
+      .positive()
+      .refine(Number.isSafeInteger)
+      .default(1_000_000),
+  ),
   ANTHROPIC_API_KEY: z.preprocess(emptyAsUndefined, z.string().optional()),
   // The key alone never sends a PDF to the provider. Not z.coerce.boolean(),
   // which reads the string "false" as true.
@@ -99,6 +110,11 @@ export function parseEnvironment(input: NodeJS.ProcessEnv): Environment {
   if (parsed.NODE_ENV === "production" && !input.TRUST_PROXY_HOPS?.trim()) {
     throw new Error(
       "TRUST_PROXY_HOPS is required in production. Set it to the number of trusted proxies, such as 1 on Railway or 0 for direct connections.",
+    );
+  }
+  if (parsed.AI_RUN_RESERVE_MICROS >= parsed.AI_SPEND_LIMIT_MICROS) {
+    throw new Error(
+      "AI_RUN_RESERVE_MICROS must be lower than AI_SPEND_LIMIT_MICROS, or no analysis could ever start.",
     );
   }
   const corsOrigins = parsed.CORS_ORIGINS.split(",")

@@ -1843,6 +1843,7 @@ export const AgentRunScalarFieldEnum = {
   cacheCreationInputTokens: 'cacheCreationInputTokens',
   cacheReadInputTokens: 'cacheReadInputTokens',
   estimatedCostMicros: 'estimatedCostMicros',
+  reservedMicros: 'reservedMicros',
   errorKind: 'errorKind'
 } as const
 

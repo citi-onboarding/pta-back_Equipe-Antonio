@@ -161,6 +161,7 @@ model AgentRun {
   cacheCreationInputTokens BigInt         @default(0) @map("cache_creation_input_tokens")
   cacheReadInputTokens     BigInt         @default(0) @map("cache_read_input_tokens")
   estimatedCostMicros      BigInt         @default(0) @map("estimated_cost_micros")
+  reservedMicros           BigInt         @default(0) @map("reserved_micros")
   errorKind                String?        @map("error_kind") @db.VarChar(40)
   steps                    AgentRunStep[]
 

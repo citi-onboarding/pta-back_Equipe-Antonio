@@ -23,6 +23,7 @@ interface RunView {
   cacheCreationInputTokens: number;
   cacheReadInputTokens: number;
   estimatedCostMicros: number;
+  reservedMicros: number;
   errorKind: string | null;
 }
 
@@ -41,7 +42,10 @@ interface AgentRunsReader {
     pageSize: number;
   }): Promise<{ items: RunView[]; total: number }>;
   find(id: string): Promise<(RunView & { steps: StepView[] }) | null>;
-  spending(): Promise<{ estimatedSpentMicros: number }>;
+  spending(): Promise<{
+    estimatedSpentMicros: number;
+    reservedMicros: number;
+  }>;
 }
 
 function runView(run: RunView) {

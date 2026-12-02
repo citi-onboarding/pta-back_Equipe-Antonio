@@ -23,6 +23,10 @@ export const agentRunSchema = z
     cacheCreationInputTokens: nonNegative,
     cacheReadInputTokens: nonNegative,
     estimatedCostMicros: nonNegative,
+    reservedMicros: nonNegative.openapi({
+      description:
+        "Reservation held while the run is open; zero once finished.",
+    }),
     errorKind: z.string().nullable(),
   })
   .openapi("AgentRun");
@@ -40,6 +44,10 @@ export const agentRunStepSchema = z
 
 const spendingSchema = z.object({
   estimatedSpentMicros: nonNegative,
+  reservedMicros: nonNegative.openapi({
+    description:
+      "Open reservations not yet covered by cost. Added to the estimated spending, it is the amount compared with the limit when a run starts.",
+  }),
   spendLimitMicros: nonNegative,
 });
 

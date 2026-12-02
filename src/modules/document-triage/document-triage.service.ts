@@ -202,6 +202,7 @@ export function createDocumentTriageService(
                 },
               },
               events: {
+                beforeModelCall: () => events.beforeModelCall(),
                 recordModelUsage: (usage) => events.recordModelUsage(usage),
                 async authorizeTool(name, declared) {
                   const allowed = await events.authorizeTool(name, declared);

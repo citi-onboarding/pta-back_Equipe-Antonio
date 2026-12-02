@@ -1,5 +1,6 @@
-import { ClaudeAnalysisError } from "./ai-errors.js";
-import { assertSpendAvailable, SpendLimitError } from "./spend-guard.js";
+import { ClaudeAnalysisError, RunBudgetExceededError } from "./ai-errors.js";
+import type { AiModelUsage, AiRunEvents } from "./ai-run-events.js";
+import { SpendLimitError } from "./spend-guard.js";
 import { InvalidStructuredOutputError } from "./structured-output.js";
 import { createToolGuard } from "./tool-guard.js";
 
@@ -23,24 +24,18 @@ export class AiRunExecutionError extends Error {
   }
 }
 
-export interface AiModelUsage extends ModelUsage {
-  model: string;
-}
-
-export interface AiRunEvents {
-  recordModelUsage(usage: AiModelUsage): Promise<void>;
-  authorizeTool(name: string, declared: boolean): Promise<boolean>;
-}
-
 export interface AgentRunStore {
-  spending(): Promise<{ estimatedSpentMicros: number }>;
-  open(input: {
+  /**
+   * In one serialized step: opens the run holding its reservation when it fits
+   * the limit, and records it as refused when it does not.
+   */
+  openWithinBudget(input: {
     documentId: string;
     userId: string;
     purpose: string;
-    status: "running" | "refused";
-    errorKind: string | null;
-  }): Promise<string>;
+    reserveMicros: number;
+    limitMicros: number;
+  }): Promise<{ status: "running"; id: string } | { status: "refused" }>;
   recordUsage(
     id: string,
     usage: AiModelUsage & { estimatedCostMicros: number },
@@ -62,61 +57,44 @@ export interface AgentRunStore {
 
 export function createAiRunGovernance(
   store: AgentRunStore,
-  options: { prices: AiPrices; spendLimitMicros: number },
+  options: {
+    prices: AiPrices;
+    spendLimitMicros: number;
+    reserveMicros: number;
+  },
 ) {
   return {
     execute: async (
       context: { documentId: string; userId: string },
       operation: (events: AiRunEvents) => Promise<unknown>,
     ): Promise<unknown> => {
-      let spending: Awaited<ReturnType<AgentRunStore["spending"]>>;
+      let admission: Awaited<ReturnType<AgentRunStore["openWithinBudget"]>>;
       try {
-        spending = await store.spending();
-      } catch {
-        throw new AiRunExecutionError();
-      }
-      try {
-        assertSpendAvailable(
-          spending.estimatedSpentMicros,
-          options.spendLimitMicros,
-        );
-      } catch (error) {
-        if (error instanceof SpendLimitError) {
-          try {
-            await store.open({
-              ...context,
-              purpose: "document_triage",
-              status: "refused",
-              errorKind: "spend_limit",
-            });
-          } catch {
-            throw new AiRunExecutionError();
-          }
-        }
-        throw error;
-      }
-
-      let id: string;
-      try {
-        id = await store.open({
+        admission = await store.openWithinBudget({
           ...context,
           purpose: "document_triage",
-          status: "running",
-          errorKind: null,
+          reserveMicros: options.reserveMicros,
+          limitMicros: options.spendLimitMicros,
         });
       } catch {
         throw new AiRunExecutionError();
       }
+      if (admission.status === "refused") throw new SpendLimitError();
+      const id = admission.id;
+      // Both attempts of the run add up here.
+      let runCostMicros = 0;
       const failureState = {
         deniedTool: false,
         recordingFailed: false,
         invalidUsage: false,
+        budgetExceeded: false,
       };
       function assertNoFatalEvent() {
         if (
           failureState.deniedTool ||
           failureState.recordingFailed ||
-          failureState.invalidUsage
+          failureState.invalidUsage ||
+          failureState.budgetExceeded
         ) {
           throw new AiRunExecutionError();
         }
@@ -148,6 +126,13 @@ export function createAiRunGovernance(
         },
       );
       const events: AiRunEvents = {
+        // Checked before a call, never after one: an answer already paid for is
+        // not thrown away.
+        beforeModelCall() {
+          if (runCostMicros < options.reserveMicros) return Promise.resolve();
+          failureState.budgetExceeded = true;
+          return Promise.reject(new RunBudgetExceededError());
+        },
         async recordModelUsage(usage) {
           let estimatedCostMicros: number;
           try {
@@ -159,6 +144,7 @@ export function createAiRunGovernance(
             failureState.invalidUsage = true;
             throw error;
           }
+          runCostMicros += estimatedCostMicros;
           try {
             await store.recordUsage(id, { ...usage, estimatedCostMicros });
           } catch {
@@ -209,11 +195,13 @@ export function createAiRunGovernance(
           ? "recording_error"
           : failureState.invalidUsage
             ? "invalid_usage"
-            : error instanceof InvalidStructuredOutputError
-              ? "invalid_output"
-              : failureState.deniedTool
-                ? "unknown_tool"
-                : (stoppedKind ?? "unexpected");
+            : failureState.budgetExceeded
+              ? "run_budget_exceeded"
+              : error instanceof InvalidStructuredOutputError
+                ? "invalid_output"
+                : failureState.deniedTool
+                  ? "unknown_tool"
+                  : (stoppedKind ?? "unexpected");
         try {
           await store.finish(id, { status: "failed", errorKind });
         } catch {

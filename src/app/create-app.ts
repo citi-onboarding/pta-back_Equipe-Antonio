@@ -204,6 +204,7 @@ export function createApp({
             createAiRunGovernance(createAgentRunRepository(database), {
               prices: aiPrices,
               spendLimitMicros: environment.AI_SPEND_LIMIT_MICROS,
+              reserveMicros: environment.AI_RUN_RESERVE_MICROS,
             }),
           customers:
             documentTriage?.customers ??
