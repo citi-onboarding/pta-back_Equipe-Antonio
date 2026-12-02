@@ -7,13 +7,13 @@
 
 ## 2. Red — PDF admission and storage
 
-- [ ] 2.1 After the required Portuguese Red explanation and Kaio's phase-specific confirmation, write tests for multipart shape, media type, signature, 10,000,000-byte and 30-page limits, unparseable PDF, filename safety and no storage/model call on rejection; run the narrow tests and record assertion failures.
-- [ ] 2.2 Write tests for an additive `triage_documents` migration and repository insert, distinct IDs for repeated bytes, SHA-256 and 90-day deadline, nullable page count for unreadable files, safe terminal states and byte exclusion from JSON; run narrow and integration tests to observe Red.
+- [x] 2.1 After the required Portuguese Red explanation and Kaio's phase-specific confirmation, write tests for multipart shape, media type, signature, 10,000,000-byte and 30-page limits, unparseable PDF, filename safety and no storage/model call on rejection; run the narrow tests and record assertion failures.
+- [x] 2.2 Write tests for an additive `triage_documents` migration and repository insert, distinct IDs for repeated bytes, SHA-256 and 90-day deadline, nullable page count for unreadable files, safe terminal states and byte exclusion from JSON; run narrow and integration tests to observe Red.
 
 ## 3. Green — PDF admission and storage
 
-- [ ] 3.1 After the required Portuguese Green explanation and Kaio's phase-specific confirmation, add the minimum bounded multipart intake and PDF page-count dependency to pass 2.1, without OCR or page rendering.
-- [ ] 3.2 Add the minimum Prisma model, new additive migration and injected repository to pass 2.2; never edit an applied migration. Generate the Prisma client and run narrow/integration tests.
+- [x] 3.1 After the required Portuguese Green explanation and Kaio's phase-specific confirmation, add the minimum bounded multipart intake and PDF page-count dependency to pass 2.1, without OCR or page rendering.
+- [x] 3.2 Add the minimum Prisma model, new additive migration and injected repository to pass 2.2; never edit an applied migration. Generate the Prisma client and run narrow/integration tests.
 
 ## 4. Refactor — PDF admission and storage
 
@@ -21,13 +21,13 @@
 
 ## 5. Red — authorized HTTP reads
 
-- [ ] 5.1 With a new Red explanation and confirmation, write tests for seller-owned/manager-wide list, page 1/default size 20/order/empty totals, detail/file, safe attachment headers, foreign and missing IDs, expired records, anonymous and forbidden roles. Seed an orphaned `processing` row and assert it is excluded from list items and totals while detail/file both return 404; run the narrow tests to assertion failures.
-- [ ] 5.2 Write OpenAPI contract tests for POST/list/detail/file schemas and documented 201/400/401/403/404/413/415/503 responses; run to assertion failures.
+- [x] 5.1 With a new Red explanation and confirmation, write tests for seller-owned/manager-wide list, page 1/default size 20/order/empty totals, detail/file, safe attachment headers, foreign and missing IDs, expired records, anonymous and forbidden roles. Seed an orphaned `processing` row and assert it is excluded from list items and totals while detail/file both return 404; run the narrow tests to assertion failures.
+- [x] 5.2 Write OpenAPI contract tests for POST/list/detail/file schemas and documented 201/400/401/403/404/413/415/503 responses; run to assertion failures.
 
 ## 6. Green — authorized HTTP reads
 
-- [ ] 6.1 With a new Green explanation and confirmation, implement minimum Zod schemas, scoped/expiry-filtered repository reads, router and app composition to pass 5.1.
-- [ ] 6.2 Generate OpenAPI from the runtime schemas and implement response validation to pass 5.2; run narrow tests and `pnpm openapi:check`.
+- [x] 6.1 With a new Green explanation and confirmation, implement minimum Zod schemas, scoped/expiry-filtered repository reads, router and app composition to pass 5.1.
+- [x] 6.2 Generate OpenAPI from the runtime schemas and implement response validation to pass 5.2; run narrow tests and `pnpm openapi:check`.
 
 ## 7. Refactor — authorized HTTP reads
 
@@ -35,15 +35,15 @@
 
 ## 8. Red — classification and customer verification
 
-- [ ] 8.1 With a new Red explanation and confirmation, write recorded-response tests for text order, scanned contract, other, a structurally valid PDF with an explicit model inability-to-read outcome, unique CNPJ, absent/ambiguous CNPJ, out-of-portfolio CNPJ, invented code and safe steps/observations; assert the unreadable result is persisted and returned as 201 with the literal reason and no business fields, then run to assertion failures.
-- [ ] 8.2 Write tests for document prompt injection, unknown tools, local read-only queries and absence of ERP/business mutations; run to assertion failures.
-- [ ] 8.3 Write tests for missing key before storage, unreadable 201, Claude refusal/timeout/invalid output and local customer lookup failure as 201 `failed`, at most one format retry, S2-14 spend refusal as 503, and safe logs/errors; run to assertion failures.
+- [x] 8.1 With a new Red explanation and confirmation, write recorded-response tests for text order, scanned contract, other, a structurally valid PDF with an explicit model inability-to-read outcome, unique CNPJ, absent/ambiguous CNPJ, out-of-portfolio CNPJ, invented code and safe steps/observations; assert the unreadable result is persisted and returned as 201 with the literal reason and no business fields, then run to assertion failures.
+- [x] 8.2 Write tests for document prompt injection, unknown tools, local read-only queries and absence of ERP/business mutations; run to assertion failures.
+- [x] 8.3 Write tests for missing key before storage, unreadable 201, Claude refusal/timeout/invalid output and local customer lookup failure as 201 `failed`, at most one format retry, S2-14 spend refusal as 503, and safe logs/errors; run to assertion failures.
 
 ## 9. Green — classification and customer verification
 
-- [ ] 9.1 With a new Green explanation and confirmation, implement the injected Claude adapter using the official SDK, full PDF document block, explicit effort/timeout, strict read-only tool schemas, auto tool choice, structured output, safe per-call usage and tool-decision events, and `maxRetries: 0` to pass 8.1–8.3.
-- [ ] 9.2 Implement local customer adapters constrained by caller scope, code-side CNPJ confirmation, bounded options and safe observations/steps to pass 8.1–8.2.
-- [ ] 9.3 Implement the orchestrator's `processing` → terminal state flow, safe typed failures and an `AiRunGovernance` port with fail-closed production composition and test fakes; pass 8.3 without implementing S2-14's planned helpers in this branch.
+- [x] 9.1 With a new Green explanation and confirmation, implement the injected Claude adapter using the official SDK, full PDF document block, explicit effort/timeout, strict read-only tool schemas, auto tool choice, structured output, safe per-call usage and tool-decision events, and `maxRetries: 0` to pass 8.1–8.3.
+- [x] 9.2 Implement local customer adapters constrained by caller scope, code-side CNPJ confirmation, bounded options and safe observations/steps to pass 8.1–8.2.
+- [x] 9.3 Implement the orchestrator's `processing` → terminal state flow, safe typed failures and an `AiRunGovernance` port with fail-closed production composition and test fakes; pass 8.3 without implementing S2-14's planned helpers in this branch.
 
 ## 10. Refactor — classification and customer verification
 
@@ -65,3 +65,7 @@
 - [x] 12.4 Refactor: preserve the same externally visible contract, simplify event wiring, and rerun the affected narrow tests.
 - [ ] 12.5 Verify the four OpenSpec artifacts and prompt matrix, generated OpenAPI where relevant, Node 22 gates, Postgres integration and container conditionals; document actual output and limitations. Review the new diff independently before preparing a local PR-update draft.
 - [ ] 12.6 Keep A1 capacity admission, A4 cache prices, A9 merge-order reconciliation and A10 recovery policy open until Kaio/Antonio decide. Do not modify an applied migration, enable prompt caching, use real customer PDFs or publish the branch under this task step.
+
+## Open until S2-14 and the evaluation
+
+The boxes above stay unchecked on purpose when they depend on S2-14 being merged (11.1), on the 18 real PDFs evaluated after the ADR-0010 decisions (11.4, 11.5, 12.6), or on a review step that is not recorded in this repository (1.1 to 1.4, the refactor phases 4.1, 7.1 and 10.1, 12.2, 12.5). Do not archive this change before they are done.
