@@ -237,9 +237,14 @@ export function createDocumentTriageService(
             "Limite de uso da IA atingido",
           );
         }
+        // Here after its only retry: it has a category like any other failure.
+        const cause =
+          error instanceof InvalidStructuredOutputError
+            ? new ClaudeAnalysisError("invalid_output")
+            : error;
         return fail(
           "TRIAGE_ANALYSIS_FAILED",
-          error instanceof ClaudeAnalysisError ? error : undefined,
+          cause instanceof ClaudeAnalysisError ? cause : undefined,
         );
       }
 

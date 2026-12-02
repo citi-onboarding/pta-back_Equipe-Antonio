@@ -166,6 +166,7 @@ export function createAiRunGovernance(
         try {
           result = await operation(events);
         } catch (error) {
+          if (error instanceof ClaudeAnalysisError) throw error;
           assertNoFatalEvent();
           if (!(error instanceof InvalidStructuredOutputError)) throw error;
           result = await operation(events);
@@ -185,12 +186,6 @@ export function createAiRunGovernance(
         }
         return result;
       } catch (error) {
-        // Neither is repeated: the same call would fail again and cost twice.
-        const stoppedKind =
-          error instanceof ClaudeAnalysisError &&
-          (error.kind === "truncated" || error.kind === "too_many_turns")
-            ? error.kind
-            : undefined;
         const errorKind = failureState.recordingFailed
           ? "recording_error"
           : failureState.invalidUsage
@@ -201,15 +196,20 @@ export function createAiRunGovernance(
                 ? "invalid_output"
                 : failureState.deniedTool
                   ? "unknown_tool"
-                  : (stoppedKind ?? "unexpected");
+                  : error instanceof ClaudeAnalysisError
+                    ? error.kind
+                    : "unexpected";
         try {
           await store.finish(id, { status: "failed", errorKind });
         } catch {
           // The opened run remains visibly unfinished when storage is unavailable.
         }
+        // A categorized failure goes on as it is, so that the caller can log its
+        // category, status and request ID. Anything else is reduced to one error.
         if (
           !failureState.recordingFailed &&
-          error instanceof InvalidStructuredOutputError
+          (error instanceof InvalidStructuredOutputError ||
+            error instanceof ClaudeAnalysisError)
         ) {
           throw error;
         }

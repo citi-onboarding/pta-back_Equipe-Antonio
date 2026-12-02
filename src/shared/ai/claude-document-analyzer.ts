@@ -123,6 +123,15 @@ const invalidToolInput: ToolOutcome = {
   isError: true,
 };
 
+// A failed lookup keeps its category and nothing of the original error.
+async function readLocal<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch {
+    throw new ClaudeAnalysisError("tool_failed");
+  }
+}
+
 async function callLocalTool(
   name: string,
   input: unknown,
@@ -135,14 +144,20 @@ async function callLocalTool(
     const digits = parsed.data.cnpj.replace(/\D/g, "");
     const found =
       digits.length === 14
-        ? (await customers.findByCnpj(digits, scope)).slice(0, 5)
+        ? (await readLocal(() => customers.findByCnpj(digits, scope))).slice(
+            0,
+            5,
+          )
         : [];
     return { content: JSON.stringify(found), isError: false };
   }
   if (name === "searchCustomers") {
     const parsed = searchInputSchema.safeParse(input);
     if (!parsed.success) return invalidToolInput;
-    const found = (await customers.searchByName(parsed.data.search, scope))
+    const matches = await readLocal(() =>
+      customers.searchByName(parsed.data.search, scope),
+    );
+    const found = matches
       .slice(0, 5)
       .map(({ code, companyName }) => ({ code, companyName }));
     return { content: JSON.stringify(found), isError: false };
@@ -271,11 +286,13 @@ export function createClaudeDocumentAnalyzer(
           continue;
         }
 
+        // An answer that did not end normally is not asked for again. Only a
+        // final text that is not the expected JSON is.
         if (
           response.stop_reason !== "end_turn" &&
           response.stop_reason !== "stop_sequence"
         ) {
-          throw new InvalidStructuredOutputError();
+          throw new ClaudeAnalysisError("invalid_output");
         }
         const text = response.content
           .filter((block) => block.type === "text")

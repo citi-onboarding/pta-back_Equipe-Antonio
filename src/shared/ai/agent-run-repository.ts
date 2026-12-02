@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import type { Database } from "../database/create-database.js";
 import type { AgentRunStore } from "./agent-run-recorder.js";
+import { claudeAnalysisErrorKinds } from "./ai-errors.js";
 import { hasRoomForRun } from "./spend-guard.js";
 
 const modelSchema = z
@@ -18,17 +19,14 @@ const stepSchema = z.object({
   allowed: z.boolean().nullable(),
 });
 const safeCount = z.number().int().min(0).refine(Number.isSafeInteger);
+// The closed list of what a run can record. A new category is added here.
 const errorKindSchema = z
   .enum([
     "spend_limit",
     "recording_error",
-    "invalid_output",
-    "unknown_tool",
     "invalid_usage",
-    "unexpected",
-    "truncated",
-    "too_many_turns",
     "run_budget_exceeded",
+    ...claudeAnalysisErrorKinds,
   ])
   .nullable();
 const purposeSchema = z.enum(["document_triage"]);
