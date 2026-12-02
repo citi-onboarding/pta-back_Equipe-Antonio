@@ -137,25 +137,41 @@ function providerFailure(error: unknown): ClaudeAnalysisError {
   return new ClaudeAnalysisError("unexpected", details);
 }
 
+interface ToolOutcome {
+  content: string;
+  isError: boolean;
+}
+
+// A fixed text: the model corrects the argument on its next call, and nothing
+// the model sent is echoed back.
+const invalidToolInput: ToolOutcome = {
+  content: "Invalid input for this tool.",
+  isError: true,
+};
+
 async function callLocalTool(
   name: string,
   input: unknown,
   customers: ClaudeCustomerLookup,
   scope: ClaudeScope,
-) {
+): Promise<ToolOutcome> {
   if (name === "findCustomerByCnpj") {
     const parsed = cnpjInputSchema.safeParse(input);
-    if (!parsed.success) throw new ClaudeAnalysisError("invalid_output");
+    if (!parsed.success) return invalidToolInput;
     const digits = parsed.data.cnpj.replace(/\D/g, "");
-    if (digits.length !== 14) return [];
-    return (await customers.findByCnpj(digits, scope)).slice(0, 5);
+    const found =
+      digits.length === 14
+        ? (await customers.findByCnpj(digits, scope)).slice(0, 5)
+        : [];
+    return { content: JSON.stringify(found), isError: false };
   }
   if (name === "searchCustomers") {
     const parsed = searchInputSchema.safeParse(input);
-    if (!parsed.success) throw new ClaudeAnalysisError("invalid_output");
-    return (await customers.searchByName(parsed.data.search, scope))
+    if (!parsed.success) return invalidToolInput;
+    const found = (await customers.searchByName(parsed.data.search, scope))
       .slice(0, 5)
       .map(({ code, companyName }) => ({ code, companyName }));
+    return { content: JSON.stringify(found), isError: false };
   }
   throw new ClaudeAnalysisError("unknown_tool");
 }
@@ -253,7 +269,7 @@ export function createClaudeDocumentAnalyzer(
             if (!declared || !allowed) {
               throw new ClaudeAnalysisError("unknown_tool");
             }
-            const result = await callLocalTool(
+            const outcome = await callLocalTool(
               use.name,
               use.input,
               customers,
@@ -262,7 +278,8 @@ export function createClaudeDocumentAnalyzer(
             results.push({
               type: "tool_result" as const,
               tool_use_id: use.id,
-              content: JSON.stringify(result),
+              content: outcome.content,
+              ...(outcome.isError ? { is_error: true } : {}),
             });
           }
           // The answer goes back exactly as the API returned it. Reasoning
