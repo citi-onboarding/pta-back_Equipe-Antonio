@@ -260,7 +260,29 @@ describe("AI run governance", () => {
     expect(nextCall).not.toHaveBeenCalled();
     expect(store.finish).toHaveBeenCalledWith(
       "33333333-3333-4333-8333-333333333333",
-      { status: "failed", errorKind: "recording_error" },
+      { status: "failed", errorKind: "recording_error", heldMicros: 1_000_000 },
+    );
+  });
+
+  // The response is paid for even when it cannot be written down.
+  it("holds the known cost when it already passed the reservation", async () => {
+    const store = fakeStore();
+    store.recordUsage
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("database unavailable"));
+    const governance = createAiRunGovernance(store, options);
+    // 45,000 output tokens at the Opus price: 900,000 micros each.
+    const expensive = { ...usage, inputTokens: 0, outputTokens: 45_000 };
+    const operation = vi.fn(async (events) => {
+      await events.recordModelUsage(expensive);
+      await events.recordModelUsage(expensive);
+    });
+
+    await expect(governance.execute(context, operation)).rejects.toThrow();
+
+    expect(store.finish).toHaveBeenCalledWith(
+      "33333333-3333-4333-8333-333333333333",
+      { status: "failed", errorKind: "recording_error", heldMicros: 1_800_000 },
     );
   });
 
@@ -282,7 +304,7 @@ describe("AI run governance", () => {
     );
     expect(store.finish).toHaveBeenCalledWith(
       "33333333-3333-4333-8333-333333333333",
-      { status: "failed", errorKind: "recording_error" },
+      { status: "failed", errorKind: "recording_error", heldMicros: 1_000_000 },
     );
   });
 
@@ -306,7 +328,7 @@ describe("AI run governance", () => {
     );
     expect(store.finish).toHaveBeenCalledWith(
       "33333333-3333-4333-8333-333333333333",
-      { status: "failed", errorKind: "invalid_usage" },
+      { status: "failed", errorKind: "invalid_usage", heldMicros: 1_000_000 },
     );
   });
 

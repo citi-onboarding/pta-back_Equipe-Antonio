@@ -460,6 +460,32 @@ it("counts the larger of cost and reservation, and releases it on finish", async
   });
 });
 
+it("keeps counting what a finished run could not record", async () => {
+  const repository = createAgentRunRepository(connected());
+  const admission = await repository.openWithinBudget(budget);
+  if (admission.status !== "running") throw new Error("not opened");
+
+  await repository.finish(admission.id, {
+    status: "failed",
+    errorKind: "recording_error",
+    heldMicros: 1_800_000,
+  });
+
+  expect(await repository.find(admission.id)).toMatchObject({
+    status: "failed",
+    estimatedCostMicros: 0,
+    reservedMicros: 1_800_000,
+  });
+  expect(await repository.spending()).toEqual({
+    estimatedSpentMicros: 0,
+    reservedMicros: 1_800_000,
+  });
+  // 1.8 held plus one new reservation of 1.0 does not fit a limit of 2.0.
+  expect(
+    await repository.openWithinBudget({ ...budget, limitMicros: 2_000_000 }),
+  ).toEqual({ status: "refused" });
+});
+
 it("refuses a negative reservation in the database", async () => {
   const repository = createAgentRunRepository(connected());
   const admission = await repository.openWithinBudget(budget);
