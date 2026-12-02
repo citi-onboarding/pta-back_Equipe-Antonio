@@ -269,7 +269,7 @@ it("denies an undeclared model tool without invoking it or retrying", async () =
         {
           type: "tool_use",
           id: "synthetic-tool",
-          name: "deleteCustomer",
+          name: "sendOrderToErp",
           input: {},
         },
       ],
@@ -289,12 +289,42 @@ it("denies an undeclared model tool without invoking it or retrying", async () =
   expect(run.steps).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
-        toolName: "unknown_tool",
+        toolName: "sendOrderToErp",
         allowed: false,
       }),
     ]),
   );
-  expect(JSON.stringify(run.steps)).not.toContain("deleteCustomer");
+});
+
+it("keeps no CNPJ that a document slipped into a tool name", async () => {
+  const { app } = appWithResponses([
+    {
+      model: "synthetic-model",
+      stop_reason: "tool_use",
+      content: [
+        {
+          type: "tool_use",
+          id: "synthetic-tool",
+          name: "approve_CNPJ_60941423000138",
+          input: {},
+        },
+      ],
+      usage: { input_tokens: 10, output_tokens: 5 },
+    },
+  ]);
+  const result = await upload(app);
+
+  expect(result.status).toBe(201);
+  const run = await database.agentRun.findFirstOrThrow({
+    include: { steps: true },
+  });
+  expect(run.steps).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ toolName: "unknown_tool", allowed: false }),
+    ]),
+  );
+  expect(JSON.stringify(run.steps)).not.toContain("60941423000138");
+  expect(JSON.stringify(result.body)).not.toContain("60941423000138");
 });
 
 it.each([

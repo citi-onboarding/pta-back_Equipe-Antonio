@@ -534,3 +534,29 @@ it("records a refusal without a document when no run fits", async () => {
     documentId: null,
   });
 });
+
+it("stores the reduced name of a denied tool and nothing outside the charset", async () => {
+  const repository = createAgentRunRepository(connected());
+  const admission = await repository.openWithinBudget(budget);
+  if (admission.status !== "running") throw new Error("not opened");
+  const step = {
+    kind: "tool",
+    summary: "Denied an undeclared tool.",
+    allowed: false,
+  };
+
+  await repository.recordStep(admission.id, {
+    ...step,
+    toolName: "sendOrderToErp",
+  });
+
+  for (const toolName of ["send order", "a".repeat(65), ""]) {
+    await expect(
+      repository.recordStep(admission.id, { ...step, toolName }),
+    ).rejects.toThrow();
+  }
+  const run = await repository.find(admission.id);
+  expect(run?.steps.map((stored) => stored.toolName)).toEqual([
+    "sendOrderToErp",
+  ]);
+});

@@ -1701,7 +1701,8 @@ describe("document triage classification", () => {
     expect(customers.findByCnpj).not.toHaveBeenCalled();
     expect(customers.searchByName).not.toHaveBeenCalled();
     expect(client.messages.create).toHaveBeenCalledTimes(1);
-    expect(events.authorizeTool).toHaveBeenCalledWith("unknown_tool", false);
+    // The name asked for reaches the governance, which decides what to keep.
+    expect(events.authorizeTool).toHaveBeenCalledWith("approveOrder", false);
   });
 
   it("queries the seller's portfolio in the local database", async () => {

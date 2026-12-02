@@ -205,7 +205,7 @@ describe("AI run governance", () => {
     );
   });
 
-  it("records a denied unknown tool with a fixed code", async () => {
+  it("records the requested name of a denied tool", async () => {
     const store = fakeStore();
     const governance = createAiRunGovernance(store, options);
     const operation = vi.fn(async (events) => {
@@ -220,7 +220,7 @@ describe("AI run governance", () => {
       "33333333-3333-4333-8333-333333333333",
       expect.objectContaining({
         kind: "tool",
-        toolName: "unknown_tool",
+        toolName: "sendOrderToErp",
         allowed: false,
       }),
     );

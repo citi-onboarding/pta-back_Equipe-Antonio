@@ -142,7 +142,7 @@ describe("tool admission", () => {
     });
   });
 
-  it("denies an undeclared tool or undeclared call with a safe code and no execution", async () => {
+  it("denies an undeclared tool or undeclared call, naming it, with no execution", async () => {
     const recordDecision = vi.fn().mockResolvedValue(undefined);
     const execute = vi.fn();
     const guard = createToolGuard(
@@ -157,12 +157,39 @@ describe("tool admission", () => {
     expect(execute).not.toHaveBeenCalled();
     expect(recordDecision).toHaveBeenNthCalledWith(1, {
       kind: "tool",
-      toolName: "unknown_tool",
+      toolName: "sendOrderToErp",
       allowed: false,
     });
     expect(recordDecision).toHaveBeenNthCalledWith(2, {
       kind: "tool",
-      toolName: "unknown_tool",
+      toolName: "findCustomerByCnpj",
+      allowed: false,
+    });
+  });
+
+  // The model writes the name while reading a document that may be hostile.
+  it.each([
+    ["send order; DROP TABLE <x>\n", "sendorderDROPTABLEx"],
+    ["a".repeat(80), "a".repeat(64)],
+    ["delete-customer_1234567", "delete-customer_1234567"],
+    ["ç ã () ;", "unknown_tool"],
+    ["", "unknown_tool"],
+    ["pay_60941423000138", "unknown_tool"],
+    ["pay 60.941.423/0001-38", "unknown_tool"],
+    [`${"a".repeat(62)}60941423`, "unknown_tool"],
+  ])("records the denied name %j as %j", async (requested, recorded) => {
+    const recordDecision = vi.fn().mockResolvedValue(undefined);
+    const guard = createToolGuard(
+      "document_triage",
+      ["findCustomerByCnpj"],
+      recordDecision,
+    );
+
+    await expect(guard.authorize(requested, false)).resolves.toBe(false);
+
+    expect(recordDecision).toHaveBeenCalledWith({
+      kind: "tool",
+      toolName: recorded,
       allowed: false,
     });
   });
