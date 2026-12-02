@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { optionalAiPrice } from "../ai/model-prices.js";
+
 function emptyAsUndefined(value: unknown) {
   return value === "" ? undefined : value;
 }
@@ -13,13 +15,6 @@ function isHttpsOrLocal(value: string): boolean {
   const url = new URL(value);
   return url.protocol === "https:" || LOCAL_HOSTS.has(url.hostname);
 }
-
-// No default: the default comes from the price table of AI_MODEL, and a value
-// set here would always beat it.
-const optionalPrice = z.preprocess(
-  emptyAsUndefined,
-  z.coerce.number().int().positive().refine(Number.isSafeInteger).optional(),
-);
 
 const envSchema = z.object({
   NODE_ENV: z
@@ -55,10 +50,10 @@ const envSchema = z.object({
       .optional(),
   ),
   ERP_API_KEY: z.preprocess(emptyAsUndefined, z.string().optional()),
-  AI_PRICE_INPUT_PER_MTOK_MICROS: optionalPrice,
-  AI_PRICE_OUTPUT_PER_MTOK_MICROS: optionalPrice,
-  AI_PRICE_CACHE_WRITE_PER_MTOK_MICROS: optionalPrice,
-  AI_PRICE_CACHE_READ_PER_MTOK_MICROS: optionalPrice,
+  AI_PRICE_INPUT_PER_MTOK_MICROS: optionalAiPrice,
+  AI_PRICE_OUTPUT_PER_MTOK_MICROS: optionalAiPrice,
+  AI_PRICE_CACHE_WRITE_PER_MTOK_MICROS: optionalAiPrice,
+  AI_PRICE_CACHE_READ_PER_MTOK_MICROS: optionalAiPrice,
   AI_SPEND_LIMIT_MICROS: z.preprocess(
     emptyAsUndefined,
     z.coerce

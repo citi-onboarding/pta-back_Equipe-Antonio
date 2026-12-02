@@ -6,10 +6,19 @@ import type {
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { z } from "zod";
 
+import {
+  calculateEstimatedCostMicros,
+  type AiPrices,
+} from "../shared/ai/agent-run-recorder.js";
 import { ClaudeAnalysisError } from "../shared/ai/ai-errors.js";
 import type { AiRunEvents } from "../shared/ai/ai-run-events.js";
 import { createClaudeDocumentAnalyzer } from "../shared/ai/claude-document-analyzer.js";
 import type { AiCustomerLookup } from "../shared/ai/customer-lookup.js";
+import {
+  optionalAiPrice,
+  resolveModelPrices,
+  type AiPriceOverrides,
+} from "../shared/ai/model-prices.js";
 
 /*
  * One real call to the model with a synthetic PDF, to prove what the recorded
@@ -23,13 +32,6 @@ import type { AiCustomerLookup } from "../shared/ai/customer-lookup.js";
 
 const DEFAULT_MODEL = "claude-opus-5-5";
 const SLOW_CALL_MS = 60_000;
-
-// Default prices in micro-dollars per million tokens. An estimate to size the
-// cost of a run, not the invoice.
-const PRICE_INPUT = 4_000_000;
-const PRICE_OUTPUT = 20_000_000;
-const PRICE_CACHE_WRITE = 5_000_000;
-const PRICE_CACHE_READ = 200_000;
 
 export const SYNTHETIC_COMPANY = "Construtora Teste Maracatu Ltda";
 
@@ -78,6 +80,7 @@ const customers: AiCustomerLookup = {
 };
 
 const events: AiRunEvents = {
+  // One synthetic document: nothing here cuts the run.
   beforeModelCall: () => Promise.resolve(),
   // The usage of each call is read from its response by the recording client.
   recordModelUsage: () => Promise.resolve(),
@@ -124,7 +127,13 @@ export async function buildSyntheticOrderPdf(): Promise<{
 }
 
 export type SmokeEnvironment =
-  | { ok: true; apiKey: string; model: string; effort: "low" | "medium" }
+  | {
+      ok: true;
+      apiKey: string;
+      model: string;
+      effort: "low" | "medium";
+      prices: AiPrices;
+    }
   | { ok: false; message: string };
 
 // An empty value counts as not set.
@@ -133,7 +142,17 @@ function valueOf(value: string | undefined): string | undefined {
   return trimmed === undefined || trimmed === "" ? undefined : trimmed;
 }
 
-/** Reads only the three variables the run needs. The key is never put in a message. */
+const priceVariables: [keyof AiPrices, string][] = [
+  ["inputPerMtokMicros", "AI_PRICE_INPUT_PER_MTOK_MICROS"],
+  ["outputPerMtokMicros", "AI_PRICE_OUTPUT_PER_MTOK_MICROS"],
+  ["cacheWritePerMtokMicros", "AI_PRICE_CACHE_WRITE_PER_MTOK_MICROS"],
+  ["cacheReadPerMtokMicros", "AI_PRICE_CACHE_READ_PER_MTOK_MICROS"],
+];
+
+/**
+ * Reads only the key, the model, the effort and the four prices. The key is
+ * never put in a message.
+ */
 export function checkSmokeEnvironment(
   environment: Record<string, string | undefined>,
 ): SmokeEnvironment {
@@ -158,12 +177,32 @@ export function checkSmokeEnvironment(
       message: "Refusing to run: AI_EFFORT must be low or medium.",
     };
   }
-  return {
-    ok: true,
-    apiKey,
-    model: valueOf(environment.AI_MODEL) ?? DEFAULT_MODEL,
-    effort,
+  const overrides: AiPriceOverrides = {
+    inputPerMtokMicros: undefined,
+    outputPerMtokMicros: undefined,
+    cacheWritePerMtokMicros: undefined,
+    cacheReadPerMtokMicros: undefined,
   };
+  for (const [price, variable] of priceVariables) {
+    const parsed = optionalAiPrice.safeParse(valueOf(environment[variable]));
+    if (!parsed.success) {
+      return {
+        ok: false,
+        message: `Refusing to run: ${variable} must be a positive integer.`,
+      };
+    }
+    overrides[price] = parsed.data;
+  }
+  const model = valueOf(environment.AI_MODEL) ?? DEFAULT_MODEL;
+  const prices = resolveModelPrices(model, overrides);
+  // As in the service: a call that cannot be priced is not made.
+  if (prices === undefined) {
+    return {
+      ok: false,
+      message: `Refusing to run: AI_MODEL_WITHOUT_PRICE model=${model}`,
+    };
+  }
+  return { ok: true, apiKey, model, effort, prices };
 }
 
 export interface SmokeClient {
@@ -215,16 +254,10 @@ const outcomeSchema = z.object({
   customerCnpj: z.string().nullable(),
 });
 
-function estimateCostMicros(turns: SmokeTurn[]): number {
+// The same sum as the service, one response at a time.
+function estimateCostMicros(turns: SmokeTurn[], prices: AiPrices): number {
   return turns.reduce(
-    (total, turn) =>
-      total +
-      Math.ceil((turn.inputTokens * PRICE_INPUT) / 1_000_000) +
-      Math.ceil((turn.outputTokens * PRICE_OUTPUT) / 1_000_000) +
-      Math.ceil(
-        (turn.cacheCreationInputTokens * PRICE_CACHE_WRITE) / 1_000_000,
-      ) +
-      Math.ceil((turn.cacheReadInputTokens * PRICE_CACHE_READ) / 1_000_000),
+    (total, turn) => total + calculateEstimatedCostMicros(turn, prices),
     0,
   );
 }
@@ -279,6 +312,7 @@ export async function runTriageSmoke(input: {
   model: string;
   effort: "low" | "medium";
   timeoutMs: number;
+  prices: AiPrices;
   now?: () => number;
 }): Promise<SmokeReport> {
   const now = input.now ?? (() => performance.now());
@@ -371,7 +405,7 @@ export async function runTriageSmoke(input: {
     toolCalls,
     outcome,
     ...(failure === undefined ? {} : { failure }),
-    estimatedCostMicros: estimateCostMicros(turns),
+    estimatedCostMicros: estimateCostMicros(turns, input.prices),
     acceptance: acceptanceChecks(turns, toolCalls, outcome),
   };
 }
@@ -426,7 +460,7 @@ export function formatSmokeReport(report: SmokeReport): string[] {
     );
   }
   lines.push(
-    `estimated cost (default prices, not the invoice): US$ ${(report.estimatedCostMicros / 1_000_000).toFixed(4)}`,
+    `estimated cost (model prices, not the invoice): US$ ${(report.estimatedCostMicros / 1_000_000).toFixed(4)}`,
     "acceptance:",
   );
   for (const check of report.acceptance) {

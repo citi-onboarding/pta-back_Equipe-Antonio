@@ -1,4 +1,16 @@
+import { z } from "zod";
+
 import type { AiPrices } from "./agent-run-recorder.js";
+
+/**
+ * A price read from the environment. Empty means the table below; anything else
+ * must be a positive integer. It lives here, away from the service environment,
+ * so that the provider smoke can read it too.
+ */
+export const optionalAiPrice = z.preprocess(
+  (value) => (value === "" ? undefined : value),
+  z.coerce.number().int().positive().refine(Number.isSafeInteger).optional(),
+);
 
 /*
  * Micro-dollars per million tokens, from
