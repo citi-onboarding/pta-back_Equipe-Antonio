@@ -7,6 +7,7 @@ import {
   checkSmokeEnvironment,
   formatSmokeReport,
   runTriageSmoke,
+  smokeVerdict,
   SYNTHETIC_CNPJ,
   SYNTHETIC_COMPANY,
 } from "./run-triage-smoke.js";
@@ -150,6 +151,39 @@ describe("runTriageSmoke", () => {
     });
     expect(report.failure).toBeUndefined();
     expect(report.acceptance.every((check) => check.passed)).toBe(true);
+    expect(smokeVerdict(report)).toBe("PASS");
+  });
+
+  it("is inconclusive, not a failure, when the model answers without a tool", async () => {
+    const client = clientAnswering(response());
+
+    const report = await runTriageSmoke({ client, ...options });
+    const text = formatSmokeReport(report).join("\n");
+
+    expect(smokeVerdict(report)).toBe("INCONCLUSIVE");
+    const skipped = report.acceptance.filter((check) => check.skipped);
+    expect(skipped.map((check) => check.name)).toEqual([
+      "the call after the lookup was accepted by the API",
+      "findCustomerByCnpj ran",
+    ]);
+    expect(
+      report.acceptance
+        .filter((check) => check.skipped !== true)
+        .every((check) => check.passed),
+    ).toBe(true);
+    expect(text).toContain("[skip] the call after the lookup");
+    expect(text).toContain("overall: INCONCLUSIVE");
+    expect(text).toContain(
+      "no tool turn: the reasoning round trip was not exercised",
+    );
+  });
+
+  it("fails, not inconclusive, when a tool ran but findCustomerByCnpj did not", async () => {
+    const client = clientAnswering(toolTurn("searchCustomers"), response());
+
+    const report = await runTriageSmoke({ client, ...options });
+
+    expect(smokeVerdict(report)).toBe("FAIL");
   });
 
   function lookupResult(client: ReturnType<typeof clientAnswering>) {
@@ -225,6 +259,7 @@ describe("runTriageSmoke", () => {
 
     expect(report.outcome).toMatchObject({ cnpjMatches: false });
     expect(report.acceptance.some((check) => !check.passed)).toBe(true);
+    expect(smokeVerdict(report)).toBe("FAIL");
   });
 
   it("measures the time of each call", async () => {
