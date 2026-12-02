@@ -281,7 +281,7 @@ The system SHALL accept at most the configured number of triage uploads per auth
 
 ### Requirement: Execution records are private and bounded
 
-The system SHALL store only metadata and server-generated bounded summaries of at most 200 Unicode code points in execution records. It MUST NOT store PDF bytes, complete document text, personal details extracted from the document, raw provider responses, tool arguments/results, credentials, or exception messages in the run, steps, logs, or client errors.
+The system SHALL store only metadata and server-generated bounded summaries of at most 200 Unicode code points in execution records. It MUST NOT store PDF bytes, complete document text, personal details extracted from the document, raw provider responses, tool arguments/results, credentials, or exception messages in the run, steps, logs, or client errors. The one accepted exception is the name of a denied tool: the model writes it while reading the document, so even in the reduced form required by "Only declared tools can execute" it could carry a word taken from the document. It SHALL be kept only in that reduced form, in the execution step, which only an administrator can read through the API; it MUST NOT reach logs, client errors, or the processing steps shown with a triage result.
 
 #### Scenario: Safe audit during hostile content and failures
 
