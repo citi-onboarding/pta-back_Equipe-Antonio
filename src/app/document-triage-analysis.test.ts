@@ -1270,8 +1270,186 @@ describe("document triage classification", () => {
     ]);
   });
 
+  const systemLookupStep = {
+    kind: "query",
+    summary: "Consulta local por CNPJ feita pelo sistema.",
+  };
+
+  it("offers, without selecting it, the one customer of a CNPJ the model answered without looking it up", async () => {
+    const { database, governance, customers } = dependencies();
+    const client = recordedClient({
+      kind: "classified",
+      documentType: "order",
+      reason: "Pedido de teste.",
+      customerCnpj: "00.000.000/0001-91",
+      customerSearch: null,
+      maliciousInstruction: false,
+    });
+    const app = createApp({
+      database,
+      environment,
+      documentTriage: { governance, customers, client },
+    } as unknown as Parameters<typeof createApp>[0]);
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", await validPdf(), "skipped-lookup.pdf");
+
+    expect(response.status).toBe(201);
+    expect(client.messages.create).toHaveBeenCalledTimes(1);
+    expect(response.body.customer).toBeNull();
+    expect(response.body.customerOptions).toEqual([
+      {
+        code: "C0001",
+        companyName: "Synthetic Customer",
+        cnpj: "00000000000191",
+      },
+    ]);
+    expect(response.body.steps).toEqual([
+      expect.objectContaining({ kind: "reading" }),
+      systemLookupStep,
+      expect.objectContaining({ kind: "conclusion" }),
+    ]);
+    expect(customers.findByCnpj).toHaveBeenCalledWith(
+      "00000000000191",
+      expect.objectContaining({ id: userId, role: "SELLER" }),
+    );
+  });
+
+  it("neither selects nor offers a customer outside the portfolio for a CNPJ the model did not look up", async () => {
+    const { database, analyzer, governance } = dependencies();
+    analyzer.analyze.mockResolvedValue({
+      kind: "classified",
+      documentType: "order",
+      reason: "Pedido de teste.",
+      customerCnpj: "00000000000191",
+      customerSearch: null,
+    });
+    const findCustomers = vi.fn(({ where }) =>
+      Promise.resolve(
+        where.sellerCode === "SELL-1"
+          ? []
+          : [
+              {
+                erpCode: "C0007",
+                companyName: "Outside Portfolio",
+                cnpj: "00000000000191",
+              },
+            ],
+      ),
+    );
+    Object.assign(database, {
+      user: {
+        findUnique: vi.fn().mockResolvedValue({ sellerCode: "SELL-1" }),
+      },
+      customer: { findMany: findCustomers },
+    });
+    const app = createApp({
+      database,
+      environment,
+      documentTriage: { analyzer, governance },
+    });
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", await validPdf(), "outside-skipped-lookup.pdf");
+
+    expect(response.status).toBe(201);
+    expect(response.body.customer).toBeNull();
+    expect(response.body.customerOptions).toEqual([]);
+    expect(findCustomers).toHaveBeenCalled();
+    for (const [query] of findCustomers.mock.calls) {
+      expect(query.where).toEqual({ sellerCode: "SELL-1" });
+    }
+  });
+
+  it("falls back to the name search when a CNPJ the model did not look up matches nothing", async () => {
+    const { app, analyzer, customers } = dependencies();
+    customers.findByCnpj.mockResolvedValue([]);
+    customers.searchByName.mockResolvedValue([
+      { code: "C0002", companyName: "Synthetic Two", cnpj: "11111111000111" },
+    ]);
+    analyzer.analyze.mockResolvedValue({
+      kind: "classified",
+      documentType: "contract",
+      reason: "Contrato de teste.",
+      customerCnpj: "00000000000191",
+      customerSearch: "Synthetic",
+    });
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", await validPdf(), "unmatched-cnpj.pdf");
+
+    expect(response.status).toBe(201);
+    expect(response.body.customer).toBeNull();
+    expect(response.body.customerOptions).toEqual([
+      { code: "C0002", companyName: "Synthetic Two", cnpj: "11111111000111" },
+    ]);
+    expect(response.body.steps).toContainEqual(systemLookupStep);
+    expect(customers.findByCnpj).toHaveBeenCalledWith(
+      "00000000000191",
+      expect.objectContaining({ id: userId }),
+    );
+    expect(customers.searchByName).toHaveBeenCalledWith(
+      "Synthetic",
+      expect.objectContaining({ id: userId }),
+    );
+  });
+
+  it("never selects the single match of a CNPJ other than the one the model looked up", async () => {
+    const { app, analyzer, customers } = dependencies();
+    customers.findByCnpj.mockImplementation((cnpj: string) =>
+      Promise.resolve(
+        cnpj === "00000000000191"
+          ? [
+              {
+                code: "C0001",
+                companyName: "Synthetic Customer",
+                cnpj: "00000000000191",
+              },
+            ]
+          : [],
+      ),
+    );
+    analyzer.analyze.mockImplementation(
+      async ({ customers: lookup, scope, events }) => {
+        await events.authorizeTool("findCustomerByCnpj", true);
+        await lookup.findByCnpj("11111111000111", scope);
+        return {
+          kind: "classified",
+          documentType: "order",
+          reason: "Pedido de teste.",
+          customerCnpj: "00000000000191",
+          customerSearch: null,
+        };
+      },
+    );
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", await validPdf(), "other-cnpj.pdf");
+
+    expect(response.status).toBe(201);
+    expect(response.body.customer).toBeNull();
+    expect(response.body.customerOptions).toEqual([
+      {
+        code: "C0001",
+        companyName: "Synthetic Customer",
+        cnpj: "00000000000191",
+      },
+    ]);
+  });
+
   it("does not reuse name candidates from a rejected analysis attempt", async () => {
     const { app, analyzer, governance, customers, events } = dependencies();
+    // The second attempt answers a CNPJ it did not look up. The server looks it
+    // up, so this case keeps that lookup empty to stay about the name candidates.
+    customers.findByCnpj.mockResolvedValue([]);
     customers.searchByName.mockResolvedValue([
       {
         code: "C0001",
