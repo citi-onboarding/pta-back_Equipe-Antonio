@@ -70,6 +70,7 @@ function appWithResponses(responses: unknown[], spendLimitMicros = 18_000_000) {
       DATABASE_URL: postgresUrl(),
       LOG_LEVEL: "silent",
       ANTHROPIC_API_KEY: "synthetic-test-key",
+      AI_TRIAGE_ENABLED: "true",
       AI_SPEND_LIMIT_MICROS: String(spendLimitMicros),
     }),
     documentTriage: { client: { messages: { create } } as never },
@@ -97,11 +98,11 @@ function classified() {
   };
 }
 
-async function upload(app: ReturnType<typeof createApp>) {
+async function upload(app: ReturnType<typeof createApp>, content = pdf) {
   return request(app)
     .post("/api/v1/document-triage")
     .set("Authorization", `Bearer ${token}`)
-    .attach("file", pdf, "synthetic.pdf");
+    .attach("file", content, "synthetic.pdf");
 }
 
 it("records the real HTTP triage run, safe steps and priced model usage", async () => {
@@ -237,6 +238,35 @@ it("denies an undeclared model tool without invoking it or retrying", async () =
   );
   expect(JSON.stringify(run.steps)).not.toContain("deleteCustomer");
 });
+
+it.each([
+  { name: "a readable PDF", content: undefined },
+  {
+    name: "a PDF that cannot be read",
+    content: Buffer.from("%PDF-1.7\ncorrupt synthetic pages"),
+  },
+])(
+  "records nothing for $name while the key is set and the triage switch is off",
+  async ({ content }) => {
+    const create = vi.fn();
+    const app = createApp({
+      database,
+      environment: parseEnvironment({
+        NODE_ENV: "test",
+        DATABASE_URL: postgresUrl(),
+        LOG_LEVEL: "silent",
+        ANTHROPIC_API_KEY: "synthetic-test-key",
+      }),
+      documentTriage: { client: { messages: { create } } as never },
+    });
+    const result = await upload(app, content);
+
+    expect(result.status).toBe(503);
+    expect(create).not.toHaveBeenCalled();
+    expect(await database.triageDocument.count()).toBe(0);
+    expect(await database.agentRun.count()).toBe(0);
+  },
+);
 
 it("returns 503 before storing a PDF when the model key is absent", async () => {
   const app = createApp({

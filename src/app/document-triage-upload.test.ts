@@ -21,12 +21,17 @@ const environment: Environment = {
   AI_PRICE_INPUT_PER_MTOK_MICROS: 4_000_000,
   AI_PRICE_OUTPUT_PER_MTOK_MICROS: 20_000_000,
   AI_SPEND_LIMIT_MICROS: 18_000_000,
+  AI_TRIAGE_ENABLED: false,
   DATABASE_CONNECTION_TIMEOUT_MS: 5_000,
   corsOrigins: ["http://localhost:5173"],
 };
 const configuredEnvironment = {
   ...environment,
   ANTHROPIC_API_KEY: "synthetic-test-key",
+};
+const enabledEnvironment = {
+  ...configuredEnvironment,
+  AI_TRIAGE_ENABLED: true,
 };
 
 function signedInDatabase(role: "SELLER" | "FINANCE" | "ADMIN" = "SELLER") {
@@ -70,7 +75,7 @@ describe("document triage PDF admission", () => {
     const response = await request(
       createApp({
         database,
-        environment: configuredEnvironment,
+        environment: enabledEnvironment,
         documentTriage: enabledTriage(),
       }),
     )
@@ -174,7 +179,7 @@ describe("document triage PDF admission", () => {
     const response = await request(
       createApp({
         database,
-        environment: configuredEnvironment,
+        environment: enabledEnvironment,
         documentTriage: enabledTriage(),
       }),
     )
@@ -258,6 +263,42 @@ describe("document triage PDF admission", () => {
     },
   );
 
+  it.each([
+    {
+      name: "a PDF that cannot be read",
+      content: Buffer.from("%PDF-1.7\ncorrupt synthetic pages"),
+    },
+    { name: "a readable PDF", content: undefined },
+  ])(
+    "answers 503, stores nothing and calls nothing for $name while the triage switch is off",
+    async ({ content }) => {
+      const { database, create } = signedInDatabase();
+      const triage = enabledTriage();
+      const document = await PDFDocument.create();
+      document.addPage();
+
+      const response = await request(
+        createApp({
+          database,
+          environment: configuredEnvironment,
+          documentTriage: triage,
+        }),
+      )
+        .post("/api/v1/document-triage")
+        .set("Authorization", `Bearer ${sessionToken}`)
+        .attach("file", content ?? Buffer.from(await document.save()), {
+          filename: "switched-off.pdf",
+          contentType: "application/pdf",
+        });
+
+      expect(response.status).toBe(503);
+      expect(response.type).toBe("application/problem+json");
+      expect(create).not.toHaveBeenCalled();
+      expect(triage.governance.execute).not.toHaveBeenCalled();
+      expect(triage.analyzer.analyze).not.toHaveBeenCalled();
+    },
+  );
+
   it("answers 503 before storage when the Anthropic key is absent", async () => {
     const { database, create } = signedInDatabase();
     const document = await PDFDocument.create();
@@ -297,7 +338,7 @@ describe("document triage encrypted PDFs", () => {
     const response = await request(
       createApp({
         database,
-        environment: configuredEnvironment,
+        environment: enabledEnvironment,
         documentTriage: triage,
       }),
     )

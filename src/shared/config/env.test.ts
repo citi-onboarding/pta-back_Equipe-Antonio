@@ -32,6 +32,26 @@ describe("parseEnvironment", () => {
     },
   );
 
+  it.each([
+    [undefined, false],
+    ["", false],
+    ["false", false],
+    ["true", true],
+  ])("reads the triage switch %j as %s", (value, enabled) => {
+    expect(
+      parseEnvironment({ ...validEnvironment, AI_TRIAGE_ENABLED: value }),
+    ).toMatchObject({ AI_TRIAGE_ENABLED: enabled });
+  });
+
+  it.each(["yes", "TRUE", "False", "1", "0", " true"])(
+    "refuses to start with the triage switch %j",
+    (value) => {
+      expect(() =>
+        parseEnvironment({ ...validEnvironment, AI_TRIAGE_ENABLED: value }),
+      ).toThrow(/AI_TRIAGE_ENABLED/);
+    },
+  );
+
   it("parses defaults and a comma-separated CORS allowlist", () => {
     const environment = parseEnvironment(validEnvironment);
 

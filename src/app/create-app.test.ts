@@ -24,6 +24,7 @@ const environment: Environment = {
   AI_PRICE_INPUT_PER_MTOK_MICROS: 4_000_000,
   AI_PRICE_OUTPUT_PER_MTOK_MICROS: 20_000_000,
   AI_SPEND_LIMIT_MICROS: 18_000_000,
+  AI_TRIAGE_ENABLED: false,
   corsOrigins: ["http://localhost:5173"],
 };
 
