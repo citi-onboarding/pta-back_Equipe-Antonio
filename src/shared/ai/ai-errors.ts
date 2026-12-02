@@ -7,7 +7,11 @@ export class AiSpendLimitError extends Error {
 export class ClaudeAnalysisError extends Error {
   constructor(
     public readonly kind:
-      "refusal" | "invalid_output" | "unknown_tool" | "unavailable",
+      | "refusal"
+      | "invalid_output"
+      | "unknown_tool"
+      | "truncated"
+      | "unavailable",
   ) {
     super("Document analysis failed.");
   }

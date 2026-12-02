@@ -37,6 +37,11 @@ interface ClaudeCustomerLookup {
   >;
 }
 
+// Reasoning cannot be turned off on this model and counts inside max_tokens, so
+// a small limit cuts the answer before the JSON. This is the value the API
+// reference recommends for a call without streaming.
+const MAX_OUTPUT_TOKENS = 16_000;
+
 const cnpjInputSchema = z.object({ cnpj: z.string().min(1).max(32) });
 const searchInputSchema = z.object({
   search: z.string().trim().min(2).max(100),
@@ -159,7 +164,7 @@ export function createClaudeDocumentAnalyzer(
           response = await client.messages.create(
             {
               model: options.model,
-              max_tokens: 1_024,
+              max_tokens: MAX_OUTPUT_TOKENS,
               messages,
               tools,
               tool_choice: { type: "auto" },
@@ -183,6 +188,14 @@ export function createClaudeDocumentAnalyzer(
           cacheReadInputTokens: response.usage.cache_read_input_tokens ?? 0,
         });
 
+        // The call was paid for and its usage is recorded above. A cut-off
+        // answer is not repeated: it would be cut off again and cost twice.
+        if (
+          response.stop_reason === "max_tokens" ||
+          response.stop_reason === "model_context_window_exceeded"
+        ) {
+          throw new ClaudeAnalysisError("truncated");
+        }
         if (response.stop_reason === "refusal") {
           throw new ClaudeAnalysisError("refusal");
         }
