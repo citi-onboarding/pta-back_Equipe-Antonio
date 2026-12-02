@@ -374,3 +374,48 @@ describe("an invalid tool input", () => {
     expect(next.messages.at(-1)?.content[0]).not.toHaveProperty("is_error");
   });
 });
+
+describe("the limits of the tool loop", () => {
+  const uses = (count: number) =>
+    Array.from({ length: count }, (_unused, index) => ({
+      type: "tool_use",
+      id: `tool-${String(index)}`,
+      name: "searchCustomers",
+      input: { search: "Synthetic" },
+    }));
+
+  it("fails with too_many_tool_calls when one answer asks for more than four tools", async () => {
+    const client = clientAnswering(toolUseResponse(uses(5)), finalResponse());
+    const { promise, customers, events } = analyze(client);
+
+    await expect(promise).rejects.toMatchObject({
+      kind: "too_many_tool_calls",
+    });
+    expect(client.messages.create).toHaveBeenCalledTimes(1);
+    expect(customers.searchByName).not.toHaveBeenCalled();
+    expect(events.authorizeTool).not.toHaveBeenCalled();
+  });
+
+  it("accepts exactly four tools in one answer", async () => {
+    const client = clientAnswering(toolUseResponse(uses(4)), finalResponse());
+    const { promise, customers } = analyze(client);
+
+    await expect(promise).resolves.toEqual(classified);
+    expect(customers.searchByName).toHaveBeenCalledTimes(4);
+  });
+
+  it("fails with too_many_turns after exactly four calls that only ask for tools", async () => {
+    const client = clientAnswering(
+      toolUseResponse(uses(1)),
+      toolUseResponse(uses(1)),
+      toolUseResponse(uses(1)),
+      toolUseResponse(uses(1)),
+      finalResponse(),
+    );
+    const { promise, events } = analyze(client);
+
+    await expect(promise).rejects.toMatchObject({ kind: "too_many_turns" });
+    expect(client.messages.create).toHaveBeenCalledTimes(4);
+    expect(events.recordModelUsage).toHaveBeenCalledTimes(4);
+  });
+});
