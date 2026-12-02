@@ -801,7 +801,7 @@ describe("document triage classification", () => {
                 media_type: "application/pdf",
                 data: pdf.toString("base64"),
               },
-              title: "synthetic.pdf",
+              title: "Submitted PDF",
             },
             expect.any(Object),
           ],

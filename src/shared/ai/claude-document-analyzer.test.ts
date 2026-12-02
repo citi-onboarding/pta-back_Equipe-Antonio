@@ -419,3 +419,27 @@ describe("the limits of the tool loop", () => {
     expect(events.recordModelUsage).toHaveBeenCalledTimes(4);
   });
 });
+
+describe("what the model is told about the file", () => {
+  it("titles the document with a fixed generic title and never with the file name", async () => {
+    const client = clientAnswering(finalResponse());
+
+    await createClaudeDocumentAnalyzer(client, options).analyze({
+      content: pdf,
+      fileName: "Segredo da Cliente 00.000.000-0001-91.pdf",
+      scope,
+      customers: customersDouble(),
+      events: eventsDouble(),
+    });
+
+    const sent = client.messages.create.mock.calls[0]?.[0] as {
+      messages: { content: unknown[] }[];
+    };
+    expect(sent.messages[0]?.content[0]).toMatchObject({
+      type: "document",
+      title: "Submitted PDF",
+    });
+    expect(JSON.stringify(sent)).not.toContain("Segredo da Cliente");
+    expect(JSON.stringify(sent)).not.toContain(".pdf");
+  });
+});
