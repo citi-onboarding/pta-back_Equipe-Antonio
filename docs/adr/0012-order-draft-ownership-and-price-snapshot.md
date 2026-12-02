@@ -47,6 +47,7 @@ S2-02 gives the portal its first write routes: a seller creates an order draft f
 - `src/shared/credit` holds domain rules, which the contributing guide reserves for domain-independent code. A future reader must not read that as a precedent for moving other module logic into `src/shared`.
 - Replacing the items deletes and recreates every line, so a line has no stable identity across edits.
 - The ownership rule is strict: a manager or finance user cannot read a seller's draft through these routes. The order list and the finance flow (S2-07, S2-08) will need their own routes.
+- The draft does not reserve credit, prices or product availability. The customer and the products are read before the replacement transaction opens, so a synchronization that lands in between can let a product that just became inactive into the draft. S2-05 must re-check the customer, the products and the prices at submit time and must not trust the stored draft.
 
 ## Alternatives considered
 
