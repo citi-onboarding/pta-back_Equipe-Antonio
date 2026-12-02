@@ -43,7 +43,7 @@
 - [x] 6.5 Failure categories in the record and in the triage log, including tool failure and unexpected stop reason.
 - [x] 6.6 Hourly per-user upload limit, documented in OpenAPI.
 - [x] 6.7 Budget check before the PDF is stored, with a nullable document reference.
-- [ ] 6.8 Denied tool steps name the reduced requested tool.
+- [x] 6.8 Denied tool steps name the reduced requested tool.
 - [ ] 6.9 Per-attempt steps, price table by model, and the model mismatch warning.
 - [ ] 6.10 Requesting user stored and exposed to ADMIN; user deletion restricted.
 - [ ] 6.11 Tests for invalid tool input, recorded thinking blocks, truncation, and the spent budget upload.

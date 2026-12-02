@@ -13,7 +13,8 @@ const modelSchema = z
 const stepSchema = z.object({
   kind: z.enum(["reading", "tool", "conclusion"]),
   toolName: z
-    .enum(["findCustomerByCnpj", "searchCustomers", "unknown_tool"])
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,64}$/)
     .nullable(),
   summary: z.string().min(1).max(200),
   allowed: z.boolean().nullable(),

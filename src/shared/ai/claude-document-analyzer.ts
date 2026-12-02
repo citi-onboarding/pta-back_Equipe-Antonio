@@ -258,10 +258,7 @@ export function createClaudeDocumentAnalyzer(
           const results = [];
           for (const use of uses) {
             const declared = tools.some((tool) => tool.name === use.name);
-            const allowed = await events.authorizeTool(
-              declared ? use.name : "unknown_tool",
-              declared,
-            );
+            const allowed = await events.authorizeTool(use.name, declared);
             if (!declared || !allowed) {
               throw new ClaudeAnalysisError("unknown_tool");
             }
