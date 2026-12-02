@@ -578,6 +578,45 @@ describe("a request body that cannot be read, in the API documentation", () => {
       }
     },
   );
+
+  it.each([
+    ["post", "/api/v1/orders", "/api/v1/orders"],
+    [
+      "put",
+      "/api/v1/orders/{id}/items",
+      "/api/v1/orders/00000000-0000-4000-8000-000000000000/items",
+    ],
+    ["post", "/api/v1/auth/login", "/api/v1/auth/login"],
+  ])(
+    "documents a 400 that accepts the answer to a body that is not valid JSON on %s %s",
+    async (method, path, url) => {
+      const app = createApp({ database: createDatabaseDouble(), environment });
+      const call =
+        method === "put" ? request(app).put(url) : request(app).post(url);
+
+      const answer = await call
+        .set("Content-Type", "application/json")
+        .send('{"items":');
+      const contract = await request(app).get("/openapi.json");
+
+      expect(answer.status).toBe(400);
+      const body = answer.body as Record<string, unknown>;
+      const schema = contract.body.paths[path][method].responses["400"].content[
+        "application/problem+json"
+      ].schema as {
+        anyOf?: { required?: string[] }[];
+        required?: string[];
+      };
+      const options = schema.anyOf ?? [schema];
+      // The documented 400 must accept the answer: some option of the schema
+      // requires only keys the answer has (it carries no `errors`).
+      expect(
+        options.some((option) =>
+          (option.required ?? []).every((key) => key in body),
+        ),
+      ).toBe(true);
+    },
+  );
 });
 
 describe("a request body that cannot be read", () => {
