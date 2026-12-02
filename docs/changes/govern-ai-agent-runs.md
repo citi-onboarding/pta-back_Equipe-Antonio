@@ -44,15 +44,15 @@ Make AI execution attempts auditable, constrain tool use and estimated spending,
 
 ## Validations executed
 
-Run locally on 2026-12-02, Windows with Node 24.12.0, pnpm 12.5.1 and Docker 29.4.0, after the review corrections:
+Run locally on 2026-12-02, Windows with Node 24.12.0, pnpm 12.5.1 and Docker 29.4.0, after the review corrections and the independent review:
 
 - `pnpm format:check`: all files use Prettier code style.
-- `pnpm verify`: passed; 49 test files, 869 tests; architecture 3 tests; strict OpenSpec 12 passed, 0 failed.
-- `pnpm test:coverage`: 49 files, 869 tests; 93.16% statements, 90.79% branches, 90.71% functions, 94.14% lines.
-- `pnpm test:integration`: 22 files, 392 tests against migrated PostgreSQL containers.
+- `pnpm verify`: passed; 49 test files, 870 tests; architecture 3 tests; strict OpenSpec 12 passed, 0 failed.
+- `pnpm test:coverage`: 49 files, 870 tests; 93.17% statements, 90.58% branches, 90.71% functions, 94.15% lines.
+- `pnpm test:integration`: 22 files, 393 tests against migrated PostgreSQL containers.
 - `pnpm build`: passed.
 - `pnpm test:container`: 17 migrations applied; `Production container smoke test passed.`
-- `pnpm triage:smoke` with a real key and a synthetic PDF, run by Antonio on 2026-12-02 (`claude-opus-5-5`, effort `medium`): `PASS`. First call: stop `tool_use`, 190 input, 135 output, 4,450 cache write tokens; second call: stop `end_turn`, 379 input, 145 output, 4,450 cache read tokens; `findCustomerByCnpj` ran and the synthetic CNPJ came back; estimated cost US$ 0.0310.
+- `pnpm triage:smoke`, before the independent review (the analyzer and the smoke did not change since), with a real key and a synthetic PDF, run by Antonio on 2026-12-02 (`claude-opus-5-5`, effort `medium`): `PASS`. First call: stop `tool_use`, 190 input, 135 output, 4,450 cache write tokens; second call: stop `end_turn`, 379 input, 145 output, 4,450 cache read tokens; `findCustomerByCnpj` ran and the synthetic CNPJ came back; estimated cost US$ 0.0310.
 
 ## Related artifacts
 
@@ -68,4 +68,4 @@ With `ANTHROPIC_API_KEY` and `AI_TRIAGE_ENABLED=true`, the triage upload runs un
 
 ## Implementation notes
 
-The review corrections of 2026-12-02 were made on top of `develop` after S2-13 merged. Antonio's review and the merge are pending.
+The review corrections of 2026-12-02 were made on top of `develop` after S2-13 merged, followed by an independent review of the whole difference. Antonio's review and the merge are pending.
