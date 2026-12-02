@@ -12,7 +12,10 @@ import swaggerUi from "swagger-ui-express";
 
 import { createAuthRepository } from "../modules/auth/auth.repository.js";
 import { createAgentRunsRouter } from "../modules/agent-runs/agent-runs.router.js";
-import { createAuthenticate } from "../modules/auth/auth.middleware.js";
+import {
+  createAuthenticate,
+  invalidSession,
+} from "../modules/auth/auth.middleware.js";
 import {
   createLoginRouter,
   createSessionRouter,
@@ -39,7 +42,11 @@ import { createProductsService } from "../modules/products/products.service.js";
 import { createSalesDashboardRouter } from "../modules/sales-dashboard/sales-dashboard.router.js";
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
-import { notFoundHandler, problemHandler } from "../shared/http/problem.js";
+import {
+  HttpProblem,
+  notFoundHandler,
+  problemHandler,
+} from "../shared/http/problem.js";
 import { createLogger } from "../shared/logging/logger.js";
 import { createAgentRunRepository } from "../shared/ai/agent-run-repository.js";
 import { createAiRunGovernance } from "../shared/ai/agent-run-recorder.js";
@@ -226,11 +233,34 @@ export function createApp({
             ),
         }
       : undefined;
+  // Unlike the general limiter, it is also on in tests. The count lives in the
+  // process memory and includes the attempts refused afterwards.
+  const uploadLimiter = rateLimit({
+    windowMs: 3_600_000,
+    limit: environment.AI_TRIAGE_USER_LIMIT_PER_HOUR,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    keyGenerator: (_request, response) => {
+      const user = response.locals.authenticatedUser;
+      if (!user) throw invalidSession();
+      return user.id;
+    },
+    handler: (_request, _response, next) => {
+      next(
+        new HttpProblem(
+          429,
+          "Too Many Requests",
+          "Limite de envios por hora atingido.",
+        ),
+      );
+    },
+  });
   app.use(
     "/api/v1/document-triage",
     createDocumentTriageRouter({
       repository: createDocumentTriageRepository(database),
       execution: triageExecution,
+      uploadLimiter,
       now: () => new Date(),
       logger: logger.child({ module: "document-triage" }),
     }),

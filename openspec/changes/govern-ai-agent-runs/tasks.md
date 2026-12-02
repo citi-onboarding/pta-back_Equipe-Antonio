@@ -37,11 +37,11 @@
 ## 6. Review corrections (2026-12-02)
 
 - [x] 6.1 Write failing assertions for the `AI_TRIAGE_ENABLED` switch (accepted and rejected values; 503 before storage with the key and the switch off), then compose the triage execution only with the key and the switch on.
-- [ ] 6.2 Truncated responses and exhausted tool turns are not retried (covered with 6.5).
-- [ ] 6.3 Four prices including cache creation and read, document prompt caching, and no unpriced state.
-- [ ] 6.4 Budget reservation with a serialized opening, release on finish, and the pre-call cut-off.
-- [ ] 6.5 Failure categories in the record and in the triage log, including tool failure and unexpected stop reason.
-- [ ] 6.6 Hourly per-user upload limit, documented in OpenAPI.
+- [x] 6.2 Truncated responses and exhausted tool turns are not retried (covered with 6.5).
+- [x] 6.3 Four prices including cache creation and read, document prompt caching, and no unpriced state.
+- [x] 6.4 Budget reservation with a serialized opening, release on finish, and the pre-call cut-off.
+- [x] 6.5 Failure categories in the record and in the triage log, including tool failure and unexpected stop reason.
+- [x] 6.6 Hourly per-user upload limit, documented in OpenAPI.
 - [ ] 6.7 Budget check before the PDF is stored, with a nullable document reference.
 - [ ] 6.8 Denied tool steps name the reduced requested tool.
 - [ ] 6.9 Per-attempt steps, price table by model, and the model mismatch warning.

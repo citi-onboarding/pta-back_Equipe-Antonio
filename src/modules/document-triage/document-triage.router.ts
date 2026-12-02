@@ -1,5 +1,5 @@
 import { Router } from "express";
-import type { Response } from "express";
+import type { Request, RequestHandler, Response } from "express";
 import type { Logger } from "pino";
 
 import { HttpProblem } from "../../shared/http/problem.js";
@@ -28,6 +28,7 @@ import {
 interface DocumentTriageRouterDependencies {
   repository: DocumentTriageRepository;
   execution: DocumentTriageExecution | undefined;
+  uploadLimiter: RequestHandler;
   now: () => Date;
   logger: Pick<Logger, "warn">;
 }
@@ -40,6 +41,21 @@ function sessionOf(response: Response) {
   return parsed.data;
 }
 
+/** Runs a middleware from inside a handler and fails with what it passes on. */
+function applyMiddleware(
+  middleware: RequestHandler,
+  request: Request,
+  response: Response,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    void middleware(request, response, (error?: unknown) => {
+      if (error === undefined) resolve();
+      else if (error instanceof Error) reject(error);
+      else reject(new Error("The request was not let through."));
+    });
+  });
+}
+
 function notFound(): HttpProblem {
   return new HttpProblem(404, "Not Found", "Document triage was not found.");
 }
@@ -47,6 +63,7 @@ function notFound(): HttpProblem {
 export function createDocumentTriageRouter({
   repository,
   execution,
+  uploadLimiter,
   now,
   logger,
 }: DocumentTriageRouterDependencies): Router {
@@ -81,6 +98,10 @@ export function createDocumentTriageRouter({
     requireRole("SELLER", "MANAGER"),
     async (request, response) => {
       const upload = await readPdfUpload(request);
+      // Only after the file is read: refusing a client that is still sending a
+      // large one resets the connection, and the 429 never arrives. Nothing is
+      // written before this.
+      await applyMiddleware(uploadLimiter, request, response);
       // Without a service (no key, or the AI run governance is not composed)
       // nothing is stored, readable or not. The 503 comes before any write.
       if (!service) {

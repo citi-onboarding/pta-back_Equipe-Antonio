@@ -78,7 +78,7 @@ A `ClaudeAnalysisError` ends the run with its kind and is rethrown as it is, so 
 
 ### 11. Check before storing, and a per-user limit
 
-Before storing a PDF, the service asks the governance `assertCanStart`: the same sum without the lock. A refusal is recorded without a document and answered 503, so nothing personal is kept for an analysis that cannot happen. The serialized check at opening stays. The app also builds an hourly per-user limiter with the library it already uses and injects it into the upload route, after the role check and before the body is read; it is on in every environment. Its counter lives in process memory, which is enough with one instance.
+Before storing a PDF, the service asks the governance `assertCanStart`: the same sum without the lock. A refusal is recorded without a document and answered 503, so nothing personal is kept for an analysis that cannot happen. The serialized check at opening stays. The app also builds an hourly per-user limiter with the library it already uses and injects it into the upload route, after the role check and the reading of the file (bounded to 10 MB) and before any write; it is on in every environment. Answering before the body is read reset the connection of a client still sending a large file, so the 429 never arrived; the cost is that a file refused by the upload checks does not count, and the general limiter still bounds those. Its counter lives in process memory, which is enough with one instance.
 
 ## Risks / Trade-offs
 

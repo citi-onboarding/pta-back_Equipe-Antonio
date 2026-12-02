@@ -257,12 +257,17 @@ The system SHALL analyze uploaded PDFs only when a provider credential is config
 
 ### Requirement: Uploads are limited per user
 
-The system SHALL accept at most the configured number of triage uploads per authenticated user per hour, 10 by default. Further uploads MUST be answered with 429 Problem Details “Limite de envios por hora atingido.” before any PDF is stored or any model is called. Every upload attempt by a permitted role SHALL count, including ones refused later. The limit SHALL be active in every environment and documented in the OpenAPI contract of the upload.
+The system SHALL accept at most the configured number of triage uploads per authenticated user per hour, 10 by default. Further uploads MUST be answered with 429 Problem Details “Limite de envios por hora atingido.” before any PDF is stored or any model is called. The upload SHALL be counted once its file has passed the upload checks, so that the refusal reaches a client that sent a large file; every such upload by a permitted role SHALL count, including ones refused later. The limit SHALL be active in every environment and documented in the OpenAPI contract of the upload.
 
 #### Scenario: Upload beyond the hourly limit
 
 - **WHEN** the limit is 2 and the same seller sends a third PDF, of several megabytes, within the hour
 - **THEN** the third upload responds 429 in Problem Details and nothing is stored or called for it
+
+#### Scenario: File refused by the upload checks
+
+- **WHEN** a seller sends a file that the upload checks refuse
+- **THEN** it responds with that refusal and does not count towards the hourly limit
 
 #### Scenario: Another user is unaffected
 

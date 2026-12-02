@@ -79,6 +79,11 @@ const envSchema = z.object({
       .refine(Number.isSafeInteger)
       .default(1_000_000),
   ),
+  // So that one user cannot spend the whole AI budget and lock the others out.
+  AI_TRIAGE_USER_LIMIT_PER_HOUR: z.preprocess(
+    emptyAsUndefined,
+    z.coerce.number().int().positive().refine(Number.isSafeInteger).default(10),
+  ),
   ANTHROPIC_API_KEY: z.preprocess(emptyAsUndefined, z.string().optional()),
   // The key alone never sends a PDF to the provider. Not z.coerce.boolean(),
   // which reads the string "false" as true.

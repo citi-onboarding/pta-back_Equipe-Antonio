@@ -438,17 +438,14 @@ describe("document triage encrypted PDFs", () => {
 });
 
 describe("document triage upload limit per user", () => {
-  function limitedApp(limit: number) {
+  function limitedApp(limit: number, environment = enabledEnvironment) {
     const context = signedInDatabase();
     context.create.mockImplementation(({ data }) =>
       Promise.resolve({ id: "00000000-0000-4000-8000-000000000002", ...data }),
     );
     const app = createApp({
       database: context.database,
-      environment: {
-        ...enabledEnvironment,
-        AI_TRIAGE_USER_LIMIT_PER_HOUR: limit,
-      },
+      environment: { ...environment, AI_TRIAGE_USER_LIMIT_PER_HOUR: limit },
       documentTriage: enabledTriage(),
     });
     return { app, ...context };
@@ -489,9 +486,10 @@ describe("document triage upload limit per user", () => {
     expect((await send(app, small)).status).toBe(201);
   });
 
-  it("counts every attempt, the refused ones included, and only uploads", async () => {
-    const { app, create } = limitedApp(1);
-    expect((await send(app, Buffer.from("not a PDF"))).status).toBe(415);
+  it("counts an upload refused later, and only uploads", async () => {
+    const { app, create } = limitedApp(1, configuredEnvironment);
+    // The triage switch is off.
+    expect((await send(app, small)).status).toBe(503);
 
     expect((await send(app, small)).status).toBe(429);
     expect(create).not.toHaveBeenCalled();
@@ -500,5 +498,14 @@ describe("document triage upload limit per user", () => {
       .get("/api/v1/document-triage/not-a-uuid")
       .set("Authorization", `Bearer ${sessionToken}`);
     expect(read.status).toBe(400);
+  });
+
+  it("does not count a file refused by the upload checks", async () => {
+    const { app } = limitedApp(1);
+    const notPdf = Buffer.from("not a PDF");
+
+    expect((await send(app, notPdf)).status).toBe(415);
+    expect((await send(app, small)).status).toBe(201);
+    expect((await send(app, small)).status).toBe(429);
   });
 });
