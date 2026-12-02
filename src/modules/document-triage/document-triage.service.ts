@@ -1,7 +1,10 @@
 import { z } from "zod";
 import type { Logger } from "pino";
 
-import { AiSpendLimitError } from "../../shared/ai/ai-errors.js";
+import {
+  AiSpendLimitError,
+  ClaudeAnalysisError,
+} from "../../shared/ai/ai-errors.js";
 import type { AiRunEvents } from "../../shared/ai/ai-run-events.js";
 import { HttpProblem } from "../../shared/http/problem.js";
 import type {
@@ -113,11 +116,21 @@ export function createDocumentTriageService(
           | "TRIAGE_ANALYSIS_FAILED"
           | "TRIAGE_BUDGET_EXCEEDED"
           | "TRIAGE_CUSTOMER_LOOKUP_FAILED",
+        cause?: ClaudeAnalysisError,
       ) => {
         logger.warn(
           {
             code,
             documentId: saved.id,
+            // Only the category, the status and the request ID of the provider.
+            // Never the message or the error itself: it can quote the request.
+            ...(cause === undefined
+              ? {}
+              : {
+                  providerError: cause.kind,
+                  httpStatus: cause.status,
+                  providerRequestId: cause.requestId,
+                }),
             durationMs: Math.max(0, Date.now() - startedAt),
           },
           "Document triage could not finish",
@@ -224,7 +237,10 @@ export function createDocumentTriageService(
             "Limite de uso da IA atingido",
           );
         }
-        return fail("TRIAGE_ANALYSIS_FAILED");
+        return fail(
+          "TRIAGE_ANALYSIS_FAILED",
+          error instanceof ClaudeAnalysisError ? error : undefined,
+        );
       }
 
       if (outcome.kind === "unreadable") {

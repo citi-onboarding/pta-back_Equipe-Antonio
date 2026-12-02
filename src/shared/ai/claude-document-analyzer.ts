@@ -1,4 +1,4 @@
-import type Anthropic from "@anthropic-ai/sdk";
+import Anthropic from "@anthropic-ai/sdk";
 import type { MessageParam, Tool } from "@anthropic-ai/sdk/resources/messages";
 import { z } from "zod";
 
@@ -96,6 +96,47 @@ const outputSchema = {
   additionalProperties: false,
 };
 
+// Classified by the type of the SDK error, never by its message. The order
+// matters: a timeout is also a connection error, and a server error is any 5xx.
+function providerFailure(error: unknown): ClaudeAnalysisError {
+  const details: { status?: number; requestId?: string } = {};
+  if (error instanceof Anthropic.APIError) {
+    if (typeof error.status === "number") details.status = error.status;
+    if (typeof error.requestID === "string") {
+      details.requestId = error.requestID;
+    }
+  }
+  if (error instanceof Anthropic.AuthenticationError) {
+    return new ClaudeAnalysisError("auth", details);
+  }
+  if (error instanceof Anthropic.PermissionDeniedError) {
+    return new ClaudeAnalysisError("forbidden", details);
+  }
+  if (error instanceof Anthropic.NotFoundError) {
+    return new ClaudeAnalysisError("not_found", details);
+  }
+  if (error instanceof Anthropic.RateLimitError) {
+    return new ClaudeAnalysisError("rate_limited", details);
+  }
+  if (error instanceof Anthropic.APIConnectionTimeoutError) {
+    return new ClaudeAnalysisError("timeout", details);
+  }
+  if (error instanceof Anthropic.APIConnectionError) {
+    return new ClaudeAnalysisError("connection", details);
+  }
+  if (error instanceof Anthropic.BadRequestError) {
+    return new ClaudeAnalysisError("bad_request", details);
+  }
+  if (
+    error instanceof Anthropic.APIError &&
+    error.status !== undefined &&
+    error.status >= 500
+  ) {
+    return new ClaudeAnalysisError("provider_error", details);
+  }
+  return new ClaudeAnalysisError("unexpected", details);
+}
+
 async function callLocalTool(
   name: string,
   input: unknown,
@@ -171,8 +212,8 @@ export function createClaudeDocumentAnalyzer(
             },
             { timeout: options.timeoutMs, maxRetries: 0 },
           );
-        } catch {
-          throw new ClaudeAnalysisError("unavailable");
+        } catch (error) {
+          throw providerFailure(error);
         }
 
         await events.recordModelUsage({

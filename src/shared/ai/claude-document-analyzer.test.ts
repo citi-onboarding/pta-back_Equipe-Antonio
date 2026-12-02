@@ -292,7 +292,7 @@ describe("a failing provider call", () => {
   });
 
   it("drops a request ID that is not a plain identifier", async () => {
-    const odd = new Headers({ "request-id": "req_1\nforged log line" });
+    const odd = new Headers({ "request-id": "req_1 level=error forged=true" });
     const client = clientAnswering(
       new Anthropic.RateLimitError(429, body, secret, odd),
     );

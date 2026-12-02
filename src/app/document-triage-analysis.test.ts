@@ -566,12 +566,17 @@ describe("document triage classification", () => {
     expect(logOutput).toContain('"providerError":"rate_limited"');
     expect(logOutput).toContain('"httpStatus":429');
     expect(logOutput).toContain('"providerRequestId":"req_synthetic_123"');
+    // The log never holds the provider message, the PDF text, the file name or
+    // the CNPJ in it. The response returns the file name by contract, but not
+    // the provider message or the PDF text.
     for (const hidden of [
       secret,
       "SYNTHETIC_PDF_SECRET",
       "Cliente 00.000.000",
     ]) {
       expect(logOutput).not.toContain(hidden);
+    }
+    for (const hidden of [secret, "SYNTHETIC_PDF_SECRET"]) {
       expect(JSON.stringify(response.body)).not.toContain(hidden);
     }
   });

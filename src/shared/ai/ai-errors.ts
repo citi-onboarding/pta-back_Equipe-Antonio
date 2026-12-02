@@ -4,15 +4,47 @@ export class AiSpendLimitError extends Error {
   }
 }
 
+export type ClaudeAnalysisErrorKind =
+  | "refusal"
+  | "invalid_output"
+  | "unknown_tool"
+  | "truncated"
+  | "auth"
+  | "forbidden"
+  | "not_found"
+  | "rate_limited"
+  | "timeout"
+  | "connection"
+  | "bad_request"
+  | "provider_error"
+  | "unexpected";
+
+// The request ID is copied from a response header into the logs, so only a
+// plain identifier is kept.
+const requestIdPattern = /^[A-Za-z0-9_-]{1,100}$/;
+
+/**
+ * A failed document analysis. It carries only a category, the HTTP status and
+ * the provider request ID. It never carries the provider message or the
+ * original error (`cause`), because the message can quote part of the request.
+ */
 export class ClaudeAnalysisError extends Error {
+  readonly status: number | undefined;
+  readonly requestId: string | undefined;
+
   constructor(
-    public readonly kind:
-      | "refusal"
-      | "invalid_output"
-      | "unknown_tool"
-      | "truncated"
-      | "unavailable",
+    public readonly kind: ClaudeAnalysisErrorKind,
+    details: {
+      status?: number | undefined;
+      requestId?: string | null | undefined;
+    } = {},
   ) {
     super("Document analysis failed.");
+    this.status = details.status;
+    this.requestId =
+      typeof details.requestId === "string" &&
+      requestIdPattern.test(details.requestId)
+        ? details.requestId
+        : undefined;
   }
 }
