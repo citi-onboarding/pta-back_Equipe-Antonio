@@ -16,6 +16,19 @@ export const validationProblemSchema = problemSchema.extend({
   errors: z.array(z.object({ path: z.string(), message: z.string() })),
 });
 
+/**
+ * The 400 of a route that takes a JSON body: a validation problem with
+ * `errors`, or a body that is not valid JSON, answered without `errors`
+ * (ADR-0014).
+ */
+export const jsonBodyBadRequestSchema =
+  validationProblemSchema.or(problemSchema);
+
+const notValidJsonNote = " Also a body that is not valid JSON, without errors.";
+export function jsonBodyBadRequestDescription(description: string): string {
+  return `${description}${notValidJsonNote}`;
+}
+
 export class HttpProblem extends Error {
   constructor(
     public readonly status: number,

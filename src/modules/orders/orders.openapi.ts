@@ -1,6 +1,8 @@
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 
 import {
+  jsonBodyBadRequestDescription,
+  jsonBodyBadRequestSchema,
   problemSchema,
   unreadableBodyResponses,
   validationProblemSchema,
@@ -77,9 +79,11 @@ export function registerOrdersOpenApi(
         content: { "application/json": { schema: orderResponseSchema } },
       },
       400: {
-        description: "The body is not a customer code of 1 to 64 characters.",
+        description: jsonBodyBadRequestDescription(
+          "The body is not a customer code of 1 to 64 characters.",
+        ),
         content: {
-          "application/problem+json": { schema: validationProblemSchema },
+          "application/problem+json": { schema: jsonBodyBadRequestSchema },
         },
       },
       401: problem("A valid session is required."),
@@ -142,10 +146,11 @@ export function registerOrdersOpenApi(
         content: { "application/json": { schema: orderResponseSchema } },
       },
       400: {
-        description:
+        description: jsonBodyBadRequestDescription(
           "The id is not a UUID, or the body has an undeclared key, a quantity that is not an integer from 1 to 9,999, or more than 50 items.",
+        ),
         content: {
-          "application/problem+json": { schema: validationProblemSchema },
+          "application/problem+json": { schema: jsonBodyBadRequestSchema },
         },
       },
       401: problem("A valid session is required."),
