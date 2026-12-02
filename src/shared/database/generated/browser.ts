@@ -73,6 +73,11 @@ export type Session = Prisma.SessionModel
  */
 export type LoginAttempt = Prisma.LoginAttemptModel
 /**
+ * Model TriageDocument
+ * 
+ */
+export type TriageDocument = Prisma.TriageDocumentModel
+/**
  * Model Order
  * 
  */

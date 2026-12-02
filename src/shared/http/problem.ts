@@ -42,6 +42,8 @@ export class HttpProblem extends Error {
   }
 }
 
+export class SafeOperationalError extends Error {}
+
 export const notFoundHandler: RequestHandler = (request, _response, next) => {
   next(
     new HttpProblem(
@@ -122,6 +124,9 @@ export const problemHandler: ErrorRequestHandler = (
   response,
   _next,
 ) => {
+  const instance = request.originalUrl.startsWith("/api/v1/document-triage")
+    ? "/api/v1/document-triage"
+    : request.originalUrl;
   if (error instanceof ZodError) {
     response
       .status(400)
@@ -132,7 +137,7 @@ export const problemHandler: ErrorRequestHandler = (
           title: "Validation Error",
           status: 400,
           detail: "The request did not satisfy the expected contract.",
-          instance: request.originalUrl,
+          instance,
           requestId: request.id,
           errors: error.issues.map((issue) => ({
             path: issue.path.join("."),
@@ -153,7 +158,7 @@ export const problemHandler: ErrorRequestHandler = (
       "An unexpected error occurred.",
     );
 
-  if (expected === undefined) {
+  if (expected === undefined && !(error instanceof SafeOperationalError)) {
     request.log.error({ err: error }, "Unhandled request error");
   }
 
@@ -166,7 +171,7 @@ export const problemHandler: ErrorRequestHandler = (
         title: problem.title,
         status: problem.status,
         detail: problem.message,
-        instance: request.originalUrl,
+        instance,
         requestId: request.id,
         ...problem.extensions,
       }),
