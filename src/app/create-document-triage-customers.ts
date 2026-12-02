@@ -8,6 +8,14 @@ function onlyDigits(text: string): string {
   return text.replace(/\D/g, "");
 }
 
+// Without case and without accents, as the customer search of the portal does.
+function normalizeText(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
 class TriageCustomerLookupError extends Error {
   constructor() {
     super("Local customer lookup failed.");
@@ -30,23 +38,18 @@ export function createDocumentTriageCustomers(
   // limit has to come after it too.
   async function scopedRows(
     scope: TriageReadScope,
-    where: { companyName?: { contains: string; mode: "insensitive" } },
-    matches?: (row: { cnpj: string }) => boolean,
+    matches: (row: { companyName: string; cnpj: string }) => boolean,
   ) {
     try {
       const sellerCode = await permittedSellerCode(scope);
       if (sellerCode === null) return [];
       const rows = await database.customer.findMany({
-        where: {
-          ...where,
-          ...(sellerCode === undefined ? {} : { sellerCode }),
-        },
+        where: sellerCode === undefined ? {} : { sellerCode },
         select: { erpCode: true, companyName: true, cnpj: true },
         orderBy: { erpCode: "asc" },
-        ...(matches === undefined ? { take: MAX_MATCHES } : {}),
       });
       return rows
-        .filter((row) => matches === undefined || matches(row))
+        .filter(matches)
         .slice(0, MAX_MATCHES)
         .map((row) => ({
           code: row.erpCode,
@@ -66,11 +69,13 @@ export function createDocumentTriageCustomers(
       const digits = onlyDigits(cnpj);
       // Text without a digit matches nothing, never every customer.
       if (digits.length === 0) return Promise.resolve([]);
-      return scopedRows(scope, {}, (row) => onlyDigits(row.cnpj) === digits);
+      return scopedRows(scope, (row) => onlyDigits(row.cnpj) === digits);
     },
-    searchByName: (name, scope) =>
-      scopedRows(scope, {
-        companyName: { contains: name, mode: "insensitive" },
-      }),
+    searchByName: (name, scope) => {
+      const needle = normalizeText(name);
+      return scopedRows(scope, (row) =>
+        normalizeText(row.companyName).includes(needle),
+      );
+    },
   };
 }
