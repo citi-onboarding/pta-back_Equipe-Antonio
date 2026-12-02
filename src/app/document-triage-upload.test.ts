@@ -49,13 +49,27 @@ function signedInDatabase(role: "SELLER" | "FINANCE" | "ADMIN" = "SELLER") {
   return { database, create };
 }
 
+// A triage service built from fakes. An unreadable PDF is stored without ever
+// reaching the analyzer, so none of these is called in those tests.
+function enabledTriage() {
+  return {
+    analyzer: { analyze: vi.fn() },
+    governance: { execute: vi.fn() },
+    customers: { findByCnpj: vi.fn(), searchByName: vi.fn() },
+  };
+}
+
 describe("document triage PDF admission", () => {
   it("keeps a Portuguese filename through multipart storage and JSON", async () => {
     const { database, create } = signedInDatabase();
     const id = "00000000-0000-4000-8000-000000000002";
     create.mockImplementation(({ data }) => Promise.resolve({ id, ...data }));
     const response = await request(
-      createApp({ database, environment: configuredEnvironment }),
+      createApp({
+        database,
+        environment: configuredEnvironment,
+        documentTriage: enabledTriage(),
+      }),
     )
       .post("/api/v1/document-triage")
       .set("Authorization", `Bearer ${sessionToken}`)
@@ -155,7 +169,11 @@ describe("document triage PDF admission", () => {
     create.mockImplementation(({ data }) => Promise.resolve({ id, ...data }));
 
     const response = await request(
-      createApp({ database, environment: configuredEnvironment }),
+      createApp({
+        database,
+        environment: configuredEnvironment,
+        documentTriage: enabledTriage(),
+      }),
     )
       .post("/api/v1/document-triage")
       .set("Authorization", `Bearer ${sessionToken}`)
@@ -207,6 +225,35 @@ describe("document triage PDF admission", () => {
     expect(response.status).toBe(413);
     expect(create).not.toHaveBeenCalled();
   });
+
+  it.each([
+    {
+      name: "a PDF that cannot be read",
+      content: Buffer.from("%PDF-1.7\ncorrupt synthetic pages"),
+    },
+    { name: "a readable PDF", content: undefined },
+  ])(
+    "answers 503 and stores nothing for $name when the key is present but the triage service is not available",
+    async ({ content }) => {
+      const { database, create } = signedInDatabase();
+      const document = await PDFDocument.create();
+      document.addPage();
+
+      const response = await request(
+        createApp({ database, environment: configuredEnvironment }),
+      )
+        .post("/api/v1/document-triage")
+        .set("Authorization", `Bearer ${sessionToken}`)
+        .attach("file", content ?? Buffer.from(await document.save()), {
+          filename: "not-available.pdf",
+          contentType: "application/pdf",
+        });
+
+      expect(response.status).toBe(503);
+      expect(response.type).toBe("application/problem+json");
+      expect(create).not.toHaveBeenCalled();
+    },
+  );
 
   it("answers 503 before storage when the Anthropic key is absent", async () => {
     const { database, create } = signedInDatabase();
