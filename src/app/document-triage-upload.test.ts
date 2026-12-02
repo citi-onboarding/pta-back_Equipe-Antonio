@@ -269,3 +269,54 @@ describe("document triage PDF admission", () => {
     expect(create).not.toHaveBeenCalled();
   });
 });
+
+describe("document triage encrypted PDFs", () => {
+  async function encryptedPdf(): Promise<Buffer> {
+    const document = await PDFDocument.create();
+    document.addPage();
+    // pdf-lib cannot encrypt. An /Encrypt entry in the trailer is what it
+    // checks, and what a password-protected PDF carries.
+    document.context.trailerInfo.Encrypt = document.context.register(
+      document.context.obj({ Filter: "Standard", V: 1, R: 2 }),
+    );
+    return Buffer.from(await document.save());
+  }
+
+  it("stores an encrypted PDF as unreadable and never calls the model", async () => {
+    const { database, create } = signedInDatabase();
+    const id = "00000000-0000-4000-8000-000000000002";
+    create.mockImplementation(({ data }) => Promise.resolve({ id, ...data }));
+    const triage = enabledTriage();
+    const content = await encryptedPdf();
+    // The fixture is encrypted for pdf-lib, not just a corrupt file.
+    await expect(PDFDocument.load(content)).rejects.toThrow(/is encrypted/);
+
+    const response = await request(
+      createApp({
+        database,
+        environment: configuredEnvironment,
+        documentTriage: triage,
+      }),
+    )
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", content, {
+        filename: "protected.pdf",
+        contentType: "application/pdf",
+      });
+
+    expect(response.status).toBe(201);
+    expect(response.body).toMatchObject({
+      status: "unreadable",
+      documentType: null,
+      reason: "Não foi possível ler este arquivo",
+    });
+    expect(create.mock.calls[0]?.[0].data).toMatchObject({
+      status: "unreadable",
+      pageCount: null,
+    });
+    // The Claude API does not accept an encrypted PDF, so it is not sent.
+    expect(triage.governance.execute).not.toHaveBeenCalled();
+    expect(triage.analyzer.analyze).not.toHaveBeenCalled();
+  });
+});
