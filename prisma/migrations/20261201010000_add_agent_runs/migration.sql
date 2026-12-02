@@ -2,7 +2,7 @@ CREATE TYPE "AgentRunStatus" AS ENUM ('running', 'completed', 'failed', 'refused
 
 CREATE TABLE "agent_runs" (
     "id" UUID NOT NULL,
-    "document_id" UUID NOT NULL,
+    "document_id" UUID,
     "purpose" VARCHAR(40) NOT NULL,
     "started_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "ended_at" TIMESTAMPTZ(3),

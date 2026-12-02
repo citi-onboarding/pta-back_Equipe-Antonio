@@ -255,7 +255,7 @@ export type AgentRunGroupByArgs<ExtArgs extends runtime.Types.Extensions.Interna
 
 export type AgentRunGroupByOutputType = {
   id: string
-  documentId: string
+  documentId: string | null
   purpose: string
   startedAt: Date
   endedAt: Date | null
@@ -295,7 +295,7 @@ export type AgentRunWhereInput = {
   OR?: Prisma.AgentRunWhereInput[]
   NOT?: Prisma.AgentRunWhereInput | Prisma.AgentRunWhereInput[]
   id?: Prisma.UuidFilter<"AgentRun"> | string
-  documentId?: Prisma.UuidFilter<"AgentRun"> | string
+  documentId?: Prisma.UuidNullableFilter<"AgentRun"> | string | null
   purpose?: Prisma.StringFilter<"AgentRun"> | string
   startedAt?: Prisma.DateTimeFilter<"AgentRun"> | Date | string
   endedAt?: Prisma.DateTimeNullableFilter<"AgentRun"> | Date | string | null
@@ -313,7 +313,7 @@ export type AgentRunWhereInput = {
 
 export type AgentRunOrderByWithRelationInput = {
   id?: Prisma.SortOrder
-  documentId?: Prisma.SortOrder
+  documentId?: Prisma.SortOrderInput | Prisma.SortOrder
   purpose?: Prisma.SortOrder
   startedAt?: Prisma.SortOrder
   endedAt?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -334,7 +334,7 @@ export type AgentRunWhereUniqueInput = Prisma.AtLeast<{
   AND?: Prisma.AgentRunWhereInput | Prisma.AgentRunWhereInput[]
   OR?: Prisma.AgentRunWhereInput[]
   NOT?: Prisma.AgentRunWhereInput | Prisma.AgentRunWhereInput[]
-  documentId?: Prisma.UuidFilter<"AgentRun"> | string
+  documentId?: Prisma.UuidNullableFilter<"AgentRun"> | string | null
   purpose?: Prisma.StringFilter<"AgentRun"> | string
   startedAt?: Prisma.DateTimeFilter<"AgentRun"> | Date | string
   endedAt?: Prisma.DateTimeNullableFilter<"AgentRun"> | Date | string | null
@@ -352,7 +352,7 @@ export type AgentRunWhereUniqueInput = Prisma.AtLeast<{
 
 export type AgentRunOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
-  documentId?: Prisma.SortOrder
+  documentId?: Prisma.SortOrderInput | Prisma.SortOrder
   purpose?: Prisma.SortOrder
   startedAt?: Prisma.SortOrder
   endedAt?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -377,7 +377,7 @@ export type AgentRunScalarWhereWithAggregatesInput = {
   OR?: Prisma.AgentRunScalarWhereWithAggregatesInput[]
   NOT?: Prisma.AgentRunScalarWhereWithAggregatesInput | Prisma.AgentRunScalarWhereWithAggregatesInput[]
   id?: Prisma.UuidWithAggregatesFilter<"AgentRun"> | string
-  documentId?: Prisma.UuidWithAggregatesFilter<"AgentRun"> | string
+  documentId?: Prisma.UuidNullableWithAggregatesFilter<"AgentRun"> | string | null
   purpose?: Prisma.StringWithAggregatesFilter<"AgentRun"> | string
   startedAt?: Prisma.DateTimeWithAggregatesFilter<"AgentRun"> | Date | string
   endedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"AgentRun"> | Date | string | null
@@ -394,7 +394,7 @@ export type AgentRunScalarWhereWithAggregatesInput = {
 
 export type AgentRunCreateInput = {
   id?: string
-  documentId: string
+  documentId?: string | null
   purpose: string
   startedAt?: Date | string
   endedAt?: Date | string | null
@@ -412,7 +412,7 @@ export type AgentRunCreateInput = {
 
 export type AgentRunUncheckedCreateInput = {
   id?: string
-  documentId: string
+  documentId?: string | null
   purpose: string
   startedAt?: Date | string
   endedAt?: Date | string | null
@@ -430,7 +430,7 @@ export type AgentRunUncheckedCreateInput = {
 
 export type AgentRunUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  documentId?: Prisma.StringFieldUpdateOperationsInput | string
+  documentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   purpose?: Prisma.StringFieldUpdateOperationsInput | string
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -448,7 +448,7 @@ export type AgentRunUpdateInput = {
 
 export type AgentRunUncheckedUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  documentId?: Prisma.StringFieldUpdateOperationsInput | string
+  documentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   purpose?: Prisma.StringFieldUpdateOperationsInput | string
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -466,7 +466,7 @@ export type AgentRunUncheckedUpdateInput = {
 
 export type AgentRunCreateManyInput = {
   id?: string
-  documentId: string
+  documentId?: string | null
   purpose: string
   startedAt?: Date | string
   endedAt?: Date | string | null
@@ -483,7 +483,7 @@ export type AgentRunCreateManyInput = {
 
 export type AgentRunUpdateManyMutationInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  documentId?: Prisma.StringFieldUpdateOperationsInput | string
+  documentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   purpose?: Prisma.StringFieldUpdateOperationsInput | string
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -500,7 +500,7 @@ export type AgentRunUpdateManyMutationInput = {
 
 export type AgentRunUncheckedUpdateManyInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  documentId?: Prisma.StringFieldUpdateOperationsInput | string
+  documentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   purpose?: Prisma.StringFieldUpdateOperationsInput | string
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -617,7 +617,7 @@ export type AgentRunUpdateOneRequiredWithoutStepsNestedInput = {
 
 export type AgentRunCreateWithoutStepsInput = {
   id?: string
-  documentId: string
+  documentId?: string | null
   purpose: string
   startedAt?: Date | string
   endedAt?: Date | string | null
@@ -634,7 +634,7 @@ export type AgentRunCreateWithoutStepsInput = {
 
 export type AgentRunUncheckedCreateWithoutStepsInput = {
   id?: string
-  documentId: string
+  documentId?: string | null
   purpose: string
   startedAt?: Date | string
   endedAt?: Date | string | null
@@ -667,7 +667,7 @@ export type AgentRunUpdateToOneWithWhereWithoutStepsInput = {
 
 export type AgentRunUpdateWithoutStepsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  documentId?: Prisma.StringFieldUpdateOperationsInput | string
+  documentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   purpose?: Prisma.StringFieldUpdateOperationsInput | string
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -684,7 +684,7 @@ export type AgentRunUpdateWithoutStepsInput = {
 
 export type AgentRunUncheckedUpdateWithoutStepsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  documentId?: Prisma.StringFieldUpdateOperationsInput | string
+  documentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   purpose?: Prisma.StringFieldUpdateOperationsInput | string
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -815,7 +815,7 @@ export type $AgentRunPayload<ExtArgs extends runtime.Types.Extensions.InternalAr
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
-    documentId: string
+    documentId: string | null
     purpose: string
     startedAt: Date
     endedAt: Date | null

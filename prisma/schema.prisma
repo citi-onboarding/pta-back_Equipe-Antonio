@@ -150,7 +150,7 @@ enum AgentRunStatus {
 
 model AgentRun {
   id                       String         @id @default(uuid()) @db.Uuid
-  documentId               String         @map("document_id") @db.Uuid
+  documentId               String?        @map("document_id") @db.Uuid
   purpose                  String         @db.VarChar(40)
   startedAt                DateTime       @default(now()) @map("started_at") @db.Timestamptz(3)
   endedAt                  DateTime?      @map("ended_at") @db.Timestamptz(3)

@@ -171,7 +171,7 @@ The system SHALL estimate each model response's cost from non-negative integer i
 
 ### Requirement: Spending is checked before a document is stored
 
-The system SHALL apply the same spending computation before storing an uploaded PDF. When one more reservation does not fit, the upload MUST be answered with 503 “Limite de uso da IA atingido”, no PDF may be stored, no model may be called, and a refused execution without a document reference SHALL be recorded. This check SHALL NOT replace the serialized check made when the execution is opened.
+The system SHALL apply the same spending computation before storing a PDF that is going to be analyzed; a PDF that cannot be read is never analyzed and is stored as before. When one more reservation does not fit, the upload MUST be answered with 503 “Limite de uso da IA atingido”, no PDF may be stored, no model may be called, and a refused execution without a document reference SHALL be recorded. This check SHALL NOT replace the serialized check made when the execution is opened.
 
 #### Scenario: Upload with the budget spent
 

@@ -26,6 +26,16 @@ export class AiRunExecutionError extends Error {
 
 export interface AgentRunStore {
   /**
+   * The same rule without the lock and without opening a run, for before a PDF
+   * is stored. A refusal is recorded without a document.
+   */
+  checkBudget(input: {
+    userId: string;
+    purpose: string;
+    reserveMicros: number;
+    limitMicros: number;
+  }): Promise<"fits" | "refused">;
+  /**
    * In one serialized step: opens the run holding its reservation when it fits
    * the limit, and records it as refused when it does not.
    */
@@ -64,6 +74,24 @@ export function createAiRunGovernance(
   },
 ) {
   return {
+    /**
+     * Asked before a document is stored. It does not replace the check made when
+     * the run is opened, which is the serialized one.
+     */
+    assertCanStart: async (context: { userId: string }): Promise<void> => {
+      let outcome: Awaited<ReturnType<AgentRunStore["checkBudget"]>>;
+      try {
+        outcome = await store.checkBudget({
+          ...context,
+          purpose: "document_triage",
+          reserveMicros: options.reserveMicros,
+          limitMicros: options.spendLimitMicros,
+        });
+      } catch {
+        throw new AiRunExecutionError();
+      }
+      if (outcome === "refused") throw new SpendLimitError();
+    },
     execute: async (
       context: { documentId: string; userId: string },
       operation: (events: AiRunEvents) => Promise<unknown>,

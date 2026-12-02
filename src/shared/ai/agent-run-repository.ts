@@ -33,7 +33,7 @@ const purposeSchema = z.enum(["document_triage"]);
 const positiveMicros = z.number().int().positive().refine(Number.isSafeInteger);
 
 interface NewRun {
-  documentId: string;
+  documentId: string | null;
   userId: string;
   purpose: string;
   status: "running" | "refused";
@@ -43,7 +43,7 @@ interface NewRun {
 
 function newRunData(input: NewRun) {
   return {
-    documentId: z.uuid().parse(input.documentId),
+    documentId: z.uuid().nullable().parse(input.documentId),
     purpose: purposeSchema.parse(input.purpose),
     status: input.status,
     errorKind: errorKindSchema.parse(input.errorKind),
@@ -62,7 +62,7 @@ function safeNumber(value: bigint | number): number {
 
 function view(run: {
   id: string;
-  documentId: string;
+  documentId: string | null;
   purpose: string;
   startedAt: Date;
   endedAt: Date | null;
@@ -94,11 +94,40 @@ function view(run: {
   };
 }
 
+// What admission counts: each run's cost, or its reservation while that is larger.
+async function committedMicros(
+  client: Pick<Database, "$queryRaw">,
+): Promise<number> {
+  const [row] = await client.$queryRaw<{ committed: bigint }[]>`
+    SELECT COALESCE(SUM(GREATEST(estimated_cost_micros, reserved_micros)), 0)::bigint AS committed
+    FROM agent_runs`;
+  if (!row) throw new Error("AI spending could not be read.");
+  return safeNumber(row.committed);
+}
+
 export function createAgentRunRepository(database: Database) {
   const repository = {
     async open(input: NewRun) {
       const run = await database.agentRun.create({ data: newRunData(input) });
       return run.id;
+    },
+    async checkBudget(input: Parameters<AgentRunStore["checkBudget"]>[0]) {
+      const fits = hasRoomForRun(
+        await committedMicros(database),
+        positiveMicros.parse(input.reserveMicros),
+        input.limitMicros,
+      );
+      if (fits) return "fits" as const;
+      await database.agentRun.create({
+        data: newRunData({
+          documentId: null,
+          userId: input.userId,
+          purpose: input.purpose,
+          status: "refused",
+          errorKind: "spend_limit",
+        }),
+      });
+      return "refused" as const;
     },
     async openWithinBudget(
       input: Parameters<AgentRunStore["openWithinBudget"]>[0],
@@ -109,12 +138,8 @@ export function createAgentRunRepository(database: Database) {
         // in the statement (a parameter would not match the function signature)
         // and differs from 1158080901, used by scripts/provision-users.ts.
         await transaction.$executeRaw`SELECT pg_advisory_xact_lock(1158080902)`;
-        const [row] = await transaction.$queryRaw<{ committed: bigint }[]>`
-          SELECT COALESCE(SUM(GREATEST(estimated_cost_micros, reserved_micros)), 0)::bigint AS committed
-          FROM agent_runs`;
-        if (!row) throw new Error("AI spending could not be read.");
         const fits = hasRoomForRun(
-          safeNumber(row.committed),
+          await committedMicros(transaction),
           reserveMicros,
           input.limitMicros,
         );

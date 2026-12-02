@@ -12,7 +12,9 @@ export const agentRunIdParamSchema = z.object({ id: z.uuid() });
 export const agentRunSchema = z
   .object({
     id: z.uuid(),
-    documentId: z.uuid(),
+    documentId: z.uuid().nullable().openapi({
+      description: "Null when the run was refused before a PDF was stored.",
+    }),
     purpose: z.enum(["document_triage"]),
     startedAt: z.iso.datetime(),
     endedAt: z.iso.datetime().nullable(),
