@@ -47,4 +47,4 @@
 - [x] 6.9 Per-attempt steps, price table by model, and the model mismatch warning.
 - [x] 6.10 Requesting user stored and exposed to ADMIN; user deletion restricted.
 - [x] 6.11 Tests for invalid tool input, recorded thinking blocks, truncation, and the spent budget upload.
-- [ ] 6.12 Smoke priced from the model table with the pre-call hook; ADR, change summary, and environment example updated.
+- [x] 6.12 Smoke priced from the model table with the pre-call hook; ADR, change summary, and environment example updated.

@@ -12,54 +12,97 @@ superseded_by: null
 
 ## Context
 
-Document triage needs a durable record of each model execution, a fixed set of permitted read tools, and a spending limit. Provider responses can fail after consuming tokens, and an unexpected cache token count has no approved price. A record written only after a successful response would hide partial costs and denied actions. The published S2-13 triage branch defines an injected governance port; S2-14 composes it as a stacked dependency.
+Document triage (S2-13, ADR-0015) sends PDFs to a paid model that may read hostile text. It needs a durable record of each execution, a fixed set of permitted read tools, and a spending limit that holds when several uploads arrive together. A provider response can consume tokens and still be useless, so a record written only on success would hide cost and denied actions. The application limit is US$18.00 against a US$20.00 workspace credit.
 
 ## Decision
 
-Open a separate `agent_runs` row before a model operation begins, append ordered server-generated steps, and add each reported response's usage and integer-micro estimated cost to that row. Admit a new operation only while persisted known spending is below the configured limit. A refusal records `refused/spend_limit` without calling the model. Concurrent admissions are deliberately not reserved atomically; the US$2 difference between the application limit and workspace credit is the accepted margin, not a guaranteed provider billing cap.
+### Record
 
-Only tools declared for the execution and present in its purpose policy may run. A denied tool records a fixed safe code. One further model attempt is allowed only for invalid structured output. Provider, storage, tool, and cache failures do not receive that retry. Unexpected cache usage records its counts, marks the run's estimate unavailable to readers, and blocks later admissions until pricing is reconciled. Records and ADMIN responses contain metadata and bounded server-owned summaries, never document contents, tool arguments, raw provider responses, credentials, or exception messages.
+A row in `agent_runs` is opened before the model operation, receives ordered server-written steps, and accumulates each response's four token counts and its cost in integer micro-dollars. The failure kinds are a closed list validated on write; the column has no CHECK, so a new kind needs no migration. A categorized analysis failure is stored as its own kind and passed on unchanged, so the triage log keeps category, HTTP status and request ID.
 
-The S2-14 branch connects the governance adapter to the S2-13 port. Its PR remains dependent on S2-13 PR #23 and must be retargeted to `develop` after that PR merges.
+- `user_id` is required and references `users` with `ON DELETE RESTRICT`. A user who has used the analysis cannot be deleted. No route or script deletes users today; this is to be decided together with the removal of stored PDFs.
+- `document_id` has no foreign key on purpose, and is null for a refusal made before a PDF was stored. The audit record must outlive the PDF, which is deleted after 90 days, or with its uploader (ADR-0015).
 
-The triage runs only with the provider key and `AI_TRIAGE_ENABLED=true`. The switch accepts only lowercase `true` or `false`, defaults to `false`, and stays off in production until the ADR-0010 decisions are approved. With it off, an upload answers 503 before anything is stored, recorded or sent, and the read routes for runs keep working. A written rule not to set the key in production was rejected: it fails the day someone sets the key to test something.
+### Spending
+
+Prices come from one table row chosen at start-up by the prefix of `AI_MODEL`, in micro-dollars per million tokens (input, output, five-minute cache write, cache read):
+
+| Model               | Input     | Output     | Cache write | Cache read |
+| ------------------- | --------- | ---------- | ----------- | ---------- |
+| `claude-opus-5-5`   | 4,000,000 | 20,000,000 | 5,000,000   | 200,000    |
+| `claude-sonnet-5-5` | 2,000,000 | 10,000,000 | 2,500,000   | 100,000    |
+
+Source: https://platform.claude.com/docs/en/about-claude/pricing, checked on 2026-12-01 and 2026-12-02 (the page carries no update date). The four `AI_PRICE_*` variables have no default and override the row when set. A model outside the table without all four has no price: the analysis stays off and the log names only a code and the model. A response from another model is priced with the chosen row and reported as `AI_MODEL_PRICE_MISMATCH`. The PDF block is marked for prompt caching; a prefix below the provider's minimum is simply not cached.
+
+A run is admitted in one short transaction under an advisory lock: the sum over all runs of the larger of cost and reservation, plus one reservation (`AI_RUN_RESERVE_MICROS`, US$1.00 by default, below the limit), must not exceed `AI_SPEND_LIMIT_MICROS` (US$18.00 by default). Otherwise a refused run is recorded and no call is made. Finishing releases the reservation. A run left `running` by a crash keeps it, which is the safe side; ADMIN sees those rows and the open reservation.
+
+No model call starts once the run's own cost, both attempts together, has reached its reservation. The check is made before a call and never after one, so an answer already paid for is not discarded. A run can therefore pass its reservation by at most one response, up to about US$0.70 for a 30-page PDF read without cache; without this rule one upload could cost about US$5.50 (two attempts of four calls). The excesses of runs open at the same time add up. With few users and the per-user limit below, the US$2.00 between the limit and the workspace credit absorbs them. This is not a guaranteed cap on the provider's invoice.
+
+The same sum, without the lock, is checked before a PDF is stored, so a spent budget leaves no copy of a document that will not be analyzed.
+
+### Uploads per user
+
+Each user may send `AI_TRIAGE_USER_LIMIT_PER_HOUR` uploads per hour (10 by default), in every environment. The upload is counted after its file is read and checked (bounded to 10 MB) and before anything is written: answering while a large file was still being sent reset the connection, and the client never received the 429. A file refused by those checks therefore does not count, and the general request limiter still bounds it. The counter lives in process memory, which is enough with one instance and starts over on restart.
+
+### Tools and retry
+
+Only tools declared for the execution and present in the purpose policy run. A denied step records the requested name reduced to `[A-Za-z0-9_-]` and 64 characters. The model writes that name while reading the document, so an empty result, or one with eight or more digits, such as a CNPJ, records `unknown_tool`.
+
+One further model attempt is allowed only when the result is not the expected JSON. Truncated answers, refusals, exhausted tool turns, provider, tool, storage and budget failures are not repeated.
+
+### Switch
+
+The triage runs only with the provider key and `AI_TRIAGE_ENABLED=true`. The switch accepts only lowercase `true` or `false`, defaults to `false`, and stays off in production until the ADR-0010 decisions are approved. With it off, an upload answers 503 before anything is stored, recorded or sent, and the read routes for runs keep working.
+
+Records and ADMIN responses contain metadata and bounded server-written summaries, never document contents, tool arguments, raw provider responses, credentials, or exception messages.
 
 ## Consequences
 
 ### Positive
 
-- Failed, refused, and unfinished runs remain visible to administrators, including usage already reported before failure.
-- Tools, retry, and spending decisions have one auditable boundary and fixed error kinds.
-- Additive tables isolate AI execution records from ERP synchronization history.
+- Failed, refused and unfinished runs stay visible to administrators, with the usage reported before the failure and the user who asked.
+- Tools, retry and spending are decided at one auditable boundary, with fixed failure kinds.
+- Simultaneous uploads cannot all pass the limit, and one upload cannot spend several dollars.
 
 ### Negative
 
-- Two admissions near the limit can both proceed and exceed the configured estimate slightly. Operations must monitor actual provider charges separately.
-- An unpriced cache response blocks subsequent AI admissions until a human pricing decision and reconciliation.
-- A database outage after a provider call can leave a partial `running` record; callers receive a safe failure rather than an audited success.
-- Integration test execution requires PostgreSQL; the stacked PR must pass its CI before review approval.
+- The configured limit can still be passed by one response per open run.
+- A `running` row left by a crash holds its reservation until someone corrects it.
+- A user with runs cannot be deleted.
+- The requested name of a denied tool could still carry a word copied from the document.
+- A database outage after a provider call can leave a partial `running` record; the caller receives a safe failure.
 
 ## Alternatives considered
 
 ### Record only completed executions
 
-Rejected because refusals, partial usage, crashes, and denied tools would be missing or understated.
+Rejected because refusals, partial usage, crashes and denied tools would be missing or understated.
 
 ### Reuse synchronization records
 
-Rejected because `sync_runs` has a distinct lifecycle, purpose, and contract (ADR-0006).
+Rejected because `sync_runs` has a distinct lifecycle, purpose and contract (ADR-0006).
 
-### Reserve budget with a global lock
+### No reservation, with a margin for concurrent admissions
 
-Rejected for this delivery because the task explicitly accepts small concurrent overspend with a US$2 margin; a strict reservation service adds operational complexity.
+Rejected. A running run counts as zero until its first response, so any number of simultaneous uploads pass.
 
-### Price cached tokens as ordinary input
+### Fail on any cache token
 
-Rejected because cache creation and read tokens have distinct rates that have not been approved for this task.
+Rejected. One cached response would block every later analysis with no way out short of editing the database.
+
+### A default price in the environment schema
+
+Rejected. It would always be set, so it would always beat the table and price a cheaper model as the expensive one.
+
+### A written rule not to set the key in production
+
+Rejected: it fails the day someone sets the key to test something.
 
 ## References
 
 - `openspec/changes/govern-ai-agent-runs/`
 - `docs/changes/govern-ai-agent-runs.md`
 - `docs/adr/0006-synchronization-run-records.md`
+- `docs/adr/0010-international-data-transfer-record.md`
+- `docs/adr/0015-claude-pdf-triage-and-retention.md`
 - `tasks/S2-14/S2-14-task.md` in the workspace
