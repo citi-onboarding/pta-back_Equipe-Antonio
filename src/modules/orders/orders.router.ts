@@ -1,18 +1,27 @@
 import { Router } from "express";
 import type { Response } from "express";
 
+import { HttpProblem } from "../../shared/http/problem.js";
 import { requireRole } from "../../shared/http/require-role.js";
 import { sendValidated } from "../../shared/http/send-validated.js";
 import {
   createOrderBodySchema,
   orderIdParamSchema,
+  orderPriceQuoteHeader,
+  orderPricesChangedType,
   orderResponseSchema,
   orderSessionSchema,
+  orderSubmitBlockedType,
   replaceItemsBodySchema,
+  submitOrderAcceptedSchema,
+  submitOrderBodySchema,
+  submitOrderResultSchema,
 } from "./orders.schemas.js";
 import type { createOrdersService } from "./orders.service.js";
 
-type OrdersService = ReturnType<typeof createOrdersService>;
+type Service = ReturnType<typeof createOrdersService>;
+type OrdersService = Omit<Service, "submitOrder"> &
+  Partial<Pick<Service, "submitOrder">>;
 
 // Only the id and the role reach the service; the e-mail is dropped. The
 // session was set by the server, so a mismatch is a server fault (500, logged
@@ -54,6 +63,72 @@ export function createOrdersRouter(service: OrdersService): Router {
     const order = await service.replaceItems(sessionOf(response), id, items);
 
     sendValidated(response, orderResponseSchema, order);
+  });
+
+  router.post("/:id/submit", sellersOnly, async (request, response) => {
+    const { id } = orderIdParamSchema.parse(request.params);
+    const carriesBody =
+      Number(request.get("Content-Length") ?? 0) > 0 ||
+      request.get("Transfer-Encoding") !== undefined;
+    if (carriesBody && !request.is("application/json")) {
+      throw new HttpProblem(
+        415,
+        "Unsupported Media Type",
+        "The order submission body must use application/json.",
+      );
+    }
+    const { confirmPrices } = submitOrderBodySchema.parse(
+      request.body === undefined ? {} : request.body,
+    );
+    const user = sessionOf(response);
+    if (service.submitOrder === undefined) {
+      throw new HttpProblem(
+        503,
+        "Service Unavailable",
+        "Order submission is temporarily unavailable.",
+      );
+    }
+
+    const priceQuote = request.get(orderPriceQuoteHeader);
+    const result = submitOrderResultSchema.safeParse(
+      await service.submitOrder(id, user, {
+        ...(confirmPrices === undefined ? {} : { confirmPrices }),
+        ...(priceQuote === undefined ? {} : { priceQuote }),
+      }),
+    );
+    if (!result.success) {
+      throw new Error("An order submission result did not match its schema.");
+    }
+
+    switch (result.data.kind) {
+      case "accepted":
+        response.status(202);
+        sendValidated(response, submitOrderAcceptedSchema, {
+          status: "SENDING",
+        });
+        return;
+      case "blocked": {
+        const { reasons, credit } = result.data;
+        throw new HttpProblem(
+          409,
+          "Order Blocked",
+          "The order cannot be submitted.",
+          orderSubmitBlockedType,
+          { reasons, credit },
+        );
+      }
+      case "prices_changed": {
+        const { items, newTotalCents, quote } = result.data;
+        response.set(orderPriceQuoteHeader, quote);
+        throw new HttpProblem(
+          409,
+          "Order Prices Changed",
+          "Confirm the current price quote to submit the order.",
+          orderPricesChangedType,
+          { items, newTotalCents },
+        );
+      }
+    }
   });
 
   return router;

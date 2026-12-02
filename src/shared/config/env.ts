@@ -48,6 +48,10 @@ const envSchema = z.object({
       .optional(),
   ),
   ERP_API_KEY: z.preprocess(emptyAsUndefined, z.string().optional()),
+  ORDER_PRICE_QUOTE_SECRET: z.preprocess(
+    emptyAsUndefined,
+    z.string().min(32).optional(),
+  ),
   SYNC_CRON_SECRET: z.preprocess(
     emptyAsUndefined,
     z

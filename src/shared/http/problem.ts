@@ -29,6 +29,9 @@ export function jsonBodyBadRequestDescription(description: string): string {
   return `${description}${notValidJsonNote}`;
 }
 
+export const validationProblemType =
+  "https://node-boilerplate.dev/problems/validation-error";
+
 export class HttpProblem extends Error {
   constructor(
     public readonly status: number,
@@ -128,7 +131,7 @@ export const problemHandler: ErrorRequestHandler = (
       .type("application/problem+json")
       .json(
         validationProblemSchema.parse({
-          type: "https://node-boilerplate.dev/problems/validation-error",
+          type: validationProblemType,
           title: "Validation Error",
           status: 400,
           detail: "The request did not satisfy the expected contract.",

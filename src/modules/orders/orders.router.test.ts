@@ -25,12 +25,14 @@ const order = {
 } as const;
 
 function fakeService(overrides: Partial<Service> = {}): Service {
-  return {
+  const service = {
     createDraft: vi.fn(() => Promise.resolve({ ...order, items: [] })),
     getOrder: vi.fn(() => Promise.resolve({ ...order, items: [] })),
     replaceItems: vi.fn(() => Promise.resolve({ ...order, items: [] })),
+    submitOrder: vi.fn(() => Promise.resolve({ kind: "accepted" as const })),
     ...overrides,
   };
+  return service;
 }
 
 function appWith(
@@ -352,6 +354,190 @@ describe("orders router PUT /:id/items", () => {
 
     expect(response.status).toBe(401);
   });
+});
+
+describe("orders router POST /:id/submit", () => {
+  const url = `/orders/${orderId}/submit`;
+  const seller = { id: "user-1", role: "SELLER" };
+  const priceQuote = "a".repeat(43);
+  const blocked = {
+    kind: "blocked" as const,
+    reasons: ["CREDIT_LIMIT" as const, "OVERDUE_RECEIVABLES" as const],
+    credit: {
+      availableCents: 2_500_000,
+      totalCents: 2_680_000,
+      exceedsCents: 180_000,
+    },
+  };
+  const changed = {
+    kind: "prices_changed" as const,
+    items: [
+      {
+        productCode: "P00012",
+        oldUnitPriceCents: 1_890,
+        newUnitPriceCents: 1_940,
+      },
+    ],
+    newTotalCents: 1_940,
+    quote: priceQuote,
+  };
+  function setup(role: Role | undefined) {
+    const submitOrder = vi
+      .fn<NonNullable<Service["submitOrder"]>>()
+      .mockResolvedValue({ kind: "accepted" });
+    const service = { ...fakeService(), submitOrder };
+    return { app: appWith(service, role), submitOrder };
+  }
+
+  it("answers 202 with SENDING and accepts a request without a body", async () => {
+    const { app, submitOrder } = setup("SELLER");
+
+    const response = await request(app).post(url);
+
+    expect(response.status).toBe(202);
+    expect(response.body).toEqual({ status: "SENDING" });
+    expect(submitOrder).toHaveBeenCalledExactlyOnceWith(orderId, seller, {});
+  });
+
+  it("returns a safe 503 when order submission is not configured", async () => {
+    const { createDraft, getOrder, replaceItems } = fakeService();
+    const app = appWith({ createDraft, getOrder, replaceItems }, "SELLER");
+
+    const response = await request(app).post(url);
+
+    expect(response.status).toBe(503);
+    expect(response.type).toBe("application/problem+json");
+    expect(response.body).toMatchObject({
+      status: 503,
+      title: "Service Unavailable",
+    });
+  });
+
+  it("passes the confirmation flag and quote from the request to the service", async () => {
+    const { app, submitOrder } = setup("SELLER");
+
+    const response = await request(app)
+      .post(url)
+      .set("Order-Price-Quote", priceQuote)
+      .send({ confirmPrices: true });
+
+    expect(response.status).toBe(202);
+    expect(submitOrder).toHaveBeenCalledExactlyOnceWith(orderId, seller, {
+      confirmPrices: true,
+      priceQuote,
+    });
+  });
+
+  it.each([
+    { name: "an invalid UUID", path: "/orders/not-a-uuid/submit", body: {} },
+    {
+      name: "a string confirmation",
+      path: url,
+      body: { confirmPrices: "true" },
+    },
+    { name: "a supplied price", path: url, body: { unitPriceCents: 1 } },
+    { name: "a supplied total", path: url, body: { totalCents: 1 } },
+    { name: "a supplied discount", path: url, body: { discount: 1 } },
+  ])("refuses $name before calling the service", async ({ path, body }) => {
+    const { app, submitOrder } = setup("SELLER");
+
+    const response = await request(app).post(path).send(body);
+
+    expect(response.status).toBe(400);
+    expect(response.type).toBe("application/problem+json");
+    expect(submitOrder).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { role: undefined, status: 401 },
+    { role: "MANAGER", status: 403 },
+    { role: "FINANCE", status: 403 },
+    { role: "ADMIN", status: 403 },
+  ] as const)(
+    "answers $status to role $role before validating input",
+    async ({ role, status }) => {
+      const { app, submitOrder } = setup(role);
+
+      const response = await request(app)
+        .post("/orders/not-a-uuid/submit")
+        .send({ confirmPrices: "true" });
+
+      expect(response.status).toBe(status);
+      expect(response.type).toBe("application/problem+json");
+      expect(submitOrder).not.toHaveBeenCalled();
+    },
+  );
+
+  it("returns all blocking reasons and the exact credit figures in a problem", async () => {
+    const { app, submitOrder } = setup("SELLER");
+    submitOrder.mockResolvedValue(blocked);
+
+    const response = await request(app)
+      .post(url)
+      .send({ confirmPrices: false });
+
+    expect(response.status).toBe(409);
+    expect(response.type).toBe("application/problem+json");
+    expect(response.body).toMatchObject({
+      type: "https://node-boilerplate.dev/problems/order-submit-blocked",
+      status: 409,
+      reasons: blocked.reasons,
+      credit: blocked.credit,
+    });
+    expect(response.headers).not.toHaveProperty("order-price-quote");
+    expect(submitOrder).toHaveBeenCalledExactlyOnceWith(orderId, seller, {
+      confirmPrices: false,
+    });
+  });
+
+  it("returns a distinct price problem and the quote in its response header", async () => {
+    const { app, submitOrder } = setup("SELLER");
+    submitOrder.mockResolvedValue(changed);
+
+    const response = await request(app).post(url).send({});
+
+    expect(response.status).toBe(409);
+    expect(response.type).toBe("application/problem+json");
+    expect(response.body).toMatchObject({
+      type: "https://node-boilerplate.dev/problems/order-prices-changed",
+      status: 409,
+      items: changed.items,
+      newTotalCents: changed.newTotalCents,
+    });
+    expect(response.body).not.toHaveProperty("quote");
+    expect(response.headers).toHaveProperty("order-price-quote", priceQuote);
+  });
+
+  it.each([
+    { status: 403, title: "Forbidden", problem: "about:blank" },
+    { status: 404, title: "Not Found", problem: "about:blank" },
+    {
+      status: 409,
+      title: "Conflict",
+      problem: "https://node-boilerplate.dev/problems/order-not-draft",
+    },
+    { status: 422, title: "Unprocessable Content", problem: "about:blank" },
+    { status: 503, title: "Service Unavailable", problem: "about:blank" },
+  ])(
+    "preserves the submit service's safe $status problem",
+    async ({ status, title, problem }) => {
+      const { app, submitOrder } = setup("SELLER");
+      submitOrder.mockRejectedValue(
+        new HttpProblem(status, title, "Submission cannot proceed.", problem),
+      );
+
+      const response = await request(app).post(url);
+
+      expect(response.status).toBe(status);
+      expect(response.type).toBe("application/problem+json");
+      expect(response.body).toMatchObject({
+        type: problem,
+        status,
+        detail: "Submission cannot proceed.",
+      });
+      expect(submitOrder).toHaveBeenCalledOnce();
+    },
+  );
 });
 
 describe("orders router session", () => {

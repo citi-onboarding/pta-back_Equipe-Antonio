@@ -1,6 +1,7 @@
 import type { Database } from "../../shared/database/create-database.js";
+import { Prisma } from "../../shared/database/generated/client.js";
 import { databaseDateToIsoDay } from "../../shared/time/business-date.js";
-import type { OrdersRepository } from "./orders.service.js";
+import type { ItemToStore, OrdersRepository } from "./orders.service.js";
 
 class OrdersStorageError extends Error {
   override readonly name = "OrdersStorageError";
@@ -19,6 +20,31 @@ async function failSafely<T>(run: () => Promise<T>): Promise<T> {
   } catch {
     throw new OrdersStorageError();
   }
+}
+
+function samePriceAndReview(
+  current: ItemToStore | undefined,
+  expected: ItemToStore,
+): boolean {
+  return (
+    current?.unitPriceCents === expected.unitPriceCents &&
+    current.needsReview === expected.needsReview
+  );
+}
+
+function sameItems(
+  current: ReadonlyMap<string, ItemToStore>,
+  expected: ItemToStore[],
+): boolean {
+  return (
+    current.size === expected.length &&
+    expected.every((item) => {
+      const stored = current.get(item.productCode);
+      return (
+        stored?.quantity === item.quantity && samePriceAndReview(stored, item)
+      );
+    })
+  );
 }
 
 export function createOrdersRepository(database: Database): OrdersRepository {
@@ -90,6 +116,7 @@ export function createOrdersRepository(database: Database): OrdersRepository {
             customerCode: true,
             createdByUserId: true,
             totalCents: true,
+            updatedAt: true,
             items: {
               orderBy: { productCode: "asc" },
               select: {
@@ -111,6 +138,7 @@ export function createOrdersRepository(database: Database): OrdersRepository {
           customerCode: order.customerCode,
           createdByUserId: order.createdByUserId,
           totalCents: order.totalCents,
+          updatedAt: order.updatedAt,
           items: order.items.map((item) => ({
             productCode: item.productCode,
             description: item.product.description,
@@ -170,6 +198,145 @@ export function createOrdersRepository(database: Database): OrdersRepository {
             })),
           });
           return true;
+        }),
+      ),
+
+    commitSubmission: (submission) =>
+      failSafely(() =>
+        database.$transaction(async (transaction) => {
+          const {
+            order,
+            sellerCode,
+            products,
+            items,
+            changedAt,
+            status,
+            totalCents,
+          } = submission;
+          // Draft replacement locks this same row before touching its items.
+          const [current] = await transaction.$queryRaw<
+            {
+              status: string;
+              customerCode: string;
+              ownerId: string;
+              totalCents: number;
+              updatedAt: Date;
+            }[]
+          >`
+            SELECT status::text, customer_code AS "customerCode",
+                   created_by_user_id AS "ownerId", total_cents AS "totalCents",
+                   updated_at AS "updatedAt"
+            FROM orders WHERE id = ${order.id}::uuid FOR NO KEY UPDATE
+          `;
+          if (current?.status !== "DRAFT") return "not_draft";
+          if (
+            current.ownerId !== order.createdByUserId ||
+            current.customerCode !== order.customerCode
+          ) {
+            return "forbidden";
+          }
+
+          const [seller] = await transaction.$queryRaw<{ id: string }[]>`
+            SELECT id FROM users
+            WHERE id = ${current.ownerId}::uuid AND role = 'SELLER'
+              AND seller_code = ${sellerCode}
+            FOR SHARE
+          `;
+          const [customer] = await transaction.$queryRaw<{ code: string }[]>`
+            SELECT erp_code AS code FROM customers
+            WHERE erp_code = ${current.customerCode} AND seller_code = ${sellerCode}
+            FOR SHARE
+          `;
+          if (!seller || !customer) return "forbidden";
+
+          if (
+            current.totalCents !== order.totalCents ||
+            current.updatedAt.getTime() !== order.updatedAt?.getTime()
+          ) {
+            return "stale";
+          }
+          const savedItems = await transaction.orderItem.findMany({
+            where: { orderId: order.id },
+          });
+          const savedByCode = new Map(
+            savedItems.map((item) => [item.productCode, item]),
+          );
+          if (!sameItems(savedByCode, order.items) || products.length === 0) {
+            return "stale";
+          }
+
+          const checkedProducts = new Map(
+            products.map((product) => [product.code, product]),
+          );
+          const currentProducts = await transaction.$queryRaw<
+            {
+              code: string;
+              unit: string;
+              active: boolean;
+              listPriceCents: number;
+            }[]
+          >`
+            SELECT erp_code AS code, unit, active, list_price_cents AS "listPriceCents"
+            FROM products WHERE erp_code IN (${Prisma.join([...checkedProducts.keys()])})
+            ORDER BY erp_code FOR SHARE
+          `;
+          if (
+            currentProducts.length !== checkedProducts.size ||
+            currentProducts.some((product) => {
+              const checked = checkedProducts.get(product.code);
+              return (
+                !product.active ||
+                checked?.listPriceCents !== product.listPriceCents ||
+                checked.unit !== product.unit
+              );
+            })
+          ) {
+            return "stale";
+          }
+
+          // A read-only decision still needs the same locks and rechecks.
+          if (status === "REVALIDATE") return "revalidated";
+
+          const locked = await transaction.order.updateMany({
+            where: { id: order.id, status: "DRAFT" },
+            data: { status, totalCents, updatedAt: changedAt },
+          });
+          if (locked.count === 0) return "not_draft";
+
+          for (const item of items) {
+            if (samePriceAndReview(savedByCode.get(item.productCode), item))
+              continue;
+            await transaction.orderItem.update({
+              where: {
+                orderId_productCode: {
+                  orderId: order.id,
+                  productCode: item.productCode,
+                },
+              },
+              data: {
+                unitPriceCents: item.unitPriceCents,
+                needsReview: item.needsReview,
+              },
+            });
+          }
+
+          await transaction.orderStatusChange.create({
+            data: {
+              orderId: order.id,
+              fromStatus: "DRAFT",
+              toStatus: status,
+              changedByUserId: current.ownerId,
+              changedAt,
+              note:
+                submission.status === "CREDIT_BLOCKED"
+                  ? JSON.stringify({
+                      reasons: submission.reasons,
+                      credit: submission.credit,
+                    })
+                  : null,
+            },
+          });
+          return "committed";
         }),
       ),
 

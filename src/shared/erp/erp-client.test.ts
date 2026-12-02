@@ -1218,3 +1218,301 @@ it.each(integerFields)(
     }
   },
 );
+
+const submissionCustomerCode = "C/ +?1";
+const submissionCustomer = {
+  ...storedCustomer,
+  codigo: submissionCustomerCode,
+};
+const submissionReceivable = {
+  ...storedReceivable,
+  cliente: submissionCustomerCode,
+};
+const completeSubmissionPage = {
+  ...emptyPage,
+  dados: [submissionReceivable],
+  total: 1,
+  totalPaginas: 1,
+};
+
+it("order submission: reads the direct customer using an encoded path", async () => {
+  const requests: Request[] = [];
+  const client = createTestClient((input, init) => {
+    requests.push(new Request(input, init));
+    return Promise.resolve(Response.json(submissionCustomer));
+  });
+
+  await expect(client.getCustomer(submissionCustomerCode)).resolves.toEqual(
+    submissionCustomer,
+  );
+  expect(requests).toHaveLength(1);
+  const [request] = requests;
+  assert.isDefined(request);
+  expect(request.method).toBe("GET");
+  expect(request.url).toBe(
+    "https://erp.example.test/v1/clientes/C%2F%20%2B%3F1",
+  );
+  expect(request.headers.get("X-Api-Key")).toBe("test-team-key");
+});
+
+it("order submission: reads a single complete filtered titles page", async () => {
+  const requests: Request[] = [];
+  const client = createTestClient((input, init) => {
+    requests.push(new Request(input, init));
+    return Promise.resolve(Response.json(completeSubmissionPage));
+  });
+
+  await expect(
+    client.listCustomerReceivables(submissionCustomerCode),
+  ).resolves.toEqual([submissionReceivable]);
+  expect(requests).toHaveLength(1);
+  const [request] = requests;
+  assert.isDefined(request);
+  expect(request.method).toBe("GET");
+  const url = new URL(request.url);
+  expect(url.pathname).toBe("/v1/titulos");
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    cliente: submissionCustomerCode,
+    emissaoDesde: "2026-10-01",
+    pagina: "1",
+    tamanho: "20",
+  });
+  expect(request.headers.get("X-Api-Key")).toBe("test-team-key");
+});
+
+it("order submission: accepts a complete empty titles page", async () => {
+  const client = createTestClient(() =>
+    Promise.resolve(Response.json(emptyPage)),
+  );
+  await expect(
+    client.listCustomerReceivables(submissionCustomerCode),
+  ).resolves.toEqual([]);
+});
+
+it.each([
+  {
+    case: "a different customer",
+    body: { ...submissionCustomer, codigo: "other" },
+  },
+  {
+    case: "an invalid customer status",
+    body: { ...submissionCustomer, status: "UNKNOWN" },
+  },
+])("order submission: rejects $case without a retry", async ({ body }) => {
+  const transport = vi.fn<typeof fetch>(() =>
+    Promise.resolve(Response.json(body)),
+  );
+  const client = createTestClient(transport);
+
+  await expect(
+    client.getCustomer(submissionCustomerCode),
+  ).rejects.toMatchObject({
+    name: "ErpRequestError",
+    kind: "invalid_payload",
+  });
+  expect(transport).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  {
+    case: "multiple pages",
+    body: { ...completeSubmissionPage, total: 21, totalPaginas: 2 },
+  },
+  { case: "a truncated page", body: { ...completeSubmissionPage, total: 2 } },
+  {
+    case: "a page with duplicate title identifiers",
+    body: {
+      ...completeSubmissionPage,
+      total: 2,
+      dados: [submissionReceivable, submissionReceivable],
+    },
+  },
+  {
+    case: "the wrong page number",
+    body: { ...completeSubmissionPage, pagina: 2 },
+  },
+  {
+    case: "a title for another customer",
+    body: {
+      ...completeSubmissionPage,
+      dados: [{ ...submissionReceivable, cliente: "other" }],
+    },
+  },
+  {
+    case: "an invalid payment date",
+    body: {
+      ...completeSubmissionPage,
+      dados: [{ ...submissionReceivable, pagamento: "invalid" }],
+    },
+  },
+])(
+  "order submission: rejects $case without reading another page",
+  async ({ body }) => {
+    const transport = vi.fn<typeof fetch>(() =>
+      Promise.resolve(Response.json(body)),
+    );
+    const client = createTestClient(transport);
+
+    await expect(
+      client.listCustomerReceivables(submissionCustomerCode),
+    ).rejects.toMatchObject({
+      name: "ErpRequestError",
+      kind: "invalid_payload",
+    });
+    expect(transport).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("order submission: distinguishes a missing customer from unavailability", async () => {
+  const transport = vi.fn<typeof fetch>(() =>
+    Promise.resolve(
+      new Response("synthetic private ERP body", { status: 404 }),
+    ),
+  );
+  const client = createTestClient(transport);
+
+  const error = await captureRejection(
+    client.getCustomer(submissionCustomerCode),
+  );
+  expect(error).toMatchObject({
+    name: "ErpRequestError",
+    kind: "not_found",
+    status: 404,
+  });
+  expect(inspect(error, { depth: Infinity })).not.toMatch(
+    /synthetic private ERP body|test-team-key/,
+  );
+  expect(transport).toHaveBeenCalledTimes(1);
+});
+
+const submissionReads = [
+  { method: "getCustomer", response: submissionCustomer },
+  { method: "listCustomerReceivables", response: completeSubmissionPage },
+] as const;
+
+it.each(submissionReads)(
+  "order submission: $method retries an eligible 429 and a 503 without Retry-After",
+  async ({ method, response }) => {
+    for (const status of [429, 503]) {
+      const waits: number[] = [];
+      const transport = vi
+        .fn<typeof fetch>()
+        .mockImplementationOnce(() =>
+          Promise.resolve(
+            new Response(null, {
+              status,
+              ...(status === 429 ? { headers: { "Retry-After": "2" } } : {}),
+            }),
+          ),
+        )
+        .mockImplementationOnce(() => Promise.resolve(Response.json(response)));
+      const client = createTestClient(transport, recordingWait([], waits));
+
+      await expect(
+        client[method](submissionCustomerCode, {
+          deadlineMs: Date.now() + 10_000,
+        }),
+      ).resolves.toBeDefined();
+      expect(waits).toEqual([status === 429 ? 2_000 : 1_000]);
+      expect(transport).toHaveBeenCalledTimes(2);
+      const [first, second] = transport.mock.calls;
+      assert.isDefined(first);
+      assert.isDefined(second);
+      expect(new Request(...first).url).toBe(new Request(...second).url);
+    }
+  },
+);
+
+it.each(submissionReads)(
+  "order submission: $method never retries twice or when policy forbids a retry",
+  async ({ method }) => {
+    const failures = [
+      { status: 401, delay: "1", kind: "rejected_credentials", calls: 1 },
+      { status: 429, delay: "30", kind: "rate_limited", calls: 1 },
+      { status: 502, delay: "1", kind: "unavailable", calls: 1 },
+      { status: 503, delay: "1", kind: "unavailable", calls: 2 },
+      { status: 503, delay: "30", kind: "unavailable", calls: 1 },
+      { status: 504, delay: "1", kind: "unavailable", calls: 1 },
+    ];
+    for (const { status, delay, kind, calls } of failures) {
+      const transport = vi.fn<typeof fetch>(() =>
+        Promise.resolve(
+          new Response(null, { status, headers: { "Retry-After": delay } }),
+        ),
+      );
+      const client = createTestClient(transport, recordingWait([]));
+
+      await expect(
+        client[method](submissionCustomerCode, {
+          deadlineMs: Date.now() + 10_000,
+        }),
+      ).rejects.toMatchObject({ name: "ErpRequestError", kind, status });
+      expect(transport).toHaveBeenCalledTimes(calls);
+    }
+  },
+);
+
+it.each(submissionReads)(
+  "order submission: $method honors the caller's expired deadline before fetching",
+  async ({ method }) => {
+    const transport = vi.fn<typeof fetch>();
+    const client = createErpClient({
+      baseUrl: "https://erp.example.test",
+      apiKey: "test-team-key",
+      fetch: transport,
+      now: () => 10_000,
+    });
+
+    await expect(
+      client[method](submissionCustomerCode, { deadlineMs: 10_000 }),
+    ).rejects.toMatchObject({ name: "ErpRequestError", kind: "timeout" });
+    expect(transport).not.toHaveBeenCalled();
+  },
+);
+
+it.each(submissionReads)(
+  "order submission: $method sanitizes transport errors",
+  async ({ method }) => {
+    for (const [error, kind] of [
+      [new TypeError("private transport detail"), "unavailable"],
+      [new DOMException("private transport detail", "TimeoutError"), "timeout"],
+    ] as const) {
+      const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValue(error);
+      await expect(
+        createTestClient(fetch)[method](submissionCustomerCode),
+      ).rejects.toMatchObject({
+        name: "ErpRequestError",
+        kind,
+        message: expect.not.stringContaining("private transport detail"),
+      });
+      expect(fetch).toHaveBeenCalledOnce();
+    }
+  },
+);
+
+it.each(submissionReads)(
+  "order submission: $method stops after a wait consumes its deadline",
+  async ({ method }) => {
+    let now = 0;
+    const fetch = vi.fn<typeof globalThis.fetch>(() =>
+      Promise.resolve(new Response(null, { status: 503 })),
+    );
+    const client = createErpClient({
+      baseUrl: "https://erp.example.test",
+      apiKey: "synthetic",
+      fetch,
+      now: () => now,
+      wait: () => {
+        now = 2_000;
+        return Promise.resolve();
+      },
+    });
+    await expect(
+      client[method](submissionCustomerCode, { deadlineMs: 1_500 }),
+    ).rejects.toMatchObject({
+      name: "ErpRequestError",
+      kind: "timeout",
+    });
+    expect(fetch).toHaveBeenCalledOnce();
+  },
+);

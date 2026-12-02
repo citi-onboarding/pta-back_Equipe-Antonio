@@ -48,7 +48,7 @@ interface Session {
 }
 
 const sessions = {} as Record<
-  "patricia" | "juliana" | "manager" | "finance" | "admin",
+  "patricia" | "juliana" | "noCode" | "manager" | "finance" | "admin",
   Session
 >;
 
@@ -83,6 +83,7 @@ beforeAll(async () => {
   database = createDatabase(postgres.url);
   sessions.patricia = await createSession("SELLER", "Patrícia Lins");
   sessions.juliana = await createSession("SELLER", "Juliana Freitas");
+  sessions.noCode = await createSession("SELLER", null);
   sessions.manager = await createSession("MANAGER", null);
   sessions.finance = await createSession("FINANCE", null);
   sessions.admin = await createSession("ADMIN", null);
@@ -135,6 +136,420 @@ const auth = (session: Session) => ({
   Authorization: `Bearer ${session.token}`,
 });
 const orderId = "22222222-2222-4222-8222-222222222222";
+
+describe("order submission composition", () => {
+  const syntheticKey = "synthetic-erp-key";
+  const syntheticUpstreamBody = "synthetic-private-erp-response";
+  const erpCustomer = {
+    codigo: "C0007",
+    razaoSocial: "Synthetic customer",
+    cnpj: "00000000000191",
+    cidade: "Recife",
+    uf: "PE",
+    segmento: "Commercial",
+    limiteCreditoCentavos: 1_890,
+    vendedor: "Patrícia Lins",
+    dataCadastro: "2026-10-01",
+    status: "ATIVO",
+    atualizadoEm: "2026-11-29T00:00:00Z",
+  };
+  const paidTitle = {
+    numero: 41,
+    cliente: "C0007",
+    pedidoErp: 20,
+    parcela: "1/1",
+    valorCentavos: 500,
+    emissao: "2026-10-01",
+    vencimento: "2026-11-20",
+    pagamento: "2026-11-19",
+    status: "PAGO",
+    atualizadoEm: "2026-11-29T00:00:00Z",
+  };
+  const emptyPage = {
+    dados: [],
+    pagina: 1,
+    tamanho: 20,
+    total: 0,
+    totalPaginas: 0,
+  };
+
+  async function fixture({
+    logLevel = "silent",
+    withSender = true,
+  }: { logLevel?: string; withSender?: boolean } = {}) {
+    if (!postgres) throw new Error("Database was not started.");
+    const seller = sessions.patricia;
+    await db().order.create({
+      data: {
+        id: orderId,
+        customerCode: "C0007",
+        sellerCode: "Patrícia Lins",
+        createdByUserId: seller.id,
+        totalCents: 1_890,
+        items: {
+          create: {
+            productCode: "P00012",
+            quantity: 1,
+            unitPriceCents: 1_890,
+            needsReview: false,
+          },
+        },
+        statusChanges: {
+          create: {
+            toStatus: "DRAFT",
+            changedByUserId: seller.id,
+            changedAt: new Date("2026-11-29T12:00:00Z"),
+          },
+        },
+      },
+    });
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    const send = vi
+      .fn<(id: string, userId: string) => Promise<void>>()
+      .mockResolvedValue(undefined);
+    const server = createApp({
+      database: db(),
+      environment: parseEnvironment({
+        DATABASE_URL: postgres.url,
+        NODE_ENV: "test",
+        LOG_LEVEL: logLevel,
+        ERP_API_URL: "https://erp.example.test",
+        ERP_API_KEY: syntheticKey,
+        ORDER_PRICE_QUOTE_SECRET: "synthetic-test-secret-for-order-quotes",
+      }),
+      ...(withSender ? { orderSubmission: { sender: { send }, fetch } } : {}),
+    });
+    const read = () =>
+      db().order.findUniqueOrThrow({
+        where: { id: orderId },
+        include: { items: true, statusChanges: { orderBy: { id: "asc" } } },
+      });
+    const path = `/api/v1/orders/${orderId}/submit`;
+    return { fetch, send, read, server, path };
+  }
+
+  it("uses the configured ERP transport and hands off an authenticated seller's order", async () => {
+    const seller = sessions.patricia;
+    const { fetch, send, server, path } = await fixture();
+    fetch
+      .mockImplementationOnce(() => Promise.resolve(Response.json(erpCustomer)))
+      .mockImplementationOnce(() => Promise.resolve(Response.json(emptyPage)));
+
+    await request(server)
+      .post(path)
+      .set(auth(seller))
+      .expect(202, { status: "SENDING" });
+    const calls = fetch.mock.calls.map((args) => new Request(...args));
+    expect(calls.map((call) => new URL(call.url).pathname)).toEqual([
+      "/v1/clientes/C0007",
+      "/v1/titulos",
+    ]);
+    expect(calls.map((call) => call.headers.get("X-Api-Key"))).toEqual([
+      syntheticKey,
+      syntheticKey,
+    ]);
+    expect(send).toHaveBeenCalledExactlyOnceWith(orderId, seller.id);
+  });
+
+  it.each([
+    {
+      name: "customer credentials rejected",
+      read: "customer",
+      response: () => new Response(syntheticUpstreamBody, { status: 401 }),
+    },
+    {
+      name: "missing customer",
+      read: "customer",
+      response: () => new Response(syntheticUpstreamBody, { status: 404 }),
+    },
+    {
+      name: "wrong customer identity",
+      read: "customer",
+      response: () =>
+        Response.json({
+          ...erpCustomer,
+          codigo: "C0008",
+          razaoSocial: syntheticUpstreamBody,
+        }),
+    },
+    {
+      name: "customer transport timeout",
+      read: "customer",
+      response: () => {
+        throw new DOMException(syntheticUpstreamBody, "TimeoutError");
+      },
+    },
+    {
+      name: "titles service unavailable",
+      read: "titles",
+      response: () =>
+        new Response(syntheticUpstreamBody, {
+          status: 503,
+          headers: { "Retry-After": "600" },
+        }),
+    },
+    {
+      name: "unusable titles JSON",
+      read: "titles",
+      response: () => new Response(syntheticUpstreamBody),
+    },
+    {
+      name: "wrong title identity",
+      read: "titles",
+      response: () =>
+        Response.json({
+          ...emptyPage,
+          dados: [{ ...paidTitle, cliente: "C0008" }],
+          total: 1,
+          totalPaginas: 1,
+        }),
+    },
+    {
+      name: "titles split over two pages",
+      read: "titles",
+      response: () =>
+        Response.json({
+          ...emptyPage,
+          dados: [paidTitle],
+          total: 21,
+          totalPaginas: 2,
+        }),
+    },
+    {
+      name: "truncated titles page",
+      read: "titles",
+      response: () =>
+        Response.json({
+          ...emptyPage,
+          dados: [paidTitle],
+          total: 2,
+          totalPaginas: 1,
+        }),
+    },
+    {
+      name: "duplicate titles on an otherwise complete page",
+      read: "titles",
+      response: () =>
+        Response.json({
+          ...emptyPage,
+          dados: [paidTitle, paidTitle],
+          total: 2,
+          totalPaginas: 1,
+        }),
+    },
+  ])(
+    "keeps the order and protects logs after $name",
+    async ({ read: failingRead, response }) => {
+      let logs = "";
+      const destination = new Writable({
+        write(chunk, _encoding, callback) {
+          logs += chunk.toString();
+          callback();
+        },
+      });
+      const logger = logging.createLogger({ LOG_LEVEL: "info" }, destination);
+      const factory = vi.spyOn(logging, "createLogger").mockReturnValue(logger);
+      try {
+        const { fetch, send, read, server, path } = await fixture({
+          logLevel: "info",
+        });
+        if (failingRead === "titles") {
+          fetch.mockImplementationOnce(() =>
+            Promise.resolve(Response.json(erpCustomer)),
+          );
+        }
+        fetch.mockImplementationOnce(() => Promise.resolve().then(response));
+        const before = await read();
+
+        const result = await request(server)
+          .post(path)
+          .set(auth(sessions.patricia))
+          .expect(503);
+        expect(result.type).toBe("application/problem+json");
+        expect(result.body).toMatchObject({ type: "about:blank", status: 503 });
+        expect(result.text).not.toContain(syntheticKey);
+        expect(result.text).not.toContain(syntheticUpstreamBody);
+        expect(logs).toContain(path);
+        expect(logs).not.toContain(syntheticKey);
+        expect(logs).not.toContain(syntheticUpstreamBody);
+        const requests = fetch.mock.calls.map((args) => new Request(...args));
+        expect(requests.map((call) => new URL(call.url).pathname)).toEqual(
+          failingRead === "customer"
+            ? ["/v1/clientes/C0007"]
+            : ["/v1/clientes/C0007", "/v1/titulos"],
+        );
+        expect(requests.every((call) => call.method === "GET")).toBe(true);
+        expect(await read()).toEqual(before);
+        expect(send).not.toHaveBeenCalled();
+      } finally {
+        factory.mockRestore();
+      }
+    },
+  );
+
+  it("rejects unsupported submission media before querying the ERP", async () => {
+    const { fetch, send, read, server, path } = await fixture();
+    fetch
+      .mockImplementationOnce(() => Promise.resolve(Response.json(erpCustomer)))
+      .mockImplementationOnce(() => Promise.resolve(Response.json(emptyPage)));
+    const before = await read();
+
+    const response = await request(server)
+      .post(path)
+      .set(auth(sessions.patricia))
+      .type("text/plain")
+      .send('{"totalCents":1}');
+
+    expect({
+      status: response.status,
+      type: response.type,
+      erpReads: fetch.mock.calls.length,
+      handoffs: send.mock.calls.length,
+      order: await read(),
+    }).toEqual({
+      status: 415,
+      type: "application/problem+json",
+      erpReads: 0,
+      handoffs: 0,
+      order: before,
+    });
+  });
+
+  it("keeps DRAFT when the application has no sender adapter", async () => {
+    const { read, server, path } = await fixture({ withSender: false });
+    const before = await read();
+    await request(server).post(path).set(auth(sessions.patricia)).expect(503);
+    expect(await read()).toEqual(before);
+  });
+
+  it.each([
+    { name: "invalid UUID", status: 400 },
+    { name: "non-boolean confirmation", status: 400 },
+    { name: "client money fields", status: 400 },
+    { name: "no session", status: 401 },
+    { name: "manager", status: 403 },
+    { name: "finance", status: 403 },
+    { name: "admin", status: 403 },
+    { name: "another seller", status: 403 },
+    { name: "seller without code", status: 403 },
+    { name: "lost local portfolio", status: 403 },
+    { name: "unknown order", status: 404 },
+    { name: "empty draft", status: 422 },
+    { name: "deactivated product", status: 422 },
+  ])(
+    "rejects $name at the real route before ERP reads",
+    async ({ name, status }) => {
+      const { fetch, send, read, server, path } = await fixture();
+      let target = path;
+      let session: Session | undefined = sessions.patricia;
+      let body: object | undefined;
+
+      switch (name) {
+        case "invalid UUID":
+          target = "/api/v1/orders/not-a-uuid/submit";
+          break;
+        case "non-boolean confirmation":
+          body = { confirmPrices: "true" };
+          break;
+        case "client money fields":
+          body = {
+            confirmPrices: false,
+            unitPriceCents: 1,
+            totalCents: 1,
+            discount: 1,
+          };
+          break;
+        case "no session":
+          session = undefined;
+          break;
+        case "manager":
+        case "finance":
+        case "admin":
+          session = sessions[name];
+          break;
+        case "another seller":
+          session = sessions.juliana;
+          break;
+        case "seller without code":
+          session = sessions.noCode;
+          break;
+        case "lost local portfolio":
+          await db().customer.update({
+            where: { erpCode: "C0007" },
+            data: { sellerCode: "Juliana Freitas" },
+          });
+          break;
+        case "unknown order":
+          target = "/api/v1/orders/99999999-9999-4999-8999-999999999999/submit";
+          break;
+        case "empty draft":
+          await db().orderItem.deleteMany({ where: { orderId } });
+          break;
+        case "deactivated product":
+          await db().product.update({
+            where: { erpCode: "P00012" },
+            data: { active: false },
+          });
+          break;
+      }
+      const before = await read();
+      const call = request(server).post(target);
+      if (session) call.set(auth(session));
+      if (body) call.send(body);
+      const result = await call.expect(status);
+      expect(result.type).toBe("application/problem+json");
+      expect(await read()).toEqual(before);
+      expect(fetch).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects an ERP portfolio reassignment after local authorization", async () => {
+    const { fetch, read, send, server, path } = await fixture();
+    fetch.mockImplementationOnce(() =>
+      Promise.resolve(
+        Response.json({ ...erpCustomer, vendedor: "Juliana Freitas" }),
+      ),
+    );
+    const before = await read();
+    await request(server).post(path).set(auth(sessions.patricia)).expect(403);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(await read()).toEqual(before);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("exposes the authenticated price preview to an allowed browser origin", async () => {
+    const { fetch, read, send, server, path } = await fixture();
+    fetch
+      .mockImplementationOnce(() => Promise.resolve(Response.json(erpCustomer)))
+      .mockImplementationOnce(() => Promise.resolve(Response.json(emptyPage)));
+    await db().product.update({
+      where: { erpCode: "P00012" },
+      data: { listPriceCents: 1_940 },
+    });
+    const before = await read();
+    const response = await request(server)
+      .post(path)
+      .set(auth(sessions.patricia))
+      .set("Origin", "http://localhost:5173")
+      .expect(409)
+      .expect("Access-Control-Expose-Headers", /\border-price-quote\b/i);
+    expect(response.get("Order-Price-Quote")).toEqual(expect.any(String));
+    expect(response.body).toMatchObject({
+      type: "https://node-boilerplate.dev/problems/order-prices-changed",
+      items: [
+        {
+          productCode: "P00012",
+          oldUnitPriceCents: 1_890,
+          newUnitPriceCents: 1_940,
+        },
+      ],
+      newTotalCents: 1_940,
+    });
+    expect(await read()).toEqual(before);
+    expect(send).not.toHaveBeenCalled();
+  });
+});
 
 describe("products and orders behind the session", () => {
   it("answers 401 without a session on every route", async () => {

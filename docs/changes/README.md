@@ -30,6 +30,7 @@ to date as the change evolves.
 
 | Change ID                      | Title                                                                                       | Status      | Related ADRs                                                                                                  |
 | ------------------------------ | ------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------- |
+| validate-order-submission      | [S2-04 order submission checks](validate-order-submission.md)                               | in-progress | [ADR-0015](../adr/0015-confirm-prices-before-order-handoff.md)                                                |
 | handle-unreadable-request-body | [S2-02 follow-up: a request body that cannot be read](handle-unreadable-request-body.md)    | in-progress | [ADR-0014](../adr/0014-unreadable-request-bodies-are-client-errors-and-never-logged.md)                       |
 | add-refused-product-codes      | [S2-02 refused product codes in the item errors](add-refused-product-codes.md)              | in-progress | —                                                                                                             |
 | add-order-draft                | [S2-02 order draft on the server](add-order-draft.md)                                       | in-progress | [ADR-0012](../adr/0012-order-draft-ownership-and-price-snapshot.md)                                           |

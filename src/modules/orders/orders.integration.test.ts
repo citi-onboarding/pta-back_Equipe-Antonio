@@ -26,7 +26,10 @@ import type {
 import { problemHandler } from "../../shared/http/problem.js";
 import { createOrdersRepository } from "./orders.repository.js";
 import { createOrdersRouter } from "./orders.router.js";
-import { createOrdersService } from "./orders.service.js";
+import {
+  createOrdersService,
+  type OrderSubmissionDependencies,
+} from "./orders.service.js";
 
 let postgres: TestPostgres | undefined;
 let database: Database | undefined;
@@ -48,7 +51,10 @@ function db(): Database {
   return database;
 }
 
-function app() {
+function app(
+  submission?: OrderSubmissionDependencies,
+  now = () => new Date("2026-11-29T15:00:00Z"),
+) {
   const server = express();
   server.use(express.json());
   server.use(
@@ -68,10 +74,7 @@ function app() {
   server.use(
     "/orders",
     createOrdersRouter(
-      createOrdersService(
-        createOrdersRepository(db()),
-        () => new Date("2026-11-29T15:00:00Z"),
-      ),
+      createOrdersService(createOrdersRepository(db()), now, submission),
     ),
   );
   server.use(problemHandler);
@@ -368,6 +371,635 @@ async function insertOrder(
 }
 
 const unknownId = "99999999-9999-4999-8999-999999999999";
+
+describe("POST /orders/:id/submit persistence", () => {
+  const productCode = "P00012";
+  const customerCode = "C0007";
+  const changedAt = new Date("2026-11-29T15:00:00Z");
+  const currentCustomer = {
+    codigo: customerCode,
+    razaoSocial: "Synthetic customer",
+    cnpj: "00000000000191",
+    cidade: "Recife",
+    uf: "PE",
+    segmento: "Commercial",
+    limiteCreditoCentavos: 5_000,
+    vendedor: "Patrícia Lins",
+    dataCadastro: "2026-10-01",
+    status: "ATIVO" as const,
+    atualizadoEm: "2026-11-29T00:00:00Z",
+  };
+  const currentTitle = {
+    numero: 1,
+    cliente: customerCode,
+    pedidoErp: 1,
+    parcela: "1/1",
+    valorCentavos: 1_000,
+    emissao: "2026-10-01",
+    vencimento: "2026-11-29",
+    pagamento: null,
+    status: "EM_ABERTO" as const,
+    atualizadoEm: "2026-11-29T00:00:00Z",
+  };
+
+  async function setup(
+    limit = currentCustomer.limiteCreditoCentavos,
+    { totalCents = 1_890, now = () => changedAt } = {},
+  ) {
+    await insertProduct(productCode, { listPriceCents: totalCents });
+    const id = await insertOrder("patricia", customerCode, {
+      totalCents,
+      items: [{ productCode, quantity: 1, unitPriceCents: totalCents }],
+    });
+    await db().orderStatusChange.create({
+      data: {
+        orderId: id,
+        toStatus: "DRAFT",
+        changedByUserId: users.patricia,
+        changedAt: new Date("2026-11-28T15:00:00Z"),
+      },
+    });
+    const getCustomer = vi
+      .fn<OrderSubmissionDependencies["erp"]["getCustomer"]>()
+      .mockResolvedValue({ ...currentCustomer, limiteCreditoCentavos: limit });
+    const listCustomerReceivables = vi
+      .fn<OrderSubmissionDependencies["erp"]["listCustomerReceivables"]>()
+      .mockResolvedValue([currentTitle]);
+    const send = vi
+      .fn<OrderSubmissionDependencies["sender"]["send"]>()
+      .mockResolvedValue(undefined);
+    const server = app(
+      {
+        quoteSecret: "synthetic-test-secret-for-order-quotes",
+        erp: { getCustomer, listCustomerReceivables },
+        sender: { send },
+      },
+      now,
+    );
+    const submit = (quote?: string, target = id, confirmPrices = true) => {
+      const call = request(server).post(`/orders/${target}/submit`);
+      return quote === undefined
+        ? call
+        : call.set("Order-Price-Quote", quote).send({ confirmPrices });
+    };
+    const read = () =>
+      db().order.findUniqueOrThrow({
+        where: { id },
+        include: { items: true, statusChanges: { orderBy: { id: "asc" } } },
+      });
+    return { id, submit, read, send, getCustomer, listCustomerReceivables };
+  }
+
+  it("accepts Maracatu using live ERP credit despite contrary local data", async () => {
+    const { id, submit, read, send, getCustomer, listCustomerReceivables } =
+      await setup(5_000_000, { totalCents: 1_243_000 });
+    await db().customer.update({
+      where: { erpCode: customerCode },
+      data: { status: "BLOQUEADO", creditLimitCents: 0 },
+    });
+    await insertReceivable(customerCode, "2026-11-26", 8_000_000);
+    listCustomerReceivables.mockResolvedValue([
+      { ...currentTitle, valorCentavos: 3_000_000 },
+    ]);
+    send.mockImplementation(async () => {
+      expect(await read()).toMatchObject({
+        status: "SENDING",
+        totalCents: 1_243_000,
+        statusChanges: [
+          { toStatus: "DRAFT" },
+          { fromStatus: "DRAFT", toStatus: "SENDING" },
+        ],
+      });
+    });
+
+    await submit().expect(202, { status: "SENDING" });
+    expect(getCustomer).toHaveBeenCalledOnce();
+    expect(listCustomerReceivables).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledExactlyOnceWith(id, users.patricia);
+  });
+
+  it.each([
+    { available: 2_500_000, total: 2_500_000, excess: 0 },
+    { available: 2_500_000, total: 2_500_001, excess: 1 },
+    { available: 2_500_000, total: 2_680_000, excess: 180_000 },
+    { available: -10, total: 1_890, excess: 1_900 },
+  ])(
+    "applies the live boundary at $total with $available available",
+    async ({ available, total, excess }) => {
+      const { submit, read, send } = await setup(available + 1_000, {
+        totalCents: total,
+      });
+      if (excess === 0) {
+        await submit().expect(202, { status: "SENDING" });
+        expect(send).toHaveBeenCalledOnce();
+        return;
+      }
+
+      const credit = {
+        availableCents: available,
+        totalCents: total,
+        exceedsCents: excess,
+      };
+      const blocked = await submit().expect(409);
+      expect(blocked.body).toMatchObject({ reasons: ["CREDIT_LIMIT"], credit });
+      const stored = await read();
+      expect(stored.status).toBe("CREDIT_BLOCKED");
+      expect(stored.statusChanges.map((entry) => entry.toStatus)).toEqual([
+        "DRAFT",
+        "CREDIT_BLOCKED",
+      ]);
+      expect(JSON.parse(stored.statusChanges[1]?.note ?? "null")).toEqual({
+        reasons: ["CREDIT_LIMIT"],
+        credit,
+      });
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { status: "INATIVO", reason: "CUSTOMER_INACTIVE" },
+    { status: "BLOQUEADO", reason: "CUSTOMER_BLOCKED" },
+    { status: "ATIVO", reason: "OVERDUE_RECEIVABLES" },
+  ] as const)(
+    "keeps DRAFT for $reason and records it with a later limit block",
+    async ({ status, reason }) => {
+      const { submit, read, send, getCustomer, listCustomerReceivables } =
+        await setup();
+      getCustomer.mockResolvedValue({ ...currentCustomer, status });
+      if (status === "ATIVO") {
+        listCustomerReceivables.mockResolvedValue([
+          { ...currentTitle, vencimento: "2026-11-28" },
+        ]);
+      }
+      const before = await read();
+      const isolated = await submit().expect(409);
+      expect(isolated.body).toMatchObject({ reasons: [reason] });
+      expect(await read()).toEqual(before);
+
+      getCustomer.mockResolvedValue({
+        ...currentCustomer,
+        status,
+        limiteCreditoCentavos: 2_889,
+      });
+      const combined = await submit().expect(409);
+      const reasons = [reason, "CREDIT_LIMIT"];
+      const credit = {
+        availableCents: 1_889,
+        totalCents: 1_890,
+        exceedsCents: 1,
+      };
+      expect(combined.body).toMatchObject({ reasons, credit });
+      const stored = await read();
+      expect(stored.status).toBe("CREDIT_BLOCKED");
+      expect(JSON.parse(stored.statusChanges[1]?.note ?? "null")).toEqual({
+        reasons,
+        credit,
+      });
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
+
+  it("uses payment dates, the issuance window and the Recife midnight boundary", async () => {
+    let at = new Date("2026-11-29T02:59:00Z");
+    const { submit, read, send, listCustomerReceivables } = await setup(2_889, {
+      now: () => at,
+    });
+    listCustomerReceivables.mockResolvedValue([
+      { ...currentTitle, vencimento: "2026-11-28", status: "PAGO" },
+      {
+        ...currentTitle,
+        numero: 2,
+        vencimento: "2026-11-27",
+        pagamento: "2026-11-27",
+        status: "VENCIDO",
+      },
+      {
+        ...currentTitle,
+        numero: 3,
+        vencimento: "2026-11-27",
+        emissao: "2026-09-30",
+      },
+    ]);
+    const credit = {
+      availableCents: 1_889,
+      totalCents: 1_890,
+      exceedsCents: 1,
+    };
+    const beforeMidnight = await submit().expect(409);
+    expect(beforeMidnight.body).toMatchObject({
+      reasons: ["CREDIT_LIMIT"],
+      credit,
+    });
+    expect((await read()).status).toBe("CREDIT_BLOCKED");
+
+    const second = await insertOrder("patricia", customerCode, {
+      totalCents: 1_890,
+      items: [{ productCode, quantity: 1, unitPriceCents: 1_890 }],
+    });
+    at = new Date("2026-11-29T03:00:00Z");
+    const blocked = await submit(undefined, second).expect(409);
+    expect(blocked.body).toMatchObject({
+      reasons: ["OVERDUE_RECEIVABLES", "CREDIT_LIMIT"],
+      credit,
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("commits the accepted prices and audit entry before handing off", async () => {
+    const { id, submit, read, send, getCustomer, listCustomerReceivables } =
+      await setup(2_940);
+    await db().product.update({
+      where: { erpCode: productCode },
+      data: { listPriceCents: 1_940 },
+    });
+    const before = await read();
+    const preview = await submit().expect(409);
+    expect(preview.body).toMatchObject({ newTotalCents: 1_940 });
+    expect(await read()).toEqual(before);
+    expect(send).not.toHaveBeenCalled();
+
+    let handedOff: Awaited<ReturnType<typeof read>> | undefined;
+    send.mockImplementation(async () => {
+      handedOff = await read();
+    });
+    const quote = preview.get("Order-Price-Quote");
+    expect(quote).toEqual(expect.any(String));
+    await submit(quote).expect(202, { status: "SENDING" });
+    expect(handedOff).toMatchObject({
+      status: "SENDING",
+      totalCents: 1_940,
+      items: [{ productCode, unitPriceCents: 1_940, quantity: 1 }],
+      statusChanges: [
+        before.statusChanges[0],
+        {
+          fromStatus: "DRAFT",
+          toStatus: "SENDING",
+          changedByUserId: users.patricia,
+          changedAt,
+        },
+      ],
+    });
+    expect(send).toHaveBeenCalledExactlyOnceWith(id, users.patricia);
+    expect(getCustomer).toHaveBeenCalledTimes(2);
+    expect(listCustomerReceivables).toHaveBeenCalledTimes(2);
+  });
+
+  it("stores the exact credit block and complete reason note without a handoff", async () => {
+    const { submit, read, send, listCustomerReceivables } = await setup(2_889);
+    listCustomerReceivables.mockResolvedValue([
+      { ...currentTitle, vencimento: "2026-11-28" },
+    ]);
+    const reasons = ["OVERDUE_RECEIVABLES", "CREDIT_LIMIT"];
+    const credit = {
+      availableCents: 1_889,
+      totalCents: 1_890,
+      exceedsCents: 1,
+    };
+
+    const response = await submit().expect(409);
+    expect(response.body).toMatchObject({
+      reasons: expect.arrayContaining(reasons),
+      credit,
+    });
+    const stored = await read();
+    expect(stored.status).toBe("CREDIT_BLOCKED");
+    expect(stored.statusChanges).toHaveLength(2);
+    const history = stored.statusChanges[1];
+    expect(history).toMatchObject({
+      fromStatus: "DRAFT",
+      toStatus: "CREDIT_BLOCKED",
+      changedByUserId: users.patricia,
+      changedAt,
+    });
+    expect(JSON.parse(history?.note ?? "null")).toEqual({
+      reasons: expect.arrayContaining(reasons),
+      credit,
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { status: "SENDING", limit: 5_000 },
+    { status: "CREDIT_BLOCKED", limit: 2_900 },
+  ])(
+    "rolls back repricing and the $status transition when the audit write fails",
+    async ({ limit }) => {
+      const { submit, read, send } = await setup(limit);
+      await db().product.update({
+        where: { erpCode: productCode },
+        data: { listPriceCents: 1_940 },
+      });
+      const before = await read();
+      const preview = await submit().expect(409);
+      const quote = preview.get("Order-Price-Quote");
+      expect(quote).toEqual(expect.any(String));
+      await db().$executeRaw`
+      CREATE FUNCTION fail_submission_audit() RETURNS trigger AS $$
+      BEGIN RAISE EXCEPTION 'synthetic audit insertion failure'; END;
+      $$ LANGUAGE plpgsql`;
+      try {
+        await db().$executeRaw`
+        CREATE TRIGGER fail_submission_audit BEFORE INSERT ON order_status_changes
+        FOR EACH ROW EXECUTE FUNCTION fail_submission_audit()`;
+        const response = await submit(quote).expect(500);
+        expect(response.body.detail).toBe("An unexpected error occurred.");
+        expect(await read()).toEqual(before);
+        expect(send).not.toHaveBeenCalled();
+      } finally {
+        await db()
+          .$executeRaw`DROP TRIGGER IF EXISTS fail_submission_audit ON order_status_changes`;
+        await db().$executeRaw`DROP FUNCTION fail_submission_audit()`;
+      }
+    },
+  );
+
+  it("commits and hands off exactly once when two submits check the same draft", async () => {
+    const { submit, read, send, listCustomerReceivables } = await setup();
+    let release: () => void = vi.fn();
+    const bothChecked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    listCustomerReceivables.mockImplementation(async () => {
+      if (listCustomerReceivables.mock.calls.length === 2) release();
+      await bothChecked;
+      return [currentTitle];
+    });
+
+    const results = await Promise.all([submit(), submit()]);
+
+    expect(results.map((response) => response.status).sort()).toEqual([
+      202, 409,
+    ]);
+    expect(listCustomerReceivables).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledOnce();
+    const committed = await read();
+    expect(committed.statusChanges.map((entry) => entry.toStatus)).toEqual([
+      "DRAFT",
+      "SENDING",
+    ]);
+    const again = await submit().expect(409);
+    expect(again.body).toMatchObject({
+      type: "https://node-boilerplate.dev/problems/order-not-draft",
+    });
+    expect(listCustomerReceivables).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledOnce();
+    expect(await read()).toEqual(committed);
+  }, 15_000);
+
+  it.each(["portfolio", "draft", "product"] as const)(
+    "rejects a stale submission if the %s changes during ERP reads",
+    async (change) => {
+      const { id, submit, read, send, getCustomer, listCustomerReceivables } =
+        await setup();
+      listCustomerReceivables.mockImplementation(async () => {
+        if (change === "portfolio") {
+          await db().customer.update({
+            where: { erpCode: customerCode },
+            data: { sellerCode: "Juliana Freitas" },
+          });
+        } else if (change === "draft") {
+          await createOrdersRepository(db()).replaceItems({
+            orderId: id,
+            items: [
+              {
+                productCode,
+                quantity: 2,
+                unitPriceCents: 1_890,
+                needsReview: false,
+              },
+            ],
+            totalCents: 3_780,
+            changedAt,
+          });
+        } else {
+          await db().product.update({
+            where: { erpCode: productCode },
+            data: { listPriceCents: 1_940 },
+          });
+        }
+        return [currentTitle];
+      });
+
+      const response = await submit().expect(
+        change === "portfolio" ? 403 : 409,
+      );
+      if (change !== "portfolio") {
+        expect(response.body).toMatchObject({
+          type: "https://node-boilerplate.dev/problems/order-submission-stale",
+        });
+      }
+      expect(getCustomer).toHaveBeenCalledOnce();
+      expect(listCustomerReceivables).toHaveBeenCalledOnce();
+      expect(send).not.toHaveBeenCalled();
+      const stored = await read();
+      expect(stored.status).toBe("DRAFT");
+      expect(stored.statusChanges).toHaveLength(1);
+      expect(stored.totalCents).toBe(change === "draft" ? 3_780 : 1_890);
+      if (change === "product") {
+        listCustomerReceivables.mockResolvedValue([currentTitle]);
+        const preview = await submit().expect(409);
+        expect(preview.body).toMatchObject({
+          type: "https://node-boilerplate.dev/problems/order-prices-changed",
+          newTotalCents: 1_940,
+        });
+        expect(preview.get("Order-Price-Quote")).toEqual(expect.any(String));
+        expect(getCustomer).toHaveBeenCalledTimes(2);
+        expect(listCustomerReceivables).toHaveBeenCalledTimes(2);
+        expect(send).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it.each([
+    { decision: "price preview", status: "ATIVO", initialPrice: 1_940 },
+    { decision: "eligibility block", status: "INATIVO", initialPrice: 1_890 },
+  ] as const)(
+    "rejects a stale $decision after a concurrent product update",
+    async ({ status, initialPrice }) => {
+      const { submit, read, send, getCustomer, listCustomerReceivables } =
+        await setup();
+      getCustomer.mockResolvedValue({ ...currentCustomer, status });
+      await db().product.update({
+        where: { erpCode: productCode },
+        data: { listPriceCents: initialPrice },
+      });
+      listCustomerReceivables.mockImplementationOnce(async () => {
+        await db().product.update({
+          where: { erpCode: productCode },
+          data: { listPriceCents: 1_990 },
+        });
+        return [currentTitle];
+      });
+      const before = await read();
+
+      const response = await submit().expect(409);
+      expect(response.body).toMatchObject({
+        type: "https://node-boilerplate.dev/problems/order-submission-stale",
+      });
+      expect(response.get("Order-Price-Quote")).toBeUndefined();
+      expect(await read()).toEqual(before);
+      expect(getCustomer).toHaveBeenCalledOnce();
+      expect(listCustomerReceivables).toHaveBeenCalledOnce();
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps the committed handoff snapshot when sender acknowledgement fails", async () => {
+    const { id, submit, read, send, getCustomer, listCustomerReceivables } =
+      await setup();
+    const before = await read();
+    send.mockRejectedValue(new Error("synthetic private sender failure"));
+
+    const result = await submit().expect(500);
+    expect(result.text).not.toContain("synthetic private sender failure");
+    const stored = await read();
+    expect(stored.items).toEqual(before.items);
+    expect(stored.totalCents).toBe(before.totalCents);
+    expect(stored.status).toBe("SENDING");
+    expect(stored.statusChanges.map((entry) => entry.toStatus)).toEqual([
+      "DRAFT",
+      "SENDING",
+    ]);
+    expect(send).toHaveBeenCalledExactlyOnceWith(id, users.patricia);
+    expect(getCustomer).toHaveBeenCalledOnce();
+    expect(listCustomerReceivables).toHaveBeenCalledOnce();
+  });
+
+  it("keeps price consent bound to the exact quote, order and seller", async () => {
+    const { id, submit, read, send, getCustomer, listCustomerReceivables } =
+      await setup();
+    const otherDraft = await insertOrder("patricia", customerCode, {
+      totalCents: 1_890,
+      items: [{ productCode, quantity: 1, unitPriceCents: 1_890 }],
+    });
+    const julianaDraft = await insertOrder("juliana", "C0008", {
+      totalCents: 1_890,
+      items: [{ productCode, quantity: 1, unitPriceCents: 1_890 }],
+    });
+    await db().product.update({
+      where: { erpCode: productCode },
+      data: { listPriceCents: 1_940 },
+    });
+    const before = await read();
+    const preview = await submit().expect(409);
+    const quote = preview.get("Order-Price-Quote");
+    expect(quote).toEqual(expect.any(String));
+    for (const call of [
+      submit().send({ confirmPrices: true }),
+      submit(quote, id, false),
+      submit("stale-or-malformed", id),
+    ]) {
+      const retry = await call.expect(409);
+      expect(retry.get("Order-Price-Quote")).toBe(quote);
+    }
+    const crossOrder = await submit(quote, otherDraft).expect(409);
+    expect(crossOrder.get("Order-Price-Quote")).toEqual(expect.any(String));
+    expect(crossOrder.get("Order-Price-Quote")).not.toBe(quote);
+
+    sign("juliana", "SELLER");
+    getCustomer.mockResolvedValueOnce({
+      ...currentCustomer,
+      codigo: "C0008",
+      vendedor: "Juliana Freitas",
+    });
+    listCustomerReceivables.mockResolvedValueOnce([]);
+    const crossSeller = await submit(quote, julianaDraft).expect(409);
+    expect(crossSeller.get("Order-Price-Quote")).toEqual(expect.any(String));
+    expect(crossSeller.get("Order-Price-Quote")).not.toBe(quote);
+    sign("patricia", "SELLER");
+    expect(await read()).toEqual(before);
+
+    await db().product.update({
+      where: { erpCode: productCode },
+      data: { listPriceCents: 1_890 },
+    });
+    const reverted = await submit(quote).expect(409);
+    expect(reverted.body).toMatchObject({ items: [], newTotalCents: 1_890 });
+    const revertedQuote = reverted.get("Order-Price-Quote");
+    expect(revertedQuote).toEqual(expect.any(String));
+    expect(revertedQuote).not.toBe(quote);
+
+    getCustomer.mockResolvedValue({
+      ...currentCustomer,
+      status: "INATIVO",
+      limiteCreditoCentavos: 2_889,
+    });
+    const blocked = await submit(revertedQuote).expect(409);
+    expect(blocked.body).toMatchObject({
+      reasons: ["CUSTOMER_INACTIVE", "CREDIT_LIMIT"],
+      credit: { availableCents: 1_889, totalCents: 1_890, exceedsCents: 1 },
+    });
+    expect((await read()).status).toBe("CREDIT_BLOCKED");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("returns a price preview before recording a credit block on the confirmed price", async () => {
+    const { submit, read, send } = await setup(2_900);
+    await db().product.update({
+      where: { erpCode: productCode },
+      data: { listPriceCents: 1_940 },
+    });
+    const before = await read();
+    const preview = await submit().expect(409);
+    expect(preview.body).toMatchObject({
+      type: "https://node-boilerplate.dev/problems/order-prices-changed",
+      newTotalCents: 1_940,
+    });
+    const quote = preview.get("Order-Price-Quote");
+    expect(quote).toEqual(expect.any(String));
+    expect(await read()).toEqual(before);
+
+    const blocked = await submit(quote).expect(409);
+    expect(blocked.body).toMatchObject({
+      reasons: ["CREDIT_LIMIT"],
+      credit: { availableCents: 1_900, totalCents: 1_940, exceedsCents: 40 },
+    });
+    expect(await read()).toMatchObject({
+      status: "CREDIT_BLOCKED",
+      totalCents: 1_940,
+      items: [{ productCode, unitPriceCents: 1_940 }],
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("accepts the exact storage ceiling and refuses one cent above before any ERP read", async () => {
+    const ceiling = 2_147_483_647;
+    const { submit, read, send, getCustomer, listCustomerReceivables } =
+      await setup(ceiling, { totalCents: ceiling - 1 });
+    await insertProduct("P00031", { listPriceCents: 1 });
+    const overflowId = await insertOrder("patricia", customerCode, {
+      totalCents: ceiling,
+      items: [
+        { productCode, quantity: 1, unitPriceCents: ceiling - 1 },
+        { productCode: "P00031", quantity: 1, unitPriceCents: 1 },
+      ],
+    });
+    await db().product.update({
+      where: { erpCode: productCode },
+      data: { listPriceCents: ceiling },
+    });
+    const readOverflow = () =>
+      db().order.findUniqueOrThrow({
+        where: { id: overflowId },
+        include: { items: true, statusChanges: true },
+      });
+    const before = await readOverflow();
+    await submit(undefined, overflowId).expect(422);
+    expect(await readOverflow()).toEqual(before);
+    expect(getCustomer).not.toHaveBeenCalled();
+    expect(listCustomerReceivables).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+
+    listCustomerReceivables.mockResolvedValue([]);
+    const preview = await submit().expect(409);
+    expect(preview.body).toMatchObject({ newTotalCents: ceiling });
+    const quote = preview.get("Order-Price-Quote");
+    expect(quote).toEqual(expect.any(String));
+    await submit(quote).expect(202, { status: "SENDING" });
+    expect((await read()).totalCents).toBe(ceiling);
+    expect(send).toHaveBeenCalledOnce();
+  });
+});
 
 describe("GET /orders/:id reading a draft", () => {
   it("returns the stored lines ordered by code, with live description and unit", async () => {

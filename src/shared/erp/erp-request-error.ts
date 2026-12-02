@@ -2,6 +2,7 @@ export type ErpFailureKind =
   | "rate_limited"
   | "unavailable"
   | "rejected_credentials"
+  | "not_found"
   | "invalid_request"
   | "invalid_payload"
   | "timeout";

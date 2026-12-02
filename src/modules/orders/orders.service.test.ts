@@ -1,12 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { HttpProblem } from "../../shared/http/problem.js";
+import type {
+  ErpCustomer,
+  ErpReceivable,
+} from "../../shared/erp/erp-client.js";
 import { createOrdersService } from "./orders.service.js";
 import type {
   OrderCustomer,
+  OrderSubmissionDependencies,
   OrdersRepository,
   ProductForOrder,
   StoredOrder,
+  SubmitOrderOptions,
 } from "./orders.service.js";
 
 const now = () => new Date("2026-11-29T15:00:00Z");
@@ -76,6 +82,382 @@ async function rejection(promise: Promise<unknown>): Promise<HttpProblem> {
   }
   throw new Error("Expected the call to be rejected.");
 }
+
+describe("orders service submitOrder", () => {
+  const productCode = "P00012";
+  const orderId = "order-1";
+  const draft = storedOrder({
+    totalCents: 1_890,
+    items: [
+      {
+        productCode,
+        description: "Synthetic item",
+        unit: "UN",
+        quantity: 1,
+        unitPriceCents: 1_890,
+        needsReview: false,
+      },
+    ],
+  });
+  const liveCustomer: ErpCustomer = {
+    codigo: "C0007",
+    razaoSocial: "Synthetic customer",
+    cnpj: "00000000000191",
+    cidade: "Recife",
+    uf: "PE",
+    segmento: "Commercial",
+    limiteCreditoCentavos: 5_000,
+    vendedor: "Patrícia Lins",
+    dataCadastro: "2026-10-01",
+    status: "ATIVO",
+    atualizadoEm: "2026-11-29T00:00:00Z",
+  };
+  const title: ErpReceivable = {
+    numero: 1,
+    cliente: liveCustomer.codigo,
+    pedidoErp: 1,
+    parcela: "1/1",
+    valorCentavos: 1_000,
+    emissao: "2026-10-01",
+    vencimento: "2026-11-29",
+    pagamento: null,
+    status: "EM_ABERTO",
+    atualizadoEm: "2026-11-29T00:00:00Z",
+  };
+  function setup(at = now) {
+    const findOrder = vi
+      .fn<OrdersRepository["findOrder"]>()
+      .mockResolvedValue(draft);
+    const findProducts = vi
+      .fn<OrdersRepository["findProducts"]>()
+      .mockResolvedValue([product(productCode)]);
+    const repository = {
+      ...fakeRepository({
+        findCustomer: vi
+          .fn()
+          .mockResolvedValue(
+            customer({ status: "BLOQUEADO", creditLimitCents: 0 }),
+          ),
+      }),
+      findOrder,
+      findProducts,
+      commitSubmission: vi
+        .fn<NonNullable<OrdersRepository["commitSubmission"]>>()
+        .mockResolvedValue("committed"),
+    };
+    const erp = {
+      getCustomer: vi
+        .fn<OrderSubmissionDependencies["erp"]["getCustomer"]>()
+        .mockResolvedValue(liveCustomer),
+      listCustomerReceivables: vi
+        .fn<OrderSubmissionDependencies["erp"]["listCustomerReceivables"]>()
+        .mockResolvedValue([]),
+    };
+    const sender = {
+      send: vi
+        .fn<OrderSubmissionDependencies["sender"]["send"]>()
+        .mockResolvedValue(undefined),
+    };
+    const dependencies = {
+      erp,
+      sender,
+      quoteSecret: "synthetic-test-secret-for-order-quotes",
+    };
+    const service = createOrdersService(repository, at, dependencies);
+    const submit = (options: SubmitOrderOptions = {}) =>
+      service.submitOrder(orderId, seller, options);
+    return { repository, erp, sender, submit };
+  }
+
+  it("uses current ERP credit at equality and awaits handoff after the committed transition", async () => {
+    const { repository, erp, sender, submit } = setup();
+    erp.getCustomer.mockResolvedValue({
+      ...liveCustomer,
+      limiteCreditoCentavos: 2_890,
+    });
+    erp.listCustomerReceivables.mockResolvedValue([title]);
+    let notifyHandoff: () => void = vi.fn();
+    let acknowledge: () => void = vi.fn();
+    const handoffStarted = new Promise<void>((resolve) => {
+      notifyHandoff = resolve;
+    });
+    const handoffAcknowledged = new Promise<void>((resolve) => {
+      acknowledge = resolve;
+    });
+    sender.send.mockImplementation(() => {
+      expect(repository.commitSubmission).toHaveBeenCalledOnce();
+      notifyHandoff();
+      return handoffAcknowledged;
+    });
+    const settled = vi.fn();
+
+    const outcome = submit().then((result) => {
+      settled();
+      return result;
+    });
+    await Promise.race([handoffStarted, outcome]);
+    expect(settled).not.toHaveBeenCalled();
+    acknowledge();
+    await expect(outcome).resolves.toEqual({ kind: "accepted" });
+    expect(erp.getCustomer).toHaveBeenCalledExactlyOnceWith("C0007", {
+      deadlineMs: now().getTime() + 270_000,
+    });
+    expect(erp.listCustomerReceivables).toHaveBeenCalledExactlyOnceWith(
+      "C0007",
+      {
+        deadlineMs: now().getTime() + 270_000,
+      },
+    );
+    expect(repository.listUnpaidReceivables).not.toHaveBeenCalled();
+    expect(sender.send).toHaveBeenCalledExactlyOnceWith(orderId, seller.id);
+  });
+
+  it.each([
+    { availableCents: 1_889, exceedsCents: 1 },
+    { availableCents: -50, exceedsCents: 1_940 },
+  ])(
+    "blocks $exceedsCents cents above live available credit",
+    async ({ availableCents, exceedsCents }) => {
+      const { repository, erp, sender, submit } = setup();
+      erp.getCustomer.mockResolvedValue({
+        ...liveCustomer,
+        limiteCreditoCentavos: 1_000 + availableCents,
+      });
+      erp.listCustomerReceivables.mockResolvedValue([title]);
+      const credit = { availableCents, totalCents: 1_890, exceedsCents };
+
+      await expect(submit()).resolves.toMatchObject({
+        kind: "blocked",
+        reasons: ["CREDIT_LIMIT"],
+        credit,
+      });
+      expect(repository.commitSubmission).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          status: "CREDIT_BLOCKED",
+          totalCents: 1_890,
+        }),
+      );
+      expect(sender.send).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { status: "INATIVO", reasons: ["CUSTOMER_INACTIVE"], titles: [] },
+    { status: "BLOQUEADO", reasons: ["CUSTOMER_BLOCKED"], titles: [] },
+    {
+      status: "ATIVO",
+      reasons: ["OVERDUE_RECEIVABLES"],
+      titles: [{ ...title, vencimento: "2026-11-27" }],
+    },
+  ] as const)(
+    "returns $reasons despite sufficient live credit",
+    async ({ status, reasons, titles }) => {
+      const { repository, erp, sender, submit } = setup();
+      erp.getCustomer.mockResolvedValue({ ...liveCustomer, status });
+      erp.listCustomerReceivables.mockResolvedValue([...titles]);
+
+      await expect(submit()).resolves.toMatchObject({
+        kind: "blocked",
+        reasons,
+      });
+      expect(repository.commitSubmission).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ status: "REVALIDATE" }),
+      );
+      expect(sender.send).not.toHaveBeenCalled();
+    },
+  );
+
+  it("uses the Recife date and payment date when evaluating titles", async () => {
+    const { repository, erp, submit } = setup(
+      () => new Date("2026-11-29T02:59:00Z"),
+    );
+    erp.getCustomer.mockResolvedValue({
+      ...liveCustomer,
+      limiteCreditoCentavos: 2_500,
+    });
+    erp.listCustomerReceivables.mockResolvedValue([
+      { ...title, vencimento: "2026-11-28", status: "VENCIDO" },
+      {
+        ...title,
+        numero: 2,
+        vencimento: "2026-11-27",
+        pagamento: "2026-11-27",
+        status: "VENCIDO",
+      },
+      { ...title, numero: 3, emissao: "2026-09-30", vencimento: "2026-11-27" },
+    ]);
+
+    await expect(submit()).resolves.toMatchObject({
+      kind: "blocked",
+      reasons: ["CREDIT_LIMIT"],
+      credit: { availableCents: 1_500, totalCents: 1_890, exceedsCents: 390 },
+    });
+    expect(repository.commitSubmission).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    {
+      name: "another owner",
+      order: { ...draft, createdByUserId: "another" },
+      status: 403,
+    },
+    { name: "an unknown order", order: null, status: 404 },
+    {
+      name: "a non-draft",
+      order: { ...draft, status: "SENDING" as const },
+      status: 409,
+    },
+    { name: "an empty draft", order: storedOrder(), status: 422 },
+  ])("refuses $name before making ERP calls", async ({ order, status }) => {
+    const { repository, erp, sender, submit } = setup();
+    repository.findOrder.mockResolvedValue(order);
+
+    await expect(submit()).rejects.toMatchObject({ status });
+    expect(erp.getCustomer).not.toHaveBeenCalled();
+    expect(erp.listCustomerReceivables).not.toHaveBeenCalled();
+    expect(repository.commitSubmission).not.toHaveBeenCalled();
+    expect(sender.send).not.toHaveBeenCalled();
+  });
+
+  it("refuses an inactive product before making ERP calls", async () => {
+    const { repository, erp, sender, submit } = setup();
+    repository.findProducts.mockResolvedValue([
+      product(productCode, { active: false }),
+    ]);
+
+    await expect(submit()).rejects.toMatchObject({ status: 422 });
+    expect(erp.getCustomer).not.toHaveBeenCalled();
+    expect(repository.commitSubmission).not.toHaveBeenCalled();
+    expect(sender.send).not.toHaveBeenCalled();
+  });
+
+  it("refuses a change of live seller even when the local portfolio still matches", async () => {
+    const { repository, erp, sender, submit } = setup();
+    erp.getCustomer.mockResolvedValue({
+      ...liveCustomer,
+      vendedor: "another seller",
+    });
+
+    await expect(submit()).rejects.toMatchObject({ status: 403 });
+    expect(repository.commitSubmission).not.toHaveBeenCalled();
+    expect(sender.send).not.toHaveBeenCalled();
+  });
+
+  it.each(["getCustomer", "listCustomerReceivables"] as const)(
+    "turns an ERP %s failure into a safe 503 with no mutation or handoff",
+    async (read) => {
+      const { repository, erp, sender, submit } = setup();
+      const upstream = new Error("synthetic sensitive ERP data");
+      erp[read].mockRejectedValue(upstream);
+
+      const error = await rejection(submit());
+      expect(error.status).toBe(503);
+      expect(error.message).not.toContain(upstream.message);
+      expect(repository.commitSubmission).not.toHaveBeenCalled();
+      expect(sender.send).not.toHaveBeenCalled();
+    },
+  );
+
+  it("requires the matching current quote before booking a block on the repriced total", async () => {
+    const { repository, erp, sender, submit } = setup();
+    repository.findProducts.mockResolvedValue([
+      product(productCode, { listPriceCents: 1_940 }),
+    ]);
+    erp.getCustomer.mockResolvedValue({
+      ...liveCustomer,
+      limiteCreditoCentavos: 1_920,
+    });
+
+    const preview = await submit();
+    expect(preview).toMatchObject({
+      kind: "prices_changed",
+      items: [
+        { productCode, oldUnitPriceCents: 1_890, newUnitPriceCents: 1_940 },
+      ],
+      newTotalCents: 1_940,
+    });
+    if (preview.kind !== "prices_changed")
+      throw new Error("Expected a preview.");
+    await expect(submit({ confirmPrices: true })).resolves.toEqual(preview);
+    await expect(
+      submit({ confirmPrices: true, priceQuote: "stale" }),
+    ).resolves.toEqual(preview);
+    expect(
+      repository.commitSubmission.mock.calls.map(([input]) => input.status),
+    ).toEqual(["REVALIDATE", "REVALIDATE", "REVALIDATE"]);
+
+    await expect(
+      submit({ confirmPrices: true, priceQuote: preview.quote }),
+    ).resolves.toMatchObject({
+      kind: "blocked",
+      reasons: ["CREDIT_LIMIT"],
+      credit: { availableCents: 1_920, totalCents: 1_940, exceedsCents: 20 },
+    });
+    expect(erp.getCustomer).toHaveBeenCalledTimes(4);
+    expect(repository.commitSubmission).toHaveBeenNthCalledWith(
+      4,
+      expect.objectContaining({
+        status: "CREDIT_BLOCKED",
+        items: [
+          expect.objectContaining({ productCode, unitPriceCents: 1_940 }),
+        ],
+      }),
+    );
+    expect(sender.send).not.toHaveBeenCalled();
+  });
+
+  it("offers a fresh quote after a reversion to the draft price", async () => {
+    const { repository, sender, submit } = setup();
+    repository.findProducts.mockResolvedValueOnce([
+      product(productCode, { listPriceCents: 1_940 }),
+    ]);
+    const preview = await submit();
+    if (preview.kind !== "prices_changed")
+      throw new Error("Expected a preview.");
+
+    const current = await submit({
+      confirmPrices: true,
+      priceQuote: preview.quote,
+    });
+    expect(current).toMatchObject({
+      kind: "prices_changed",
+      items: [],
+      newTotalCents: 1_890,
+    });
+    if (current.kind !== "prices_changed")
+      throw new Error("Expected a fresh preview.");
+    expect(current.quote).not.toBe(preview.quote);
+    expect(
+      repository.commitSubmission.mock.calls.map(([input]) => input.status),
+    ).toEqual(["REVALIDATE", "REVALIDATE"]);
+    expect(sender.send).not.toHaveBeenCalled();
+    await expect(
+      submit({ confirmPrices: true, priceQuote: current.quote }),
+    ).resolves.toEqual({
+      kind: "accepted",
+    });
+  });
+
+  it("never hands off when the checked draft could not be committed", async () => {
+    const { repository, sender, submit } = setup();
+    repository.commitSubmission.mockResolvedValue("stale");
+
+    await expect(submit()).rejects.toMatchObject({ status: 409 });
+    expect(sender.send).not.toHaveBeenCalled();
+  });
+
+  it("returns a safe 500 when the sender fails after commit and does not retry", async () => {
+    const { repository, sender, submit } = setup();
+    const failure = new Error("synthetic sensitive sender failure");
+    sender.send.mockRejectedValue(failure);
+
+    const error = await rejection(submit());
+    expect(error.status).toBe(500);
+    expect(error.message).not.toContain(failure.message);
+    expect(repository.commitSubmission).toHaveBeenCalledOnce();
+    expect(sender.send).toHaveBeenCalledExactlyOnceWith(orderId, seller.id);
+  });
+});
 
 describe("orders service createDraft", () => {
   it("creates an empty draft for an eligible customer of the portfolio", async () => {
