@@ -257,7 +257,7 @@ export function createClaudeDocumentAnalyzer(
         );
         if (uses.length > 0) {
           if (uses.length > 4) {
-            throw new ClaudeAnalysisError("unknown_tool");
+            throw new ClaudeAnalysisError("too_many_tool_calls");
           }
           const results = [];
           for (const use of uses) {
@@ -306,7 +306,9 @@ export function createClaudeDocumentAnalyzer(
           throw new ClaudeAnalysisError("invalid_output");
         }
       }
-      throw new ClaudeAnalysisError("invalid_output");
+      // Four calls ended with a tool request each. Repeating this would cost
+      // the same again with no better chance, so it is not an invalid output.
+      throw new ClaudeAnalysisError("too_many_turns");
     },
   };
 }

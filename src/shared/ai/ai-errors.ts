@@ -9,6 +9,8 @@ export type ClaudeAnalysisErrorKind =
   | "invalid_output"
   | "unknown_tool"
   | "truncated"
+  | "too_many_tool_calls"
+  | "too_many_turns"
   | "auth"
   | "forbidden"
   | "not_found"
