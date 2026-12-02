@@ -1,13 +1,7 @@
 import { ClaudeAnalysisError } from "./ai-errors.js";
-import {
-  assertSpendAvailable,
-  SpendLimitError,
-  UnsupportedCacheUsageError,
-} from "./spend-guard.js";
+import { assertSpendAvailable, SpendLimitError } from "./spend-guard.js";
 import { InvalidStructuredOutputError } from "./structured-output.js";
 import { createToolGuard } from "./tool-guard.js";
-
-export { UnsupportedCacheUsageError };
 
 export interface ModelUsage {
   inputTokens: number;
@@ -19,6 +13,8 @@ export interface ModelUsage {
 export interface AiPrices {
   inputPerMtokMicros: number;
   outputPerMtokMicros: number;
+  cacheWritePerMtokMicros: number;
+  cacheReadPerMtokMicros: number;
 }
 
 export class AiRunExecutionError extends Error {
@@ -37,10 +33,7 @@ export interface AiRunEvents {
 }
 
 export interface AgentRunStore {
-  spending(): Promise<{
-    estimatedSpentMicros: number;
-    hasUnpricedUsage: boolean;
-  }>;
+  spending(): Promise<{ estimatedSpentMicros: number }>;
   open(input: {
     documentId: string;
     userId: string;
@@ -50,7 +43,7 @@ export interface AgentRunStore {
   }): Promise<string>;
   recordUsage(
     id: string,
-    usage: AiModelUsage & { estimatedCostMicros: number | null },
+    usage: AiModelUsage & { estimatedCostMicros: number },
   ): Promise<void>;
   recordStep(
     id: string,
@@ -86,7 +79,6 @@ export function createAiRunGovernance(
         assertSpendAvailable(
           spending.estimatedSpentMicros,
           options.spendLimitMicros,
-          spending.hasUnpricedUsage,
         );
       } catch (error) {
         if (error instanceof SpendLimitError) {
@@ -118,14 +110,12 @@ export function createAiRunGovernance(
       const failureState = {
         deniedTool: false,
         recordingFailed: false,
-        unpricedUsage: false,
         invalidUsage: false,
       };
       function assertNoFatalEvent() {
         if (
           failureState.deniedTool ||
           failureState.recordingFailed ||
-          failureState.unpricedUsage ||
           failureState.invalidUsage
         ) {
           throw new AiRunExecutionError();
@@ -159,27 +149,14 @@ export function createAiRunGovernance(
       );
       const events: AiRunEvents = {
         async recordModelUsage(usage) {
-          let estimatedCostMicros: number | null;
+          let estimatedCostMicros: number;
           try {
             estimatedCostMicros = calculateEstimatedCostMicros(
               usage,
               options.prices,
             );
           } catch (error) {
-            if (error instanceof UnsupportedCacheUsageError) {
-              failureState.unpricedUsage = true;
-              try {
-                await store.recordUsage(id, {
-                  ...usage,
-                  estimatedCostMicros: null,
-                });
-              } catch {
-                failureState.recordingFailed = true;
-                throw new AiRunExecutionError();
-              }
-            } else {
-              failureState.invalidUsage = true;
-            }
+            failureState.invalidUsage = true;
             throw error;
           }
           try {
@@ -230,16 +207,13 @@ export function createAiRunGovernance(
             : undefined;
         const errorKind = failureState.recordingFailed
           ? "recording_error"
-          : failureState.unpricedUsage ||
-              error instanceof UnsupportedCacheUsageError
-            ? "unsupported_cache_usage"
-            : failureState.invalidUsage
-              ? "invalid_usage"
-              : error instanceof InvalidStructuredOutputError
-                ? "invalid_output"
-                : failureState.deniedTool
-                  ? "unknown_tool"
-                  : (stoppedKind ?? "unexpected");
+          : failureState.invalidUsage
+            ? "invalid_usage"
+            : error instanceof InvalidStructuredOutputError
+              ? "invalid_output"
+              : failureState.deniedTool
+                ? "unknown_tool"
+                : (stoppedKind ?? "unexpected");
         try {
           await store.finish(id, { status: "failed", errorKind });
         } catch {
@@ -247,8 +221,7 @@ export function createAiRunGovernance(
         }
         if (
           !failureState.recordingFailed &&
-          (error instanceof InvalidStructuredOutputError ||
-            error instanceof UnsupportedCacheUsageError)
+          error instanceof InvalidStructuredOutputError
         ) {
           throw error;
         }
@@ -262,26 +235,24 @@ export function calculateEstimatedCostMicros(
   usage: ModelUsage,
   prices: AiPrices,
 ): number {
-  const integers = [
-    usage.inputTokens,
-    usage.outputTokens,
-    usage.cacheCreationInputTokens,
-    usage.cacheReadInputTokens,
-    prices.inputPerMtokMicros,
-    prices.outputPerMtokMicros,
-  ];
-  if (integers.some((value) => !Number.isSafeInteger(value) || value < 0)) {
-    throw new AiRunExecutionError();
-  }
-  if (prices.inputPerMtokMicros === 0 || prices.outputPerMtokMicros === 0) {
-    throw new AiRunExecutionError();
-  }
-  if (usage.cacheCreationInputTokens > 0 || usage.cacheReadInputTokens > 0) {
-    throw new UnsupportedCacheUsageError();
-  }
-  const numerator =
-    BigInt(usage.inputTokens) * BigInt(prices.inputPerMtokMicros) +
-    BigInt(usage.outputTokens) * BigInt(prices.outputPerMtokMicros);
+  const parts = [
+    [usage.inputTokens, prices.inputPerMtokMicros],
+    [usage.outputTokens, prices.outputPerMtokMicros],
+    [usage.cacheCreationInputTokens, prices.cacheWritePerMtokMicros],
+    [usage.cacheReadInputTokens, prices.cacheReadPerMtokMicros],
+  ] as const;
+  const invalid = parts.some(
+    ([tokens, price]) =>
+      !Number.isSafeInteger(tokens) ||
+      tokens < 0 ||
+      !Number.isSafeInteger(price) ||
+      price <= 0,
+  );
+  if (invalid) throw new AiRunExecutionError();
+  const numerator = parts.reduce(
+    (total, [tokens, price]) => total + BigInt(tokens) * BigInt(price),
+    0n,
+  );
   const micros = (numerator + 999_999n) / 1_000_000n;
   if (micros > BigInt(Number.MAX_SAFE_INTEGER)) {
     throw new AiRunExecutionError();

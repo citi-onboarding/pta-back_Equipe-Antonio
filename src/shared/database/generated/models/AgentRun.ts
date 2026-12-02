@@ -255,7 +255,7 @@ export type AgentRunGroupByOutputType = {
   outputTokens: bigint
   cacheCreationInputTokens: bigint
   cacheReadInputTokens: bigint
-  estimatedCostMicros: bigint | null
+  estimatedCostMicros: bigint
   errorKind: string | null
   _count: AgentRunCountAggregateOutputType | null
   _avg: AgentRunAvgAggregateOutputType | null
@@ -294,7 +294,7 @@ export type AgentRunWhereInput = {
   outputTokens?: Prisma.BigIntFilter<"AgentRun"> | bigint | number
   cacheCreationInputTokens?: Prisma.BigIntFilter<"AgentRun"> | bigint | number
   cacheReadInputTokens?: Prisma.BigIntFilter<"AgentRun"> | bigint | number
-  estimatedCostMicros?: Prisma.BigIntNullableFilter<"AgentRun"> | bigint | number | null
+  estimatedCostMicros?: Prisma.BigIntFilter<"AgentRun"> | bigint | number
   errorKind?: Prisma.StringNullableFilter<"AgentRun"> | string | null
   steps?: Prisma.AgentRunStepListRelationFilter
 }
@@ -311,7 +311,7 @@ export type AgentRunOrderByWithRelationInput = {
   outputTokens?: Prisma.SortOrder
   cacheCreationInputTokens?: Prisma.SortOrder
   cacheReadInputTokens?: Prisma.SortOrder
-  estimatedCostMicros?: Prisma.SortOrderInput | Prisma.SortOrder
+  estimatedCostMicros?: Prisma.SortOrder
   errorKind?: Prisma.SortOrderInput | Prisma.SortOrder
   steps?: Prisma.AgentRunStepOrderByRelationAggregateInput
 }
@@ -331,7 +331,7 @@ export type AgentRunWhereUniqueInput = Prisma.AtLeast<{
   outputTokens?: Prisma.BigIntFilter<"AgentRun"> | bigint | number
   cacheCreationInputTokens?: Prisma.BigIntFilter<"AgentRun"> | bigint | number
   cacheReadInputTokens?: Prisma.BigIntFilter<"AgentRun"> | bigint | number
-  estimatedCostMicros?: Prisma.BigIntNullableFilter<"AgentRun"> | bigint | number | null
+  estimatedCostMicros?: Prisma.BigIntFilter<"AgentRun"> | bigint | number
   errorKind?: Prisma.StringNullableFilter<"AgentRun"> | string | null
   steps?: Prisma.AgentRunStepListRelationFilter
 }, "id">
@@ -348,7 +348,7 @@ export type AgentRunOrderByWithAggregationInput = {
   outputTokens?: Prisma.SortOrder
   cacheCreationInputTokens?: Prisma.SortOrder
   cacheReadInputTokens?: Prisma.SortOrder
-  estimatedCostMicros?: Prisma.SortOrderInput | Prisma.SortOrder
+  estimatedCostMicros?: Prisma.SortOrder
   errorKind?: Prisma.SortOrderInput | Prisma.SortOrder
   _count?: Prisma.AgentRunCountOrderByAggregateInput
   _avg?: Prisma.AgentRunAvgOrderByAggregateInput
@@ -372,7 +372,7 @@ export type AgentRunScalarWhereWithAggregatesInput = {
   outputTokens?: Prisma.BigIntWithAggregatesFilter<"AgentRun"> | bigint | number
   cacheCreationInputTokens?: Prisma.BigIntWithAggregatesFilter<"AgentRun"> | bigint | number
   cacheReadInputTokens?: Prisma.BigIntWithAggregatesFilter<"AgentRun"> | bigint | number
-  estimatedCostMicros?: Prisma.BigIntNullableWithAggregatesFilter<"AgentRun"> | bigint | number | null
+  estimatedCostMicros?: Prisma.BigIntWithAggregatesFilter<"AgentRun"> | bigint | number
   errorKind?: Prisma.StringNullableWithAggregatesFilter<"AgentRun"> | string | null
 }
 
@@ -388,7 +388,7 @@ export type AgentRunCreateInput = {
   outputTokens?: bigint | number
   cacheCreationInputTokens?: bigint | number
   cacheReadInputTokens?: bigint | number
-  estimatedCostMicros?: bigint | number | null
+  estimatedCostMicros?: bigint | number
   errorKind?: string | null
   steps?: Prisma.AgentRunStepCreateNestedManyWithoutRunInput
 }
@@ -405,7 +405,7 @@ export type AgentRunUncheckedCreateInput = {
   outputTokens?: bigint | number
   cacheCreationInputTokens?: bigint | number
   cacheReadInputTokens?: bigint | number
-  estimatedCostMicros?: bigint | number | null
+  estimatedCostMicros?: bigint | number
   errorKind?: string | null
   steps?: Prisma.AgentRunStepUncheckedCreateNestedManyWithoutRunInput
 }
@@ -422,7 +422,7 @@ export type AgentRunUpdateInput = {
   outputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   cacheCreationInputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   cacheReadInputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
-  estimatedCostMicros?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  estimatedCostMicros?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   errorKind?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   steps?: Prisma.AgentRunStepUpdateManyWithoutRunNestedInput
 }
@@ -439,7 +439,7 @@ export type AgentRunUncheckedUpdateInput = {
   outputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   cacheCreationInputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   cacheReadInputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
-  estimatedCostMicros?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  estimatedCostMicros?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   errorKind?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   steps?: Prisma.AgentRunStepUncheckedUpdateManyWithoutRunNestedInput
 }
@@ -456,7 +456,7 @@ export type AgentRunCreateManyInput = {
   outputTokens?: bigint | number
   cacheCreationInputTokens?: bigint | number
   cacheReadInputTokens?: bigint | number
-  estimatedCostMicros?: bigint | number | null
+  estimatedCostMicros?: bigint | number
   errorKind?: string | null
 }
 
@@ -472,7 +472,7 @@ export type AgentRunUpdateManyMutationInput = {
   outputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   cacheCreationInputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   cacheReadInputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
-  estimatedCostMicros?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  estimatedCostMicros?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   errorKind?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
@@ -488,7 +488,7 @@ export type AgentRunUncheckedUpdateManyInput = {
   outputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   cacheCreationInputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   cacheReadInputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
-  estimatedCostMicros?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  estimatedCostMicros?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   errorKind?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
@@ -573,14 +573,6 @@ export type BigIntFieldUpdateOperationsInput = {
   divide?: bigint | number
 }
 
-export type NullableBigIntFieldUpdateOperationsInput = {
-  set?: bigint | number | null
-  increment?: bigint | number
-  decrement?: bigint | number
-  multiply?: bigint | number
-  divide?: bigint | number
-}
-
 export type AgentRunCreateNestedOneWithoutStepsInput = {
   create?: Prisma.XOR<Prisma.AgentRunCreateWithoutStepsInput, Prisma.AgentRunUncheckedCreateWithoutStepsInput>
   connectOrCreate?: Prisma.AgentRunCreateOrConnectWithoutStepsInput
@@ -607,7 +599,7 @@ export type AgentRunCreateWithoutStepsInput = {
   outputTokens?: bigint | number
   cacheCreationInputTokens?: bigint | number
   cacheReadInputTokens?: bigint | number
-  estimatedCostMicros?: bigint | number | null
+  estimatedCostMicros?: bigint | number
   errorKind?: string | null
 }
 
@@ -623,7 +615,7 @@ export type AgentRunUncheckedCreateWithoutStepsInput = {
   outputTokens?: bigint | number
   cacheCreationInputTokens?: bigint | number
   cacheReadInputTokens?: bigint | number
-  estimatedCostMicros?: bigint | number | null
+  estimatedCostMicros?: bigint | number
   errorKind?: string | null
 }
 
@@ -655,7 +647,7 @@ export type AgentRunUpdateWithoutStepsInput = {
   outputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   cacheCreationInputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   cacheReadInputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
-  estimatedCostMicros?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  estimatedCostMicros?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   errorKind?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
@@ -671,7 +663,7 @@ export type AgentRunUncheckedUpdateWithoutStepsInput = {
   outputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   cacheCreationInputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   cacheReadInputTokens?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
-  estimatedCostMicros?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  estimatedCostMicros?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   errorKind?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
@@ -797,7 +789,7 @@ export type $AgentRunPayload<ExtArgs extends runtime.Types.Extensions.InternalAr
     outputTokens: bigint
     cacheCreationInputTokens: bigint
     cacheReadInputTokens: bigint
-    estimatedCostMicros: bigint | null
+    estimatedCostMicros: bigint
     errorKind: string | null
   }, ExtArgs["result"]["agentRun"]>
   composites: {}

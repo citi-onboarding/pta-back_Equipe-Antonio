@@ -43,6 +43,7 @@ import { notFoundHandler, problemHandler } from "../shared/http/problem.js";
 import { createLogger } from "../shared/logging/logger.js";
 import { createAgentRunRepository } from "../shared/ai/agent-run-repository.js";
 import { createAiRunGovernance } from "../shared/ai/agent-run-recorder.js";
+import { resolveModelPrices } from "../shared/ai/model-prices.js";
 import { createApiContract } from "./create-api-contract.js";
 import { createDocumentTriageCustomers } from "./create-document-triage-customers.js";
 import { createErpSyncHttpDependencies } from "./create-erp-sync-http.js";
@@ -178,17 +179,30 @@ export function createApp({
     () => new Date(),
   );
   app.use("/api/v1/customers", createCustomersRouter(customersService));
+  const aiModel = environment.AI_MODEL ?? "claude-opus-5-5";
+  const aiPrices = resolveModelPrices(aiModel, {
+    inputPerMtokMicros: environment.AI_PRICE_INPUT_PER_MTOK_MICROS,
+    outputPerMtokMicros: environment.AI_PRICE_OUTPUT_PER_MTOK_MICROS,
+    cacheWritePerMtokMicros: environment.AI_PRICE_CACHE_WRITE_PER_MTOK_MICROS,
+    cacheReadPerMtokMicros: environment.AI_PRICE_CACHE_READ_PER_MTOK_MICROS,
+  });
+  const triageRequested = Boolean(
+    environment.ANTHROPIC_API_KEY && environment.AI_TRIAGE_ENABLED,
+  );
+  // A call that cannot be priced would not count against the spending limit.
+  if (triageRequested && !aiPrices) {
+    logger.error(
+      { module: "ai-runs", code: "AI_MODEL_WITHOUT_PRICE", model: aiModel },
+      "AI analysis is off: the configured model has no price.",
+    );
+  }
   const triageExecution: DocumentTriageExecution | undefined =
-    environment.ANTHROPIC_API_KEY && environment.AI_TRIAGE_ENABLED
+    triageRequested && aiPrices
       ? {
           governance:
             documentTriage?.governance ??
             createAiRunGovernance(createAgentRunRepository(database), {
-              prices: {
-                inputPerMtokMicros: environment.AI_PRICE_INPUT_PER_MTOK_MICROS,
-                outputPerMtokMicros:
-                  environment.AI_PRICE_OUTPUT_PER_MTOK_MICROS,
-              },
+              prices: aiPrices,
               spendLimitMicros: environment.AI_SPEND_LIMIT_MICROS,
             }),
           customers:
@@ -204,7 +218,7 @@ export function createApp({
                   timeout: environment.AI_REQUEST_TIMEOUT_MS ?? 120_000,
                 }),
               {
-                model: environment.AI_MODEL ?? "claude-opus-5-5",
+                model: aiModel,
                 effort: environment.AI_EFFORT ?? "low",
                 timeoutMs: environment.AI_REQUEST_TIMEOUT_MS ?? 120_000,
               },

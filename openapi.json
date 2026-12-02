@@ -35,9 +35,6 @@
             "type": "integer",
             "minimum": 0
           },
-          "hasUnpricedUsage": {
-            "type": "boolean"
-          },
           "items": {
             "type": "array",
             "items": {
@@ -61,7 +58,6 @@
         "required": [
           "estimatedSpentMicros",
           "spendLimitMicros",
-          "hasUnpricedUsage",
           "items",
           "page",
           "pageSize",
@@ -128,10 +124,7 @@
             "minimum": 0
           },
           "estimatedCostMicros": {
-            "type": [
-              "integer",
-              "null"
-            ],
+            "type": "integer",
             "minimum": 0
           },
           "errorKind": {
@@ -168,9 +161,6 @@
             "type": "integer",
             "minimum": 0
           },
-          "hasUnpricedUsage": {
-            "type": "boolean"
-          },
           "run": {
             "allOf": [
               {
@@ -196,7 +186,6 @@
         "required": [
           "estimatedSpentMicros",
           "spendLimitMicros",
-          "hasUnpricedUsage",
           "run"
         ]
       },

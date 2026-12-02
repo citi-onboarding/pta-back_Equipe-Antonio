@@ -178,6 +178,9 @@ export function createClaudeDocumentAnalyzer(
                 media_type: "application/pdf",
                 data: content.toString("base64"),
               },
+              // From the second call of the tool loop, and in the retry, the PDF
+              // is read from the cache at a fraction of the input price.
+              cache_control: { type: "ephemeral" },
             },
             {
               type: "text",

@@ -21,7 +21,6 @@ const errorKindSchema = z
   .enum([
     "spend_limit",
     "recording_error",
-    "unsupported_cache_usage",
     "invalid_output",
     "unknown_tool",
     "invalid_usage",
@@ -51,7 +50,7 @@ function view(run: {
   outputTokens: bigint;
   cacheCreationInputTokens: bigint;
   cacheReadInputTokens: bigint;
-  estimatedCostMicros: bigint | null;
+  estimatedCostMicros: bigint;
   errorKind: string | null;
 }) {
   return {
@@ -66,12 +65,7 @@ function view(run: {
     outputTokens: safeNumber(run.outputTokens),
     cacheCreationInputTokens: safeNumber(run.cacheCreationInputTokens),
     cacheReadInputTokens: safeNumber(run.cacheReadInputTokens),
-    estimatedCostMicros:
-      run.estimatedCostMicros === null ||
-      run.cacheCreationInputTokens > 0n ||
-      run.cacheReadInputTokens > 0n
-        ? null
-        : safeNumber(run.estimatedCostMicros),
+    estimatedCostMicros: safeNumber(run.estimatedCostMicros),
     errorKind: run.errorKind,
   };
 }
@@ -120,10 +114,7 @@ export function createAgentRunRepository(database: Database) {
       if (counts.some((count) => !safeCount.safeParse(count).success)) {
         throw new Error("AI usage is invalid.");
       }
-      if (
-        usage.estimatedCostMicros !== null &&
-        !safeCount.safeParse(usage.estimatedCostMicros).success
-      ) {
+      if (!safeCount.safeParse(usage.estimatedCostMicros).success) {
         throw new Error("AI cost is invalid.");
       }
       await database.agentRun.update({
@@ -138,13 +129,9 @@ export function createAgentRunRepository(database: Database) {
           cacheReadInputTokens: {
             increment: BigInt(usage.cacheReadInputTokens),
           },
-          ...(usage.estimatedCostMicros === null
-            ? {}
-            : {
-                estimatedCostMicros: {
-                  increment: BigInt(usage.estimatedCostMicros),
-                },
-              }),
+          estimatedCostMicros: {
+            increment: BigInt(usage.estimatedCostMicros),
+          },
         },
       });
     },
@@ -159,23 +146,13 @@ export function createAgentRunRepository(database: Database) {
       });
     },
     async spending() {
-      const [aggregate, unpriced] = await Promise.all([
-        database.agentRun.aggregate({ _sum: { estimatedCostMicros: true } }),
-        database.agentRun.count({
-          where: {
-            OR: [
-              { estimatedCostMicros: null },
-              { cacheCreationInputTokens: { gt: 0n } },
-              { cacheReadInputTokens: { gt: 0n } },
-            ],
-          },
-        }),
-      ]);
+      const aggregate = await database.agentRun.aggregate({
+        _sum: { estimatedCostMicros: true },
+      });
       return {
         estimatedSpentMicros: safeNumber(
           aggregate._sum.estimatedCostMicros ?? 0n,
         ),
-        hasUnpricedUsage: unpriced > 0,
       };
     },
     async list(paging: { page: number; pageSize: number }) {

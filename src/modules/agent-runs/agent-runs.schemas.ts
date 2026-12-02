@@ -22,7 +22,7 @@ export const agentRunSchema = z
     outputTokens: nonNegative,
     cacheCreationInputTokens: nonNegative,
     cacheReadInputTokens: nonNegative,
-    estimatedCostMicros: nonNegative.nullable(),
+    estimatedCostMicros: nonNegative,
     errorKind: z.string().nullable(),
   })
   .openapi("AgentRun");
@@ -41,7 +41,6 @@ export const agentRunStepSchema = z
 const spendingSchema = z.object({
   estimatedSpentMicros: nonNegative,
   spendLimitMicros: nonNegative,
-  hasUnpricedUsage: z.boolean(),
 });
 
 export const agentRunListResponseSchema = spendingSchema
