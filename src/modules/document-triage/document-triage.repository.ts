@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import type { AiCallerScope } from "../../shared/ai/customer-lookup.js";
 import type { Database } from "../../shared/database/create-database.js";
 import type { Prisma } from "../../shared/database/generated/client.js";
 import { SafeOperationalError } from "../../shared/http/problem.js";
@@ -48,10 +49,7 @@ export interface DocumentTriageRepository {
   ): Promise<{ content: Buffer; fileName: string } | null>;
 }
 
-export interface TriageReadScope {
-  id: string;
-  role: "SELLER" | "MANAGER";
-}
+export type TriageReadScope = AiCallerScope;
 
 interface TriageListItem {
   id: string;

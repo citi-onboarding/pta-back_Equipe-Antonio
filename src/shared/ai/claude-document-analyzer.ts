@@ -4,34 +4,7 @@ import { z } from "zod";
 
 import { ClaudeAnalysisError } from "./ai-errors.js";
 import type { AiRunEvents } from "./ai-run-events.js";
-
-interface ClaudeScope {
-  id: string;
-  role: "SELLER" | "MANAGER";
-}
-
-interface ClaudeCustomerLookup {
-  findByCnpj(
-    cnpj: string,
-    scope: ClaudeScope,
-  ): Promise<
-    {
-      code: string;
-      companyName: string;
-      cnpj: string;
-    }[]
-  >;
-  searchByName(
-    name: string,
-    scope: ClaudeScope,
-  ): Promise<
-    {
-      code: string;
-      companyName: string;
-      cnpj: string;
-    }[]
-  >;
-}
+import type { AiCallerScope, AiCustomerLookup } from "./customer-lookup.js";
 
 // Reasoning cannot be turned off on this model and counts inside max_tokens, so
 // a small limit cuts the answer before the JSON. This is the value the API
@@ -152,8 +125,8 @@ const invalidToolInput: ToolOutcome = {
 async function callLocalTool(
   name: string,
   input: unknown,
-  customers: ClaudeCustomerLookup,
-  scope: ClaudeScope,
+  customers: AiCustomerLookup,
+  scope: AiCallerScope,
 ): Promise<ToolOutcome> {
   if (name === "findCustomerByCnpj") {
     const parsed = cnpjInputSchema.safeParse(input);
@@ -183,8 +156,8 @@ export function createClaudeDocumentAnalyzer(
   analyze(input: {
     content: Buffer;
     fileName: string;
-    scope: ClaudeScope;
-    customers: ClaudeCustomerLookup;
+    scope: AiCallerScope;
+    customers: AiCustomerLookup;
     events: AiRunEvents;
   }): Promise<unknown>;
 } {

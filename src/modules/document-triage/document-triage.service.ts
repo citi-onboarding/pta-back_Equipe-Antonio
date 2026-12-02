@@ -6,6 +6,7 @@ import {
   ClaudeAnalysisError,
 } from "../../shared/ai/ai-errors.js";
 import type { AiRunEvents } from "../../shared/ai/ai-run-events.js";
+import type { AiCustomerLookup } from "../../shared/ai/customer-lookup.js";
 import { HttpProblem } from "../../shared/http/problem.js";
 import type {
   DocumentTriageRepository,
@@ -51,10 +52,7 @@ export interface AiRunGovernance {
   ): Promise<unknown>;
 }
 
-export interface DocumentTriageCustomers {
-  findByCnpj(cnpj: string, scope: TriageReadScope): Promise<LocalCustomer[]>;
-  searchByName(name: string, scope: TriageReadScope): Promise<LocalCustomer[]>;
-}
+export type DocumentTriageCustomers = AiCustomerLookup;
 
 export interface DocumentTriageExecution {
   analyzer: DocumentTriageAnalyzer;
