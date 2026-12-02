@@ -169,6 +169,26 @@ The system SHALL keep an uploaded PDF with `unreadable` when its contents cannot
 - **WHEN** the model returns an invalid structured result followed by a valid result on the one permitted retry
 - **THEN** the system stores only the validated final classification and returns 201 with `classified`
 
+#### Scenario: Model answer cut off at the output limit
+
+- **WHEN** the model's answer stops because it reached the output limit
+- **THEN** the system stores that PDF as `failed`, responds with 201 and its ID, makes no second model call for that attempt, and still records the usage of the cut-off call
+
+#### Scenario: Model asks for more tools than one answer may carry
+
+- **WHEN** a single model answer asks for more than four tools
+- **THEN** none of them runs and the system stores the PDF as `failed` with 201 and its ID, without a second model call
+
+#### Scenario: Tool turns are exhausted
+
+- **WHEN** the model keeps asking for tools through the fourth model call without giving a final answer
+- **THEN** the system stores the PDF as `failed` with 201 and its ID, after exactly four model calls and without a retry
+
+#### Scenario: Encrypted PDF
+
+- **WHEN** an authorized user uploads a PDF that is encrypted or protected by a password
+- **THEN** the system stores it as `unreadable` and responds with 201 and the message “Não foi possível ler este arquivo”, without calling the model
+
 ### Requirement: Document storage and separate submissions
 
 Each accepted POST SHALL create a separate triage record containing the PDF, safe metadata, SHA-256 digest, uploader and creation time, with a deletion deadline 90 days after upload. A second submission of identical bytes MUST create a new triage ID and, if analysis starts, a new execution. The response and list MUST NOT expose PDF bytes.
@@ -270,7 +290,7 @@ All four triage operations SHALL require a live session. Only SELLER and MANAGER
 
 ### Requirement: AI availability, limits and read-only tools
 
-The server SHALL start when the Anthropic key is absent, but an authenticated upload SHALL return 503 Problem Details before storage in that condition. Before each model execution, the spend guard SHALL refuse an exhausted budget with 503 and no model call. Only the declared read-only local customer tools may run; an unknown tool request SHALL be denied and recorded without executing it. The system MUST NOT call the ERP directly from triage.
+The server SHALL start when the Anthropic key is absent, but an authenticated upload SHALL return 503 Problem Details before storage in that condition, and also when the key is present but the triage service is not available. Before each model execution, the spend guard SHALL refuse an exhausted budget with 503 and no model call. Only the declared read-only local customer tools may run; an unknown tool request SHALL be denied and recorded without executing it. The system MUST NOT call the ERP directly from triage.
 
 #### Scenario: No Anthropic key
 
@@ -291,6 +311,31 @@ The server SHALL start when the Anthropic key is absent, but an authenticated up
 
 - **WHEN** the model requests a permitted customer search
 - **THEN** the query reads only the caller's permitted local customer scope and performs no ERP or database mutation
+
+#### Scenario: Key present but triage not available
+
+- **WHEN** the Anthropic key is present but the triage service is not available and an authorized user uploads a PDF, readable or not
+- **THEN** POST responds with 503 and nothing is stored
+
+#### Scenario: Invalid tool input is returned to the model
+
+- **WHEN** the model calls a permitted tool with an argument that does not match its input schema
+- **THEN** the tool does not run, the model is told in its next call that the input was invalid, and the analysis continues within the same four-call limit
+
+#### Scenario: Reasoning is kept across tool turns
+
+- **WHEN** the model reasons and then asks for a permitted tool
+- **THEN** the next model call repeats the model's earlier answer unchanged and in the same order, including its reasoning blocks and their signatures, followed by the tool result
+
+#### Scenario: The uploaded file name is not sent to the model
+
+- **WHEN** a PDF is sent for analysis
+- **THEN** the document title the model receives is a fixed generic title and never the uploader's file name
+
+#### Scenario: Output limit leaves room for reasoning
+
+- **WHEN** the model is called for a PDF
+- **THEN** the request allows 16,000 output tokens
 
 ### Requirement: Every started model execution is auditable
 
@@ -329,3 +374,8 @@ The system MUST keep the Anthropic key on the server. Logs, errors and AI execut
 
 - **WHEN** the generated OpenAPI contract is inspected
 - **THEN** it documents upload, list, detail and file responses, role errors, validation limits, and 201, 400, 401, 403, 404, 413, 415 and 503 statuses as implemented
+
+#### Scenario: Provider failures keep a safe category
+
+- **WHEN** the model provider rejects or fails a call because of the key, permission, an unknown model, a rate limit, a timeout, a connection failure, an invalid request or a server error
+- **THEN** the PDF is stored as `failed` with 201, and the operational log carries only a fixed failure code, the provider category, the HTTP status when there is one, the provider request ID when there is one and the duration, with no provider message, file name, CNPJ or document text
