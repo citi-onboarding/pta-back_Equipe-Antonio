@@ -218,4 +218,57 @@ describe("the customer lookup of the document triage, against PostgreSQL", () =>
 
     expect(found.map((customer) => customer.code)).toEqual(["C0021"]);
   });
+
+  it("finds a customer by name ignoring case and accents, only inside the portfolio", async () => {
+    const seller = await insertUser("SELLER", "SELL-1");
+    const otherSeller = await insertUser("SELLER", "SELL-2");
+    await insertCustomer({
+      erpCode: "C0031",
+      companyName: "AÇAÍ COMÉRCIO LTDA",
+      cnpj: "11.222.333/0001-81",
+    });
+    const customers = createDocumentTriageCustomers(connected());
+
+    const found = await customers.searchByName("acai comercio", {
+      id: seller.id,
+      role: "SELLER",
+    });
+    const ofOtherSeller = await customers.searchByName("acai comercio", {
+      id: otherSeller.id,
+      role: "SELLER",
+    });
+
+    expect(found.map((customer) => customer.code)).toEqual(["C0031"]);
+    expect(ofOtherSeller).toEqual([]);
+  });
+
+  it("applies the limit of five after the accent-blind name match, in code order", async () => {
+    const seller = await insertUser("SELLER", "SELL-1");
+    await insertCustomer({
+      erpCode: "C0040",
+      companyName: "Padaria Sem Relação",
+      cnpj: "11.222.333/0001-81",
+    });
+    for (const code of ["C0046", "C0042", "C0041", "C0045", "C0043", "C0044"]) {
+      await insertCustomer({
+        erpCode: code,
+        companyName: `Elétrica ${code}`,
+        cnpj: "11.222.333/0001-81",
+      });
+    }
+    const customers = createDocumentTriageCustomers(connected());
+
+    const found = await customers.searchByName("eletrica", {
+      id: seller.id,
+      role: "SELLER",
+    });
+
+    expect(found.map((customer) => customer.code)).toEqual([
+      "C0041",
+      "C0042",
+      "C0043",
+      "C0044",
+      "C0045",
+    ]);
+  });
 });
