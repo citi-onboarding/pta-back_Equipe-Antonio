@@ -1,6 +1,6 @@
 ---
 title: ADR-0015
-status: proposed
+status: accepted
 date: 2026-12-01
 owners: [Kaio]
 tags: [ai, documents, privacy, database]

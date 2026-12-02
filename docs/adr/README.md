@@ -23,7 +23,7 @@ Skip it for routine implementation details, formatting choices, or a local and r
 
 | Number | Title                                                                                                                                    | Status   | Superseded by |
 | ------ | ---------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------- |
-| 0015   | [Read triage PDFs with Claude and retain originals in Postgres](0015-claude-pdf-triage-and-retention.md)                                 | Proposed | —             |
+| 0015   | [Read triage PDFs with Claude and retain originals in Postgres](0015-claude-pdf-triage-and-retention.md)                                 | Accepted | —             |
 | 0014   | [Unreadable request bodies are client errors and are never logged](0014-unreadable-request-bodies-are-client-errors-and-never-logged.md) | Accepted | —             |
 | 0012   | [Order drafts: server-owned prices, DRAFT-only edits, and shared credit rules](0012-order-draft-ownership-and-price-snapshot.md)         | Accepted | —             |
 | 0011   | [The API verifies the database server with the provider root certificate in the image](0011-database-server-verification.md)             | Accepted | —             |
