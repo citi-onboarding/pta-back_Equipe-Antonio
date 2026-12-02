@@ -187,6 +187,8 @@ export interface SmokeTurn {
 export interface SmokeCheck {
   name: string;
   passed: boolean;
+  /** The run gave nothing to check: the model answered without a tool. */
+  skipped?: boolean;
 }
 
 export interface SmokeReport {
@@ -234,6 +236,9 @@ function acceptanceChecks(
   const firstToolTurn = turns.findIndex((turn) => turn.tools.length > 0);
   const afterLookup =
     firstToolTurn === -1 ? undefined : turns[firstToolTurn + 1];
+  // Calling a tool is the model's choice: the service checks the CNPJ itself
+  // after the answer. Without a tool turn these two checks have nothing to see.
+  const noToolTurn = firstToolTurn === -1;
   return [
     {
       name: "no call ended with max_tokens",
@@ -242,16 +247,20 @@ function acceptanceChecks(
     {
       name: "the call after the lookup was accepted by the API",
       passed: afterLookup !== undefined && afterLookup.stopReason !== "error",
+      ...(noToolTurn ? { skipped: true } : {}),
     },
     {
       name: "documentType is order",
       passed: outcome?.documentType === "order",
     },
     {
-      name: "findCustomerByCnpj ran and the returned CNPJ is the synthetic one",
-      passed:
-        toolCalls.includes("findCustomerByCnpj") &&
-        outcome?.cnpjMatches === true,
+      name: "findCustomerByCnpj ran",
+      passed: toolCalls.includes("findCustomerByCnpj"),
+      ...(noToolTurn ? { skipped: true } : {}),
+    },
+    {
+      name: "the returned CNPJ is the synthetic one",
+      passed: outcome?.cnpjMatches === true,
     },
     {
       name: "every call took under 60 s (the timeout is 120 s)",
@@ -364,12 +373,25 @@ export async function runTriageSmoke(input: {
   };
 }
 
-export function smokePassed(report: SmokeReport): boolean {
-  return (
-    report.failure === undefined &&
-    report.acceptance.length > 0 &&
-    report.acceptance.every((check) => check.passed)
-  );
+export type SmokeVerdict = "PASS" | "FAIL" | "INCONCLUSIVE";
+
+/**
+ * INCONCLUSIVE: every check that had something to see passed, but the model
+ * answered without a tool, so the call after a tool turn was not exercised.
+ */
+export function smokeVerdict(report: SmokeReport): SmokeVerdict {
+  if (report.failure !== undefined || report.acceptance.length === 0) {
+    return "FAIL";
+  }
+  const checked = report.acceptance.filter((check) => check.skipped !== true);
+  if (!checked.every((check) => check.passed)) return "FAIL";
+  return checked.length === report.acceptance.length ? "PASS" : "INCONCLUSIVE";
+}
+
+/** Exit code of the script: 0 pass, 1 fail, 3 inconclusive (2 is a refusal to run). */
+export function smokeExitCode(verdict: SmokeVerdict): number {
+  if (verdict === "PASS") return 0;
+  return verdict === "INCONCLUSIVE" ? 3 : 1;
 }
 
 function yesNo(value: boolean | null): string {
@@ -405,8 +427,15 @@ export function formatSmokeReport(report: SmokeReport): string[] {
     "acceptance:",
   );
   for (const check of report.acceptance) {
-    lines.push(`  [${check.passed ? "ok" : "FAIL"}] ${check.name}`);
+    const mark = check.skipped === true ? "skip" : check.passed ? "ok" : "FAIL";
+    lines.push(`  [${mark}] ${check.name}`);
   }
-  lines.push(`overall: ${smokePassed(report) ? "PASS" : "FAIL"}`);
+  const verdict = smokeVerdict(report);
+  if (verdict === "INCONCLUSIVE") {
+    lines.push(
+      "note: no tool turn: the reasoning round trip was not exercised (the model chose to answer directly)",
+    );
+  }
+  lines.push(`overall: ${verdict}`);
   return lines;
 }

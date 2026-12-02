@@ -11,7 +11,8 @@ import {
   checkSmokeEnvironment,
   formatSmokeReport,
   runTriageSmoke,
-  smokePassed,
+  smokeExitCode,
+  smokeVerdict,
 } from "../src/app/run-triage-smoke.js";
 
 const TIMEOUT_MS = 120_000;
@@ -36,5 +37,5 @@ if (!checked.ok) {
   for (const line of formatSmokeReport(report)) {
     process.stdout.write(`${line}\n`);
   }
-  process.exitCode = smokePassed(report) ? 0 : 1;
+  process.exitCode = smokeExitCode(smokeVerdict(report));
 }
