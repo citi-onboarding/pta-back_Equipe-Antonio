@@ -43,7 +43,15 @@ Make AI execution attempts auditable, constrain tool use and estimated spending,
 
 ## Validations executed
 
-VALIDATIONS
+Run locally on 2026-12-02, Windows with Node 24.12.0, pnpm 12.5.1 and Docker 29.4.0, after the review corrections:
+
+- `pnpm format:check`: all files use Prettier code style.
+- `pnpm verify`: passed; 49 test files, 869 tests; architecture 3 tests; strict OpenSpec 12 passed, 0 failed.
+- `pnpm test:coverage`: 49 files, 869 tests; 93.16% statements, 90.79% branches, 90.71% functions, 94.14% lines.
+- `pnpm test:integration`: 22 files, 392 tests against migrated PostgreSQL containers.
+- `pnpm build`: passed.
+- `pnpm test:container`: 17 migrations applied; `Production container smoke test passed.`
+- Not run yet: the manual provider smoke (`pnpm triage:smoke`), which needs a real key.
 
 ## Related artifacts
 
