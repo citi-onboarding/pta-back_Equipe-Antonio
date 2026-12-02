@@ -97,6 +97,8 @@ the production composition until S2-14 is integrated.
   decision remain open under ADR-0010.
 - A process crash can leave an internal `processing` row until reconciliation
   or the Sprint 3 purge. It is hidden from all read routes.
+- Deleting a user deletes that user's triages and stored PDFs (`ON DELETE
+CASCADE`); the S2-14 run records keep their own `RESTRICT` reference.
 - The feature cannot be declared complete from synthetic tests. It still needs
   S2-14 integration, a migrated Postgres test, authorized evaluation of the 18
   real PDFs and the task's human review.
