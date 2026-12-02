@@ -1,7 +1,7 @@
 import { Writable } from "node:stream";
 
 import Anthropic from "@anthropic-ai/sdk";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, PDFName, PDFString } from "pdf-lib";
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 
@@ -40,6 +40,33 @@ async function textPdf(text: string): Promise<Buffer> {
   const pdf = await PDFDocument.create();
   pdf.addPage().drawText(text);
   return Buffer.from(await pdf.save());
+}
+
+/**
+ * A PDF whose bytes hold the marker as plain text. Text drawn on a page is
+ * stored compressed by pdf-lib (and the title as hexadecimal UTF-16), so
+ * searching the log for it proves nothing; a literal string in the catalog,
+ * written without object streams, is readable in the raw bytes.
+ */
+async function pdfHoldingMarker(marker: string): Promise<Buffer> {
+  const pdf = await PDFDocument.create();
+  pdf.catalog.set(PDFName.of("SyntheticMarker"), PDFString.of(marker));
+  pdf.addPage().drawText(marker);
+  return Buffer.from(await pdf.save({ useObjectStreams: false }));
+}
+
+/** The log holds nothing of the PDF: not its text, its base64 or a Buffer. */
+function expectNoPdfInLog(logOutput: string, pdf: Buffer, marker: string) {
+  // Guard: the marker really is in the bytes, so the search below can fail.
+  expect(pdf.toString("latin1")).toContain(marker);
+  for (const leak of [
+    marker,
+    "%PDF-",
+    '"type":"Buffer"',
+    pdf.toString("base64"),
+  ]) {
+    expect(logOutput).not.toContain(leak);
+  }
 }
 
 async function imageOnlyPdf(): Promise<Buffer> {
@@ -493,7 +520,7 @@ describe("document triage classification", () => {
       documentTriage: { governance, customers, client },
       logger,
     } as unknown as Parameters<typeof createApp>[0]);
-    const pdf = await textPdf("SYNTHETIC_PDF_SECRET");
+    const pdf = await pdfHoldingMarker("SYNTHETIC_PDF_SECRET");
 
     const response = await request(app)
       .post("/api/v1/document-triage?cnpj=SYNTHETIC_CNPJ_SECRET")
@@ -517,6 +544,7 @@ describe("document triage classification", () => {
       expect(logOutput).not.toContain(secret);
       expect(JSON.stringify(response.body)).not.toContain(secret);
     }
+    expectNoPdfInLog(logOutput, pdf, "SYNTHETIC_PDF_SECRET");
   });
 
   it("logs the provider failure category, status and request ID and nothing the provider said", async () => {
@@ -550,14 +578,11 @@ describe("document triage classification", () => {
       logger: createLogger({ LOG_LEVEL: "info" }, destination),
     } as unknown as Parameters<typeof createApp>[0]);
 
+    const pdf = await pdfHoldingMarker("SYNTHETIC_PDF_SECRET");
     const response = await request(app)
       .post("/api/v1/document-triage")
       .set("Authorization", `Bearer ${sessionToken}`)
-      .attach(
-        "file",
-        await textPdf("SYNTHETIC_PDF_SECRET"),
-        "Cliente 00.000.000-0001-91.pdf",
-      );
+      .attach("file", pdf, "Cliente 00.000.000-0001-91.pdf");
     await new Promise((resolve) => setImmediate(resolve));
 
     expect(response.status).toBe(201);
@@ -579,6 +604,7 @@ describe("document triage classification", () => {
     for (const hidden of [secret, "SYNTHETIC_PDF_SECRET"]) {
       expect(JSON.stringify(response.body)).not.toContain(hidden);
     }
+    expectNoPdfInLog(logOutput, pdf, "SYNTHETIC_PDF_SECRET");
   });
 
   it("does not return 201 when storing a classified result fails", async () => {
