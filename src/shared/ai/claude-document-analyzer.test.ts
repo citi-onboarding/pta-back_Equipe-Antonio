@@ -111,3 +111,62 @@ describe("the output limit", () => {
     },
   );
 });
+
+function toolUseResponse(content: unknown[], overrides = {}) {
+  return finalResponse({ stop_reason: "tool_use", content, ...overrides });
+}
+
+const lookupByCnpj = {
+  type: "tool_use",
+  id: "tool-1",
+  name: "findCustomerByCnpj",
+  input: { cnpj: "00.000.000/0001-91" },
+};
+
+describe("reasoning across tool turns", () => {
+  it("repeats the model's earlier answer unchanged in the next call", async () => {
+    const earlier = [
+      {
+        type: "thinking",
+        thinking: "The PDF names a CNPJ, so I should look it up.",
+        signature: "synthetic-signature-1",
+      },
+      { type: "redacted_thinking", data: "synthetic-opaque-data" },
+      { type: "text", text: "Looking the customer up." },
+      lookupByCnpj,
+    ];
+    const client = clientAnswering(toolUseResponse(earlier), finalResponse());
+    const { promise, customers } = analyze(client);
+
+    await promise;
+
+    const next = client.messages.create.mock.calls[1]?.[0] as {
+      messages: { role: string; content: unknown }[];
+    };
+    const [document, assistant, results] = next.messages;
+    expect(document?.role).toBe("user");
+    // Same blocks, same order, same signature: the API rejects or degrades an
+    // edited history, so nothing is rebuilt.
+    expect(assistant).toEqual({ role: "assistant", content: earlier });
+    expect(results).toMatchObject({
+      role: "user",
+      content: [{ type: "tool_result", tool_use_id: "tool-1" }],
+    });
+    expect(customers.findByCnpj).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a block type it does not know about", async () => {
+    const earlier = [
+      { type: "future_block", payload: { kept: true } },
+      lookupByCnpj,
+    ];
+    const client = clientAnswering(toolUseResponse(earlier), finalResponse());
+
+    await analyze(client).promise;
+
+    const next = client.messages.create.mock.calls[1]?.[0] as {
+      messages: { content: unknown }[];
+    };
+    expect(next.messages[1]?.content).toEqual(earlier);
+  });
+});

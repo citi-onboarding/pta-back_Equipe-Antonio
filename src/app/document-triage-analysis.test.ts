@@ -60,7 +60,14 @@ function recordedClient(outcome: unknown) {
       create: vi.fn().mockResolvedValue({
         model: "claude-opus-5-5",
         stop_reason: "end_turn",
-        content: [{ type: "text", text: JSON.stringify(outcome) }],
+        content: [
+          {
+            type: "thinking",
+            thinking: "Synthetic reasoning.",
+            signature: "synthetic-signature",
+          },
+          { type: "text", text: JSON.stringify(outcome) },
+        ],
         usage: { input_tokens: 10, output_tokens: 5 },
       }),
     },
@@ -895,6 +902,11 @@ describe("document triage classification", () => {
             usage: { input_tokens: 30, output_tokens: 10 },
             content: [
               {
+                type: "thinking",
+                thinking: "Synthetic reasoning.",
+                signature: "synthetic-signature",
+              },
+              {
                 type: "tool_use",
                 id: "tool-1",
                 name: "findCustomerByCnpj",
@@ -973,6 +985,11 @@ describe("document triage classification", () => {
             usage: { input_tokens: 20, output_tokens: 5 },
             content: [
               {
+                type: "thinking",
+                thinking: "Synthetic reasoning.",
+                signature: "synthetic-signature",
+              },
+              {
                 type: "tool_use",
                 id: "search-1",
                 name: "searchCustomers",
@@ -1040,6 +1057,11 @@ describe("document triage classification", () => {
             stop_reason: "tool_use",
             usage: { input_tokens: 20, output_tokens: 5 },
             content: [
+              {
+                type: "thinking",
+                thinking: "Synthetic reasoning.",
+                signature: "synthetic-signature",
+              },
               {
                 type: "tool_use",
                 id: "search-1",
@@ -1146,6 +1168,11 @@ describe("document triage classification", () => {
           stop_reason: "tool_use",
           usage: { input_tokens: 5, output_tokens: 2 },
           content: [
+            {
+              type: "thinking",
+              thinking: "Synthetic reasoning.",
+              signature: "synthetic-signature",
+            },
             {
               type: "tool_use",
               id: "tool-1",
