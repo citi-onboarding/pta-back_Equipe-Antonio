@@ -30,6 +30,7 @@ to date as the change evolves.
 
 | Change ID                      | Title                                                                                       | Status      | Related ADRs                                                                                                  |
 | ------------------------------ | ------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------- |
+| add-order-tracking             | [S2-08 order list and order detail by role](add-order-tracking.md)                          | in-progress | [ADR-0017](../adr/0017-order-read-visibility.md)                                                              |
 | govern-ai-agent-runs           | [Govern AI agent runs](govern-ai-agent-runs.md)                                             | in-progress | [ADR-0016](../adr/0016-ai-run-governance-boundary.md)                                                         |
 | handle-unreadable-request-body | [S2-02 follow-up: a request body that cannot be read](handle-unreadable-request-body.md)    | in-progress | [ADR-0014](../adr/0014-unreadable-request-bodies-are-client-errors-and-never-logged.md)                       |
 | add-refused-product-codes      | [S2-02 refused product codes in the item errors](add-refused-product-codes.md)              | in-progress | —                                                                                                             |
