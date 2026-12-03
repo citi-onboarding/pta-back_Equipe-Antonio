@@ -1,7 +1,7 @@
 ---
 change_id: load-legacy-history
 date: 2026-12-02
-status: in-progress
+status: done
 owners: [Kaio]
 tags: [history, migration, erp]
 related_adrs: [ADR-0018]
@@ -49,6 +49,23 @@ S2-11/S2-12 can consume the new tables and generation-scoped decision contract a
 - `analysis/test-history-backup-guard.ps1` exercised the documented PowerShell guard with simulated dump and archive-verification failures. Both stopped before the CLI and the script printed `History backup guard refusal tests passed.`
 - After integrating `develop` at `648237f`, all 18 migrations applied to disposable PostgreSQL 17. A synthetic production-mode dry run left all observed tables empty. A real `pg_dump` connection failure stopped the guard before the CLI. For each of two later writes, `pg_dump` connected over TLS, the guard verified the custom-format archive with `pg_restore --list`, and the production-mode CLI completed. ERP customer, product and receivable counts stayed at zero. The order, item and pre-cutoff title counts stayed at one each, the issue count at four, the linked count rows went from three to six, and runs went from one to two. No post-cutoff title was written. The production operator still needs a fresh verified backup of the approved target.
 
+### Real-volume rehearsal (Antonio, 2026-12-03)
+
+Disposable PostgreSQL 17 in memory (`--tmpfs`, local port only), the real files, and one ERP snapshot copy dated 2026-12-03 that every later generation reuses. Only aggregate numbers are recorded.
+
+| Source                               | Read   | Loaded                | Discarded                                    | Pending                                                                     | Corrected |
+| ------------------------------------ | ------ | --------------------- | -------------------------------------------- | --------------------------------------------------------------------------- | --------- |
+| Customers                            | 129    | 120                   | 6 (duplicates)                               | 3                                                                           | 0         |
+| Order items, no seller map           | 15,359 | 0                     | 0                                            | 15,359 (15,311 `seller_unmatched`, 48 `customer_unmatched`)                 |           |
+| Order items, S1-10 seller groups map | 15,359 | 14,397 (4,781 orders) | 28 (duplicates)                              | 934 (886 `invalid_order_item`, 48 `customer_unmatched`)                     | 1,987     |
+| Titles                               | 8,313  | 7,915                 | 333 (296 `erp_cutoff`, 37 `duplicate_title`) | 65 (35 `invalid_receivable`, 18 `title_conflict`, 12 `reversal_unresolved`) | 3,606     |
+
+- Every source closes `read = loaded + discarded + pending`. The 30 duplicated items of the S1-10 diagnostic are 28 discarded duplicates plus 2 lines that were already invalid items.
+- Migrations, dry run (zero writes), first and second load `completed`; the second load changed nothing (orders 4,781, items 14,397, titles 7,915, issues 30,353, linked count rows 3). No title issued on or after 2026-10-01 was written.
+- Transaction time (`sync_runs.ended_at - started_at`): 7.9 s, 8.7 s, 8.7 s and 9.7 s across four local loads; 222 queries per load.
+- "Undo one load" on the real volume: before `4781|14397|7915|30353|3|1`, after all zero, `COMMIT`; the run became `failed`/`undone`; a new load of the same generation ended `completed`; the SQL with a wrong digest stopped with `Undo refused` and changed nothing.
+- Projected production time: Projected production time: about 57 s, under the 150 s check (half of the 300 s transaction deadline). Round trip from the operator's machine to the production session pooler, measured as TCP connect time on 2026-12-03: 170 to 204 ms after a first 293 ms (mean 179 ms). Projection = slowest local transaction (9.7 s) + 222 queries x mean round trip + 20% (215 ms); with the slowest sample + 20% (352 ms), about 88 s. The round trip stays under the limit up to about 630 ms. The production `postgres` role has no `statement_timeout` or `idle_in_transaction_session_timeout` of its own; only the transaction's 300 s deadline applies. The upload of the rows and a slower production server are not in the projection; the margin covers them, and `timeout` (P2028) reports it if not.
+
 ## Related artifacts
 
 - [Proposal](../../openspec/changes/load-legacy-history/proposal.md), [specification](../../openspec/changes/load-legacy-history/specs/legacy-history-load/spec.md), [design](../../openspec/changes/load-legacy-history/design.md), [tasks](../../openspec/changes/load-legacy-history/tasks.md)
@@ -62,4 +79,4 @@ Run `python -I analysis/clean-history.py --customers <private XLSX> --orders <pr
 
 ## Implementation notes
 
-The five inferred S1-10 seller groups await approval. The optional private mapping is validated against seller identities present in the ERP snapshot. The source files are absent from this isolated worktree, so real aggregate counts are pending. The change stays in progress until review, release and Antonio's production decision are complete.
+Without a seller map no order item loads: none of the 11 seller spellings in the orders file matches one of the 5 sellers in the ERP snapshot. Antonio approved the map built from the five S1-10 seller groups (11 spellings to 5 ERP sellers; decision D55, 2026-12-03) and tells the business owner; if she disagrees later, the load is undone through "Undo one load" and loaded again. The map is private, lives only under `analysis/data/` and never enters the repository. Conflicting titles, reversals and the source-volume discrepancy stay pending for the business owner.
