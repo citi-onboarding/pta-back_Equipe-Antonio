@@ -141,6 +141,7 @@ describe("products and orders behind the session", () => {
     const calls = [
       request(app).get("/api/v1/products").query({ search: "cabo" }),
       request(app).post("/api/v1/orders").send({ customerCode: "C0007" }),
+      request(app).get("/api/v1/orders"),
       request(app).get(`/api/v1/orders/${orderId}`),
       request(app).put(`/api/v1/orders/${orderId}/items`).send({ items: [] }),
     ];
@@ -194,7 +195,18 @@ describe("products and orders behind the session", () => {
       .get(`/api/v1/orders/${id}`)
       .set(auth(sessions.patricia));
     expect(read.status).toBe(200);
-    expect(read.body).toEqual(filled.body);
+    expect(read.body).toEqual({
+      ...(filled.body as object),
+      history: [
+        {
+          fromStatus: null,
+          toStatus: "DRAFT",
+          changedBy: { name: "Patrícia Lins", role: "SELLER" },
+          changedAt: expect.any(String),
+          note: null,
+        },
+      ],
+    });
   });
 
   it("applies the roles", async () => {
@@ -272,7 +284,8 @@ describe("logs and failures", () => {
     };
   }
 
-  const secret = "relation failed for Construtora Maracatu 12.345.678/0001-90";
+  const secret =
+    "relation failed for Construtora Maracatu 12.345.678/0001-90 u@example.com";
 
   // Fails every call of the named models, in the database and in the
   // transactions the order module opens, like a broken connection would.
@@ -338,6 +351,15 @@ describe("logs and failures", () => {
         request(logged(["order"]))
           .get(`/api/v1/orders/${id}`)
           .set(auth(sessions.patricia)),
+        request(logged(["order"]))
+          .get("/api/v1/orders")
+          .set(auth(sessions.patricia)),
+        request(logged(["order"]))
+          .get("/api/v1/orders")
+          .set(auth(sessions.manager)),
+        request(logged(["order"]))
+          .get(`/api/v1/orders/${id}`)
+          .set(auth(sessions.finance)),
         request(logged(["product"]))
           .put(`/api/v1/orders/${id}/items`)
           .set(auth(sessions.patricia))
@@ -358,11 +380,13 @@ describe("logs and failures", () => {
         const body = JSON.stringify(response.body);
         expect(body).not.toContain("relation failed");
         expect(body).not.toContain("12.345.678");
+        expect(body).not.toContain("example.com");
       }
       const output = logs.output().toLowerCase();
       expect(output).not.toContain("maracatu");
       expect(output).not.toContain("12.345.678");
       expect(output).not.toContain("relation failed");
+      expect(output).not.toContain("example.com");
     } finally {
       logs.stop();
     }

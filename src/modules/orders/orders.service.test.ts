@@ -7,6 +7,7 @@ import type {
   OrdersRepository,
   ProductForOrder,
   StoredOrder,
+  StoredOrderDetail,
 } from "./orders.service.js";
 
 const now = () => new Date("2026-11-29T15:00:00Z");
@@ -31,6 +32,20 @@ function storedOrder(overrides: Partial<StoredOrder> = {}): StoredOrder {
     createdByUserId: "user-patricia",
     totalCents: 0,
     items: [],
+    ...overrides,
+  };
+}
+
+function visibleOrder(
+  overrides: Partial<StoredOrderDetail> = {},
+): StoredOrderDetail {
+  return {
+    id: "order-1",
+    status: "DRAFT",
+    totalCents: 0,
+    items: [],
+    customer: customer(),
+    history: [],
     ...overrides,
   };
 }
@@ -64,6 +79,7 @@ function fakeRepository(
     ),
     replaceItems: vi.fn(() => Promise.resolve(true)),
     listOrders: vi.fn(() => Promise.resolve({ orders: [], count: 0 })),
+    findVisibleOrder: vi.fn(() => Promise.resolve(visibleOrder())),
     ...overrides,
   };
 }
@@ -245,26 +261,50 @@ describe("orders service getOrder", () => {
     productCode: string,
     quantity: number,
     unitPriceCents: number,
-    needsReview = false,
   ) => ({
     productCode,
     description: `Produto ${productCode}`,
-    unit: needsReview ? "M" : "UN",
+    unit: "UN",
     quantity,
     unitPriceCents,
-    needsReview,
+    needsReview: false,
   });
 
-  it("returns the own draft with items ordered by product code and subtotals", async () => {
-    const repository = fakeRepository({
-      findOrder: vi.fn(() =>
-        Promise.resolve(
-          storedOrder({
-            totalCents: 108_000,
-            items: [item("P00031", 3, 4500), item("P00012", 50, 1890)],
-          }),
-        ),
-      ),
+  const reading = (
+    order: Partial<StoredOrderDetail> = {},
+    overrides: Partial<OrdersRepository> = {},
+  ) =>
+    fakeRepository({
+      findVisibleOrder: vi.fn(() => Promise.resolve(visibleOrder(order))),
+      ...overrides,
+    });
+
+  const withReceivable = (amountCents: number, dueOn = "2026-12-20") => ({
+    listUnpaidReceivables: vi.fn(() =>
+      Promise.resolve([{ number: 1, amountCents, dueOn }]),
+    ),
+  });
+
+  it("returns the order with items by product code, subtotals and history", async () => {
+    const repository = reading({
+      totalCents: 108_000,
+      items: [item("P00031", 3, 4500), item("P00012", 50, 1890)],
+      history: [
+        {
+          fromStatus: null,
+          toStatus: "DRAFT",
+          changedBy: { role: "SELLER", sellerCode: "Patrícia Lins" },
+          changedAt: new Date("2026-11-27T13:00:00Z"),
+          note: null,
+        },
+        {
+          fromStatus: "DRAFT",
+          toStatus: "AWAITING_FINANCE",
+          changedBy: { role: "FINANCE", sellerCode: null },
+          changedAt: new Date("2026-11-28T13:00:00Z"),
+          note: "Em análise",
+        },
+      ],
     });
 
     const order = await createOrdersService(repository, now).getOrder(
@@ -272,37 +312,60 @@ describe("orders service getOrder", () => {
       "order-1",
     );
 
-    expect(order.items).toEqual([
-      {
-        productCode: "P00012",
-        description: "Produto P00012",
-        unit: "UN",
-        quantity: 50,
-        unitPriceCents: 1890,
-        subtotalCents: 94_500,
-        needsReview: false,
-      },
-      {
-        productCode: "P00031",
-        description: "Produto P00031",
-        unit: "UN",
-        quantity: 3,
-        unitPriceCents: 4500,
-        subtotalCents: 13_500,
-        needsReview: false,
-      },
-    ]);
-    expect(order).toMatchObject({
+    expect(order).toEqual({
       id: "order-1",
       status: "DRAFT",
-      totalCents: 108_000,
       customer: { code: "C0007", companyName: "Construtora Maracatu" },
+      items: [
+        { ...item("P00012", 50, 1890), subtotalCents: 94_500 },
+        { ...item("P00031", 3, 4500), subtotalCents: 13_500 },
+      ],
+      totalCents: 108_000,
+      credit: { availableCents: 2_000_000, exceedsCents: 0 },
+      history: [
+        {
+          fromStatus: null,
+          toStatus: "DRAFT",
+          changedBy: { name: "Patrícia Lins", role: "SELLER" },
+          changedAt: "2026-11-27T13:00:00.000Z",
+          note: null,
+        },
+        {
+          fromStatus: "DRAFT",
+          toStatus: "AWAITING_FINANCE",
+          changedBy: { name: null, role: "FINANCE" },
+          changedAt: "2026-11-28T13:00:00.000Z",
+          note: "Em análise",
+        },
+      ],
     });
-    expect(repository.findCustomer).toHaveBeenCalledWith(
-      "C0007",
-      "Patrícia Lins",
-    );
+    expect(repository.findVisibleOrder).toHaveBeenCalledWith("order-1", {
+      userId: "user-patricia",
+      sellerCode: "Patrícia Lins",
+    });
   });
+
+  it.each(["MANAGER", "FINANCE"] as const)(
+    "reads any order with its credit position for a %s",
+    async (role) => {
+      const repository = reading(
+        { totalCents: 1_500_001 },
+        withReceivable(500_000),
+      );
+
+      const order = await createOrdersService(repository, now).getOrder(
+        { id: "user-x", role },
+        "order-1",
+      );
+
+      expect(order.credit).toEqual({
+        availableCents: 1_500_000,
+        exceedsCents: 1,
+      });
+      expect(repository.findVisibleOrder).toHaveBeenCalledWith("order-1", null);
+      expect(repository.findSellerCode).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     { total: 1_500_000, exceeds: 0 },
@@ -311,19 +374,10 @@ describe("orders service getOrder", () => {
   ])(
     "gives exceedsCents $exceeds for a total of $total with 1,500,000 available",
     async ({ total, exceeds }) => {
-      const repository = fakeRepository({
-        findCustomer: vi.fn(() =>
-          Promise.resolve(customer({ creditLimitCents: 2_000_000 })),
-        ),
-        listUnpaidReceivables: vi.fn(() =>
-          Promise.resolve([
-            { number: 1, amountCents: 500_000, dueOn: "2026-12-20" },
-          ]),
-        ),
-        findOrder: vi.fn(() =>
-          Promise.resolve(storedOrder({ totalCents: total })),
-        ),
-      });
+      const repository = reading(
+        { totalCents: total },
+        withReceivable(500_000),
+      );
 
       const order = await createOrdersService(repository, now).getOrder(
         seller,
@@ -338,19 +392,13 @@ describe("orders service getOrder", () => {
   );
 
   it("counts a negative available credit in exceedsCents", async () => {
-    const repository = fakeRepository({
-      findCustomer: vi.fn(() =>
-        Promise.resolve(customer({ creditLimitCents: 100_000 })),
-      ),
-      listUnpaidReceivables: vi.fn(() =>
-        Promise.resolve([
-          { number: 1, amountCents: 600_000, dueOn: "2026-11-17" },
-        ]),
-      ),
-      findOrder: vi.fn(() =>
-        Promise.resolve(storedOrder({ totalCents: 1000 })),
-      ),
-    });
+    const repository = reading(
+      {
+        totalCents: 1000,
+        customer: customer({ creditLimitCents: 100_000 }),
+      },
+      withReceivable(600_000, "2026-11-17"),
+    );
 
     const order = await createOrdersService(repository, now).getOrder(
       seller,
@@ -364,14 +412,10 @@ describe("orders service getOrder", () => {
   });
 
   it("still returns the order of a blocked customer with an overdue receivable", async () => {
-    const repository = fakeRepository({
-      findCustomer: vi.fn(() =>
-        Promise.resolve(customer({ status: "BLOQUEADO" })),
-      ),
-      listUnpaidReceivables: vi.fn(() =>
-        Promise.resolve([{ number: 1, amountCents: 100, dueOn: "2026-11-17" }]),
-      ),
-    });
+    const repository = reading(
+      { customer: customer({ status: "BLOQUEADO" }) },
+      withReceivable(100, "2026-11-17"),
+    );
 
     const order = await createOrdersService(repository, now).getOrder(
       seller,
@@ -381,74 +425,46 @@ describe("orders service getOrder", () => {
     expect(order.status).toBe("DRAFT");
   });
 
-  it("answers 403 for an order of another seller", async () => {
+  it("gives a seller no credit, and reads no receivable, outside the own portfolio", async () => {
+    const repository = reading({
+      customer: customer({ sellerCode: "Juliana Freitas" }),
+    });
+
+    const order = await createOrdersService(repository, now).getOrder(
+      seller,
+      "order-1",
+    );
+
+    expect(order.credit).toBeNull();
+    expect(repository.listUnpaidReceivables).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 for an order that is not visible, without reading receivables", async () => {
     const repository = fakeRepository({
-      findOrder: vi.fn(() =>
-        Promise.resolve(storedOrder({ createdByUserId: "user-juliana" })),
-      ),
+      findVisibleOrder: vi.fn(() => Promise.resolve(null)),
     });
 
     const problem = await rejection(
       createOrdersService(repository, now).getOrder(seller, "order-1"),
-    );
-
-    expect(problem.status).toBe(403);
-    expect(repository.findCustomer).not.toHaveBeenCalled();
-  });
-
-  it.each(["MANAGER", "FINANCE", "ADMIN"] as const)(
-    "answers 403 for %s without reading anything",
-    async (role) => {
-      const repository = fakeRepository();
-
-      const problem = await rejection(
-        createOrdersService(repository, now).getOrder(
-          { id: "user-x", role },
-          "order-1",
-        ),
-      );
-
-      expect(problem.status).toBe(403);
-      expect(repository.findSellerCode).not.toHaveBeenCalled();
-      expect(repository.findOrder).not.toHaveBeenCalled();
-    },
-  );
-
-  it("answers 403 for a seller without a seller code", async () => {
-    const repository = fakeRepository({
-      findSellerCode: vi.fn(() => Promise.resolve(null)),
-    });
-
-    const problem = await rejection(
-      createOrdersService(repository, now).getOrder(seller, "order-1"),
-    );
-
-    expect(problem.status).toBe(403);
-    expect(repository.findOrder).not.toHaveBeenCalled();
-  });
-
-  it("answers 404 for an unknown order", async () => {
-    const repository = fakeRepository({
-      findOrder: vi.fn(() => Promise.resolve(null)),
-    });
-
-    const problem = await rejection(
-      createOrdersService(repository, now).getOrder(seller, "missing"),
     );
 
     expect(problem.status).toBe(404);
+    expect(problem.message).toBe("Order was not found.");
+    expect(repository.listUnpaidReceivables).not.toHaveBeenCalled();
   });
 
-  it("answers 403 when the customer left the seller's portfolio", async () => {
+  it("refuses an ADMIN and a seller without code before reading orders", async () => {
     const repository = fakeRepository({
-      findCustomer: vi.fn(() => Promise.resolve(null)),
+      findSellerCode: vi.fn(() => Promise.resolve(null)),
     });
+    const service = createOrdersService(repository, now);
 
-    const problem = await rejection(
-      createOrdersService(repository, now).getOrder(seller, "order-1"),
-    );
-
-    expect(problem.status).toBe(403);
+    for (const session of [{ id: "user-x", role: "ADMIN" } as const, seller]) {
+      const problem = await rejection(service.getOrder(session, "order-1"));
+      expect(problem.status).toBe(403);
+    }
+    expect(repository.findVisibleOrder).not.toHaveBeenCalled();
+    expect(repository.findOrder).not.toHaveBeenCalled();
   });
 });
 

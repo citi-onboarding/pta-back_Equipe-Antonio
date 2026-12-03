@@ -55,6 +55,30 @@ function listWhere(
   };
 }
 
+const itemsSelect = {
+  orderBy: { productCode: "asc" },
+  select: {
+    productCode: true,
+    quantity: true,
+    unitPriceCents: true,
+    needsReview: true,
+    product: { select: { description: true, unit: true } },
+  },
+} satisfies Prisma.Order$itemsArgs;
+
+function toItem(
+  item: Prisma.OrderItemGetPayload<{ select: typeof itemsSelect.select }>,
+) {
+  return {
+    productCode: item.productCode,
+    description: item.product.description,
+    unit: item.product.unit,
+    quantity: item.quantity,
+    unitPriceCents: item.unitPriceCents,
+    needsReview: item.needsReview,
+  };
+}
+
 export function createOrdersRepository(database: Database): OrdersRepository {
   return {
     findSellerCode: (userId) =>
@@ -124,16 +148,7 @@ export function createOrdersRepository(database: Database): OrdersRepository {
             customerCode: true,
             createdByUserId: true,
             totalCents: true,
-            items: {
-              orderBy: { productCode: "asc" },
-              select: {
-                productCode: true,
-                quantity: true,
-                unitPriceCents: true,
-                needsReview: true,
-                product: { select: { description: true, unit: true } },
-              },
-            },
+            items: itemsSelect,
           },
         });
         if (order === null) {
@@ -145,14 +160,51 @@ export function createOrdersRepository(database: Database): OrdersRepository {
           customerCode: order.customerCode,
           createdByUserId: order.createdByUserId,
           totalCents: order.totalCents,
-          items: order.items.map((item) => ({
-            productCode: item.productCode,
-            description: item.product.description,
-            unit: item.product.unit,
-            quantity: item.quantity,
-            unitPriceCents: item.unitPriceCents,
-            needsReview: item.needsReview,
-          })),
+          items: order.items.map(toItem),
+        };
+      }),
+
+    findVisibleOrder: (id, scope) =>
+      failSafely(async () => {
+        const order = await database.order.findFirst({
+          where: { id, AND: [visibleTo(scope)] },
+          select: {
+            id: true,
+            status: true,
+            totalCents: true,
+            items: itemsSelect,
+            customer: {
+              select: {
+                erpCode: true,
+                companyName: true,
+                sellerCode: true,
+                creditLimitCents: true,
+              },
+            },
+            statusChanges: {
+              orderBy: [{ changedAt: "asc" }, { id: "asc" }],
+              select: {
+                fromStatus: true,
+                toStatus: true,
+                changedAt: true,
+                note: true,
+                // Never the e-mail of another user.
+                changedBy: { select: { role: true, sellerCode: true } },
+              },
+            },
+          },
+        });
+        if (order === null) {
+          return null;
+        }
+        const { erpCode, ...customer } = order.customer;
+        return {
+          id: order.id,
+          status: order.status,
+          totalCents: order.totalCents,
+          items: order.items.map(toItem),
+          customer: { code: erpCode, ...customer },
+          history: order.statusChanges,
         };
       }),
 

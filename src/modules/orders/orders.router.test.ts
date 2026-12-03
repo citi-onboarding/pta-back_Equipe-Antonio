@@ -24,10 +24,12 @@ const order = {
   credit: { availableCents: 2_000_000, exceedsCents: 0 },
 } as const;
 
+const detail = { ...order, items: [], history: [] };
+
 function fakeService(overrides: Partial<Service> = {}): Service {
   return {
     createDraft: vi.fn(() => Promise.resolve({ ...order, items: [] })),
-    getOrder: vi.fn(() => Promise.resolve({ ...order, items: [] })),
+    getOrder: vi.fn(() => Promise.resolve({ ...detail })),
     replaceItems: vi.fn(() => Promise.resolve({ ...order, items: [] })),
     listOrders: vi.fn(() =>
       Promise.resolve({ orders: [], page: 1, totalPages: 0 }),
@@ -171,7 +173,7 @@ describe("orders router GET /:id", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual(order);
+    expect(response.body).toEqual(detail);
     expect(service.getOrder).toHaveBeenCalledWith(
       { id: "user-1", role: "SELLER" },
       orderId,
@@ -189,19 +191,65 @@ describe("orders router GET /:id", () => {
     expect(service.getOrder).not.toHaveBeenCalled();
   });
 
-  it.each(["MANAGER", "FINANCE", "ADMIN"] as const)(
-    "answers 403 for %s even with a bad id",
+  it.each(["MANAGER", "FINANCE"] as const)(
+    "lets a %s read an order",
     async (role) => {
       const service = fakeService();
 
       const response = await request(appWith(service, role)).get(
-        "/orders/not-a-uuid",
+        `/orders/${orderId}`,
       );
 
-      expect(response.status).toBe(403);
-      expect(service.getOrder).not.toHaveBeenCalled();
+      expect(response.status).toBe(200);
+      expect(service.getOrder).toHaveBeenCalledWith(
+        { id: "user-1", role },
+        orderId,
+      );
     },
   );
+
+  it("answers 403 for an ADMIN even with a bad id", async () => {
+    const service = fakeService();
+
+    const response = await request(appWith(service, "ADMIN")).get(
+      "/orders/not-a-uuid",
+    );
+
+    expect(response.status).toBe(403);
+    expect(service.getOrder).not.toHaveBeenCalled();
+  });
+
+  it("sends a null credit and only the name and role of who changed the status", async () => {
+    const entry = {
+      fromStatus: null,
+      toStatus: "DRAFT" as const,
+      changedAt: "2026-11-27T13:00:00.000Z",
+      note: null,
+    };
+    const changedBy = { name: "Patrícia Lins", role: "SELLER" as const };
+    const service = fakeService({
+      getOrder: vi.fn(() =>
+        Promise.resolve({
+          ...detail,
+          credit: null,
+          history: [
+            {
+              ...entry,
+              changedBy: { ...changedBy, email: "patricia@example.com" },
+            },
+          ],
+        }),
+      ),
+    });
+
+    const response = await request(appWith(service, "SELLER")).get(
+      `/orders/${orderId}`,
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.body.credit).toBeNull();
+    expect(response.body.history).toEqual([{ ...entry, changedBy }]);
+  });
 
   it("answers 401 without a session", async () => {
     const response = await request(appWith(fakeService(), undefined)).get(
