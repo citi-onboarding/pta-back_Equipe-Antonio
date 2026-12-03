@@ -13,7 +13,7 @@ const empty: PreparedHistory = {
   counts: [],
 };
 
-function failingDatabase(error: unknown) {
+function failingDatabase(error: Error) {
   const updates: unknown[] = [];
   const database = {
     syncRun: {

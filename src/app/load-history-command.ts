@@ -56,7 +56,9 @@ export async function runHistoryLoadCommand(options: {
   try {
     database ??= await options.openDatabase?.();
     if (!database) throw new Error("Database unavailable");
-    const result = await writePreparedHistory(database, prepared);
+    const result = await writePreparedHistory(database, prepared, (code) => {
+      options.write(`Database error code: ${code}`);
+    });
     options.write(
       result === "completed"
         ? "History load completed."

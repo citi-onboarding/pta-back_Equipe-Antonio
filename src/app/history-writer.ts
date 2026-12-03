@@ -13,6 +13,13 @@ function lineKey(sourceFile: string, sourceLine: number): string {
   return `${sourceFile}:${String(sourceLine)}`;
 }
 
+function prismaCode(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null || !("code" in error))
+    return undefined;
+  const { code } = error;
+  return typeof code === "string" && /^P\d{4}$/.test(code) ? code : undefined;
+}
+
 function chunks<T>(rows: T[], size = 400): T[][] {
   const result: T[][] = [];
   for (let index = 0; index < rows.length; index += size)
@@ -23,6 +30,7 @@ function chunks<T>(rows: T[], size = 400): T[][] {
 export async function writePreparedHistory(
   database: Database,
   prepared: PreparedHistory,
+  reportCode: (code: string) => void = () => undefined,
 ): Promise<"completed" | "busy" | "failed"> {
   let run: { id: number };
   try {
@@ -194,6 +202,8 @@ export async function writePreparedHistory(
     );
     return "completed";
   } catch (error) {
+    const code = prismaCode(error);
+    if (code) reportCode(code);
     try {
       await database.syncRun.update({
         where: { id: run.id },
@@ -205,7 +215,9 @@ export async function writePreparedHistory(
               ? "busy"
               : error instanceof ConflictingHistory
                 ? "conflict"
-                : "write_failed",
+                : code === "P2028"
+                  ? "timeout"
+                  : "write_failed",
         },
       });
     } catch {

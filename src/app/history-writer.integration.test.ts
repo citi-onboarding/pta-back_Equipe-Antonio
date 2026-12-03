@@ -309,15 +309,16 @@ async function expectRefusedAsConflict(
     where: { kind: "history_load" },
     orderBy: { id: "desc" },
   });
-  expect(run?.result).toBe("failed");
-  expect(run?.failureKind).toBe("conflict");
+  if (!run) throw new Error("History run missing");
+  expect(run.result).toBe("failed");
+  expect(run.failureKind).toBe("conflict");
   expect(await tableCounts()).toEqual(before);
   expect(
     await db().historyLoadIssue.count({
       where: { generationDigest: generation.generationDigest },
     }),
   ).toBe(0);
-  expect(await db().historyLoadCount.count({ where: { runId: run?.id } })).toBe(
+  expect(await db().historyLoadCount.count({ where: { runId: run.id } })).toBe(
     0,
   );
 }
