@@ -22,7 +22,7 @@ from sklearn.preprocessing import StandardScaler
 
 FEATURES_MODULE = runpy.run_path(str(Path(__file__).with_name("build-features.py")))
 MODEL_NAME = "churn-model.joblib"
-VERSION = 1
+VERSION = 2
 TARGET = 0.70
 ORDER_DATE = "order-date"
 TITLE_ISSUE = "title-issue"
@@ -262,6 +262,12 @@ def render_churn_report(metrics, sensitivity, cutoffs, split_info):
         "  cohort coverage. Revenue is unavailable for windows containing an order",
         "  with invalid line amounts.",
     ])
+    if cutoff := split_info.get("exploratory_cutoff"):
+        lines.extend([
+            "",
+            f"Exploratory cutoff: {cutoff.isoformat()}. The source counts below describe",
+            "the full loaded files, including orders after that cutoff.",
+        ])
     for label, counts in split_info.get("sources", {}).items():
         lines.extend(["", f"### {label}", ""])
         lines.extend(f"- {key.replace('_', ' ').capitalize()}: {count}" for key, count in counts.items())
@@ -275,11 +281,12 @@ def render_churn_report(metrics, sensitivity, cutoffs, split_info):
     return "\n".join(lines) + "\n"
 
 
-def source_fingerprint(source, billing_date_source=ORDER_DATE):
-    """Bind scoring to the billing source and verified name mapping used during training."""
-    names = [FEATURES_MODULE["ORDERS_FILE"], "customer-mapping.csv"]
-    if billing_date_source == TITLE_ISSUE:
-        names.append(FEATURES_MODULE["RECEIVABLES_FILE"])
+def source_fingerprint(source):
+    """Bind scoring to all inputs used to derive and evaluate the billing history."""
+    names = (
+        FEATURES_MODULE["ORDERS_FILE"], FEATURES_MODULE["CUSTOMERS_FILE"],
+        FEATURES_MODULE["RECEIVABLES_FILE"], "customer-mapping.csv",
+    )
     hashes = {}
     for filename in names:
         path = source / filename
@@ -391,10 +398,14 @@ def main(argv=None):
     parser.add_argument("--report", type=Path, default=FEATURES_MODULE["REPORT"])
     parser.add_argument("--billing-date-source", choices=(ORDER_DATE, TITLE_ISSUE), default=ORDER_DATE,
                         help="Use the order date or the issue date of eligible matching titles")
+    parser.add_argument("--explore-through", type=date.fromisoformat,
+                        help="End an exploratory run at a date inside the loaded billing history")
     parser.add_argument("--orders-observed-through", type=date.fromisoformat)
     parser.add_argument("--billing-dates-verified", action="store_true",
                         help="Attest the billing source, historical completeness, and observation cutoff")
     args = parser.parse_args(argv)
+    if args.explore_through and (args.billing_dates_verified or args.orders_observed_through):
+        parser.error("--explore-through cannot be combined with billing attestation or a verified cutoff")
     if args.billing_dates_verified and not args.orders_observed_through:
         parser.error("--billing-dates-verified requires --orders-observed-through")
 
@@ -404,17 +415,23 @@ def main(argv=None):
         if report != FEATURES_MODULE["REPORT"]:
             raise ValueError("The report must be analysis/reports/churn-model.md")
         date_source = args.billing_date_source
-        fingerprint = source_fingerprint(source, date_source)
-        orders = FEATURES_MODULE["load_orders"](source)
+        fingerprint = source_fingerprint(source)
         titles = FEATURES_MODULE["load_receivables"](source)
+        orders = FEATURES_MODULE["load_orders"](source, receivables=titles)
         customers = FEATURES_MODULE["load_customers"](source)
         orders = billing_history(orders, titles, date_source)
-        if fingerprint != source_fingerprint(source, date_source):
+        if fingerprint != source_fingerprint(source):
             raise ValueError("Billing inputs changed during the run")
         last_order = orders["order_date"].max()
-        observed = pd.Timestamp(args.orders_observed_through) if args.orders_observed_through else last_order
-        if pd.notna(last_order) and observed < last_order:
-            raise ValueError("The order observation cutoff precedes an input order")
+        if args.explore_through:
+            observed = pd.Timestamp(args.explore_through)
+            if pd.isna(last_order) or not orders["order_date"].min() <= observed <= last_order:
+                raise ValueError("The exploratory cutoff is outside the loaded billing history")
+            orders = orders.loc[orders["order_date"].le(observed)].copy()
+        else:
+            observed = pd.Timestamp(args.orders_observed_through) if args.orders_observed_through else last_order
+            if pd.notna(last_order) and observed < last_order:
+                raise ValueError("The order observation cutoff precedes an input order")
         if date_source == TITLE_ISSUE and observed > pd.Timestamp(titles.attrs["observed_through"]):
             raise ValueError("The billing observation cutoff exceeds the title source cutoff")
         order_counts = orders.attrs["source_counts"]
@@ -425,6 +442,7 @@ def main(argv=None):
             "verified": args.billing_dates_verified and not known_billing_gaps,
             "billing_date_source": date_source,
             "known_billing_gaps": known_billing_gaps,
+            "exploratory_cutoff": args.explore_through,
             "sources": {
                 "Orders": order_counts,
                 "Receivables": titles.attrs["source_counts"],

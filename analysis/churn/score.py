@@ -108,16 +108,16 @@ def main(argv=None):
             raise ValueError("The model must resolve inside analysis/data/churn")
         artifact = joblib.load(model_path)
         date_source = artifact.get("billing_date_source", TRAIN["ORDER_DATE"])
-        fingerprint = TRAIN["source_fingerprint"](source, date_source)
+        fingerprint = TRAIN["source_fingerprint"](source)
         if artifact["version"] != TRAIN["VERSION"] or artifact["source_fingerprint"] != fingerprint:
             raise ValueError("The score source does not match the verified model")
         if args.scored_on != artifact["observed_through"]:
             raise ValueError("The score date must match the verified observation cutoff")
-        orders = FEATURES["load_orders"](source)
         titles = FEATURES["load_receivables"](source)
+        orders = FEATURES["load_orders"](source, receivables=titles)
         customers = FEATURES["load_customers"](source)
         orders = TRAIN["billing_history"](orders, titles, date_source)
-        if fingerprint != TRAIN["source_fingerprint"](source, date_source):
+        if fingerprint != TRAIN["source_fingerprint"](source):
             raise ValueError("Billing inputs changed during the run")
         scores = score_active_customers(artifact, orders, titles, customers, args.scored_on)
         if scores["customerCode"].duplicated().any():

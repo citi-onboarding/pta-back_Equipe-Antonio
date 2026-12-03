@@ -31,10 +31,14 @@ also produce a private model and enable the four-field score handoff.
   customer code. A matching issue date must be consistent and occur within zero
   to three days of the order. The model retains the validated order amount as a
   purchase-value feature.
-- The local title-based run reconciled 4,202 orders and flagged 10 of 14 events
-  (71.429%) with at least 30 days of lead. The strict 60-day rule flagged 0 of
-  14 at that lead and 14 of 14 with any advance warning. The order-date
-  comparison on the matched orders detected 11 of 15 events at the same lead.
+- Full legal names, matching direct customer codes on the same order, and
+  consistent title totals corroborated 372 previously excluded orders,
+  including both reviewed purchases. The title-based history reconciled 4,574
+  orders overall.
+- Through September 30, the candidate flagged 10 of 13 events (76.923%) with
+  at least 30 days of lead. Through September 28, it flagged 10 of 14 (71.429%).
+  The strict 60-day rule flagged zero in both windows at the matched lead.
+  These results are exploratory.
 - Formal RN-18 validation and real scores depend on verified billing-history
   completeness through the observation cutoff. The 120-day construction-company
   comparison needs verified historical segment membership.
@@ -49,12 +53,14 @@ also produce a private model and enable the four-field score handoff.
   migrations, production delivery, and scheduled jobs are outside this change.
 - The local source and customer-level outputs remain inside the ignored data
   tree. The report contains aggregate data.
-- Each measured event represents about 7.1 percentage points of recall.
-  The order loader quarantined 380 conflicting billed orders before title
-  matching. The title join found another 15 ambiguous and 27 unmatched orders.
-  An aggregate source check found potentially omitted orders inside two of the
-  14 observed inactivity spells. Known gaps keep the title-based result
-  exploratory even when the caller attests the source.
+- The current source contains eight conflicting billed orders before title
+  matching, and the title join flags 15 ambiguous and 27 unmatched orders.
+  Known gaps keep the title-based result exploratory even when the caller
+  attests the source.
+  Among orders dated through September 28, the source audit counted 29 usable
+  order identities without an eligible title date and 23 orders without a
+  usable identity. An earlier cutoff reduces exposure to the latest omissions
+  and still requires an independent coverage confirmation.
 
 ## Validations executed
 
@@ -88,6 +94,15 @@ also produce a private model and enable the four-field score handoff.
 - The independent Gate 2 review passed the follow-up, including focused coverage and billing-source fingerprint tests.
 - The legacy Python suites passed again with 87 tests.
 - `pnpm verify` passed 870 backend tests, three architecture tests, and 13 strict OpenSpec checks. `pnpm test:coverage` reported 94.15% line coverage with 870 tests, and `pnpm build` passed.
+- `pnpm test:integration` passed 22 files and 393 tests against local PostgreSQL in Docker.
+
+### Corroborated order recovery follow-up
+
+- `analysis/.venv/Scripts/python.exe -I analysis/churn/test-build-features.py` reported `Ran 11 tests` and `OK`.
+- `analysis/.venv/Scripts/python.exe -I analysis/churn/test-train-score.py` reported `Ran 18 tests` and `OK`.
+- `analysis/.venv/Scripts/python.exe -I analysis/churn/train.py --billing-date-source title-issue --explore-through 2026-09-28` reproduced the aggregate result. Running the same command with `2026-09-30` reproduced the second comparison.
+- Gate 2 passed after the CNPJ mapping regression was fixed. The privacy checks confirmed both private output paths are ignored and the exploratory run produced neither artifact.
+- `pnpm verify` passed 870 backend tests, three architecture tests, and 13 strict OpenSpec checks. `pnpm test:coverage` passed 870 tests with 94.15% line coverage. Both ran with one Vitest worker after the initial authentication timeout.
 - `pnpm test:integration` passed 22 files and 393 tests against local PostgreSQL in Docker.
 
 ## Related artifacts

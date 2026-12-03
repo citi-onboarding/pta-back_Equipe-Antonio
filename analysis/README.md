@@ -127,6 +127,21 @@ date is the common issue date of eligible installments with the same order
 number and customer code, from zero to three days after the order date. Orders
 with missing or ambiguous dates are reported and excluded. The default
 `order-date` mode can be used for comparison with the order workbook date.
+For mixed rows without an exact CNPJ-verified mapping, a unique full legal name in the
+customer workbook must agree with the direct code on another line of the same
+order. The matching eligible titles must also agree on the issue date and sum
+to the full order total.
+
+Run a comparison ending before the last available billing date with
+`--explore-through YYYY-MM-DD`, for example:
+
+```powershell
+analysis/.venv/Scripts/python.exe -I analysis/churn/train.py --billing-date-source title-issue --explore-through 2026-09-28
+```
+
+This option writes an exploratory report and withholds private model and score
+artifacts. The report displays the selected window and the full-file source counts.
+
 The baseline and model use a shared event cohort and a 30-day warning lead.
 The report also gives the strict 60-day rule's shorter-lead comparison.
 
@@ -141,8 +156,8 @@ analysis/.venv/Scripts/python.exe -I analysis/churn/score.py --scored-on YYYY-MM
 
 Review the validation verdict in the report before handing off scores. Verified
 training with a usable validation cohort saves `analysis/data/churn/churn-model.joblib`.
-Scoring reuses the model's date source and cutoff. The title-based model also
-requires the same title file used for training.
+Scoring reuses the model's date source and cutoff. Scoring requires the same source files and
+optional customer mapping used to train the model.
 
 The CSV at `analysis/data/churn/churn-scores.csv` contains
 `customerCode,band,mainReason,scoredOn`. It emits one row per confirmed active

@@ -13,9 +13,9 @@ This run did not publish a model or scores.
 
 ## Held-out early warning
 
-- Order coverage used: 2025-01-02 through 2026-09-30.
-- Last allowed training snapshot: 2025-12-23.
-- Held-out warning and event window: 2026-03-24 through 2026-09-30.
+- Order coverage used: 2025-01-02 through 2026-09-28.
+- Last allowed training snapshot: 2025-12-21.
+- Held-out warning and event window: 2026-03-22 through 2026-09-28.
 - Warning snapshots are weekly. Training labels use a 90-day horizon. The label
   horizon ends strictly before final validation begins.
 
@@ -23,11 +23,11 @@ An event is one observed inactivity spell reaching 90 days after a billed
 order. Both methods use the same event cohort, including spells with no
 eligible warning snapshot. A single event moves the measured recall by 7.1 percentage points in this cohort.
 
-| Method             | Lead time                    | Events detected |   Recall |
-| ------------------ | ---------------------------- | --------------: | -------: |
-| Model, high band   | At least 30 days             |           10/14 |  71.429% |
-| Strict 60-day rule | At least 30 days             |            0/14 |   0.000% |
-| Strict 60-day rule | Any warning before the event |           14/14 | 100.000% |
+| Method             | Lead time                    | Events detected |  Recall |
+| ------------------ | ---------------------------- | --------------: | ------: |
+| Model, high band   | At least 30 days             |           10/14 | 71.429% |
+| Strict 60-day rule | At least 30 days             |            0/14 |  0.000% |
+| Strict 60-day rule | Any warning before the event |           13/14 | 92.857% |
 
 **Exploratory 70% recall verdict: PASS.** The verdict uses the exact event counts.
 The candidate exceeded the baseline at the matched 30-day lead.
@@ -38,12 +38,12 @@ shorter-lead row describes a separate operating condition.
 
 ## Model selection
 
-Logistic regression was fitted through 2025-07-10 (2880 snapshots). Internal selection started 2025-10-09 (1240 snapshots).
+Logistic regression was fitted through 2025-07-10 (2912 snapshots). Internal selection started 2025-10-09 (1240 snapshots).
 Preprocessing was fitted only on the earlier slice. The high threshold
 maximizes precision on the later internal snapshot slice among thresholds
 meeting 70% snapshot recall there. The medium threshold is the median
 score below the high cutoff, or half the high cutoff when no scores are lower.
-Frozen cutoffs were 0.0649391809653 for medium and 0.207523276764 for high.
+Frozen cutoffs were 0.122521787819 for medium and 0.403921392578 for high.
 The model scores are uncalibrated. Internal snapshot recall is distinct
 from final event recall at a 30-day lead.
 
@@ -66,21 +66,26 @@ Non-evaluable. The current customer workbook does not establish historical segme
   cohort coverage. Revenue is unavailable for windows containing an order
   with invalid line amounts.
 
+Exploratory cutoff: 2026-09-28. The source counts below describe
+the full loaded files, including orders after that cutoff.
+
 ### Orders
 
 - Ambiguous billing orders: 15
 - Billed order lines: 14779
 - Cancelled order lines: 580
-- Conflicting billed orders: 380
+- Conflicting billed orders: 8
 - Invalid order amount lines: 0
 - Invalid order lines: 0
 - Mapped name only order lines: 0
 - Out of range billing orders: 0
-- Reconciled billing orders: 4202
+- Reconciled billing orders: 4574
+- Recovered billed orders: 372
+- Recovered name only order lines: 387
 - Unknown order status lines: 0
-- Unmapped order lines: 411
+- Unmapped order lines: 24
 - Unmatched billing orders: 27
-- Usable billed orders: 4244
+- Usable billed orders: 4616
 
 ### Receivables
 

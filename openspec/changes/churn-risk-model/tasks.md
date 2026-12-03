@@ -69,3 +69,26 @@
 - A verified synthetic run published a private model and scored three active buyers. Altering the title file preserved the earlier CSV. A separate fixture with one billed order missing from the title history kept the result exploratory and withheld publication even with source attestation.
 - The real title-based run reproduced the 10/14 model, 0/14 matched-lead baseline, and 14/14 shorter-lead baseline. The aggregate report shows 15 ambiguous and 27 unmatched title-based orders. A source cross-check found potentially omitted purchases in two of the observed inactivity spells.
 - The follow-up PR draft records the exploratory verdict and the remaining billing-coverage and F27 dependencies. The formal delivery gate remains open.
+
+## 7. Corroborated order recovery and exploratory cutoff
+
+- [x] 7.1 Record Red evidence for corroborated name-only order recovery (T13) and an earlier exploratory cutoff (T14).
+- [x] 7.2 With confirmation, implement title-based recovery and the exploratory cutoff and run the affected suites.
+- [x] 7.3 With confirmation, review the follow-up and reproduce the real-data report.
+
+### Order recovery and cutoff Red evidence
+
+- `analysis/.venv/Scripts/python.exe -I analysis/churn/test-build-features.py` returned 1 with `Ran 10 tests` and `FAILED (failures=1)`. The expected corroborated order was missing.
+- `analysis/.venv/Scripts/python.exe -I analysis/churn/test-train-score.py ChurnCommandTests.test_earlier_exploratory_cutoff_uses_that_date_and_withholds_publication ChurnCommandTests.test_exploratory_cutoff_cannot_be_combined_with_attestation` returned 1 with `Ran 2 tests` and `FAILED (failures=3)`, counting two subtests. The exploratory cutoff option was absent.
+
+### Order recovery and cutoff Green evidence
+
+- `analysis/.venv/Scripts/python.exe -I analysis/churn/test-build-features.py` reported `Ran 10 tests` and `OK`.
+- `analysis/.venv/Scripts/python.exe -I analysis/churn/test-train-score.py` reported `Ran 18 tests` and `OK`.
+- The real title-based history reconciled 4,574 orders, including 372 recovered billed orders and both reviewed purchases. The exploratory window through September 30 detected 10 of 13 events at the required lead. The window through September 28 detected 10 of 14. The matched-lead baseline detected zero in both windows. No real model or scores were published.
+
+### Order recovery and cutoff Refactor evidence
+
+- The independent review found a legal-suffix collision in the existing CNPJ mapping route. The regression failed before the fix. The final feature suite reported `Ran 11 tests` and `OK`; the training and scoring suite reported `Ran 18 tests` and `OK`.
+- The independent Gate 2 review passed after verifying exact legal-name handling and both exploratory cutoff scenarios.
+- The real title-based command reproduced 10/13 through September 30 and 10/14 through September 28. The saved aggregate report uses September 28 and contains full-file reconciliation counts. The run withheld private model and score outputs.

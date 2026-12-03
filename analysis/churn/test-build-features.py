@@ -42,7 +42,7 @@ def write_customers(directory, rows):
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = "Clientes"
-    sheet.append(["Cód.", "Segmento", "Situação"])
+    sheet.append(["Cód.", "Segmento", "Situação", "Razão Social"])
     for row in rows:
         sheet.append(row)
     workbook.save(directory / "Clientes - Comercial.xlsx")
@@ -91,6 +91,51 @@ class ChurnFeatureTests(unittest.TestCase):
             self.features["load_orders"](self.source),
             self.features["load_receivables"](self.source),
         )
+
+    def test_verified_customer_mapping_preserves_legal_suffixes(self):
+        write_orders(self.source, [
+            (201, ORDER_START, "C0001", "Faturado", 1, 10),
+            (201, ORDER_START, "Comercial Exemplo Ltda", "Faturado", 1, 10),
+            (202, ORDER_START, "Comercial Exemplo ME", "Faturado", 1, 10),
+        ])
+        (self.source / "customer-mapping.csv").write_text(
+            "status,erp_code,legacy_name\ncnpj_match,C0001,Comercial Exemplo ME\n",
+            encoding="utf-8",
+        )
+        orders = self.features["load_orders"](self.source)
+        self.assertEqual(orders["order_id"].tolist(), ["202"])
+        self.assertEqual(orders["customer_code"].tolist(), ["C0001"])
+
+    def test_name_only_order_lines_require_full_legal_name_and_matching_title_total(self):
+        write_customers(self.source, [
+            ("C0001", "Varejo", "Ativo", "Comercial Exemplo ME"),
+            ("C0002", "Varejo", "Ativo", "Comercial Exemplo Ltda"),
+        ])
+        write_orders(self.source, [
+            (101, ORDER_START, "C0001", "Faturado", 1, 10),
+            (101, ORDER_START, "comercial  exemplo me", "Faturado", 1, 10),
+            (102, ORDER_START, "C0001", "Faturado", 1, 10),
+            (102, ORDER_START, "Comercial Exemplo Ltda", "Faturado", 1, 10),
+            (103, ORDER_START, "C0001", "Faturado", 1, 10),
+            (103, ORDER_START, "Comercial Exemplo ME", "Faturado", 1, 10),
+            (104, ORDER_START, "Comercial Exemplo ME", "Faturado", 2, 10),
+        ])
+        title_rows = [
+            "1;C0001;101;1/2;10,00;02/01/2025;01/02/2025;;Em aberto",
+            "2;C0001;101;2/2;10,00;02/01/2025;01/03/2025;;Em aberto",
+            "3;C0001;102;1/1;20,00;02/01/2025;01/03/2025;;Em aberto",
+            "4;C0001;103;1/1;19,99;02/01/2025;01/03/2025;;Em aberto",
+            "5;C0001;104;1/1;20,00;02/01/2025;01/03/2025;;Em aberto",
+        ]
+        (self.source / "titulos.csv").write_text(
+            RECEIVABLE_HEADER + "\n".join(title_rows) + "\n", encoding="utf-8"
+        )
+        orders = self.features["load_orders"](self.source)
+        self.assertEqual(orders["order_id"].tolist(), ["101"])
+        self.assertEqual(orders["customer_code"].tolist(), ["C0001"])
+        self.assertEqual(orders["revenue_cents"].tolist(), [2000])
+        self.assertEqual(orders.attrs["source_counts"]["recovered_billed_orders"], 1)
+        self.assertEqual(orders.attrs["source_counts"]["recovered_name_only_order_lines"], 1)
 
     def test_billing_date_requires_order_and_customer_and_starts_the_inactivity_clock(self):
         billed = self.reconcile_billing_dates(

@@ -18,6 +18,13 @@ The pipeline is an offline Python analysis under `analysis/`. The order workbook
 6. Normalize `ok` and `Ativo` to the same active value before comparing duplicate customer rows. Continue to quarantine other unspecified statuses and genuine conflicts.
 7. Explain each score in Brazilian Portuguese using the strongest positive feature contribution where available. Stage sensitive artifacts alongside their final paths under the ignored data root, and validate the inputs and outputs before replacing files.
 
+The title-based path can recover a billed order with name-only lines when the
+full legal name uniquely matches the direct customer code in other lines of
+the same order and the dated title sum corroborates the complete order total.
+Normalize case and whitespace while preserving legal suffixes. An explicit
+exploratory cutoff permits the safer comparison before the incomplete tail
+without claiming that the earlier source is complete.
+
 ## Risks / Trade-offs
 
 - Title reconciliation establishes individual billing dates. Formal validation also requires a verified observation cutoff and adequate coverage of the evaluated purchase history. Report gaps and withhold the score handoff when the model lacks valid input.

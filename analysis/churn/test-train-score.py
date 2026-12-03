@@ -351,6 +351,26 @@ class ChurnCommandTests(unittest.TestCase):
         self.assertFalse((self.output / MODEL_NAME).exists())
         self.assertFalse((self.output / SCORES_NAME).exists())
 
+    def test_earlier_exploratory_cutoff_uses_that_date_and_withholds_publication(self):
+        self.write_title_history()
+        cutoff = (self.observed_through - timedelta(days=4)).isoformat()
+        trained = self.train("--billing-date-source", "title-issue", "--explore-through", cutoff)
+        self.assertEqual(trained.returncode, 0, trained.stdout + trained.stderr)
+        report = self.report.read_text(encoding="utf-8")
+        self.assertRegex(report, rf"Held-out warning and event window: .* through {cutoff}\.")
+        self.assertIn("Exploratory 70% recall verdict", report)
+        self.assertFalse((self.output / MODEL_NAME).exists())
+        self.assertFalse((self.output / SCORES_NAME).exists())
+
+    def test_exploratory_cutoff_cannot_be_combined_with_attestation(self):
+        cutoff = self.observed_through.isoformat()
+        for other in (("--billing-dates-verified",), ("--orders-observed-through", cutoff)):
+            with self.subTest(other=other):
+                trained = self.train("--explore-through", cutoff, *other)
+                self.assertNotEqual(trained.returncode, 0)
+                self.assertIn("--explore-through cannot be combined", trained.stderr)
+                self.assertFalse(self.report.exists())
+
     def test_unverified_billing_does_not_publish_a_model_or_scores(self):
         self.assertTrue(TRAIN.is_file(), "The train command is unavailable")
         self.write_history()

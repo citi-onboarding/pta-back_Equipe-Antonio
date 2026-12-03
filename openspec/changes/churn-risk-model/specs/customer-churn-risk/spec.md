@@ -22,6 +22,12 @@ The pipeline SHALL define churn as reaching 90 days without a billed order after
 - **AND** an event clock uses the reconciled billing date, and a formal result requires verified observation coverage
 - **AND** known omissions of billed orders keep the title-based result exploratory, including when the caller attests the source
 
+#### Scenario: Recover a billed order line recorded by company name (T13)
+
+- **WHEN** a billed order contains lines with the same order number and date, at least one direct customer code, and a line identified only by company name with no exact match in the CNPJ-verified customer mapping
+- **THEN** recover the name-only line only when its full legal name uniquely identifies the same customer in the customer workbook and eligible titles for the order and customer have a consistent issue date within zero to three days and sum to the full validated order value
+- **AND** preserve distinct legal suffixes, keep ambiguous or uncorroborated orders out of the reconciled history, and report recovered counts without identifiers
+
 #### Scenario: Receivables at the historical snapshot (T05, T09, T10)
 
 - **WHEN** records contain supported mixed date and amount formats, unpadded codes, a later payment, duplicate titles, status contradictions, conflicting copies, or reversals
@@ -49,6 +55,12 @@ The pipeline SHALL reserve a strictly later validation period with a gap beyond 
 
 - **WHEN** the cohort is empty, billing dates or historical billing status are unverified, or source coverage cannot establish an outcome
 - **THEN** the report marks the affected result non-evaluable, explains the missing evidence, and labels any proxy result as exploratory
+
+#### Scenario: Exploratory cutoff inside input coverage (T14)
+
+- **WHEN** an analyst chooses an earlier exploratory end date within the loaded billing history
+- **THEN** the exploratory result uses only billed orders through that date, displays the chosen date in the report, and withholds model and score publication
+- **AND** an exploratory cutoff cannot be combined with formal attestation or override an explicit verified-history cutoff
 
 ### Requirement: Private score handoff and aggregate report
 

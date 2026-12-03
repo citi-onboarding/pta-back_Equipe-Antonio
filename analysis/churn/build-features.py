@@ -7,6 +7,7 @@ from decimal import ROUND_HALF_UP
 from pathlib import Path
 import re
 import runpy
+from typing import NamedTuple
 
 import numpy as np
 from openpyxl import load_workbook
@@ -41,7 +42,14 @@ LABEL_COLUMNS = ["churned_in_horizon", "churn_event_date"]
 
 ORDER_DIAGNOSIS = runpy.run_path(str(ROOT / "profile-orders.py"))
 TITLE_DIAGNOSIS = runpy.run_path(str(ROOT / "profile-receivables.py"))
-CUSTOMER_DIAGNOSIS = runpy.run_path(str(ROOT / "match-customers.py"))
+
+
+class OrderLine(NamedTuple):
+    customer_code: str | None
+    ordered_on: str | None
+    amount_cents: int | None
+    legal_name: str
+    has_direct_code: bool
 
 
 def normalize(value):
@@ -73,13 +81,59 @@ def load_customer_mapping(path):
             raise ValueError("Unexpected customer mapping header")
         for row in reader:
             if row["status"] == "cnpj_match" and (code := customer_code(row["erp_code"])):
-                name = CUSTOMER_DIAGNOSIS["normalize_name"](row["legacy_name"])
+                name = normalize(row["legacy_name"])
                 if name:
                     confirmed[name].add(code)
     return {name: codes.pop() for name, codes in confirmed.items() if len(codes) == 1}
 
 
-def load_orders(source_dir):
+def legal_name_codes(path):
+    codes = defaultdict(set)
+    book = load_workbook(path, read_only=True, data_only=True)
+    try:
+        if "Clientes" not in book:
+            return codes
+        rows = book["Clientes"].iter_rows(values_only=True)
+        for header in rows:
+            if "Cód." in header and "Razão Social" in header:
+                code_index, name_index = header.index("Cód."), header.index("Razão Social")
+                break
+        else:
+            return codes
+        for row in rows:
+            code = customer_code(row[code_index])
+            name = normalize(row[name_index])
+            if code and name:
+                codes[name].add(code)
+        return codes
+    finally:
+        book.close()
+
+
+def corroborated_customer(order_id, lines, legal_names, titles_by_key, blocked_keys):
+    coded = {line.customer_code for line in lines if line.customer_code}
+    if len(coded) != 1 or not any(line.has_direct_code for line in lines):
+        return None
+    code = next(iter(coded))
+    dates = {line.ordered_on for line in lines}
+    if len(dates) != 1 or any(line.amount_cents is None for line in lines):
+        return None
+    if any(not line.customer_code and legal_names.get(line.legal_name) != {code} for line in lines):
+        return None
+    key = (order_id, code)
+    titles = titles_by_key.get(key)
+    if key in blocked_keys or titles is None:
+        return None
+    issue_dates = titles["issued_on"].unique()
+    if len(issue_dates) != 1:
+        return None
+    ordered_on = pd.Timestamp(next(iter(dates)))
+    if not 0 <= (pd.Timestamp(issue_dates[0]) - ordered_on).days <= MAX_BILLING_LAG_DAYS:
+        return None
+    return code if titles["amount_cents"].sum() == sum(line.amount_cents for line in lines) else None
+
+
+def load_orders(source_dir, *, receivables=None):
     source_dir = Path(source_dir)
     header, source_rows, date_base = ORDER_DIAGNOSIS["read_workbook"](source_dir / ORDERS_FILE)
     mapping = load_customer_mapping(source_dir / "customer-mapping.csv")
@@ -89,6 +143,7 @@ def load_orders(source_dir):
         "billed_order_lines": 0, "cancelled_order_lines": 0, "unknown_order_status_lines": 0,
         "unmapped_order_lines": 0, "mapped_name_only_order_lines": 0, "invalid_order_lines": 0,
         "invalid_order_amount_lines": 0, "conflicting_billed_orders": 0,
+        "recovered_billed_orders": 0, "recovered_name_only_order_lines": 0,
     })
     grouped = defaultdict(list)
     for number, row in source_rows:
@@ -106,16 +161,17 @@ def load_orders(source_dir):
             continue
         counts["billed_order_lines"] += 1
         raw_customer = value_of(row, "C")
-        code = customer_code(raw_customer)
+        direct_code = customer_code(raw_customer)
+        code = direct_code
         if not code:
-            name = CUSTOMER_DIAGNOSIS["normalize_name"](raw_customer)
+            name = normalize(raw_customer)
             code = mapping.get(name)
             counts["mapped_name_only_order_lines" if code else "unmapped_order_lines"] += 1
         _, order_day = ORDER_DIAGNOSIS["profile_date"](row.get("B", empty_cell), date_base)
         if not order_id or not order_day:
             counts["invalid_order_lines"] += 1
             if order_id:
-                grouped[order_id].append((None, None, None))
+                grouped[order_id].append(OrderLine(None, None, None, "", False))
             continue
         qty = ORDER_DIAGNOSIS["profile_quantity"](
             row.get("G", empty_cell), normalize(value_of(row, "H"))
@@ -126,18 +182,38 @@ def load_orders(source_dir):
             counts["invalid_order_amount_lines"] += 1
         else:
             cents = int((qty * price * 100).to_integral_value(rounding=ROUND_HALF_UP))
-        grouped[order_id].append((code, order_day, cents))
+        grouped[order_id].append(
+            OrderLine(code, order_day, cents, normalize(raw_customer), bool(direct_code))
+        )
+
+    legal_names = {}
+    titles_by_key = {}
+    blocked = ()
+    if counts["unmapped_order_lines"] and (source_dir / CUSTOMERS_FILE).is_file():
+        if receivables is None and (source_dir / RECEIVABLES_FILE).is_file():
+            receivables = load_receivables(source_dir)
+        if receivables is not None and not receivables.empty:
+            legal_names = legal_name_codes(source_dir / CUSTOMERS_FILE)
+            titles_by_key = dict(tuple(receivables.groupby(["order_id", "customer_code"])))
+            blocked = receivables.attrs.get("blocked_billing_keys", ())
 
     orders = []
     for order_id, lines in grouped.items():
-        # Every billed line must establish the same buyer and date for this order.
-        identities = {(code, day) for code, day, _ in lines}
+        identities = {(line.customer_code, line.ordered_on) for line in lines}
         if len(identities) != 1:
-            counts["conflicting_billed_orders"] += 1
-            continue
-        code, day = identities.pop()
+            code = corroborated_customer(order_id, lines, legal_names, titles_by_key, blocked)
+            if not code:
+                counts["conflicting_billed_orders"] += 1
+                continue
+            day = lines[0].ordered_on
+            recovered_lines = sum(not line.customer_code for line in lines)
+            counts["recovered_billed_orders"] += 1
+            counts["recovered_name_only_order_lines"] += recovered_lines
+            counts["unmapped_order_lines"] -= recovered_lines
+        else:
+            code, day = identities.pop()
         if code and day:
-            amounts = [amount for _, _, amount in lines]
+            amounts = [line.amount_cents for line in lines]
             revenue = sum(amounts) if all(value is not None for value in amounts) else np.nan
             orders.append((code, order_id, day, revenue))
     counts["usable_billed_orders"] = len(orders)
