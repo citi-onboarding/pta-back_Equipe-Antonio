@@ -88,5 +88,5 @@ for exploratory training, verified scoring, and local Python tests.
 
 The ADR is warranted because F27 depends on a durable cross-feature data
 contract. The classifier and its numeric dependencies stay inside the
-analysis environment. The existing CI workflow runs the older Python scripts
-explicitly. Run both new suites directly until CI is updated.
+analysis environment. The CI analysis job invokes both churn suites directly
+under Python 3.14. The local commands use the same isolated Python mode.
