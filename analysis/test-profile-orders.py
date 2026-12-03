@@ -4,6 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,14 @@ HEADERS = (
 
 
 class OrdersProfileTests(unittest.TestCase):
+    def test_text_quantity_with_thousands_separator_is_not_decimal(self):
+        module = runpy.run_path(str(SCRIPT))
+        parse_quantity = module["profile_quantity"]
+        cell_type = module["Cell"]
+
+        self.assertEqual(parse_quantity(cell_type(kind="text", value="1.000"), "un"), 1000)
+        self.assertEqual(parse_quantity(cell_type(kind="text", value="1.000 UN"), "un"), 1000)
+
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
