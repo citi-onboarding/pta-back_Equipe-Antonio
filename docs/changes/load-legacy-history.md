@@ -4,7 +4,7 @@ date: 2026-12-02
 status: in-progress
 owners: [Kaio]
 tags: [history, migration, erp]
-related_adrs: [ADR-0017]
+related_adrs: [ADR-0018]
 openspec_change: openspec/changes/load-legacy-history/
 ---
 
@@ -18,7 +18,13 @@ Prepare the three DistriLux legacy files against ERP-confirmed identities and im
 
 - Added `analysis/clean-history.py` and synthetic tests. It reuses the S1 diagnostic readers/parsers, reconciles customer CNPJ and source product codes against an ERP snapshot, leaves unconfirmed seller/title identities pending, and publishes complete hashed CSV generations under ignored `analysis/data/history/`.
 - Added five historical tables through one `CREATE TABLE`-only migration, Prisma models, a strict TypeScript preflight and a guarded, exclusive transactional writer. Issues and linked run counts carry the preparation generation digest. Existing ERP tables and `sync_runs` columns remain unchanged.
-- Added a dry-run and production-confirmed CLI, a synthetic rehearsal fixture, CI analysis invocation, [ADR-0017](../adr/0017-legacy-history-generation-and-transaction.md) and the [production guide](../operations/history-load-production.md).
+- Added a dry-run and production-confirmed CLI, a synthetic rehearsal fixture, CI analysis invocation, [ADR-0018](../adr/0018-legacy-history-generation-and-transaction.md) and the [production guide](../operations/history-load-production.md).
+
+### Review corrections (Antonio, 2026-12-03)
+
+- The writer refuses, as `conflict`, a generation that no longer carries an order, item or title already loaded, or whose newly accepted line collides with a loaded one. After the inserts and inside the locked transaction, the stored counts must equal the generation; nothing is deleted (decisions D38 and D54).
+- A transaction that passes its deadline (Prisma `P2028`) is recorded as `timeout`, and the command prints only the `P####` code.
+- The ADR is now [ADR-0018](../adr/0018-legacy-history-generation-and-transaction.md) (D43). The production guide gained the conflict and timeout outcomes, the rule to reuse the same three files and the first snapshot, and the reviewed "Undo one load" SQL (D53).
 
 ## Resulting behavior
 
@@ -46,7 +52,7 @@ S2-11/S2-12 can consume the new tables and generation-scoped decision contract a
 ## Related artifacts
 
 - [Proposal](../../openspec/changes/load-legacy-history/proposal.md), [specification](../../openspec/changes/load-legacy-history/specs/legacy-history-load/spec.md), [design](../../openspec/changes/load-legacy-history/design.md), [tasks](../../openspec/changes/load-legacy-history/tasks.md)
-- [ADR-0017](../adr/0017-legacy-history-generation-and-transaction.md)
+- [ADR-0018](../adr/0018-legacy-history-generation-and-transaction.md)
 - [Production guide](../operations/history-load-production.md)
 - Task evidence: `tasks/S2-10/` in the shared workspace outside this repository.
 

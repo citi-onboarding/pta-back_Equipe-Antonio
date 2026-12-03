@@ -23,7 +23,7 @@ Skip it for routine implementation details, formatting choices, or a local and r
 
 | Number | Title                                                                                                                                    | Status   | Superseded by |
 | ------ | ---------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------- |
-| 0017   | [Version historical decisions by generation and commit each load atomically](0017-legacy-history-generation-and-transaction.md)          | Proposed | —             |
+| 0018   | [Version historical decisions by generation and commit each load atomically](0018-legacy-history-generation-and-transaction.md)          | Proposed | —             |
 | 0016   | [Audited AI runs gate model calls and tools](0016-ai-run-governance-boundary.md)                                                         | Accepted | —             |
 | 0015   | [Read triage PDFs with Claude and retain originals in Postgres](0015-claude-pdf-triage-and-retention.md)                                 | Accepted | —             |
 | 0014   | [Unreadable request bodies are client errors and are never logged](0014-unreadable-request-bodies-are-client-errors-and-never-logged.md) | Accepted | —             |

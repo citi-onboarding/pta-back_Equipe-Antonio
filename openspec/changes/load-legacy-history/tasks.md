@@ -19,9 +19,9 @@
 
 ## 4. Red: persistence and command
 
-- [ ] 4.1 Write PostgreSQL integration tests for a migrated database with empty ERP tables, natural-key uniqueness, identical rerun, changed-payload refusal, canceled flags, title cutoff and linked counts; run and record assertion failures.
+- [x] 4.1 Write PostgreSQL integration tests for a migrated database with empty ERP tables, natural-key uniqueness, identical rerun, changed-payload refusal, canceled flags, title cutoff and linked counts; run and record assertion failures.
 - [x] 4.2 Write integration tests for full rollback, fixed-code failed/interrupted runs and concurrent writers; run and record assertion failures.
-- [ ] 4.3 Write command/preflight tests for missing/malformed CSVs, empty generation, dry run with zero writes, production confirmation refusal, safe host-only output and backup-guard refusal; run and record assertion failures.
+- [x] 4.3 Write command/preflight tests for missing/malformed CSVs, empty generation, dry run with zero writes, production confirmation refusal, safe host-only output and backup-guard refusal; run and record assertion failures.
 
 ## 5. Green and Refactor: persistence and command
 
@@ -37,3 +37,11 @@
 - [ ] 6.3 Run `pnpm format:check`, `pnpm verify` (including typecheck), `pnpm test:coverage`, `pnpm test:integration`, `pnpm build`, `pnpm test:container`, the Python analysis tests and strict OpenSpec validation; record commands, environment and observed results.
 - [ ] 6.4 Write `docs/changes/load-legacy-history.md` from the required template, evaluate an ADR for the durable history identity/run contract, and complete `citi-verify-scope`/`citi-close-change` evidence.
 - [ ] 6.5 Obtain an independent Portão 2 diff review and correct only proven blockers; rerun affected gates before the one allowed conference. Prepare the PR body with the plan, two verdicts, aggregate counts, rollout and remaining business decisions, without pushing or opening a PR unless Kaio asks.
+
+## 7. Antonio's review corrections (2026-12-03)
+
+- [x] 7.1 Refuse a generation that drops an accepted order, item or title, or whose newly accepted line collides with a stored one, as `conflict` without deleting anything (D38, D54); integration tests (a) to (e) and a Python case for the seller-spelling duplicate rule.
+- [x] 7.2 Record a transaction deadline (`P2028`) as `timeout` and print only the `P####` code.
+- [x] 7.3 Renumber the ADR to 0018 (D43) and record the refusal, the duplicate rule and the undo procedure.
+- [x] 7.4 Add the "Undo one load" SQL (D53), the conflict and timeout outcomes, and the same-files and same-snapshot rule to the production guide.
+- [ ] 7.5 Rehearse with the real volume on a disposable in-memory database and record aggregate counts and the projected production time (D37).

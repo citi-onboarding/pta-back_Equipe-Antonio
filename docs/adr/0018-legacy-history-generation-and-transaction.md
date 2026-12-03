@@ -1,5 +1,5 @@
 ---
-title: ADR-0017
+title: ADR-0018
 status: proposed
 date: 2026-12-02
 owners: [Kaio]
@@ -8,7 +8,7 @@ supersedes: null
 superseded_by: null
 ---
 
-# 0017: Version historical decisions by generation and commit each load atomically
+# 0018: Version historical decisions by generation and commit each load atomically
 
 ## Context
 
@@ -22,6 +22,8 @@ The task requires a migration that creates tables only, while `sync_runs` alread
 - Historical orders use the source order number as their natural key; titles use the title number. Items use source file and line as a stable provenance key and a separate normalized business identity digest to prevent a duplicate item from being inserted under another source line. An existing natural key with a changed payload causes the entire attempted write to fail. Historical ERP codes are stored as values and have no foreign key to the current ERP tables.
 - Each persisted issue key includes the generation digest, source file, line, action and reason. Linked `history_load_counts` rows carry the same digest. An identical rerun adds no issue identities. When an approved later generation changes a source-line decision, both decisions remain attributable to their generations; readers use the latest completed run's digest to select current decisions.
 - A write creates a `running` `sync_runs` record, then enters one database transaction, obtains a transaction-scoped advisory lock, compares existing payloads, inserts accepted history/issues/counts and closes the run as completed. On rollback, a separate update marks the attempt failed with a fixed code. A subsequent exclusive attempt marks stranded running history runs interrupted. ERP-sync runs are untouched.
+- The load only adds history. Inside the locked transaction, after the inserts, the stored order, item and title counts must equal the generation's; otherwise the attempt fails with the fixed `conflict` code and rolls back. A generation that drops an accepted row is therefore refused, and nothing already stored is deleted (Antonio's decision D38, 2026-12-03). Removing loaded history needs a separately reviewed procedure: the guide's "Undo one load" SQL, run only by Antonio after a verified backup (D53).
+- A transaction that exceeds its deadline (Prisma `P2028`) closes the run with the fixed `timeout` code; the command prints only the `P####` code, never the error message.
 - The migration consists only of new `CREATE TABLE` statements, including a count table linked to `sync_runs.id`; it does not alter `sync_runs` or applied ERP tables. Production writes also require the existing guarded target/TLS and verified-backup procedure.
 
 ## Consequences
@@ -37,6 +39,8 @@ The task requires a migration that creates tables only, while `sync_runs` alread
 
 - History consumers must join the latest completed `history_load` run to `history_load_counts` and filter `history_load_issues` by its generation digest. Counting all issue rows across generations would mix old and current decisions.
 - A source-line move behind an existing normalized item identity is rejected for reconciliation rather than silently relinked.
+- A generation that removes an accepted row is refused as `conflict`; correcting loaded history requires the reviewed undo procedure and a new load (D38, D53).
+- Duplicate lines keep the first spreadsheet occurrence. When a later approved seller map makes an earlier pending line identical to a later loaded line, the earlier line becomes the kept one and the loaded line becomes a discarded duplicate: that generation is refused as `conflict` (D54). Preferring the line whose seller matched without the map is left for a later generation rule.
 - Every attempted write creates a run record even when the history transaction fails. A process crash can leave `running` until a later exclusive attempt marks it interrupted.
 - The one large transaction needs a bounded timeout and must be measured on a disposable database with realistic volume before the production run.
 
