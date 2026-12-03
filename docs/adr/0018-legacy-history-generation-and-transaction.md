@@ -1,6 +1,6 @@
 ---
 title: ADR-0018
-status: proposed
+status: accepted
 date: 2026-12-02
 owners: [Kaio]
 tags: [history, migration, audit, reliability]

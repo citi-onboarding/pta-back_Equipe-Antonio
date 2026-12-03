@@ -64,7 +64,7 @@ Disposable PostgreSQL 17 in memory (`--tmpfs`, local port only), the real files,
 - Migrations, dry run (zero writes), first and second load `completed`; the second load changed nothing (orders 4,781, items 14,397, titles 7,915, issues 30,353, linked count rows 3). No title issued on or after 2026-10-01 was written.
 - Transaction time (`sync_runs.ended_at - started_at`): 7.9 s, 8.7 s, 8.7 s and 9.7 s across four local loads; 222 queries per load.
 - "Undo one load" on the real volume: before `4781|14397|7915|30353|3|1`, after all zero, `COMMIT`; the run became `failed`/`undone`; a new load of the same generation ended `completed`; the SQL with a wrong digest stopped with `Undo refused` and changed nothing.
-- Projected production time: Projected production time: about 57 s, under the 150 s check (half of the 300 s transaction deadline). Round trip from the operator's machine to the production session pooler, measured as TCP connect time on 2026-12-03: 170 to 204 ms after a first 293 ms (mean 179 ms). Projection = slowest local transaction (9.7 s) + 222 queries x mean round trip + 20% (215 ms); with the slowest sample + 20% (352 ms), about 88 s. The round trip stays under the limit up to about 630 ms. The production `postgres` role has no `statement_timeout` or `idle_in_transaction_session_timeout` of its own; only the transaction's 300 s deadline applies. The upload of the rows and a slower production server are not in the projection; the margin covers them, and `timeout` (P2028) reports it if not.
+- Projected production time: about 57 s, under the 150 s check (half of the 300 s transaction deadline). Round trip from the operator's machine to the production session pooler, measured as TCP connect time on 2026-12-03: 170 to 204 ms after a first 293 ms (mean 179 ms). Projection = slowest local transaction (9.7 s) + 222 queries x mean round trip + 20% (215 ms); with the slowest sample + 20% (352 ms), about 88 s. The round trip stays under the limit up to about 630 ms. The production `postgres` role has no `statement_timeout` or `idle_in_transaction_session_timeout` of its own; only the transaction's 300 s deadline applies. The upload of the rows and a slower production server are not in the projection; the margin covers them, and `timeout` (P2028) reports it if not.
 
 ## Related artifacts
 
@@ -75,7 +75,7 @@ Disposable PostgreSQL 17 in memory (`--tmpfs`, local port only), the real files,
 
 ## Usage
 
-Run `python -I analysis/clean-history.py --customers <private XLSX> --orders <private XLSX> --receivables <private CSV> --fetch-erp` with all paths inside `analysis/data/`. Review generation counts and pending reasons, then run `pnpm history:load --dry-run`. Antonio uses the production guide's verified-backup guard for `Invoke-ProductionDatabaseStep history-load '--confirm-production'` only after release and review.
+Run `python -I analysis/clean-history.py --customers <private XLSX> --orders <private XLSX> --receivables <private CSV> --fetch-erp` with all paths inside `analysis/data/`. Review generation counts and pending reasons, then run `pnpm history:load --dry-run`. Every later generation reuses the same three files and the first load's snapshot copy (`--snapshot analysis/data/history/erp-snapshot-<date>.json` instead of `--fetch-erp`), as the production guide's section 3 requires. Antonio uses the production guide's verified-backup guard for `Invoke-ProductionDatabaseStep history-load '--confirm-production'` only after release and review.
 
 ## Implementation notes
 

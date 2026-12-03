@@ -122,7 +122,10 @@ The `items` and `titles` counts must match the corresponding loaded counts of th
 - `History load busy.`: another writer holds the lock. Do not run concurrently; wait for its outcome and reconcile counts.
 - `History load failed.` with fixed `conflict` or `write_failed`: inspect the safe run code and aggregate counts. The transaction rolled back. Resolve the private input or database fault, prepare a new generation if needed, and retry through a fresh verified backup.
 - `conflict` also happens when the new generation does not carry a row that is already loaded, or when a new seller map joins a pending line with a loaded one (a repeated line, or an order whose lines now disagree). Nothing was written and nothing was deleted. **Stop and talk to Antonio**; do not edit the files to force it. Removing loaded history is only done through "Undo one load" below.
-- `History load failed.` after `Database error code: P2028`, with run code `timeout`: the transaction passed its 300 s deadline and rolled back. Do not retry with the same setup; Antonio measures again (round trip and rehearsal time) before any change to the batch size or deadline.
+- `History load failed.` after `Database error code: P2028`, with run code `timeout`: the transaction passed its 300 s deadline, or could not start within its 10 s wait for a connection, and rolled back. Do not retry with the same setup; Antonio measures again (round trip and rehearsal time) before any change to the batch size or deadline.
+- A crashed `running` history run becomes `interrupted` on the next successful exclusive attempt. If no later attempt is authorized, leave it visible for Antonio to investigate.
+
+Do not restore production automatically for a rolled-back history write. If a migration or a separate database operation damaged the target, Antonio decides whether to restore the verified dump through the production guide's `restore` step and its separate confirmation. Record the release SHA, generation hash, backup verification, aggregate dry-run/SQL counts, run IDs and unresolved pending categories without exposing client records.
 
 ### Undo one load
 
@@ -178,7 +181,3 @@ SELECT
 ```
 
 After the `COMMIT`, a new load of the same or another reviewed generation goes through the normal guarded step and must end `completed`.
-
-- A crashed `running` history run becomes `interrupted` on the next successful exclusive attempt. If no later attempt is authorized, leave it visible for Antonio to investigate.
-
-Do not restore production automatically for a rolled-back history write. If a migration or a separate database operation damaged the target, Antonio decides whether to restore the verified dump through the production guide's `restore` step and its separate confirmation. Record the release SHA, generation hash, backup verification, aggregate dry-run/SQL counts, run IDs and unresolved pending categories without exposing client records.
