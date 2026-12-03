@@ -8,7 +8,7 @@ Let sellers, managers and finance users follow the portal's orders: list them ne
 
 ### Requirement: Order visibility by role
 
-A SELLER SHALL see exactly the orders that the seller created plus the orders of customers whose current seller code equals the seller code of the user, which is read on every request. MANAGER and FINANCE SHALL see every order. ADMIN SHALL receive 403, a SELLER without a seller code SHALL receive 403 (also for an order that user created and for an unknown id), and a request without a session SHALL receive 401. The same rule SHALL apply to the list and to reading one order.
+A SELLER SHALL see exactly the orders that the seller created plus the orders of customers whose current seller code equals the seller code of the user, which is read on every request. MANAGER and FINANCE SHALL see every order. ADMIN SHALL receive 403, a SELLER whose seller code is null or empty SHALL receive 403 (also for an order that user created and for an unknown id), and a request without a session SHALL receive 401. The same rule SHALL apply to the list and to reading one order.
 
 #### Scenario: Customer transferred between sellers
 
@@ -29,6 +29,12 @@ A SELLER SHALL see exactly the orders that the seller created plus the orders of
 - **THEN** each answer is 403
 - **AND** a SELLER without a seller code receives 403 on the list, on an order that user created and on an unknown id, and a request without a session receives 401
 
+#### Scenario: Empty seller code
+
+- **GIVEN** a SELLER with an empty seller code and a customer with an empty seller code
+- **WHEN** this seller lists orders without a seller filter or asks for a visible order by its valid id
+- **THEN** each answer is 403
+
 #### Scenario: The seller code changes between requests
 
 - **WHEN** the seller code of a signed-in seller changes between two requests
@@ -36,7 +42,7 @@ A SELLER SHALL see exactly the orders that the seller created plus the orders of
 
 ### Requirement: List orders
 
-`GET /api/v1/orders` SHALL answer `{ orders, page, totalPages }`, where each order has exactly `id`, `customer` with `code` and `companyName`, `seller` (the seller stored when the order was created), `createdAt` (ISO 8601 UTC), `totalCents` (integer cents), `status` and `erpOrderNumber` (integer or null). Orders SHALL be listed by `createdAt` descending, then `id` descending. A page SHALL hold at most 20 orders; `page` SHALL be an integer from 1 to 100,000, default 1; `totalPages` SHALL be the number of visible and filtered orders divided by 20, rounded up, and 0 when none matches. A page past the end SHALL be 200 with an empty list and the real `totalPages`.
+`GET /api/v1/orders` SHALL answer `{ orders, page, totalPages }`, where each order has exactly `id`, `customer` with `code` and `companyName`, `seller` (the seller stored when the order was created), `createdAt` (ISO 8601 UTC), `totalCents` (integer cents), `status` and `erpOrderNumber` (integer or null). Orders SHALL be listed by `createdAt` descending, then `id` descending. A page SHALL hold at most 20 orders; `page` SHALL be an integer from 1 to 100,000, default 1; `totalPages` SHALL be the number of visible and filtered orders divided by 20, rounded up, and 0 when none matches. Within each response, the page and its total SHALL reflect the same set of visible and filtered orders. A page past the end SHALL be 200 with an empty list and the real `totalPages`.
 
 #### Scenario: Seller lists the orders
 
@@ -55,6 +61,12 @@ A SELLER SHALL see exactly the orders that the seller created plus the orders of
 - **WHEN** 0, 20 and 21 orders are visible, several with the same `createdAt`
 - **THEN** `totalPages` is 0, 1 and 2, page 1 of 21 has 20 orders and page 2 the remaining oldest one, no order is repeated or missing, and equal dates are ordered by id descending
 - **AND** page 3 is empty with `totalPages` 2, and for a SELLER the orders the seller may not see do not count
+
+#### Scenario: The matching orders change during a request
+
+- **GIVEN** a page and its total are requested from the order list
+- **WHEN** a concurrent change adds or removes a matching order while the response is being calculated
+- **THEN** the returned page and `totalPages` both reflect one consistent set of matching orders
 
 ### Requirement: Filter the order list
 

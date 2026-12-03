@@ -72,7 +72,7 @@ The S2-08 review fixes were verified on 2026-12-03 with Node 22.23.5 and pnpm 12
 - [Spec delta: order-draft](../../openspec/changes/archive/2026-12-02-add-order-tracking/specs/order-draft/spec.md)
 - [Tasks](../../openspec/changes/archive/2026-12-02-add-order-tracking/tasks.md)
 - [ADR-0017](../adr/0017-order-read-visibility.md)
-- [Review follow-up](../../openspec/changes/tighten-order-tracking/proposal.md)
+- [Review follow-up](../../openspec/changes/archive/2026-12-03-tighten-order-tracking/proposal.md)
 
 ## Usage
 

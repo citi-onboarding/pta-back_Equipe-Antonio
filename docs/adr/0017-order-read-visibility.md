@@ -37,6 +37,9 @@ This amends decision 2 of ADR-0012 **for reads only**; changing an order keeps t
 
 - `PUT /orders/{id}/items` still answers 403 where `GET` answers 404, so a caller who already knows the UUID of an order can learn that it exists. The id is unguessable and the trade-off is accepted (see "404 for an order of another seller" in ADR-0012).
 - For RN-12, changes made by MANAGER and FINANCE are identified by role only until `users` has a name column.
+- The `seller` filter of the list matches the seller code stored when the order was created. After a portfolio transfer, filtering by the new seller does not return the earlier orders, although that seller sees them through the portfolio.
+- The name in the history is the seller code the user has today, not the one the user had when the status changed.
+- The `credit` of the order detail is today's position, from the stored limit and unpaid receivables; it does not count orders still in flight.
 - The seller visibility condition reads `orders` joined to `customers` without a dedicated index. The measurement with 10,000 orders did not justify one.
 - A later route that reads orders must apply the same condition; nothing in the database enforces it.
 
