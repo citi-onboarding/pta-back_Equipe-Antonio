@@ -193,7 +193,9 @@ it("rounds the remaining window up and expires it at fifteen minutes", async () 
   });
   advance(999);
   expect(await login()).toMatchObject({ outcome: "invalid-credentials" });
-});
+  // Seven logins with real password hashing: under coverage on a loaded
+  // machine they pass the default limit of 5 seconds.
+}, 15_000);
 it("sends only prefixed digests to the counter repository", async () => {
   const { login, repository } = setup();
   await login();
