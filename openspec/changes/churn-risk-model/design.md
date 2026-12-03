@@ -1,0 +1,24 @@
+## Context
+
+The pipeline is an offline Python analysis under `analysis/`. The order workbook provides an order date and a current status. Historical billing timestamps and status availability must be verified before accepting a formal churn result. The customer workbook represents a current snapshot. The receivable extract has limited observation coverage.
+
+## Goals / Non-Goals
+
+**Goals:** Establish a reproducible evaluation, a private F27 score artifact, and an aggregate account of the evidence available.
+
+**Non-Goals:** Production inference, scheduled refresh, API changes, and database persistence.
+
+## Decisions
+
+1. Prefer a verified S2-10 source if its contract is available. Otherwise, reuse the existing workbook and receivable parsing patterns. Compute revenue from line quantity and unit price, count distinct billed orders, and exclude unresolved identifiers from customer-level processing while reporting counts.
+2. Use causal snapshots and build the evaluation event cohort independently of the snapshots. Keep feature time separate from outcome time. Purge at least the label horizon before internal selection and held-out validation. Remove current customer attributes from historical features. Treat receivable payment history as observable through the documented cutoff.
+3. Start with deterministic logistic regression and numeric preprocessing in a scikit-learn pipeline. Fit on the earlier training slice and choose the model and band thresholds on its later temporal slice. This keeps the first candidate interpretable and avoids tuning to the holdout. Report discrimination and early recall without implying probability calibration.
+4. Use the same event-level denominator for both methods and publish exact counts. With whole-day dates, the strict greater-than-60-day baseline cannot fire 30 days before a 90-day event. Include its shorter-lead result for context on the operational rule.
+5. Explain each score in Brazilian Portuguese using the strongest positive feature contribution where available. Stage sensitive artifacts alongside their final paths under the ignored data root, and validate the inputs and outputs before replacing files.
+
+## Risks / Trade-offs
+
+- Unverified billing timing supports exploratory analysis only. Record the evidence required to confirm RN-18 and withhold the score handoff when the model lacks valid input.
+- Small or incomplete cohorts may leave the target or construction-company sensitivity non-evaluable. Report the event counts and observation bounds with the verdict.
+- The current customer snapshot contains undecided status values. Quarantine them and report the resulting coverage gap.
+- The F27 contract is an offline CSV with four named fields. Confirm compatibility with its owner as part of handoff.

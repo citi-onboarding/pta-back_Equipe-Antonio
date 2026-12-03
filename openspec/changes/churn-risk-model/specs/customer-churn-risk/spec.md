@@ -1,0 +1,64 @@
+## Purpose
+
+Define how DistriLux evaluates early warnings for customer churn and delivers private risk scores for confirmed active buyers.
+
+## ADDED Requirements
+
+### Requirement: Historical churn and source coverage
+
+The pipeline SHALL define churn as reaching 90 days without a billed order after a prior purchase. It SHALL derive historical features from records available at the snapshot and label examples only when the outcome can be observed.
+
+#### Scenario: Billed orders and observed churn (T01, T02, T08)
+
+- **WHEN** sales history contains repeated items on the same billed order, cancelled orders, customers without billed orders, or observation ending before an outcome is known
+- **THEN** frequency counts unique billed orders, revenue sums validated item quantity times unit price, customers with no prior billed order are excluded, and censored outcomes do not become negative labels
+- **AND** an observed 90-day event occurs 30 days after the last billed order is 60 days old if the inactivity continues
+
+#### Scenario: Receivables at the historical snapshot (T05, T09, T10)
+
+- **WHEN** records contain supported mixed date and amount formats, unpadded codes, a later payment, duplicate titles, status contradictions, conflicting copies, or reversals
+- **THEN** supported values normalize to canonical codes, dates, and integer cents, payment dates determine historical open status, identical copies count once, and conflicts and reversals are quarantined independently of their input order
+- **AND** receivable features are unavailable after the verified source cutoff
+
+### Requirement: Held-out model evaluation
+
+The pipeline SHALL reserve a strictly later validation period with a gap beyond the training label horizon and freeze preprocessing, model choices, and band cutoffs before final validation.
+
+#### Scenario: Temporal separation (T06, T09)
+
+- **WHEN** the end of any training label horizon is on or after the validation start
+- **THEN** the split is rejected
+- **AND** a valid split fits model choices, preprocessing, calibration if applicable, and thresholds without using final validation
+
+#### Scenario: Identical cohort and explicit lead time (T06, T08)
+
+- **WHEN** the held-out window contains observed churn events and warning snapshots
+- **THEN** the model and the strict greater-than-60-day baseline are evaluated on the same event cohort at least 30 days before the event, retaining misses with absent or late snapshots and counting each event at most once
+- **AND** events outside the validation event window are excluded and the shorter-lead baseline is reported separately
+- **AND** exactly 60 days does not trigger the strict rule and recall below 70% misses the target without rounding
+
+#### Scenario: Evidence cannot establish final performance (T07, T08)
+
+- **WHEN** the cohort is empty, billing dates or historical billing status are unverified, or source coverage cannot establish an outcome
+- **THEN** the report marks the affected result non-evaluable, explains the missing evidence, and labels any proxy result as exploratory
+
+### Requirement: Private score handoff and aggregate report
+
+The pipeline SHALL publish scores for confirmed active buyers only when the model and inputs are valid. It SHALL document evaluation, source limitations, and construction-company sensitivity using aggregate information only.
+
+#### Scenario: Stable downstream output (T01, T02, T04, T07)
+
+- **WHEN** a valid model scores the same confirmed active buyers from identical inputs at the same snapshot date
+- **THEN** the UTF-8 CSV has one row per eligible buyer with the header `customerCode,band,mainReason,scoredOn`, a band of high, medium, or low, a nonempty Brazilian Portuguese reason, and an ISO date
+- **AND** the rows are reproducible on rerun and unresolved active statuses and buyers with no eligible order are excluded
+
+#### Scenario: Invalid input preserves prior outputs (T02, T03)
+
+- **WHEN** a required source cannot be read or an invalid input or validation error interrupts training or scoring
+- **THEN** the command fails without publishing partial files or changing prior outputs
+
+#### Scenario: Private files and sensitivity (T07)
+
+- **WHEN** the pipeline writes a report and any eligible scored or trained artifacts
+- **THEN** customer-level artifacts and sensitive temporary files stay in ignored storage and the report excludes names and identifiable raw data
+- **AND** the report compares the standard 90-day target with 120 days for verified construction customers or explains why the comparison is non-evaluable

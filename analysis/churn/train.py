@@ -1,0 +1,411 @@
+"""Train and evaluate the offline churn model and publish an aggregate report."""
+
+import argparse
+from contextlib import ExitStack
+from datetime import date
+from hashlib import file_digest
+from pathlib import Path
+import runpy
+import shutil
+import sys
+from tempfile import TemporaryDirectory
+
+import joblib
+import numpy as np
+import pandas as pd
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import precision_recall_curve
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+
+FEATURES_MODULE = runpy.run_path(str(Path(__file__).with_name("build-features.py")))
+MODEL_NAME = "churn-model.joblib"
+VERSION = 1
+TARGET = 0.70
+
+
+class NotEvaluable(ValueError):
+    """Valid inputs that cannot support a complete evaluation."""
+
+
+def train_churn_model(train_df, feature_cols):
+    dates = pd.to_datetime(train_df["snapshot_date"])
+    available = sorted(dates.unique())
+    if len(available) < 2:
+        raise NotEvaluable("Insufficient distinct dates for internal temporal selection.")
+    selection_start = pd.Timestamp(available[min(len(available) - 1, len(available) * 4 // 5)])
+    selection_span = pd.Timedelta(days=FEATURES_MODULE["HORIZON"])
+    fit_rows = train_df.loc[dates + selection_span < selection_start]
+    selection = train_df.loc[dates >= selection_start]
+    target = "churned_in_horizon"
+    if fit_rows[target].nunique() != 2 or selection[target].nunique() != 2:
+        raise NotEvaluable("Both internal time slices need observed positive and negative labels.")
+    if not feature_cols:
+        raise NotEvaluable("The available sources did not produce any usable model features.")
+
+    pipeline = make_pipeline(
+        SimpleImputer(strategy="median", keep_empty_features=True),
+        StandardScaler(),
+        LogisticRegression(random_state=42, max_iter=1000),
+    )
+    pipeline.fit(fit_rows[feature_cols], fit_rows[target])
+    selection_scores = pipeline.predict_proba(selection[feature_cols])[:, 1]
+    precision, recall, candidates = precision_recall_curve(selection[target], selection_scores)
+    eligible = np.flatnonzero(recall[:-1] >= TARGET)
+    best = max(eligible, key=lambda index: (precision[index], candidates[index]))
+    high = float(candidates[best])
+    below_high = selection_scores[selection_scores < high]
+    medium = float(np.median(below_high)) if len(below_high) else high / 2
+    return {
+        "pipeline": pipeline, "feature_cols": list(feature_cols), "version": VERSION,
+        "thresholds": {"high": high, "medium": medium},
+        "selection_start": selection_start.date().isoformat(),
+        "fit_end": pd.to_datetime(fit_rows["snapshot_date"]).max().date().isoformat(),
+        "fit_rows": len(fit_rows), "selection_rows": len(selection),
+        "selection_precision": float(precision[best]), "selection_recall": float(recall[best]),
+    }
+
+
+def compute_early_warning_metrics(events_df, val_df, probs, baseline_flags, high_threshold, lead_days=30):
+    keys = ["customer_code", "churn_event_date"]
+    columns = [*keys, *(["last_billed_on"] if "last_billed_on" in events_df else [])]
+    events = events_df[columns].drop_duplicates(keys).copy()
+    events["churn_event_date"] = pd.to_datetime(events["churn_event_date"])
+    if "last_billed_on" not in events:
+        events["last_billed_on"] = events["churn_event_date"] - pd.Timedelta(
+            days=FEATURES_MODULE["HORIZON"]
+        )
+    else:
+        events["last_billed_on"] = pd.to_datetime(events["last_billed_on"])
+    if len(probs) != len(val_df) or len(baseline_flags) != len(val_df):
+        raise ValueError("Every warning snapshot requires a model score and a baseline flag")
+    snapshots = val_df[["customer_code", "snapshot_date"]].copy()
+    snapshots["snapshot_date"] = pd.to_datetime(snapshots["snapshot_date"])
+    snapshots["model"] = np.asarray(probs) >= high_threshold
+    snapshots["baseline"] = np.asarray(baseline_flags, dtype=bool)
+    checked = events.merge(snapshots, on="customer_code", how="left")
+    # Only warnings from the inactivity spell that led to the event count.
+    within_spell = (
+        checked["snapshot_date"].ge(checked["last_billed_on"])
+        & checked["snapshot_date"].lt(checked["churn_event_date"])
+    )
+    lead = checked["churn_event_date"] - checked["snapshot_date"]
+    timely = within_spell & lead.ge(pd.Timedelta(days=lead_days))
+    counts = {
+        "model": len(checked.loc[timely & checked["model"].eq(True), keys].drop_duplicates()),
+        "baseline_early": len(checked.loc[timely & checked["baseline"].eq(True), keys].drop_duplicates()),
+        "baseline_window": len(checked.loc[within_spell & checked["baseline"].eq(True), keys].drop_duplicates()),
+    }
+    total = len(events)
+    model_hits = counts["model"]
+    return {
+        "events": total, "hits": counts,
+        "model_early_recall": model_hits / total if total else None,
+        "baseline_at_30d_lead": counts["baseline_early"] / total if total else None,
+        "baseline_window_recall": counts["baseline_window"] / total if total else None,
+        "meets_target_70pct": model_hits * 100 >= 70 * total if total else None,
+        "beats_early_baseline": model_hits > counts["baseline_early"] if total else None,
+    }
+
+
+def evaluate_construtoras_sensitivity(orders, customers, start, end, observed):
+    if "segment_verified_on" not in customers:
+        return "Non-evaluable. The current customer workbook does not establish historical segments."
+    start, end, observed = map(pd.Timestamp, (start, end, observed))
+    if end > observed or start + pd.Timedelta(days=120) > end:
+        return "Non-evaluable. The paired window has fewer than 120 days of observed follow-up."
+    construction = customers.loc[
+        customers["segment"].eq("construtora")
+        & pd.to_datetime(customers["segment_verified_on"]).le(start), "customer_code"
+    ]
+    eligible = orders.loc[
+        orders["customer_code"].isin(construction) & orders["order_date"].le(start), "customer_code"
+    ].unique()
+    if not len(eligible):
+        return "Non-evaluable. No verified construction buyers have prior orders in this window."
+    history = orders[orders["customer_code"].isin(eligible)]
+    counts = []
+    for threshold in (90, 120):
+        cohort = FEATURES_MODULE["build_churn_events"](
+            history, event_start=start, event_end=end, orders_observed_through=observed,
+            inactivity_days=threshold,
+        )
+        counts.append(cohort["customer_code"].nunique())
+    return (
+        f"Buyers with at least one event: {counts[0]}/{len(eligible)} at 90 days "
+        f"and {counts[1]}/{len(eligible)} at 120 days, on the same verified buyer cohort."
+    )
+
+
+def render_churn_report(metrics, sensitivity, cutoffs, split_info):
+    verified = split_info["verified"]
+    total = metrics["events"] if metrics else 0
+    verdict = (
+        "PASS" if metrics and metrics["meets_target_70pct"] is True else
+        "FAIL" if metrics and metrics["meets_target_70pct"] is False else "Non-evaluable"
+    )
+    lines = [
+        "# Customer churn risk model",
+        "",
+        "## Result",
+        "",
+    ]
+    if not verified:
+        lines.extend([
+            "**Formal RN-18 validation and the 70% target are non-evaluable.** The order",
+            "workbook records an order date and the status in the extract. It does not",
+            "establish the billing date or when the billed status became available.",
+            "Any metrics below use the order date as an exploratory proxy and may be",
+            "affected by timing leakage. This run did not publish a model or scores.",
+        ])
+    if split_info.get("reason"):
+        lines.extend(["", split_info["reason"]])
+    lines.extend(["", "## Held-out early warning", ""])
+    if split_info.get("train_end"):
+        lines.extend([
+            f"- Order coverage used: {split_info['first_order']} through {split_info['observed_through']}.",
+            f"- Last allowed training snapshot: {split_info['train_end']}.",
+            f"- Held-out warning and event window: {split_info['validation_start']} through "
+            f"{split_info['observed_through']}.",
+            "- Warning snapshots are weekly. Training labels use a 90-day horizon. The label",
+            "  horizon ends strictly before final validation begins.",
+            "",
+        ])
+    if total:
+        counts = metrics["hits"]
+        lines.extend([
+            "An event is one observed inactivity spell reaching 90 days after a billed",
+            "order. Both methods use the same event cohort, including spells with no",
+            f"eligible warning snapshot. A single event moves the measured recall by "
+            f"{100 / total:.1f} percentage points in this cohort.",
+            "",
+            "| Method | Lead time | Events detected | Recall |",
+            "| --- | --- | ---: | ---: |",
+            f"| Model, high band | At least 30 days | {counts['model']}/{total} | "
+            f"{metrics['model_early_recall']:.3%} |",
+            f"| Strict 60-day rule | At least 30 days | {counts['baseline_early']}/{total} | "
+            f"{metrics['baseline_at_30d_lead']:.3%} |",
+            f"| Strict 60-day rule | Any warning before the event | {counts['baseline_window']}/{total} | "
+            f"{metrics['baseline_window_recall']:.3%} |",
+            "",
+            f"**{'Formal' if verified else 'Exploratory'} 70% recall verdict: {verdict}.** "
+            "The verdict uses the exact event counts.",
+            f"The candidate {'exceeded' if metrics['beats_early_baseline'] else 'did not exceed'} "
+            "the baseline at the matched 30-day lead.",
+        ])
+    else:
+        lines.append("Non-evaluable. No usable held-out model and event counts are available "
+                     "for the 60-day comparison or the 70% target.")
+    lines.extend([
+        "",
+        "The strict 60-day rule requires more than 60 days since the last order. With",
+        "whole-day dates it cannot meet a lead of 30 days for a 90-day event. The",
+        "shorter-lead row describes a separate operating condition.",
+        "",
+        "## Model selection",
+        "",
+    ])
+    if cutoffs:
+        model = split_info["model"]
+        lines.extend([
+            f"Logistic regression was fitted through {model['fit_end']} "
+            f"({model['fit_rows']} snapshots). Internal selection started "
+            f"{model['selection_start']} ({model['selection_rows']} snapshots).",
+            "Preprocessing was fitted only on the earlier slice. The high threshold",
+            "maximizes precision on the later internal snapshot slice among thresholds",
+            "meeting 70% snapshot recall there. The medium threshold is the median",
+            "score below the high cutoff, or half the high cutoff when no scores are lower.",
+            f"Frozen cutoffs were {cutoffs['medium']:.12g} for medium and "
+            f"{cutoffs['high']:.12g} for high.",
+            "The model scores are uncalibrated. Internal snapshot recall is distinct",
+            "from final event recall at a 30-day lead.",
+        ])
+    else:
+        lines.append("No thresholds could be established from the earlier data.")
+    lines.extend([
+        "", "## Construction-company sensitivity", "",
+        "The standard target remains 90 days. The sensitivity comparison uses a",
+        "120-day inactivity threshold for verified construction companies.",
+        "", sensitivity,
+        "", "## Source coverage and privacy", "",
+        "- Current customer status and segment are excluded from historical features.",
+        "- Undocumented active statuses and conflicting codes are excluded from scoring.",
+        "- Receivable features use payment dates and become unavailable after",
+        f"  {FEATURES_MODULE['RECEIVABLES_THROUGH'].isoformat()}. Historical coverage depends",
+        "  on titles retained in the extract.",
+        "- Order lines with unresolved buyers or inconsistent billing dates can reduce",
+        "  cohort coverage. Revenue is unavailable for windows containing an order",
+        "  with invalid line amounts.",
+    ])
+    for label, counts in split_info.get("sources", {}).items():
+        lines.extend(["", f"### {label}", ""])
+        lines.extend(f"- {key.replace('_', ' ').capitalize()}: {count}" for key, count in counts.items())
+    if not verified:
+        lines.extend([
+            "",
+            "To confirm acceptance, obtain dated billing history or verify both the",
+            "date semantics and historical status availability, including the observed",
+            "coverage end. Resolve order-identity conflicts before treating the held-out",
+            "cohort as complete, then rerun the validation.",
+        ])
+    return "\n".join(lines) + "\n"
+
+
+def source_fingerprint(source):
+    """Bind scoring to the billing source and verified name mapping used during training."""
+    hashes = {}
+    for filename in (FEATURES_MODULE["ORDERS_FILE"], "customer-mapping.csv"):
+        path = source / filename
+        if not path.is_file() and filename == "customer-mapping.csv":
+            continue
+        with path.open("rb") as stream:
+            hashes[filename] = file_digest(stream, "sha256").hexdigest()
+    return hashes
+
+
+def validate_local_paths(source, output):
+    source, output = source.resolve(), output.resolve()
+    if not source.is_relative_to(FEATURES_MODULE["SOURCE_DIR"]):
+        raise ValueError("Churn sources must stay in analysis/data")
+    if not output.is_relative_to(FEATURES_MODULE["OUTPUT_DIR"]):
+        raise ValueError("Customer-level artifacts must stay in analysis/data/churn")
+    if (output / MODEL_NAME).resolve() != output / MODEL_NAME:
+        raise ValueError("The local model path must be a regular destination")
+    for name in (
+        FEATURES_MODULE["ORDERS_FILE"], FEATURES_MODULE["CUSTOMERS_FILE"],
+        FEATURES_MODULE["RECEIVABLES_FILE"], "customer-mapping.csv",
+    ):
+        if not (source / name).resolve().is_relative_to(FEATURES_MODULE["SOURCE_DIR"]):
+            raise ValueError("Churn input files must resolve inside analysis/data")
+    return source, output
+
+
+def publish_training_outputs(report, report_content, output, artifact):
+    # Stage both files before replacing either. The saved model can be restored if
+    # publishing the report fails after the model has been replaced.
+    report.parent.mkdir(parents=True, exist_ok=True)
+    with ExitStack() as stack:
+        report_stage = Path(stack.enter_context(TemporaryDirectory(dir=report.parent)))
+        staged_report = report_stage / report.name
+        staged_report.write_text(report_content, encoding="utf-8", newline="\n")
+        if artifact is None:
+            staged_report.replace(report)
+            return
+        output.mkdir(parents=True, exist_ok=True)
+        model_stage = Path(stack.enter_context(TemporaryDirectory(dir=output)))
+        staged_model = model_stage / MODEL_NAME
+        model = output / MODEL_NAME
+        joblib.dump(artifact, staged_model)
+        backup = model_stage / "previous-model"
+        if model.exists():
+            shutil.copy2(model, backup)
+        staged_model.replace(model)
+        try:
+            staged_report.replace(report)
+        except OSError:
+            if backup.exists():
+                backup.replace(model)
+            else:
+                model.unlink()
+            raise
+
+
+def evaluate(orders, titles, customers, observed, split_info):
+    first = orders["order_date"].min()
+    if pd.isna(first):
+        raise NotEvaluable("No usable billed order with a known customer and date was available.")
+    horizon = pd.Timedelta(days=FEATURES_MODULE["HORIZON"])
+    # Reserve the last 30% of order coverage, with at least 90 days for warnings.
+    coverage_days = (observed - first).days
+    validation_length = max(horizon, pd.Timedelta(days=int(coverage_days * 0.30)))
+    val_start = observed - validation_length
+    train_end = val_start - horizon - pd.Timedelta(days=1)
+    split_info.update({
+        "first_order": first.date().isoformat(), "observed_through": observed.date().isoformat(),
+        "train_end": train_end.date().isoformat(), "validation_start": val_start.date().isoformat(),
+    })
+    if train_end <= first:
+        raise NotEvaluable("The observation window is too short for purged training and final validation.")
+    training_dates = pd.date_range(first, train_end, freq="7D")
+    training = FEATURES_MODULE["build_customer_snapshots"](
+        orders, titles, customers, training_dates, orders_observed_through=observed,
+    )
+    training, _ = FEATURES_MODULE["split_train_validation"](training, train_end, val_start)
+    feature_cols = [column for column in FEATURES_MODULE["FEATURES"] if training[column].notna().any()]
+    model = train_churn_model(training, feature_cols)
+    warnings = FEATURES_MODULE["feature_rows"](
+        orders, titles, pd.date_range(val_start, observed, freq="7D"),
+        orders_observed_through=observed, include_labels=False,
+    )
+    events = FEATURES_MODULE["build_churn_events"](
+        orders, event_start=val_start, event_end=observed, orders_observed_through=observed,
+    )
+    probabilities = model["pipeline"].predict_proba(warnings[feature_cols])[:, 1] if len(warnings) else []
+    metrics = compute_early_warning_metrics(
+        events, warnings, probabilities, FEATURES_MODULE["evaluate_sixty_day_baseline"](warnings),
+        model["thresholds"]["high"],
+    )
+    sensitivity = evaluate_construtoras_sensitivity(orders, customers, val_start, observed, observed)
+    return model, metrics, sensitivity
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source-dir", type=Path, default=FEATURES_MODULE["SOURCE_DIR"])
+    parser.add_argument("--output-dir", type=Path, default=FEATURES_MODULE["OUTPUT_DIR"])
+    parser.add_argument("--report", type=Path, default=FEATURES_MODULE["REPORT"])
+    parser.add_argument("--orders-observed-through", type=date.fromisoformat)
+    parser.add_argument("--billing-dates-verified", action="store_true",
+                        help="Attest the billing date, status availability, and order observation cutoff")
+    args = parser.parse_args(argv)
+    if args.billing_dates_verified and not args.orders_observed_through:
+        parser.error("--billing-dates-verified requires --orders-observed-through")
+
+    try:
+        source, output = validate_local_paths(args.source_dir, args.output_dir)
+        report = args.report.resolve()
+        if report != FEATURES_MODULE["REPORT"]:
+            raise ValueError("The report must be analysis/reports/churn-model.md")
+        fingerprint = source_fingerprint(source)
+        orders = FEATURES_MODULE["load_orders"](source)
+        titles = FEATURES_MODULE["load_receivables"](source)
+        customers = FEATURES_MODULE["load_customers"](source)
+        if fingerprint != source_fingerprint(source):
+            raise ValueError("Order inputs changed during the run")
+        last_order = orders["order_date"].max()
+        observed = pd.Timestamp(args.orders_observed_through) if args.orders_observed_through else last_order
+        if pd.notna(last_order) and observed < last_order:
+            raise ValueError("The order observation cutoff precedes an input order")
+        split = {
+            "verified": args.billing_dates_verified,
+            "sources": {
+                "Orders": orders.attrs["source_counts"],
+                "Receivables": titles.attrs["source_counts"],
+                "Customers": customers.attrs["source_counts"],
+            },
+        }
+        model = metrics = artifact = None
+        sensitivity = "Non-evaluable. The sources do not establish historical construction segments."
+        try:
+            model, metrics, sensitivity = evaluate(orders, titles, customers, observed, split)
+            split["model"] = model
+            if not metrics["events"]:
+                split["reason"] = "No observed 90-day churn event fell in the held-out period."
+            elif args.billing_dates_verified:
+                artifact = {**model, "source_fingerprint": fingerprint, "observed_through": observed.date()}
+        except NotEvaluable as exc:
+            split["reason"] = str(exc)
+        report_content = render_churn_report(metrics, sensitivity, model and model["thresholds"], split)
+        publish_training_outputs(report, report_content, output, artifact)
+    except Exception as exc:
+        # Input exceptions may contain raw source values. Keep command output aggregate.
+        print(f"Churn training failed ({type(exc).__name__}). Check inputs and output paths.", file=sys.stderr)
+        return 1
+    print("Aggregate churn report written." if artifact is None else "Aggregate report and private model written.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

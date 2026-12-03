@@ -104,3 +104,47 @@ Run the tests with the same interpreter:
 ```bash
 analysis/.venv/bin/python -I analysis/test-profile-orders.py
 ```
+
+## Churn risk model (S2-12)
+
+Place `Pedidos 2025-2026 - Comercial.xlsx`, `Clientes - Comercial.xlsx`, and
+`titulos.csv` in `analysis/data/`. If available, place the customer mapping
+from the customer diagnosis in the same directory. Training uses only mappings
+confirmed by a CNPJ match. It reports orders with unresolved customers, ambiguous
+order identities, and unrecognized customer statuses as aggregate counts.
+
+From the repository root, run the exploratory analysis and the test suites:
+
+```powershell
+analysis/.venv/Scripts/python.exe -I analysis/churn/train.py
+analysis/.venv/Scripts/python.exe -I analysis/churn/test-build-features.py
+analysis/.venv/Scripts/python.exe -I analysis/churn/test-train-score.py
+```
+
+Use `analysis/.venv/bin/python` on Unix. Training writes the aggregate Markdown
+report to `analysis/reports/churn-model.md`. By default, it uses the order date
+as an exploratory proxy and treats the latest usable order date as the end of
+that analysis. The report gives the model and the strict 60-day rule the same
+validation cohort and 30-day warning lead. It shows the baseline with a shorter
+lead in a separate row.
+
+Once the source owner confirms the billing date, historical availability of the
+billed status, and the observation cutoff, run verified training and scoring
+using that cutoff in ISO format:
+
+```powershell
+analysis/.venv/Scripts/python.exe -I analysis/churn/train.py --billing-dates-verified --orders-observed-through YYYY-MM-DD
+analysis/.venv/Scripts/python.exe -I analysis/churn/score.py --scored-on YYYY-MM-DD
+```
+
+Review the validation verdict in the report before handing off scores. With a
+usable verified run, training saves `analysis/data/churn/churn-model.joblib`.
+Scoring uses the same verified order inputs and cutoff and writes
+`analysis/data/churn/churn-scores.csv` with
+`customerCode,band,mainReason,scoredOn`. It emits one row per confirmed active
+customer who has a prior billed order. The band values are `high`, `medium`, and
+`low`, and the reason is in Brazilian Portuguese.
+
+Keep the workbooks, local model, and scores in the ignored data directory. Use
+only the model created by the local training command. Share the aggregate report
+when reporting validation results.

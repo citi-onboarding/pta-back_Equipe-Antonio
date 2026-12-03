@@ -1,0 +1,331 @@
+"""Acceptance tests for churn training, held-out recall, and private scoring."""
+
+import csv
+from datetime import date, timedelta
+from pathlib import Path
+import re
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+HERE = Path(__file__).resolve().parent
+TRAIN = HERE / "train.py"
+SCORE = HERE / "score.py"
+REPORT_NAME = "churn-model.md"
+MODEL_NAME = "churn-model.joblib"
+SCORES_NAME = "churn-scores.csv"
+
+
+class EarlyWarningTests(unittest.TestCase):
+    def setUp(self):
+        self.assertTrue(TRAIN.is_file(), "Held-out churn evaluation is unavailable")
+        self.train = runpy.run_path(str(TRAIN))
+
+    def test_repeat_warnings_count_once_and_missing_or_late_snapshots_are_misses(self):
+        import pandas as pd
+
+        event_date = pd.Timestamp("2026-08-01")
+        events = pd.DataFrame({
+            "customer_code": ["C0001", "C0001", "C0002", "C0003"],
+            "churn_event_date": [event_date] * 4,
+        })
+        snapshots = pd.DataFrame({
+            "customer_code": ["C0001", "C0001", "C0001", "C0002"],
+            "snapshot_date": [event_date - pd.Timedelta(days=lead) for lead in (35, 30, 29, 29)],
+            "days_since_last_order": [55, 60, 61, 61],
+        })
+        features = runpy.run_path(str(HERE / "build-features.py"))
+        baseline = features["evaluate_sixty_day_baseline"](snapshots)
+        self.assertEqual(baseline.tolist(), [False, False, True, True])
+        metrics = self.train["compute_early_warning_metrics"](
+            events, snapshots, [0.9] * 4, baseline, high_threshold=0.8,
+        )
+        self.assertAlmostEqual(metrics["model_early_recall"], 1 / 3)
+        self.assertEqual(metrics["baseline_at_30d_lead"], 0)
+        self.assertAlmostEqual(metrics["baseline_window_recall"], 2 / 3)
+        self.assertEqual(metrics["meets_target_70pct"], False)
+
+    def test_below_seventy_percent_fails_without_rounding(self):
+        import pandas as pd
+
+        event_date = pd.Timestamp("2026-08-01")
+        events = pd.DataFrame({
+            "customer_code": [f"C{index:04d}" for index in range(1000)],
+            "churn_event_date": event_date,
+        })
+        snapshots = events[["customer_code"]].iloc[:699].assign(
+            snapshot_date=event_date - pd.Timedelta(days=30),
+        )
+        metrics = self.train["compute_early_warning_metrics"](
+            events, snapshots, [0.9] * 699, [False] * 699, high_threshold=0.8,
+        )
+        self.assertEqual(metrics["model_early_recall"], 0.699)
+        self.assertEqual(metrics["meets_target_70pct"], False)
+
+    def test_empty_event_cohort_is_not_evaluable(self):
+        import pandas as pd
+
+        events = pd.DataFrame(columns=["customer_code", "churn_event_date"])
+        snapshots = pd.DataFrame(columns=["customer_code", "snapshot_date"])
+        metrics = self.train["compute_early_warning_metrics"](
+            events, snapshots, [], [], high_threshold=0.8,
+        )
+        self.assertIsNone(metrics["model_early_recall"])
+        self.assertIsNone(metrics["baseline_at_30d_lead"])
+        self.assertIsNone(metrics["meets_target_70pct"])
+
+    def test_observed_event_cohort_is_bounded_without_using_warning_snapshots(self):
+        import pandas as pd
+
+        events = runpy.run_path(str(HERE / "build-features.py"))["build_churn_events"]
+        event_date = date(2026, 8, 1)
+        last_purchase = event_date - timedelta(days=90)
+        orders = pd.DataFrame({
+            "customer_code": ["C0001", "C0002", "C0003"],
+            "order_id": ["101", "102", "103"],
+            "order_date": pd.to_datetime([
+                last_purchase - timedelta(days=1), last_purchase, last_purchase + timedelta(days=2),
+            ]),
+            "revenue_cents": [100, 200, 300],
+        })
+        selected = events(
+            orders, event_start=event_date, event_end=event_date + timedelta(days=1),
+            orders_observed_through=event_date + timedelta(days=1),
+        )
+        self.assertEqual(selected["customer_code"].tolist(), ["C0002"])
+        self.assertEqual(selected["churn_event_date"].dt.date.tolist(), [event_date])
+
+    def test_preprocessing_uses_earlier_training_rows_and_fixed_model_choices(self):
+        import pandas as pd
+
+        start = date(2024, 1, 1)
+        rows = [
+            (start + timedelta(days=100 * phase), days, label)
+            for phase in range(6)
+            for days, label in ((5, 0), (55, 1))
+        ]
+        rows.extend((start + timedelta(days=600), days, label) for days, label in ((1e5, 0), (1e6, 1)))
+        training = pd.DataFrame(rows, columns=[
+            "snapshot_date", "days_since_last_order", "churned_in_horizon",
+        ])
+        training["snapshot_date"] = pd.to_datetime(training["snapshot_date"])
+        fit = self.train["train_churn_model"]
+        with_holdout_signal = fit(training, ["days_since_last_order"])
+        altered = training.copy()
+        altered.loc[altered["days_since_last_order"] >= 1e5, "days_since_last_order"] *= 2
+        with_altered_holdout = fit(altered, ["days_since_last_order"])
+        earlier_inputs = pd.DataFrame({"days_since_last_order": [5, 55]})
+        first = with_holdout_signal["pipeline"].predict_proba(earlier_inputs)
+        second = with_altered_holdout["pipeline"].predict_proba(earlier_inputs)
+        self.assertEqual(first.tolist(), second.tolist())
+        self.assertGreater(first[1, 1], first[0, 1])
+
+
+    def test_final_validation_orders_do_not_change_the_fitted_model_or_cutoffs(self):
+        import pandas as pd
+
+        features = self.train["FEATURES_MODULE"]
+        start = date(2022, 1, 1)
+        observed = pd.Timestamp("2026-11-01")
+        orders = pd.DataFrame([
+            (f"C{customer:04d}", f"{elapsed}-{customer}", pd.Timestamp(start + timedelta(days=elapsed)), 1000)
+            for elapsed in range(0, (observed.date() - start).days + 1, 7)
+            for customer in range(1, 7)
+            if customer <= 2 or (elapsed + 35 * customer) % 280 < 168
+        ], columns=features["ORDER_COLUMNS"])
+        titles = features["frame_from_rows"](
+            [], features["TITLE_COLUMNS"], ("issued_on", "due_on", "paid_on"),
+        )
+        customers = pd.DataFrame(columns=["customer_code", "segment", "status"])
+        info = {}
+        model, _, _ = self.train["evaluate"](orders, titles, customers, observed, info)
+        future = orders["order_date"].ge(pd.Timestamp(info["validation_start"]))
+        changed = orders.assign(revenue_cents=orders["revenue_cents"].mask(future, 1e9))
+        repeated, _, _ = self.train["evaluate"](changed, titles, customers, observed, {})
+        self.assertEqual(model["thresholds"], repeated["thresholds"])
+        self.assertEqual(
+            model["pipeline"][-1].coef_.tolist(), repeated["pipeline"][-1].coef_.tolist(),
+        )
+
+class ChurnReasonTests(unittest.TestCase):
+    def test_reason_describes_largest_positive_contribution_in_portuguese(self):
+        explain = runpy.run_path(str(SCORE))["explain_top_reason"]
+        row = {"days_since_last_order": 20, "tenure_days": 400, "spend_drop_90d": -0.60}
+        self.assertEqual(explain(row, {"days_since_last_order": 0.1, "tenure_days": 0.7}), "compra há 400 dias")
+        self.assertEqual(
+            explain(row, {"spend_drop_90d": 0.8, "tenure_days": 0.2}),
+            "comprou 60% mais nos últimos 90 dias",
+        )
+
+
+class ChurnCommandTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        analysis = self.root / "analysis"
+        self.churn = analysis / "churn"
+        self.churn.mkdir(parents=True)
+        for name in ("profile-orders.py", "profile-receivables.py", "match-customers.py"):
+            shutil.copyfile(HERE.parent / name, analysis / name)
+        for name in ("build-features.py", "train.py", "score.py"):
+            if (HERE / name).is_file():
+                shutil.copyfile(HERE / name, self.churn / name)
+        self.source = analysis / "data"
+        self.source.mkdir()
+        self.output = self.source / "churn"
+        self.report = analysis / "reports" / REPORT_NAME
+        self.observed_through = date(2026, 11, 1)
+
+    def command(self, script, *options):
+        return subprocess.run(
+            [sys.executable, "-I", str(self.churn / script.name), "--source-dir", str(self.source),
+             "--output-dir", str(self.output), *options],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=120, check=False,
+        )
+
+    def train(self, *options):
+        return self.command(TRAIN, "--report", str(self.report), *options)
+
+    def score(self, *options):
+        return self.command(SCORE, "--scored-on", self.observed_through.isoformat(), *options)
+
+    def write_history(self):
+        fixtures = runpy.run_path(str(HERE / "test-build-features.py"))
+        write_orders = fixtures["write_orders"]
+        write_customers = fixtures["write_customers"]
+        start = date(2022, 1, 1)
+        rows = []
+        for elapsed in range(0, (self.observed_through - start).days + 1, 7):
+            for number in range(1, 9):
+                if number > 2 and (elapsed + 35 * number) % 280 >= 168:
+                    continue
+                rows.append((
+                    len(rows) + 1, start + timedelta(days=elapsed), f"C{number:04d}",
+                    "Faturado", 1, 20 * number,
+                ))
+        rows.append((len(rows) + 1, start, "C0010", "Cancelado", 1, 10))
+        rows.append((len(rows) + 1, start, "Synthetic Name Marker", "Faturado", 1, 10))
+        write_orders(self.source, rows)
+        write_customers(self.source, [
+            ("C0001", "Construtora", " Ativo "),
+            ("C0001", "Construtora", "Ativo"),
+            ("C0002", "Varejo", "ativo"),
+            ("C0003", "Construtora", "ok"),
+            ("C0004", "Varejo", "Inativo"),
+            ("C0009", "Varejo", "Ativo"),
+            ("C0010", "Varejo", "Ativo"),
+        ])
+        (self.source / "titulos.csv").write_text(fixtures["RECEIVABLE_HEADER"], encoding="utf-8")
+
+    def test_missing_sources_exit_nonzero_without_publishing_outputs(self):
+        for script, run in ((TRAIN, self.train), (SCORE, self.score)):
+            with self.subTest(command=script.stem):
+                self.assertTrue(script.is_file(), f"The {script.stem} command is unavailable")
+                result = run()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(self.report.exists())
+                self.assertFalse((self.output / MODEL_NAME).exists())
+                self.assertFalse((self.output / SCORES_NAME).exists())
+
+    def test_invalid_input_preserves_previous_report_model_and_scores(self):
+        self.assertTrue(TRAIN.is_file(), "The train command is unavailable")
+        self.assertTrue(SCORE.is_file(), "The score command is unavailable")
+        self.write_history()
+        self.output.mkdir()
+        self.report.parent.mkdir()
+        paths = (self.report, self.output / MODEL_NAME, self.output / SCORES_NAME)
+        original = {path: f"previous {path.name}\n".encode() for path in paths}
+        for path, content in original.items():
+            path.write_bytes(content)
+
+        result = self.train("--billing-dates-verified", "--orders-observed-through", "2021-01-01")
+        self.assertNotEqual(result.returncode, 0)
+        result = self.score()
+        self.assertNotEqual(result.returncode, 0)
+        for path, content in original.items():
+            self.assertEqual(path.read_bytes(), content)
+        self.assertEqual(set(self.output.iterdir()), set(paths[1:]))
+
+    def test_repeated_verified_runs_produce_the_same_private_scores_and_aggregate_report(self):
+        self.assertTrue(TRAIN.is_file(), "The train command is unavailable")
+        self.assertTrue(SCORE.is_file(), "The score command is unavailable")
+        self.write_history()
+        train_options = (
+            "--billing-dates-verified", "--orders-observed-through", self.observed_through.isoformat(),
+        )
+        score_file = self.output / SCORES_NAME
+        outputs = []
+        for _ in range(2):
+            trained = self.train(*train_options)
+            self.assertEqual(trained.returncode, 0, trained.stdout + trained.stderr)
+            scored = self.score()
+            self.assertEqual(scored.returncode, 0, scored.stdout + scored.stderr)
+            outputs.append(score_file.read_bytes())
+        self.assertEqual(outputs[0], outputs[1])
+
+        with score_file.open(encoding="utf-8", newline="") as stream:
+            reader = csv.DictReader(stream)
+            self.assertEqual(reader.fieldnames, ["customerCode", "band", "mainReason", "scoredOn"])
+            scores = list(reader)
+        self.assertCountEqual([row["customerCode"] for row in scores], ["C0001", "C0002"])
+        for row in scores:
+            self.assertIn(row["band"], {"high", "medium", "low"})
+            self.assertRegex(row["mainReason"], r"\b(?:pedido|compr|cliente|título|histórico|risco)\w*\b")
+            self.assertEqual(row["scoredOn"], self.observed_through.isoformat())
+
+        report = self.report.read_text(encoding="utf-8")
+        for pattern in (r"60[ -]day", r"70\s*%", r"120[ -]day", r"construction"):
+            self.assertRegex(report, re.compile(pattern, re.IGNORECASE))
+        self.assertNotIn("Synthetic Name Marker", report)
+        self.assertNotRegex(report, r"\bC\d{4}\b|\b\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}\b")
+
+    def test_unverified_billing_does_not_publish_a_model_or_scores(self):
+        self.assertTrue(TRAIN.is_file(), "The train command is unavailable")
+        self.write_history()
+        result = self.train("--orders-observed-through", self.observed_through.isoformat())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertRegex(self.report.read_text(encoding="utf-8"), r"(?i)non-evaluable")
+        self.assertFalse((self.output / MODEL_NAME).exists())
+        self.assertFalse((self.output / SCORES_NAME).exists())
+
+    def test_cli_rejects_destinations_outside_the_private_paths(self):
+        self.write_history()
+        self.output.mkdir()
+        previous = self.output / MODEL_NAME
+        previous.write_bytes(b"previous model")
+        outside = self.root / "unprotected"
+        attempts = (
+            self.train("--report", str(previous)),
+            self.train("--output-dir", str(outside)),
+            self.score("--output-dir", str(outside)),
+        )
+        self.assertTrue(all(attempt.returncode == 1 for attempt in attempts))
+        self.assertEqual(previous.read_bytes(), b"previous model")
+        self.assertFalse(outside.exists())
+        self.assertFalse(self.report.exists())
+
+    def test_sensitive_paths_are_ignored_by_git(self):
+        root = HERE.parents[1]
+        inside_git = subprocess.run(
+            ["git", "rev-parse", "--is-inside-work-tree"], cwd=root,
+            capture_output=True, text=True, check=False,
+        )
+        if inside_git.returncode:
+            self.skipTest("The source tree is not a Git checkout")
+        for name in (MODEL_NAME, SCORES_NAME):
+            path = f"analysis/data/churn/{name}"
+            with self.subTest(path=path):
+                ignored = subprocess.run(
+                    ["git", "check-ignore", "-q", "--no-index", path], cwd=root, check=False,
+                )
+                self.assertEqual(ignored.returncode, 0, f"{path} must be ignored")
+
+
+if __name__ == "__main__":
+    unittest.main()
