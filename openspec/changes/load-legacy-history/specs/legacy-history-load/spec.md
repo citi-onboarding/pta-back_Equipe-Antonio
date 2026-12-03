@@ -224,6 +224,16 @@ An import SHALL leave at most one historical order, item and title for each acce
 - **WHEN** a new generation assigns different business content to an identity already stored
 - **THEN** the import refuses the conflicting generation before mutating historical data
 
+#### Scenario: Accepted row missing from a later generation
+
+- **WHEN** a new generation no longer contains an order, item or title that an earlier completed load stored (for example a title later classified as a reversal, or an item whose order remains)
+- **THEN** the import fails with the fixed `conflict` outcome, writes no historical row, issue or count for that attempt, deletes nothing already stored, and removing loaded history requires a separately reviewed procedure
+
+#### Scenario: Newly accepted row collides with a stored row
+
+- **WHEN** a later generation accepts a previously pending source line whose item identity equals an item already stored from another source line
+- **THEN** the import fails with the fixed `conflict` outcome and the stored history stays unchanged; a newly accepted line without such a collision still completes
+
 #### Scenario: Write fails partway through
 
 - **WHEN** a write fails after some historical rows have been staged
@@ -247,6 +257,11 @@ Each write attempt SHALL have one `history_load` record in the shared run histor
 
 - **WHEN** a write fails after its run begins
 - **THEN** its run reports a fixed-code failure, without exception text or personal data, and no partial history from that attempt is present
+
+#### Scenario: Transaction deadline exceeded
+
+- **WHEN** the write transaction exceeds its deadline
+- **THEN** its run reports the fixed `timeout` failure instead of a generic write failure, and the operator sees at most the database error code, never its message
 
 #### Scenario: Abandoned run
 
