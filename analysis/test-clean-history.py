@@ -545,6 +545,31 @@ class CleanHistoryTests(unittest.TestCase):
                              and entry["source_line"] == 6 and entry["action"] == "corrected"
                              for entry in result["issues"]))
 
+    def test_seller_spelling_duplicates_keep_the_first_line_even_when_mapped(self):
+        # D54: the first spreadsheet line wins, even if only the approved mapping
+        # matched its seller. A later generation with the mapping therefore swaps
+        # which line is loaded, and the history writer refuses it as a conflict.
+        self.write_orders([self.order_row(seller="S. One"), self.order_row()])
+        clean = runpy.run_path(str(SCRIPT))["clean_sources"]
+
+        unmapped = clean(self.customers_file, self.orders_file, self.receivables_file,
+                         self.erp_customers, self.erp_products)
+        mapped = clean(self.customers_file, self.orders_file, self.receivables_file,
+                       self.erp_customers, self.erp_products, {"S. One": "Seller One"})
+
+        self.assertEqual([row["source_line"] for row in unmapped["items"]], [6])
+        self.assertIn(
+            {"source_file": self.orders_file.name, "source_line": 5,
+             "action": "pending", "reason": "seller_unmatched"}, unmapped["issues"],
+        )
+        self.assertEqual([row["source_line"] for row in mapped["items"]], [5])
+        self.assertIn(
+            {"source_file": self.orders_file.name, "source_line": 6,
+             "action": "discarded", "reason": "duplicate_item"}, mapped["issues"],
+        )
+        self.assertEqual(unmapped["items"][0]["identity_digest"],
+                         mapped["items"][0]["identity_digest"])
+
 
 if __name__ == "__main__":
     unittest.main()

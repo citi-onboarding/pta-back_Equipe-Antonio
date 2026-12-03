@@ -251,6 +251,38 @@ it("displays only the database hostname for a guarded write attempt", async () =
   expect(lines.join("\n")).not.toContain("private detail");
 });
 
+it("prints only the database error code when a write fails", async () => {
+  const { root } = await fixture();
+  const lines: string[] = [];
+  const database = {
+    syncRun: {
+      create: () => Promise.resolve({ id: 1 }),
+      update: () => Promise.resolve({}),
+    },
+    $transaction: () =>
+      Promise.reject(
+        Object.assign(new Error("private transaction detail"), {
+          code: "P2028",
+        }),
+      ),
+  } as unknown as Database;
+
+  const result = await runHistoryLoadCommand({
+    privateRoot: root,
+    dryRun: false,
+    production: false,
+    confirmProduction: false,
+    database,
+    databaseUrl: "postgresql://user:secret@127.0.0.1:55432/portal",
+    write: (line) => lines.push(line),
+  });
+
+  expect(result).toBe(1);
+  expect(lines).toContain("Database error code: P2028");
+  expect(lines).toContain("History load failed.");
+  expect(lines.join("\n")).not.toContain("private transaction detail");
+});
+
 it("matches count rows by source name when CSV rows are alphabetically reordered", async () => {
   const { root } = await fixture(
     {
