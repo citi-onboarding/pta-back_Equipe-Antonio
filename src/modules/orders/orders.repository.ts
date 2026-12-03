@@ -1,6 +1,11 @@
 import type { Database } from "../../shared/database/create-database.js";
+import type { Prisma } from "../../shared/database/generated/client.js";
 import { databaseDateToIsoDay } from "../../shared/time/business-date.js";
-import type { OrdersRepository } from "./orders.service.js";
+import type {
+  OrderFilters,
+  OrdersRepository,
+  ReadScope,
+} from "./orders.service.js";
 
 class OrdersStorageError extends Error {
   override readonly name = "OrdersStorageError";
@@ -19,6 +24,35 @@ async function failSafely<T>(run: () => Promise<T>): Promise<T> {
   } catch {
     throw new OrdersStorageError();
   }
+}
+
+// Who may see which order (RN-08). It is part of every read query, never a
+// filter afterwards.
+function visibleTo(scope: ReadScope): Prisma.OrderWhereInput {
+  if (scope === null) {
+    return {};
+  }
+  return {
+    OR: [
+      { createdByUserId: scope.userId },
+      { customer: { sellerCode: scope.sellerCode } },
+    ],
+  };
+}
+
+// Combined with AND, so that no filter can replace the visibility condition.
+function listWhere(
+  scope: ReadScope,
+  { customer, status, seller }: OrderFilters,
+): Prisma.OrderWhereInput {
+  return {
+    AND: [
+      visibleTo(scope),
+      customer === undefined ? {} : { customerCode: customer },
+      status === undefined ? {} : { status },
+      seller === undefined ? {} : { sellerCode: seller },
+    ],
+  };
 }
 
 export function createOrdersRepository(database: Database): OrdersRepository {
@@ -119,6 +153,44 @@ export function createOrdersRepository(database: Database): OrdersRepository {
             unitPriceCents: item.unitPriceCents,
             needsReview: item.needsReview,
           })),
+        };
+      }),
+
+    listOrders: ({ scope, filters, page, pageSize }) =>
+      failSafely(async () => {
+        const where = listWhere(scope, filters);
+        const [orders, count] = await Promise.all([
+          database.order.findMany({
+            where,
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            skip: (page - 1) * pageSize,
+            take: pageSize,
+            select: {
+              id: true,
+              sellerCode: true,
+              createdAt: true,
+              totalCents: true,
+              status: true,
+              erpOrderNumber: true,
+              customer: { select: { erpCode: true, companyName: true } },
+            },
+          }),
+          database.order.count({ where }),
+        ]);
+        return {
+          orders: orders.map((order) => ({
+            id: order.id,
+            customer: {
+              code: order.customer.erpCode,
+              companyName: order.customer.companyName,
+            },
+            seller: order.sellerCode,
+            createdAt: order.createdAt,
+            totalCents: order.totalCents,
+            status: order.status,
+            erpOrderNumber: order.erpOrderNumber,
+          })),
+          count,
         };
       }),
 

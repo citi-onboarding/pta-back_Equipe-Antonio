@@ -29,6 +29,9 @@ function fakeService(overrides: Partial<Service> = {}): Service {
     createDraft: vi.fn(() => Promise.resolve({ ...order, items: [] })),
     getOrder: vi.fn(() => Promise.resolve({ ...order, items: [] })),
     replaceItems: vi.fn(() => Promise.resolve({ ...order, items: [] })),
+    listOrders: vi.fn(() =>
+      Promise.resolve({ orders: [], page: 1, totalPages: 0 }),
+    ),
     ...overrides,
   };
 }
@@ -389,4 +392,108 @@ describe("orders router session", () => {
       expect(logError).toHaveBeenCalledTimes(1);
     },
   );
+});
+
+describe("orders router GET /", () => {
+  const get = (service: Service, role: Role | undefined, query: string) =>
+    request(appWith(service, role)).get(`/orders${query}`);
+
+  it("passes the session and the parsed filters, ignoring undeclared keys", async () => {
+    const service = fakeService();
+
+    const response = await get(
+      service,
+      "MANAGER",
+      "?customer=C0007&status=SENT&page=3&extra=1",
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ orders: [], page: 1, totalPages: 0 });
+    expect(service.listOrders).toHaveBeenCalledWith(
+      { id: "user-1", role: "MANAGER" },
+      { customer: "C0007", status: "SENT", page: 3 },
+    );
+  });
+
+  it.each(["MANAGER", "FINANCE"] as const)(
+    "accepts the seller filter from %s",
+    async (role) => {
+      const service = fakeService();
+
+      const response = await get(service, role, "?seller=Juliana%20Freitas");
+
+      expect(response.status).toBe(200);
+      expect(service.listOrders).toHaveBeenCalledWith(
+        { id: "user-1", role },
+        { seller: "Juliana Freitas", page: 1 },
+      );
+    },
+  );
+
+  it.each(["Juliana%20Freitas", "Patr%C3%ADcia%20Lins"])(
+    "answers 400 to a SELLER sending seller=%s without calling the service",
+    async (seller) => {
+      const service = fakeService();
+
+      const response = await get(service, "SELLER", `?seller=${seller}`);
+
+      expect(response.status).toBe(400);
+      expect(response.type).toBe("application/problem+json");
+      expect(service.listOrders).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    "status=ENVIADO",
+    "status=sent",
+    "status=SENT&status=DRAFT",
+    "page=0",
+    "page=-1",
+    "page=1.5",
+    "page=abc",
+    "page=100001",
+    "customer=",
+    `customer=${"x".repeat(65)}`,
+    "seller=",
+    `seller=${"x".repeat(101)}`,
+  ])("answers 400 with errors for %s", async (query) => {
+    const service = fakeService();
+
+    const response = await get(service, "MANAGER", `?${query}`);
+
+    expect(response.status).toBe(400);
+    expect(response.body.errors).toEqual(expect.any(Array));
+    expect(service.listOrders).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "page=100000",
+    `customer=${"x".repeat(64)}`,
+    `seller=${"x".repeat(100)}`,
+  ])("accepts the limit %s", async (query) => {
+    const response = await get(fakeService(), "MANAGER", `?${query}`);
+
+    expect(response.status).toBe(200);
+  });
+
+  it("answers 403 to an ADMIN even with an invalid filter, and 401 without a session", async () => {
+    const service = fakeService();
+
+    expect((await get(service, "ADMIN", "?status=ENVIADO")).status).toBe(403);
+    expect((await get(service, undefined, "")).status).toBe(401);
+    expect(service.listOrders).not.toHaveBeenCalled();
+  });
+
+  it("answers 500 with a generic detail when the list breaks its contract", async () => {
+    const service = fakeService({
+      listOrders: vi.fn(() =>
+        Promise.resolve({ orders: [], page: 0, totalPages: -1 }),
+      ),
+    });
+
+    const response = await get(service, "MANAGER", "");
+
+    expect(response.status).toBe(500);
+    expect(response.body.detail).toBe("An unexpected error occurred.");
+  });
 });

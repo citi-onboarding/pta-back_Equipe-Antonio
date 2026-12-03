@@ -63,6 +63,7 @@ function fakeRepository(
       Promise.resolve(codes.map((code) => product(code))),
     ),
     replaceItems: vi.fn(() => Promise.resolve(true)),
+    listOrders: vi.fn(() => Promise.resolve({ orders: [], count: 0 })),
     ...overrides,
   };
 }
@@ -897,5 +898,110 @@ describe("orders service replaceItems refused product codes", () => {
     expect(lines.extensions).toEqual({});
     expect(total.status).toBe(422);
     expect(total.extensions).toEqual({});
+  });
+});
+
+describe("orders service listOrders", () => {
+  it.each(["MANAGER", "FINANCE"] as const)(
+    "asks for every order for a %s, with the filters and the page",
+    async (role) => {
+      const repository = fakeRepository();
+
+      await createOrdersService(repository, now).listOrders(
+        { id: "user-x", role },
+        { customer: "C0007", status: "SENT", seller: "Marcos Viana", page: 2 },
+      );
+
+      expect(repository.listOrders).toHaveBeenCalledTimes(1);
+      expect(repository.listOrders).toHaveBeenCalledWith({
+        scope: null,
+        filters: {
+          customer: "C0007",
+          status: "SENT",
+          seller: "Marcos Viana",
+        },
+        page: 2,
+        pageSize: 20,
+      });
+      expect(repository.findSellerCode).not.toHaveBeenCalled();
+    },
+  );
+
+  it("restricts a SELLER to the own creations and the code read now", async () => {
+    const repository = fakeRepository();
+
+    await createOrdersService(repository, now).listOrders(seller, {
+      status: "DRAFT",
+      page: 1,
+    });
+
+    expect(repository.listOrders).toHaveBeenCalledWith({
+      scope: { userId: "user-patricia", sellerCode: "Patrícia Lins" },
+      filters: { status: "DRAFT" },
+      page: 1,
+      pageSize: 20,
+    });
+  });
+
+  it("answers the orders with the date in ISO 8601", async () => {
+    const summary = {
+      id: "order-1",
+      customer: { code: "C0007", companyName: "Construtora Maracatu" },
+      seller: "Patrícia Lins",
+      totalCents: 94_500,
+      status: "SENT" as const,
+      erpOrderNumber: 70_001,
+    };
+    const repository = fakeRepository({
+      listOrders: vi.fn(() =>
+        Promise.resolve({
+          orders: [{ ...summary, createdAt: new Date("2026-11-27T13:00:00Z") }],
+          count: 1,
+        }),
+      ),
+    });
+
+    const result = await createOrdersService(repository, now).listOrders(
+      seller,
+      { page: 1 },
+    );
+
+    expect(result).toEqual({
+      orders: [{ ...summary, createdAt: "2026-11-27T13:00:00.000Z" }],
+      page: 1,
+      totalPages: 1,
+    });
+  });
+
+  it.each([
+    [0, 0],
+    [1, 1],
+    [20, 1],
+    [21, 2],
+    [41, 3],
+  ])("counts %i orders as %i pages", async (count, totalPages) => {
+    const repository = fakeRepository({
+      listOrders: vi.fn(() => Promise.resolve({ orders: [], count })),
+    });
+
+    const result = await createOrdersService(repository, now).listOrders(
+      seller,
+      { page: 1 },
+    );
+
+    expect(result.totalPages).toBe(totalPages);
+  });
+
+  it("refuses an ADMIN and a seller without code before reading orders", async () => {
+    const repository = fakeRepository({
+      findSellerCode: vi.fn(() => Promise.resolve(null)),
+    });
+    const service = createOrdersService(repository, now);
+
+    for (const session of [{ id: "user-x", role: "ADMIN" } as const, seller]) {
+      const problem = await rejection(service.listOrders(session, { page: 1 }));
+      expect(problem.status).toBe(403);
+    }
+    expect(repository.listOrders).not.toHaveBeenCalled();
   });
 });

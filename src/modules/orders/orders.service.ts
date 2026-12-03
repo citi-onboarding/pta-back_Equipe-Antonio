@@ -28,10 +28,16 @@ export interface OrderItemView {
 
 type OrderItemToView = Omit<OrderItemView, "subtotalCents">;
 
+/** The customer as an order shows it. */
+export interface OrderCustomerRef {
+  code: string;
+  companyName: string;
+}
+
 export interface OrderView {
   id: string;
   status: OrderStatus;
-  customer: { code: string; companyName: string };
+  customer: OrderCustomerRef;
   items: OrderItemView[];
   totalCents: number;
   credit: { availableCents: number; exceedsCents: number };
@@ -44,6 +50,33 @@ export interface StoredOrder {
   createdByUserId: string;
   totalCents: number;
   items: Omit<OrderItemView, "subtotalCents">[];
+}
+
+// What a seller may read: the own creations and the orders of the customers in
+// the portfolio today. `null` means every order.
+export type ReadScope = { userId: string; sellerCode: string } | null;
+
+export interface OrderFilters {
+  customer?: string | undefined;
+  status?: OrderStatus | undefined;
+  seller?: string | undefined;
+}
+
+export interface OrderListRequest {
+  scope: ReadScope;
+  filters: OrderFilters;
+  page: number;
+  pageSize: number;
+}
+
+export interface OrderSummary {
+  id: string;
+  customer: OrderCustomerRef;
+  seller: string;
+  createdAt: Date;
+  totalCents: number;
+  status: OrderStatus;
+  erpOrderNumber: number | null;
 }
 
 export interface ProductForOrder {
@@ -89,10 +122,14 @@ export interface OrdersRepository {
   findOrder(id: string): Promise<StoredOrder | null>;
   findProducts(codes: string[]): Promise<ProductForOrder[]>;
   replaceItems(replacement: ItemsReplacement): Promise<boolean>;
+  listOrders(
+    request: OrderListRequest,
+  ): Promise<{ orders: OrderSummary[]; count: number }>;
 }
 
 const maxQuantity = 9999;
 const maxLines = 50;
+const pageSize = 20;
 // Postgres INTEGER, the type of total_cents.
 const maxTotalCents = 2_147_483_647;
 // Metre units: the portal never converts them, it only flags the line.
@@ -113,8 +150,8 @@ export function createOrdersService(
   repository: OrdersRepository,
   now: () => Date,
 ) {
-  // Only a seller with a seller code may use these routes. The code is read on
-  // every call, never taken from the session.
+  // A seller needs a seller code. It is read on every call, never taken from
+  // the session.
   async function sellerCodeOf(session: OrderSession): Promise<string> {
     if (session.role !== "SELLER") {
       throw forbidden();
@@ -124,6 +161,14 @@ export function createOrdersService(
       throw forbidden();
     }
     return sellerCode;
+  }
+
+  // Reading is wider than writing: MANAGER and FINANCE see every order.
+  async function readScopeOf(session: OrderSession): Promise<ReadScope> {
+    if (session.role === "MANAGER" || session.role === "FINANCE") {
+      return null;
+    }
+    return { userId: session.id, sellerCode: await sellerCodeOf(session) };
   }
 
   // The order, found by id, must belong to this seller and to a customer that
@@ -158,6 +203,27 @@ export function createOrdersService(
   }
 
   return {
+    async listOrders(
+      session: OrderSession,
+      { page, ...filters }: OrderFilters & { page: number },
+    ) {
+      const scope = await readScopeOf(session);
+      const { orders, count } = await repository.listOrders({
+        scope,
+        filters,
+        page,
+        pageSize,
+      });
+      return {
+        orders: orders.map((order) => ({
+          ...order,
+          createdAt: order.createdAt.toISOString(),
+        })),
+        page,
+        totalPages: Math.ceil(count / pageSize),
+      };
+    },
+
     async createDraft(
       session: OrderSession,
       customerCode: string,
