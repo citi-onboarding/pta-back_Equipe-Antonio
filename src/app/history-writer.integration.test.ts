@@ -265,3 +265,118 @@ it("refuses a concurrent writer while the history advisory lock is held", async 
     }),
   ).toBe(1);
 });
+
+function twoRowGeneration(): PreparedHistory {
+  const generation = prepared();
+  const [item] = generation.items;
+  const [title] = generation.receivables;
+  if (!item || !title) throw new Error("Synthetic rows missing");
+  generation.items.push({
+    ...item,
+    sourceLine: 6,
+    productCode: "P00002",
+    quantity: 1,
+    unitPriceCents: 500,
+    totalCents: 500,
+    identityDigest: "e".repeat(64),
+  });
+  generation.receivables.push({
+    ...title,
+    number: 901002,
+    installment: "2/2",
+    amountCents: 500,
+    sourceLine: 3,
+  });
+  return generation;
+}
+
+async function tableCounts(): Promise<number[]> {
+  return [
+    await db().historyOrder.count(),
+    await db().historyOrderItem.count(),
+    await db().historyReceivable.count(),
+    await db().historyLoadIssue.count(),
+    await db().historyLoadCount.count(),
+  ];
+}
+
+async function expectRefusedAsConflict(
+  generation: PreparedHistory,
+  before: number[],
+): Promise<void> {
+  expect(await writePreparedHistory(db(), generation)).toBe("failed");
+  const run = await db().syncRun.findFirst({
+    where: { kind: "history_load" },
+    orderBy: { id: "desc" },
+  });
+  expect(run?.result).toBe("failed");
+  expect(run?.failureKind).toBe("conflict");
+  expect(await tableCounts()).toEqual(before);
+  expect(
+    await db().historyLoadIssue.count({
+      where: { generationDigest: generation.generationDigest },
+    }),
+  ).toBe(0);
+  expect(await db().historyLoadCount.count({ where: { runId: run?.id } })).toBe(
+    0,
+  );
+}
+
+it("refuses a later generation that drops an accepted title", async () => {
+  expect(await writePreparedHistory(db(), twoRowGeneration())).toBe(
+    "completed",
+  );
+  const before = await tableCounts();
+  const revised = twoRowGeneration();
+  revised.generationDigest = "c".repeat(64);
+  revised.receivables.pop();
+
+  await expectRefusedAsConflict(revised, before);
+  expect(
+    await db().historyReceivable.count({ where: { number: 901002 } }),
+  ).toBe(1);
+});
+
+it("still completes when a pending row becomes accepted without collision", async () => {
+  const first = twoRowGeneration();
+  const lastItem = first.items.pop();
+  if (!lastItem) throw new Error("Synthetic item missing");
+  expect(await writePreparedHistory(db(), first)).toBe("completed");
+  const revised = twoRowGeneration();
+  revised.generationDigest = "c".repeat(64);
+
+  expect(await writePreparedHistory(db(), revised)).toBe("completed");
+  expect(await db().historyOrderItem.count()).toBe(2);
+});
+
+it("refuses a later generation that drops an accepted item of a kept order", async () => {
+  expect(await writePreparedHistory(db(), twoRowGeneration())).toBe(
+    "completed",
+  );
+  const before = await tableCounts();
+  const revised = twoRowGeneration();
+  revised.generationDigest = "c".repeat(64);
+  revised.items.pop();
+
+  await expectRefusedAsConflict(revised, before);
+  expect(await db().historyOrderItem.count({ where: { sourceLine: 6 } })).toBe(
+    1,
+  );
+});
+
+it("refuses a newly accepted item that collides with a loaded item from another line", async () => {
+  expect(await writePreparedHistory(db(), twoRowGeneration())).toBe(
+    "completed",
+  );
+  const before = await tableCounts();
+  const revised = twoRowGeneration();
+  revised.generationDigest = "c".repeat(64);
+  const loaded = revised.items.pop();
+  if (!loaded) throw new Error("Synthetic item missing");
+  revised.items.push({ ...loaded, sourceLine: 4 });
+
+  await expectRefusedAsConflict(revised, before);
+  expect(await db().historyOrderItem.count({ where: { sourceLine: 6 } })).toBe(
+    1,
+  );
+});
