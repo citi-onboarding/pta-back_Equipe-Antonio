@@ -5,7 +5,7 @@ status: done
 owners: [Kaio]
 tags: [history, migration, erp]
 related_adrs: [ADR-0018]
-openspec_change: openspec/changes/load-legacy-history/
+openspec_change: openspec/changes/archive/2026-12-03-load-legacy-history/
 ---
 
 # Load the legacy order and receivable history
@@ -68,7 +68,7 @@ Disposable PostgreSQL 17 in memory (`--tmpfs`, local port only), the real files,
 
 ## Related artifacts
 
-- [Proposal](../../openspec/changes/load-legacy-history/proposal.md), [specification](../../openspec/changes/load-legacy-history/specs/legacy-history-load/spec.md), [design](../../openspec/changes/load-legacy-history/design.md), [tasks](../../openspec/changes/load-legacy-history/tasks.md)
+- [Proposal](../../openspec/changes/archive/2026-12-03-load-legacy-history/proposal.md), [specification](../../openspec/changes/archive/2026-12-03-load-legacy-history/specs/legacy-history-load/spec.md), [design](../../openspec/changes/archive/2026-12-03-load-legacy-history/design.md), [tasks](../../openspec/changes/archive/2026-12-03-load-legacy-history/tasks.md)
 - [ADR-0018](../adr/0018-legacy-history-generation-and-transaction.md)
 - [Production guide](../operations/history-load-production.md)
 - Task evidence: `tasks/S2-10/` in the shared workspace outside this repository.

@@ -64,6 +64,6 @@ Operators on different machines would not coordinate. PostgreSQL's transaction-s
 
 ## References
 
-- [OpenSpec change](../../openspec/changes/load-legacy-history/proposal.md)
+- [OpenSpec change](../../openspec/changes/archive/2026-12-03-load-legacy-history/proposal.md)
 - [ADR-0006: Synchronization run records](0006-synchronization-run-records.md)
 - [History load operations](../operations/history-load-production.md)
