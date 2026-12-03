@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+
+import { createApiContract } from "./create-api-contract.js";
+
+describe("document triage OpenAPI contract", () => {
+  it("documents upload, list, detail and PDF download with session security", () => {
+    const contract = createApiContract();
+    const paths = contract.paths;
+    const upload = paths?.["/api/v1/document-triage"]?.post;
+    const list = paths?.["/api/v1/document-triage"]?.get;
+    const detail = paths?.["/api/v1/document-triage/{id}"]?.get;
+    const file = paths?.["/api/v1/document-triage/{id}/file"]?.get;
+
+    expect(upload?.security).toEqual([{ bearerAuth: [] }]);
+    expect(list?.security).toEqual([{ bearerAuth: [] }]);
+    expect(detail?.security).toEqual([{ bearerAuth: [] }]);
+    expect(file?.security).toEqual([{ bearerAuth: [] }]);
+    expect(Object.keys(upload?.responses ?? {}).sort()).toEqual([
+      "201",
+      "400",
+      "401",
+      "403",
+      "413",
+      "415",
+      "429",
+      "503",
+    ]);
+    expect(Object.keys(list?.responses ?? {}).sort()).toEqual([
+      "200",
+      "400",
+      "401",
+      "403",
+    ]);
+    expect(Object.keys(detail?.responses ?? {}).sort()).toEqual([
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+    ]);
+    expect(Object.keys(file?.responses ?? {}).sort()).toEqual([
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+    ]);
+    expect(upload?.requestBody).toMatchObject({
+      content: { "multipart/form-data": expect.any(Object) },
+    });
+    expect(file?.responses?.["200"]?.content).toHaveProperty("application/pdf");
+    expect(
+      upload?.responses?.["400"]?.content?.["application/problem+json"]?.schema,
+    ).toEqual(
+      upload?.responses?.["413"]?.content?.["application/problem+json"]?.schema,
+    );
+  });
+});

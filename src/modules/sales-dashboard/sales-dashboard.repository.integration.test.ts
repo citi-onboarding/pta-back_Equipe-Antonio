@@ -86,7 +86,8 @@ function bySellerAndState(rows: RevenueRow[]): RevenueRow[] {
 
 describe("weekly revenue repository", () => {
   beforeEach(async () => {
-    await connected().$executeRaw`TRUNCATE receivables, customers`;
+    await connected()
+      .$executeRaw`TRUNCATE order_status_changes, order_items, orders, receivables, customers`;
     await addCustomer("C0001", "Juliana Freitas", "PE");
     await addCustomer("C0002", "Juliana Freitas", "PB");
     await addCustomer("C0003", "Carla Menezes", "PE");
@@ -179,7 +180,8 @@ describe("weekly revenue repository", () => {
 
 describe("overdue receivables repository", () => {
   beforeEach(async () => {
-    await connected().$executeRaw`TRUNCATE receivables, customers`;
+    await connected()
+      .$executeRaw`TRUNCATE order_status_changes, order_items, orders, receivables, customers`;
     nextNumber = 1;
     await addCustomer("C0001", "Juliana Freitas", "PE");
     await addCustomer("C0002", "Carla Menezes", "PB");

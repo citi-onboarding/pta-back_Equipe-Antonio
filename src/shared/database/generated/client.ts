@@ -77,6 +77,41 @@ export type ErpSyncStatus = Prisma.ErpSyncStatusModel
  */
 export type SyncRun = Prisma.SyncRunModel
 /**
+ * Model HistoryOrder
+ * 
+ */
+export type HistoryOrder = Prisma.HistoryOrderModel
+/**
+ * Model HistoryOrderItem
+ * 
+ */
+export type HistoryOrderItem = Prisma.HistoryOrderItemModel
+/**
+ * Model HistoryReceivable
+ * 
+ */
+export type HistoryReceivable = Prisma.HistoryReceivableModel
+/**
+ * Model HistoryLoadIssue
+ * 
+ */
+export type HistoryLoadIssue = Prisma.HistoryLoadIssueModel
+/**
+ * Model HistoryLoadCount
+ * 
+ */
+export type HistoryLoadCount = Prisma.HistoryLoadCountModel
+/**
+ * Model AgentRun
+ * 
+ */
+export type AgentRun = Prisma.AgentRunModel
+/**
+ * Model AgentRunStep
+ * 
+ */
+export type AgentRunStep = Prisma.AgentRunStepModel
+/**
  * Model ErpSyncLease
  * 
  */
@@ -96,3 +131,23 @@ export type Session = Prisma.SessionModel
  * 
  */
 export type LoginAttempt = Prisma.LoginAttemptModel
+/**
+ * Model TriageDocument
+ * 
+ */
+export type TriageDocument = Prisma.TriageDocumentModel
+/**
+ * Model Order
+ * 
+ */
+export type Order = Prisma.OrderModel
+/**
+ * Model OrderItem
+ * 
+ */
+export type OrderItem = Prisma.OrderItemModel
+/**
+ * Model OrderStatusChange
+ * 
+ */
+export type OrderStatusChange = Prisma.OrderStatusChangeModel

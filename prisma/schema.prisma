@@ -25,6 +25,7 @@ model Customer {
   registeredOn     DateTime       @map("registered_on") @db.Date
   status           CustomerStatus
   erpUpdatedAt     DateTime       @map("erp_updated_at") @db.Timestamptz(3)
+  orders           Order[]
 
   @@map("customers")
 }
@@ -42,13 +43,14 @@ model CustomerSellerChange {
 }
 
 model Product {
-  erpCode        String   @id @map("erp_code")
+  erpCode        String      @id @map("erp_code")
   description    String
   category       String
   unit           String
-  listPriceCents Int      @map("list_price_cents")
+  listPriceCents Int         @map("list_price_cents")
   active         Boolean
-  erpUpdatedAt   DateTime @map("erp_updated_at") @db.Timestamptz(3)
+  erpUpdatedAt   DateTime    @map("erp_updated_at") @db.Timestamptz(3)
+  orderItems     OrderItem[]
 
   @@map("products")
 }
@@ -122,21 +124,138 @@ enum SyncRunResult {
 
 /// One record per started synchronization round (or, from S2, history load).
 model SyncRun {
-  id                Int           @id @default(autoincrement())
+  id                Int                @id @default(autoincrement())
   kind              SyncRunKind
-  startedAt         DateTime      @map("started_at") @db.Timestamptz(3)
-  endedAt           DateTime?     @map("ended_at") @db.Timestamptz(3)
+  startedAt         DateTime           @map("started_at") @db.Timestamptz(3)
+  endedAt           DateTime?          @map("ended_at") @db.Timestamptz(3)
   result            SyncRunResult
-  failureKind       String?       @map("failure_kind")
-  failureHttpStatus Int?          @map("failure_http_status")
-  customersSaved    Int           @default(0) @map("customers_saved")
-  productsSaved     Int           @default(0) @map("products_saved")
-  receivablesSaved  Int           @default(0) @map("receivables_saved")
-  rateLimitWaits    Int           @default(0) @map("rate_limit_waits")
-  outageRetries     Int           @default(0) @map("outage_retries")
+  failureKind       String?            @map("failure_kind")
+  failureHttpStatus Int?               @map("failure_http_status")
+  customersSaved    Int                @default(0) @map("customers_saved")
+  productsSaved     Int                @default(0) @map("products_saved")
+  receivablesSaved  Int                @default(0) @map("receivables_saved")
+  rateLimitWaits    Int                @default(0) @map("rate_limit_waits")
+  outageRetries     Int                @default(0) @map("outage_retries")
+  historyCounts     HistoryLoadCount[]
 
   @@index([startedAt(sort: Desc), id(sort: Desc)])
   @@map("sync_runs")
+}
+
+model HistoryOrder {
+  orderNumber   String             @id @map("order_number")
+  orderedOn     DateTime           @map("ordered_on") @db.Date
+  customerCode  String             @map("customer_code")
+  sellerCode    String             @map("seller_code")
+  cancelled     Boolean
+  payloadDigest String             @map("payload_digest")
+  items         HistoryOrderItem[]
+
+  @@map("history_orders")
+}
+
+model HistoryOrderItem {
+  sourceFile     String       @map("source_file")
+  sourceLine     Int          @map("source_line")
+  orderNumber    String       @map("order_number")
+  productCode    String       @map("product_code")
+  quantity       Int
+  unit           String
+  unitPriceCents Int          @map("unit_price_cents")
+  totalCents     Int          @map("total_cents")
+  identityDigest String       @unique @map("identity_digest")
+  payloadDigest  String       @map("payload_digest")
+  order          HistoryOrder @relation(fields: [orderNumber], references: [orderNumber])
+
+  @@id([sourceFile, sourceLine])
+  @@map("history_order_items")
+}
+
+model HistoryReceivable {
+  number        Int              @id
+  customerCode  String           @map("customer_code")
+  orderNumber   String           @map("order_number")
+  installment   String
+  amountCents   Int              @map("amount_cents")
+  issuedOn      DateTime         @map("issued_on") @db.Date
+  dueOn         DateTime         @map("due_on") @db.Date
+  paidOn        DateTime?        @map("paid_on") @db.Date
+  status        ReceivableStatus
+  sourceFile    String           @map("source_file")
+  sourceLine    Int              @map("source_line")
+  payloadDigest String           @map("payload_digest")
+
+  @@map("history_receivables")
+}
+
+model HistoryLoadIssue {
+  generationDigest String @map("generation_digest")
+  sourceFile       String @map("source_file")
+  sourceLine       Int    @map("source_line")
+  action           String
+  reason           String
+
+  @@id([generationDigest, sourceFile, sourceLine, action, reason])
+  @@map("history_load_issues")
+}
+
+model HistoryLoadCount {
+  runId            Int     @map("run_id")
+  generationDigest String  @map("generation_digest")
+  sourceFile       String  @map("source_file")
+  read             Int
+  loaded           Int
+  discarded        Int
+  pending          Int
+  corrected        Int
+  run              SyncRun @relation(fields: [runId], references: [id])
+
+  @@id([runId, sourceFile])
+  @@map("history_load_counts")
+}
+
+enum AgentRunStatus {
+  running
+  completed
+  failed
+  refused
+}
+
+model AgentRun {
+  id                       String         @id @default(uuid()) @db.Uuid
+  userId                   String         @map("user_id") @db.Uuid
+  user                     User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  documentId               String?        @map("document_id") @db.Uuid
+  purpose                  String         @db.VarChar(40)
+  startedAt                DateTime       @default(now()) @map("started_at") @db.Timestamptz(3)
+  endedAt                  DateTime?      @map("ended_at") @db.Timestamptz(3)
+  status                   AgentRunStatus
+  model                    String?        @db.VarChar(100)
+  inputTokens              BigInt         @default(0) @map("input_tokens")
+  outputTokens             BigInt         @default(0) @map("output_tokens")
+  cacheCreationInputTokens BigInt         @default(0) @map("cache_creation_input_tokens")
+  cacheReadInputTokens     BigInt         @default(0) @map("cache_read_input_tokens")
+  estimatedCostMicros      BigInt         @default(0) @map("estimated_cost_micros")
+  reservedMicros           BigInt         @default(0) @map("reserved_micros")
+  errorKind                String?        @map("error_kind") @db.VarChar(40)
+  steps                    AgentRunStep[]
+
+  @@index([startedAt(sort: Desc), id(sort: Desc)])
+  @@map("agent_runs")
+}
+
+model AgentRunStep {
+  runId     String   @map("run_id") @db.Uuid
+  position  Int
+  kind      String   @db.VarChar(32)
+  toolName  String?  @map("tool_name") @db.VarChar(64)
+  summary   String   @db.VarChar(200)
+  allowed   Boolean?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  run       AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@id([runId, position])
+  @@map("agent_run_steps")
 }
 
 model ErpSyncLease {
@@ -155,12 +274,16 @@ enum Role {
 }
 
 model User {
-  id           String    @id @default(uuid()) @db.Uuid
-  email        String    @unique
-  passwordHash String    @map("password_hash")
-  role         Role
-  sellerCode   String?   @map("seller_code")
-  sessions     Session[]
+  id              String              @id @default(uuid()) @db.Uuid
+  email           String              @unique
+  passwordHash    String              @map("password_hash")
+  role            Role
+  sellerCode      String?             @map("seller_code")
+  sessions        Session[]
+  triageDocuments TriageDocument[]
+  orders          Order[]
+  statusChanges   OrderStatusChange[]
+  agentRuns       AgentRun[]
 
   @@map("users")
 }
@@ -183,4 +306,98 @@ model LoginAttempt {
 
   @@index([windowStartedAt])
   @@map("login_attempts")
+}
+
+enum TriageDocumentStatus {
+  processing
+  classified
+  unreadable
+  failed
+}
+
+enum TriageDocumentType {
+  order
+  contract
+  other
+}
+
+model TriageDocument {
+  id               String               @id @default(uuid()) @db.Uuid
+  uploadedByUserId String               @map("uploaded_by_user_id") @db.Uuid
+  uploadedBy       User                 @relation(fields: [uploadedByUserId], references: [id], onDelete: Cascade)
+  fileName         String               @map("file_name")
+  sizeBytes        Int                  @map("size_bytes")
+  pageCount        Int?                 @map("page_count")
+  sha256           String               @db.Char(64)
+  content          Bytes
+  status           TriageDocumentStatus
+  documentType     TriageDocumentType?  @map("document_type")
+  customerCode     String?              @map("customer_code")
+  result           Json?
+  createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  deleteAfter      DateTime             @map("delete_after") @db.Timestamptz(3)
+
+  @@index([uploadedByUserId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
+  @@index([deleteAfter])
+  @@map("triage_documents")
+}
+
+enum OrderStatus {
+  DRAFT
+  SENDING
+  SENT
+  SEND_ERROR
+  CREDIT_BLOCKED
+  AWAITING_FINANCE
+  APPROVED
+  REJECTED
+}
+
+model Order {
+  id              String              @id @default(uuid()) @db.Uuid
+  customerCode    String              @map("customer_code")
+  createdByUserId String              @map("created_by_user_id") @db.Uuid
+  sellerCode      String              @map("seller_code")
+  status          OrderStatus         @default(DRAFT)
+  totalCents      Int                 @default(0) @map("total_cents")
+  erpOrderNumber  Int?                @map("erp_order_number")
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  customer        Customer            @relation(fields: [customerCode], references: [erpCode])
+  createdBy       User                @relation(fields: [createdByUserId], references: [id])
+  items           OrderItem[]
+  statusChanges   OrderStatusChange[]
+
+  @@index([createdByUserId, createdAt(sort: Desc)])
+  @@index([customerCode])
+  @@map("orders")
+}
+
+model OrderItem {
+  orderId        String  @map("order_id") @db.Uuid
+  productCode    String  @map("product_code")
+  quantity       Int
+  unitPriceCents Int     @map("unit_price_cents")
+  needsReview    Boolean @map("needs_review")
+  order          Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product        Product @relation(fields: [productCode], references: [erpCode])
+
+  @@id([orderId, productCode])
+  @@map("order_items")
+}
+
+model OrderStatusChange {
+  id              Int          @id @default(autoincrement())
+  orderId         String       @map("order_id") @db.Uuid
+  fromStatus      OrderStatus? @map("from_status")
+  toStatus        OrderStatus  @map("to_status")
+  changedByUserId String       @map("changed_by_user_id") @db.Uuid
+  changedAt       DateTime     @map("changed_at") @db.Timestamptz(3)
+  note            String?
+  order           Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  changedBy       User         @relation(fields: [changedByUserId], references: [id])
+
+  @@index([orderId, changedAt])
+  @@map("order_status_changes")
 }

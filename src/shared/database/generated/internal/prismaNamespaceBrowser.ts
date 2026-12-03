@@ -58,10 +58,21 @@ export const ModelName = {
   SyncState: 'SyncState',
   ErpSyncStatus: 'ErpSyncStatus',
   SyncRun: 'SyncRun',
+  HistoryOrder: 'HistoryOrder',
+  HistoryOrderItem: 'HistoryOrderItem',
+  HistoryReceivable: 'HistoryReceivable',
+  HistoryLoadIssue: 'HistoryLoadIssue',
+  HistoryLoadCount: 'HistoryLoadCount',
+  AgentRun: 'AgentRun',
+  AgentRunStep: 'AgentRunStep',
   ErpSyncLease: 'ErpSyncLease',
   User: 'User',
   Session: 'Session',
-  LoginAttempt: 'LoginAttempt'
+  LoginAttempt: 'LoginAttempt',
+  TriageDocument: 'TriageDocument',
+  Order: 'Order',
+  OrderItem: 'OrderItem',
+  OrderStatusChange: 'OrderStatusChange'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -180,6 +191,111 @@ export const SyncRunScalarFieldEnum = {
 export type SyncRunScalarFieldEnum = (typeof SyncRunScalarFieldEnum)[keyof typeof SyncRunScalarFieldEnum]
 
 
+export const HistoryOrderScalarFieldEnum = {
+  orderNumber: 'orderNumber',
+  orderedOn: 'orderedOn',
+  customerCode: 'customerCode',
+  sellerCode: 'sellerCode',
+  cancelled: 'cancelled',
+  payloadDigest: 'payloadDigest'
+} as const
+
+export type HistoryOrderScalarFieldEnum = (typeof HistoryOrderScalarFieldEnum)[keyof typeof HistoryOrderScalarFieldEnum]
+
+
+export const HistoryOrderItemScalarFieldEnum = {
+  sourceFile: 'sourceFile',
+  sourceLine: 'sourceLine',
+  orderNumber: 'orderNumber',
+  productCode: 'productCode',
+  quantity: 'quantity',
+  unit: 'unit',
+  unitPriceCents: 'unitPriceCents',
+  totalCents: 'totalCents',
+  identityDigest: 'identityDigest',
+  payloadDigest: 'payloadDigest'
+} as const
+
+export type HistoryOrderItemScalarFieldEnum = (typeof HistoryOrderItemScalarFieldEnum)[keyof typeof HistoryOrderItemScalarFieldEnum]
+
+
+export const HistoryReceivableScalarFieldEnum = {
+  number: 'number',
+  customerCode: 'customerCode',
+  orderNumber: 'orderNumber',
+  installment: 'installment',
+  amountCents: 'amountCents',
+  issuedOn: 'issuedOn',
+  dueOn: 'dueOn',
+  paidOn: 'paidOn',
+  status: 'status',
+  sourceFile: 'sourceFile',
+  sourceLine: 'sourceLine',
+  payloadDigest: 'payloadDigest'
+} as const
+
+export type HistoryReceivableScalarFieldEnum = (typeof HistoryReceivableScalarFieldEnum)[keyof typeof HistoryReceivableScalarFieldEnum]
+
+
+export const HistoryLoadIssueScalarFieldEnum = {
+  generationDigest: 'generationDigest',
+  sourceFile: 'sourceFile',
+  sourceLine: 'sourceLine',
+  action: 'action',
+  reason: 'reason'
+} as const
+
+export type HistoryLoadIssueScalarFieldEnum = (typeof HistoryLoadIssueScalarFieldEnum)[keyof typeof HistoryLoadIssueScalarFieldEnum]
+
+
+export const HistoryLoadCountScalarFieldEnum = {
+  runId: 'runId',
+  generationDigest: 'generationDigest',
+  sourceFile: 'sourceFile',
+  read: 'read',
+  loaded: 'loaded',
+  discarded: 'discarded',
+  pending: 'pending',
+  corrected: 'corrected'
+} as const
+
+export type HistoryLoadCountScalarFieldEnum = (typeof HistoryLoadCountScalarFieldEnum)[keyof typeof HistoryLoadCountScalarFieldEnum]
+
+
+export const AgentRunScalarFieldEnum = {
+  id: 'id',
+  userId: 'userId',
+  documentId: 'documentId',
+  purpose: 'purpose',
+  startedAt: 'startedAt',
+  endedAt: 'endedAt',
+  status: 'status',
+  model: 'model',
+  inputTokens: 'inputTokens',
+  outputTokens: 'outputTokens',
+  cacheCreationInputTokens: 'cacheCreationInputTokens',
+  cacheReadInputTokens: 'cacheReadInputTokens',
+  estimatedCostMicros: 'estimatedCostMicros',
+  reservedMicros: 'reservedMicros',
+  errorKind: 'errorKind'
+} as const
+
+export type AgentRunScalarFieldEnum = (typeof AgentRunScalarFieldEnum)[keyof typeof AgentRunScalarFieldEnum]
+
+
+export const AgentRunStepScalarFieldEnum = {
+  runId: 'runId',
+  position: 'position',
+  kind: 'kind',
+  toolName: 'toolName',
+  summary: 'summary',
+  allowed: 'allowed',
+  createdAt: 'createdAt'
+} as const
+
+export type AgentRunStepScalarFieldEnum = (typeof AgentRunStepScalarFieldEnum)[keyof typeof AgentRunStepScalarFieldEnum]
+
+
 export const ErpSyncLeaseScalarFieldEnum = {
   id: 'id',
   owner: 'owner',
@@ -219,12 +335,78 @@ export const LoginAttemptScalarFieldEnum = {
 export type LoginAttemptScalarFieldEnum = (typeof LoginAttemptScalarFieldEnum)[keyof typeof LoginAttemptScalarFieldEnum]
 
 
+export const TriageDocumentScalarFieldEnum = {
+  id: 'id',
+  uploadedByUserId: 'uploadedByUserId',
+  fileName: 'fileName',
+  sizeBytes: 'sizeBytes',
+  pageCount: 'pageCount',
+  sha256: 'sha256',
+  content: 'content',
+  status: 'status',
+  documentType: 'documentType',
+  customerCode: 'customerCode',
+  result: 'result',
+  createdAt: 'createdAt',
+  deleteAfter: 'deleteAfter'
+} as const
+
+export type TriageDocumentScalarFieldEnum = (typeof TriageDocumentScalarFieldEnum)[keyof typeof TriageDocumentScalarFieldEnum]
+
+
+export const OrderScalarFieldEnum = {
+  id: 'id',
+  customerCode: 'customerCode',
+  createdByUserId: 'createdByUserId',
+  sellerCode: 'sellerCode',
+  status: 'status',
+  totalCents: 'totalCents',
+  erpOrderNumber: 'erpOrderNumber',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type OrderScalarFieldEnum = (typeof OrderScalarFieldEnum)[keyof typeof OrderScalarFieldEnum]
+
+
+export const OrderItemScalarFieldEnum = {
+  orderId: 'orderId',
+  productCode: 'productCode',
+  quantity: 'quantity',
+  unitPriceCents: 'unitPriceCents',
+  needsReview: 'needsReview'
+} as const
+
+export type OrderItemScalarFieldEnum = (typeof OrderItemScalarFieldEnum)[keyof typeof OrderItemScalarFieldEnum]
+
+
+export const OrderStatusChangeScalarFieldEnum = {
+  id: 'id',
+  orderId: 'orderId',
+  fromStatus: 'fromStatus',
+  toStatus: 'toStatus',
+  changedByUserId: 'changedByUserId',
+  changedAt: 'changedAt',
+  note: 'note'
+} as const
+
+export type OrderStatusChangeScalarFieldEnum = (typeof OrderStatusChangeScalarFieldEnum)[keyof typeof OrderStatusChangeScalarFieldEnum]
+
+
 export const SortOrder = {
   asc: 'asc',
   desc: 'desc'
 } as const
 
 export type SortOrder = (typeof SortOrder)[keyof typeof SortOrder]
+
+
+export const NullableJsonNullValueInput = {
+  DbNull: DbNull,
+  JsonNull: JsonNull
+} as const
+
+export type NullableJsonNullValueInput = (typeof NullableJsonNullValueInput)[keyof typeof NullableJsonNullValueInput]
 
 
 export const QueryMode = {
@@ -241,4 +423,13 @@ export const NullsOrder = {
 } as const
 
 export type NullsOrder = (typeof NullsOrder)[keyof typeof NullsOrder]
+
+
+export const JsonNullValueFilter = {
+  DbNull: DbNull,
+  JsonNull: JsonNull,
+  AnyNull: AnyNull
+} as const
+
+export type JsonNullValueFilter = (typeof JsonNullValueFilter)[keyof typeof JsonNullValueFilter]
 
