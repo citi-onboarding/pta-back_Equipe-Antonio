@@ -351,6 +351,30 @@ class CleanHistoryTests(unittest.TestCase):
                  "action": "pending", "reason": reason}, result["issues"],
             )
 
+    def test_excel_numeric_price_residue_preserves_cents_but_text_fraction_stays_pending(self):
+        numeric = list(self.order_row())
+        numeric[8] = 12.3400000000001
+        textual = list(self.order_row(number="1002"))
+        textual[8] = "12.345"
+        self.write_orders([numeric, textual])
+
+        result = self.clean()
+
+        self.assertEqual(len(result["items"]), 1)
+        self.assert_fields(result["items"][0], {
+            "unit_price_cents": 1234, "total_cents": 2468, "source_line": 5,
+        })
+        self.assertIn(
+            {"source_file": self.orders_file.name, "source_line": 5,
+             "action": "corrected", "reason": "numeric_price_residue"},
+            result["issues"],
+        )
+        self.assertIn(
+            {"source_file": self.orders_file.name, "source_line": 6,
+             "action": "pending", "reason": "invalid_order_item"},
+            result["issues"],
+        )
+
     def test_generation_is_complete_hashed_and_private(self):
         module = runpy.run_path(str(SCRIPT))
         self.assertIn("prepare_generation", module)

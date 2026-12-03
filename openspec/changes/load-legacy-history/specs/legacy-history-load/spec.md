@@ -47,6 +47,12 @@ Accepted historical records SHALL carry one canonical status, date and monetary 
 - **WHEN** a valid item has a spreadsheet total formula without a cached result
 - **THEN** the prepared total equals validated quantity multiplied by validated unit price in cents, without treating the missing cache as a zero total
 
+#### Scenario: Excel numeric precision residue
+
+- **WHEN** a numeric Excel unit price differs from an exact cent amount by at most BRL 0.000000001 due to numeric representation
+- **THEN** the prepared item uses that exact integer-cent amount and computes its total from the validated quantity
+- **AND** a textual price with a genuine fractional cent remains pending
+
 #### Scenario: Invalid business value
 
 - **WHEN** a date, amount, status, quantity or unit cannot be interpreted safely

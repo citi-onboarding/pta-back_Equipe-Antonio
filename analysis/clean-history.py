@@ -4,6 +4,7 @@ import argparse
 from collections import defaultdict
 import csv
 from datetime import date
+from decimal import Decimal
 import hashlib
 import json
 import os
@@ -168,7 +169,14 @@ def clean_sources(customer_path, order_path, receivable_path, customers, product
         quantity = ORDER["profile_quantity"](
             cells.get("G", ORDER["Cell"]()), ORDER["normalize"](raw(cells, "H"))
         )
-        price = ORDER["profile_money"](cells.get("I", ORDER["Cell"]()))[1]
+        price_cell = cells.get("I", ORDER["Cell"]())
+        price = ORDER["profile_money"](price_cell)[1]
+        numeric_price_residue = False
+        if price is not None and price_cell.kind == "n":
+            rounded_price = price.quantize(Decimal("0.01"))
+            if price != rounded_price and abs(price - rounded_price) <= Decimal("0.000000001"):
+                price = rounded_price
+                numeric_price_residue = True
         status = ORDER["status_of"](cells.get("K", ORDER["Cell"]()))[1]
         unit = ORDER["normalize"](raw(cells, "H"))
         product_unit = next((ORDER["normalize"](row[2]) for row in products if row[0] == product_code), None)
@@ -192,6 +200,9 @@ def clean_sources(customer_path, order_path, receivable_path, customers, product
         if cells.get("G", ORDER["Cell"]()).kind == "text":
             corrected_order_lines.add(line)
             issues.append(issue(order_path.name, line, "corrected", "quantity_format"))
+        if numeric_price_residue:
+            corrected_order_lines.add(line)
+            issues.append(issue(order_path.name, line, "corrected", "numeric_price_residue"))
         if raw(cells, "K") != "Faturado" and raw(cells, "K") != "Cancelado":
             corrected_order_lines.add(line)
             issues.append(issue(order_path.name, line, "corrected", "status_format"))
