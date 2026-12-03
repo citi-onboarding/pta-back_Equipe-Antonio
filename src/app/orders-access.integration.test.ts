@@ -232,7 +232,7 @@ describe("the published contract", () => {
     const response = await request(app).get("/openapi.json");
 
     const document = response.body as {
-      paths: Record<string, unknown>;
+      paths: Record<string, object | undefined>;
       components: { schemas: Record<string, { enum?: string[] }> };
     };
     for (const path of [
@@ -244,6 +244,12 @@ describe("the published contract", () => {
       expect(Object.keys(document.paths)).toContain(path);
     }
     expect(document.components.schemas.OrderStatus?.enum).toHaveLength(8);
+    expect(Object.keys(document.paths["/api/v1/orders"] ?? {})).toContain(
+      "get",
+    );
+    expect(Object.keys(document.components.schemas)).toEqual(
+      expect.arrayContaining(["Order", "OrderList", "OrderDetail"]),
+    );
   });
 });
 

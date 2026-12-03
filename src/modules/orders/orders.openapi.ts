@@ -10,7 +10,10 @@ import {
 import { z } from "../../shared/http/openapi-zod.js";
 import {
   createOrderBodySchema,
+  listOrdersQuerySchema,
+  orderDetailResponseSchema,
   orderIdParamSchema,
+  orderListResponseSchema,
   orderResponseSchema,
   replaceItemsBodySchema,
 } from "./orders.schemas.js";
@@ -47,7 +50,7 @@ const orderRuleProblemSchema = problemSchema
   .openapi("OrderRuleProblem");
 
 /**
- * Documents the order draft routes. `sessionScheme` names the security scheme
+ * Documents the order routes. `sessionScheme` names the security scheme
  * the authentication module registers for signed-in users; it is passed in
  * because a module does not import another module.
  */
@@ -103,16 +106,42 @@ export function registerOrdersOpenApi(
   });
   registry.registerPath({
     method: "get",
-    path: "/api/v1/orders/{id}",
-    summary: "Read an order draft",
+    path: "/api/v1/orders",
+    summary: "List orders",
     description:
-      "Returns the order with its lines ordered by product code, the total and the credit position of today. Only the seller who created the order may read it, and only while the customer is in that seller's portfolio. Reading never checks whether the customer may still order.",
+      "Returns the orders the signed-in user may see, newest first, 20 per page. A SELLER sees the orders the seller created and those of customers currently in the seller's portfolio; MANAGER and FINANCE see all. Filters combine and never widen what the user may see.",
+    security: [session],
+    request: { query: listOrdersQuerySchema },
+    responses: {
+      200: {
+        description: "One page of orders.",
+        content: { "application/json": { schema: orderListResponseSchema } },
+      },
+      400: {
+        description:
+          "A filter or the page is invalid, or a SELLER sent the seller filter.",
+        content: {
+          "application/problem+json": {
+            schema: validationProblemSchema.or(problemSchema),
+          },
+        },
+      },
+      401: problem("A valid session is required."),
+      403: problem("An ADMIN, or a seller without a seller code."),
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/v1/orders/{id}",
+    summary: "Read an order",
+    description:
+      "Returns the order with its lines ordered by product code, the total, the status history and the credit position of today. A SELLER may read the orders the seller created and those of customers currently in the seller's portfolio; MANAGER and FINANCE may read all. The credit position is null for a SELLER reading an order of a customer outside the own portfolio. Reading never checks whether the customer may still order.",
     security: [session],
     request: { params: orderIdParamSchema },
     responses: {
       200: {
-        description: "The order.",
-        content: { "application/json": { schema: orderResponseSchema } },
+        description: "The order with its status history.",
+        content: { "application/json": { schema: orderDetailResponseSchema } },
       },
       400: {
         description: "The id is not a UUID.",
@@ -121,10 +150,8 @@ export function registerOrdersOpenApi(
         },
       },
       401: problem("A valid session is required."),
-      403: problem(
-        "Not the seller who created the order, another role, a seller without a seller code, or the customer left the portfolio.",
-      ),
-      404: problem("No order has this id."),
+      403: problem("An ADMIN, or a seller without a seller code."),
+      404: problem("No order has this id, or the user may not see it."),
     },
   });
   registry.registerPath({
