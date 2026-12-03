@@ -156,6 +156,20 @@ export async function writePreparedHistory(
             data: batch,
             skipDuplicates: true,
           });
+        // After a correct load the tables hold exactly this generation. A
+        // stored row the generation no longer carries, or a row the
+        // skipDuplicates above passed over, makes a count differ (D38).
+        const [storedOrders, storedItems, storedReceivables] = [
+          await transaction.historyOrder.count(),
+          await transaction.historyOrderItem.count(),
+          await transaction.historyReceivable.count(),
+        ];
+        if (
+          storedOrders !== orders.length ||
+          storedItems !== items.length ||
+          storedReceivables !== receivables.length
+        )
+          throw new ConflictingHistory();
         for (const batch of chunks(prepared.issues))
           await transaction.historyLoadIssue.createMany({
             data: batch.map((row) => ({
