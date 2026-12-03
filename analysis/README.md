@@ -116,34 +116,39 @@ order identities, and unrecognized customer statuses as aggregate counts.
 From the repository root, run the exploratory analysis and the test suites:
 
 ```powershell
-analysis/.venv/Scripts/python.exe -I analysis/churn/train.py
+analysis/.venv/Scripts/python.exe -I analysis/churn/train.py --billing-date-source title-issue
 analysis/.venv/Scripts/python.exe -I analysis/churn/test-build-features.py
 analysis/.venv/Scripts/python.exe -I analysis/churn/test-train-score.py
 ```
 
 Use `analysis/.venv/bin/python` on Unix. Training writes the aggregate Markdown
-report to `analysis/reports/churn-model.md`. By default, it uses the order date
-as an exploratory proxy and treats the latest usable order date as the end of
-that analysis. The report gives the model and the strict 60-day rule the same
-validation cohort and 30-day warning lead. It shows the baseline with a shorter
-lead in a separate row.
+report to `analysis/reports/churn-model.md`. In `title-issue` mode the billing
+date is the common issue date of eligible installments with the same order
+number and customer code, from zero to three days after the order date. Orders
+with missing or ambiguous dates are reported and excluded. The default
+`order-date` mode can be used for comparison with the order workbook date.
+The baseline and model use a shared event cohort and a 30-day warning lead.
+The report also gives the strict 60-day rule's shorter-lead comparison.
 
-Once the source owner confirms the billing date, historical availability of the
-billed status, and the observation cutoff, run verified training and scoring
-using that cutoff in ISO format:
+Once the source owner confirms historical billing coverage and the observation
+cutoff and the reported gaps in billed-order history are resolved, run verified
+training and scoring with that cutoff in ISO format:
 
 ```powershell
-analysis/.venv/Scripts/python.exe -I analysis/churn/train.py --billing-dates-verified --orders-observed-through YYYY-MM-DD
+analysis/.venv/Scripts/python.exe -I analysis/churn/train.py --billing-date-source title-issue --billing-dates-verified --orders-observed-through YYYY-MM-DD
 analysis/.venv/Scripts/python.exe -I analysis/churn/score.py --scored-on YYYY-MM-DD
 ```
 
-Review the validation verdict in the report before handing off scores. With a
-usable verified run, training saves `analysis/data/churn/churn-model.joblib`.
-Scoring uses the same verified order inputs and cutoff and writes
-`analysis/data/churn/churn-scores.csv` with
+Review the validation verdict in the report before handing off scores. Verified
+training with a usable validation cohort saves `analysis/data/churn/churn-model.joblib`.
+Scoring reuses the model's date source and cutoff. The title-based model also
+requires the same title file used for training.
+
+The CSV at `analysis/data/churn/churn-scores.csv` contains
 `customerCode,band,mainReason,scoredOn`. It emits one row per confirmed active
-customer who has a prior billed order. The band values are `high`, `medium`, and
-`low`, and the reason is in Brazilian Portuguese.
+customer who has a prior billed order. The status values `Ativo` and `ok`
+both qualify as active. The band values are `high`, `medium`, and `low`,
+and the reason is in Brazilian Portuguese.
 
 Keep the workbooks, local model, and scores in the ignored data directory. Use
 only the model created by the local training command. Share the aggregate report

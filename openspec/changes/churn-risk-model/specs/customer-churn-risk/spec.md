@@ -14,6 +14,14 @@ The pipeline SHALL define churn as reaching 90 days without a billed order after
 - **THEN** frequency counts unique billed orders, revenue sums validated item quantity times unit price, customers with no prior billed order are excluded, and censored outcomes do not become negative labels
 - **AND** an observed 90-day event occurs 30 days after the last billed order is 60 days old if the inactivity continues
 
+#### Scenario: Reconcile billing dates from eligible titles (T11)
+
+- **WHEN** a billed order has eligible titles with the same order number and normalized customer code
+- **THEN** use their common issue date as the billing date if it is between zero and three calendar days after the order date, counting the order once even when several installments share the date
+- **AND** exclude missing matches, conflicting or reversed title groups, multiple issue dates, negative lags, and lags above three days from the title-based history and report the exclusions in aggregate
+- **AND** an event clock uses the reconciled billing date, and a formal result requires verified observation coverage
+- **AND** known omissions of billed orders keep the title-based result exploratory, including when the caller attests the source
+
 #### Scenario: Receivables at the historical snapshot (T05, T09, T10)
 
 - **WHEN** records contain supported mixed date and amount formats, unpadded codes, a later payment, duplicate titles, status contradictions, conflicting copies, or reversals
@@ -51,6 +59,12 @@ The pipeline SHALL publish scores for confirmed active buyers only when the mode
 - **WHEN** a valid model scores the same confirmed active buyers from identical inputs at the same snapshot date
 - **THEN** the UTF-8 CSV has one row per eligible buyer with the header `customerCode,band,mainReason,scoredOn`, a band of high, medium, or low, a nonempty Brazilian Portuguese reason, and an ISO date
 - **AND** the rows are reproducible on rerun and unresolved active statuses and buyers with no eligible order are excluded
+
+#### Scenario: Confirmed active customer aliases (T12)
+
+- **WHEN** the customer workbook lists `Ativo` or `ok`, including differences in case or whitespace
+- **THEN** both values identify an active customer and equivalent duplicate rows share one canonical status
+- **AND** other unknown statuses and contradictory status records are excluded and counted for review
 
 #### Scenario: Invalid input preserves prior outputs (T02, T03)
 

@@ -27,15 +27,21 @@ also produce a private model and enable the four-field score handoff.
 - The standard churn event follows 90 days without a billed order. Negative
   labels require observable follow-up, and training labels end strictly before
   held-out validation starts.
-- On the local order-date proxy, the candidate flagged 11 of 15 events with at
-  least 30 days of lead. The strict 60-day rule flagged 0 of 15 at that lead
-  and 15 of 15 with any advance warning.
-- Formal RN-18 validation, real scores, and historical construction-company
-  sensitivity are non-evaluable with the available sources. The billing source
-  needs historical date and status semantics. The construction comparison needs
-  verified historical segment membership.
+- Billing dates can be derived from eligible titles linked by order number and
+  customer code. A matching issue date must be consistent and occur within zero
+  to three days of the order. The model retains the validated order amount as a
+  purchase-value feature.
+- The local title-based run reconciled 4,202 orders and flagged 10 of 14 events
+  (71.429%) with at least 30 days of lead. The strict 60-day rule flagged 0 of
+  14 at that lead and 14 of 14 with any advance warning. The order-date
+  comparison on the matched orders detected 11 of 15 events at the same lead.
+- Formal RN-18 validation and real scores depend on verified billing-history
+  completeness through the observation cutoff. The 120-day construction-company
+  comparison needs verified historical segment membership.
 - Verified runs can generate a localized reason, risk band, and ISO scoring
-  date for each confirmed active buyer with a prior billed order.
+  date for each confirmed active buyer with a prior billed order. The customer
+  workbook statuses `Ativo` and `ok` both qualify. The workbook contains
+  107 active, 10 blocked, and 3 inactive customer codes.
 
 ## Impact
 
@@ -43,8 +49,12 @@ also produce a private model and enable the four-field score handoff.
   migrations, production delivery, and scheduled jobs are outside this change.
 - The local source and customer-level outputs remain inside the ignored data
   tree. The report contains aggregate data.
-- The measured recall moves by about 6.7 percentage points per event. The
-  order loader quarantined 380 conflicting billed orders, which limits coverage.
+- Each measured event represents about 7.1 percentage points of recall.
+  The order loader quarantined 380 conflicting billed orders before title
+  matching. The title join found another 15 ambiguous and 27 unmatched orders.
+  An aggregate source check found potentially omitted orders inside two of the
+  14 observed inactivity spells. Known gaps keep the title-based result
+  exploratory even when the caller attests the source.
 
 ## Validations executed
 
@@ -69,6 +79,16 @@ also produce a private model and enable the four-field score handoff.
   `393 passed (393)` tests against PostgreSQL in Docker.
 - `pnpm build` returned 0 after TypeScript verification and compilation.
 - `pnpm test:container` is not applicable to this offline change.
+
+### Billing-date follow-up
+
+- `analysis/.venv/Scripts/python.exe -I analysis/churn/test-build-features.py` produced `Ran 9 tests` and `OK`.
+- `analysis/.venv/Scripts/python.exe -I analysis/churn/test-train-score.py` produced `Ran 16 tests` and `OK`. The synthetic fixtures verify both the successful private score path and the refusal to publish when billing coverage has a known gap.
+- `analysis/.venv/Scripts/python.exe -I analysis/churn/train.py --billing-date-source title-issue` produced `Aggregate churn report written.` and reproduced the 10/14, 0/14, and 14/14 event counts.
+- The independent Gate 2 review passed the follow-up, including focused coverage and billing-source fingerprint tests.
+- The legacy Python suites passed again with 87 tests.
+- `pnpm verify` passed 870 backend tests, three architecture tests, and 13 strict OpenSpec checks. `pnpm test:coverage` reported 94.15% line coverage with 870 tests, and `pnpm build` passed.
+- `pnpm test:integration` passed 22 files and 393 tests against local PostgreSQL in Docker.
 
 ## Related artifacts
 

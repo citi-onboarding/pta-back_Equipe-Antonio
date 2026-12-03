@@ -24,6 +24,13 @@ FEATURES_MODULE = runpy.run_path(str(Path(__file__).with_name("build-features.py
 MODEL_NAME = "churn-model.joblib"
 VERSION = 1
 TARGET = 0.70
+ORDER_DATE = "order-date"
+TITLE_ISSUE = "title-issue"
+BILLING_HISTORY_GAP_COUNTS = (
+    "unmatched_billing_orders", "ambiguous_billing_orders", "out_of_range_billing_orders",
+    "conflicting_billed_orders", "invalid_order_lines", "unmapped_order_lines",
+    "unknown_order_status_lines",
+)
 
 
 class NotEvaluable(ValueError):
@@ -141,6 +148,7 @@ def evaluate_construtoras_sensitivity(orders, customers, start, end, observed):
 
 def render_churn_report(metrics, sensitivity, cutoffs, split_info):
     verified = split_info["verified"]
+    title_based = split_info.get("billing_date_source") == TITLE_ISSUE
     total = metrics["events"] if metrics else 0
     verdict = (
         "PASS" if metrics and metrics["meets_target_70pct"] is True else
@@ -152,14 +160,28 @@ def render_churn_report(metrics, sensitivity, cutoffs, split_info):
         "## Result",
         "",
     ]
-    if not verified:
+    if title_based:
         lines.extend([
-            "**Formal RN-18 validation and the 70% target are non-evaluable.** The order",
-            "workbook records an order date and the status in the extract. It does not",
-            "establish the billing date or when the billed status became available.",
-            "Any metrics below use the order date as an exploratory proxy and may be",
-            "affected by timing leakage. This run did not publish a model or scores.",
+            "Billing dates come from eligible title issues matched by order number",
+            "and customer code. Matched installments must agree on an issue date zero",
+            f"to {FEATURES_MODULE['MAX_BILLING_LAG_DAYS']} days after the order date. "
+            "Unmatched and ambiguous orders are",
+            "excluded from this evaluation.",
         ])
+    if not verified:
+        lines.append("**Formal RN-18 validation and the 70% target are non-evaluable.**")
+        if split_info.get("known_billing_gaps"):
+            lines.append("Known gaps remain in the billed-order history.")
+            lines.append("Missing orders can change which customers reach 90 days of inactivity.")
+        elif title_based:
+            lines.append("The completeness and observation cutoff of the billed history are unverified.")
+        else:
+            lines.extend([
+                "The order workbook records an order date and the status in the extract.",
+                "It does not establish the billing date or when the billed status became",
+                "available. Any metrics below use the order date as an exploratory proxy.",
+            ])
+        lines.append("This run did not publish a model or scores.")
     if split_info.get("reason"):
         lines.extend(["", split_info["reason"]])
     lines.extend(["", "## Held-out early warning", ""])
@@ -231,7 +253,8 @@ def render_churn_report(metrics, sensitivity, cutoffs, split_info):
         "", sensitivity,
         "", "## Source coverage and privacy", "",
         "- Current customer status and segment are excluded from historical features.",
-        "- Undocumented active statuses and conflicting codes are excluded from scoring.",
+        "- Customer statuses Ativo and ok are equivalent. Blocked, inactive, unknown,",
+        "  and conflicting records are excluded from scoring.",
         "- Receivable features use payment dates and become unavailable after",
         f"  {FEATURES_MODULE['RECEIVABLES_THROUGH'].isoformat()}. Historical coverage depends",
         "  on titles retained in the extract.",
@@ -245,24 +268,34 @@ def render_churn_report(metrics, sensitivity, cutoffs, split_info):
     if not verified:
         lines.extend([
             "",
-            "To confirm acceptance, obtain dated billing history or verify both the",
-            "date semantics and historical status availability, including the observed",
-            "coverage end. Resolve order-identity conflicts before treating the held-out",
-            "cohort as complete, then rerun the validation.",
+            "To confirm acceptance, verify the historical billing source and the",
+            "observation cutoff. Resolve missing or conflicting orders that affect",
+            "held-out coverage, then rerun the validation.",
         ])
     return "\n".join(lines) + "\n"
 
 
-def source_fingerprint(source):
+def source_fingerprint(source, billing_date_source=ORDER_DATE):
     """Bind scoring to the billing source and verified name mapping used during training."""
+    names = [FEATURES_MODULE["ORDERS_FILE"], "customer-mapping.csv"]
+    if billing_date_source == TITLE_ISSUE:
+        names.append(FEATURES_MODULE["RECEIVABLES_FILE"])
     hashes = {}
-    for filename in (FEATURES_MODULE["ORDERS_FILE"], "customer-mapping.csv"):
+    for filename in names:
         path = source / filename
         if not path.is_file() and filename == "customer-mapping.csv":
             continue
         with path.open("rb") as stream:
             hashes[filename] = file_digest(stream, "sha256").hexdigest()
     return hashes
+
+
+def billing_history(orders, titles, billing_date_source):
+    if billing_date_source == TITLE_ISSUE:
+        return FEATURES_MODULE["reconcile_billing_dates"](orders, titles)
+    if billing_date_source == ORDER_DATE:
+        return orders
+    raise ValueError("Unsupported billing date source")
 
 
 def validate_local_paths(source, output):
@@ -356,9 +389,11 @@ def main(argv=None):
     parser.add_argument("--source-dir", type=Path, default=FEATURES_MODULE["SOURCE_DIR"])
     parser.add_argument("--output-dir", type=Path, default=FEATURES_MODULE["OUTPUT_DIR"])
     parser.add_argument("--report", type=Path, default=FEATURES_MODULE["REPORT"])
+    parser.add_argument("--billing-date-source", choices=(ORDER_DATE, TITLE_ISSUE), default=ORDER_DATE,
+                        help="Use the order date or the issue date of eligible matching titles")
     parser.add_argument("--orders-observed-through", type=date.fromisoformat)
     parser.add_argument("--billing-dates-verified", action="store_true",
-                        help="Attest the billing date, status availability, and order observation cutoff")
+                        help="Attest the billing source, historical completeness, and observation cutoff")
     args = parser.parse_args(argv)
     if args.billing_dates_verified and not args.orders_observed_through:
         parser.error("--billing-dates-verified requires --orders-observed-through")
@@ -368,20 +403,30 @@ def main(argv=None):
         report = args.report.resolve()
         if report != FEATURES_MODULE["REPORT"]:
             raise ValueError("The report must be analysis/reports/churn-model.md")
-        fingerprint = source_fingerprint(source)
+        date_source = args.billing_date_source
+        fingerprint = source_fingerprint(source, date_source)
         orders = FEATURES_MODULE["load_orders"](source)
         titles = FEATURES_MODULE["load_receivables"](source)
         customers = FEATURES_MODULE["load_customers"](source)
-        if fingerprint != source_fingerprint(source):
-            raise ValueError("Order inputs changed during the run")
+        orders = billing_history(orders, titles, date_source)
+        if fingerprint != source_fingerprint(source, date_source):
+            raise ValueError("Billing inputs changed during the run")
         last_order = orders["order_date"].max()
         observed = pd.Timestamp(args.orders_observed_through) if args.orders_observed_through else last_order
         if pd.notna(last_order) and observed < last_order:
             raise ValueError("The order observation cutoff precedes an input order")
+        if date_source == TITLE_ISSUE and observed > pd.Timestamp(titles.attrs["observed_through"]):
+            raise ValueError("The billing observation cutoff exceeds the title source cutoff")
+        order_counts = orders.attrs["source_counts"]
+        known_billing_gaps = date_source == TITLE_ISSUE and any(
+            order_counts.get(key, 0) for key in BILLING_HISTORY_GAP_COUNTS
+        )
         split = {
-            "verified": args.billing_dates_verified,
+            "verified": args.billing_dates_verified and not known_billing_gaps,
+            "billing_date_source": date_source,
+            "known_billing_gaps": known_billing_gaps,
             "sources": {
-                "Orders": orders.attrs["source_counts"],
+                "Orders": order_counts,
                 "Receivables": titles.attrs["source_counts"],
                 "Customers": customers.attrs["source_counts"],
             },
@@ -393,8 +438,11 @@ def main(argv=None):
             split["model"] = model
             if not metrics["events"]:
                 split["reason"] = "No observed 90-day churn event fell in the held-out period."
-            elif args.billing_dates_verified:
-                artifact = {**model, "source_fingerprint": fingerprint, "observed_through": observed.date()}
+            elif split["verified"]:
+                artifact = {
+                    **model, "billing_date_source": date_source, "source_fingerprint": fingerprint,
+                    "observed_through": observed.date(),
+                }
         except NotEvaluable as exc:
             split["reason"] = str(exc)
         report_content = render_churn_report(metrics, sensitivity, model and model["thresholds"], split)

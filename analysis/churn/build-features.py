@@ -22,8 +22,9 @@ CUSTOMERS_FILE = "Clientes - Comercial.xlsx"
 RECEIVABLES_FILE = "titulos.csv"
 RECEIVABLES_THROUGH = date(2026, 11, 5)
 HORIZON = 90
+MAX_BILLING_LAG_DAYS = 3
 ORDER_COLUMNS = ["customer_code", "order_id", "order_date", "revenue_cents"]
-TITLE_COLUMNS = ["customer_code", "amount_cents", "issued_on", "due_on", "paid_on"]
+TITLE_COLUMNS = ["customer_code", "amount_cents", "issued_on", "due_on", "paid_on", "order_id"]
 TITLE_FEATURES = (
     "open_receivable_count", "overdue_receivable_count", "overdue_ratio",
     "max_days_past_due", "mean_days_past_due",
@@ -143,17 +144,23 @@ def load_orders(source_dir):
     return frame_from_rows(orders, ORDER_COLUMNS, ("order_date",), counts)
 
 
+def title_billing_key(row):
+    return row["order"].strip(), customer_code(row["client"])
+
+
 def load_receivables(source_dir):
     counts = Counter({
         "duplicate_title_rows": 0, "conflicting_title_groups": 0, "reversal_title_groups": 0,
         "invalid_title_rows": 0, "contradictory_title_status_rows": 0,
     })
     groups = defaultdict(list)
+    blocked_orders = set()
     raw_rows = TITLE_DIAGNOSIS["read_rows"](Path(source_dir) / RECEIVABLES_FILE)
     for row in raw_rows:
         number = row["number"].strip()
         if not number:
             counts["invalid_title_rows"] += 1
+            blocked_orders.add(title_billing_key(row))
             continue
         groups[number].append(row)
 
@@ -176,7 +183,7 @@ def load_receivables(source_dir):
                 if amount < 0:
                     has_reversal = True
                     continue
-                code = customer_code(row["client"])
+                order_id, code = title_billing_key(row)
                 issued = TITLE_DIAGNOSIS["parse_date"](row["emission"])[0]
                 due = TITLE_DIAGNOSIS["parse_date"](row["due"])[0]
                 paid = (
@@ -192,7 +199,7 @@ def load_receivables(source_dir):
             if (status == "PAGO") != (paid is not None):
                 counts["contradictory_title_status_rows"] += 1
             normalized.add((
-                code, amount, issued, due, paid, row["order"].strip(),
+                code, amount, issued, due, paid, order_id,
                 TITLE_DIAGNOSIS["normalize_installment"](row["installment"].strip()), status,
             ))
         if has_reversal:
@@ -201,10 +208,45 @@ def load_receivables(source_dir):
             counts["conflicting_title_groups"] += 1
         elif normalized and not invalid:
             titles.append(normalized.pop()[:len(TITLE_COLUMNS)])
+            continue
+        blocked_orders.update(map(title_billing_key, rows))
     counts["usable_titles"] = len(titles)
     frame = frame_from_rows(titles, TITLE_COLUMNS, ("issued_on", "due_on", "paid_on"), counts)
     frame.attrs["observed_through"] = RECEIVABLES_THROUGH
+    frame.attrs["blocked_billing_keys"] = frozenset(blocked_orders)
     return frame
+
+
+def reconcile_billing_dates(orders, receivables):
+    """Replace order dates with the common issue date of eligible linked titles."""
+    issued_by_order = receivables.dropna(subset=["issued_on"]).groupby(
+        ["order_id", "customer_code"],
+    )["issued_on"].unique().to_dict()
+    blocked = receivables.attrs.get("blocked_billing_keys", ())
+    counts = Counter({
+        "reconciled_billing_orders": 0,
+        "unmatched_billing_orders": 0,
+        "ambiguous_billing_orders": 0,
+        "out_of_range_billing_orders": 0,
+    })
+    records = []
+    for code, order_id, order_date, revenue in orders[ORDER_COLUMNS].itertuples(index=False, name=None):
+        key = (order_id, code)
+        issued = issued_by_order.get(key, ())
+        if key in blocked or len(issued) > 1:
+            counts["ambiguous_billing_orders"] += 1
+        elif not len(issued):
+            counts["unmatched_billing_orders"] += 1
+        else:
+            billed_on = pd.Timestamp(issued[0])
+            if not 0 <= (billed_on - order_date).days <= MAX_BILLING_LAG_DAYS:
+                counts["out_of_range_billing_orders"] += 1
+                continue
+            counts["reconciled_billing_orders"] += 1
+            records.append((code, order_id, billed_on, revenue))
+    return frame_from_rows(
+        records, ORDER_COLUMNS, ("order_date",), {**orders.attrs.get("source_counts", {}), **counts},
+    )
 
 
 def load_customers(source_dir):
@@ -212,7 +254,7 @@ def load_customers(source_dir):
     counts = Counter({
         "invalid_customer_rows": 0, "conflicting_customer_codes": 0,
         "unknown_status_customer_codes": 0, "confirmed_active_codes": 0,
-        "confirmed_inactive_codes": 0,
+        "confirmed_inactive_codes": 0, "blocked_customer_codes": 0,
     })
     book = load_workbook(Path(source_dir) / CUSTOMERS_FILE, read_only=True, data_only=True)
     fields = ("Cód.", "Segmento", "Situação")
@@ -230,7 +272,8 @@ def load_customers(source_dir):
             raw_code, segment, status = (row[index] for index in indices)
             code = customer_code(raw_code)
             if code:
-                accounts[code].add((normalize(segment), normalize(status)))
+                status = normalize(status)
+                accounts[code].add((normalize(segment), "ativo" if status == "ok" else status))
             elif any(normalize(value) for value in (raw_code, segment, status)):
                 counts["invalid_customer_rows"] += 1
     finally:
@@ -241,10 +284,15 @@ def load_customers(source_dir):
             counts["conflicting_customer_codes"] += 1
             continue
         segment, status = values.pop()
-        if status not in {"ativo", "inativo"}:
+        if status == "ativo":
+            counts["confirmed_active_codes"] += 1
+        elif status == "inativo":
+            counts["confirmed_inactive_codes"] += 1
+        elif status == "bloqueado":
+            counts["blocked_customer_codes"] += 1
+        else:
             counts["unknown_status_customer_codes"] += 1
             continue
-        counts["confirmed_active_codes" if status == "ativo" else "confirmed_inactive_codes"] += 1
         verified.append((code, segment, status))
     return frame_from_rows(verified, ["customer_code", "segment", "status"], source_counts=counts)
 

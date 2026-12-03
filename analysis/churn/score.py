@@ -102,12 +102,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         source, output = TRAIN["validate_local_paths"](args.source_dir, args.output_dir)
-        fingerprint = TRAIN["source_fingerprint"](source)
         # Read only a model produced locally by the training command.
         model_path = (output / TRAIN["MODEL_NAME"]).resolve()
         if not model_path.is_relative_to(FEATURES["OUTPUT_DIR"]):
             raise ValueError("The model must resolve inside analysis/data/churn")
         artifact = joblib.load(model_path)
+        date_source = artifact.get("billing_date_source", TRAIN["ORDER_DATE"])
+        fingerprint = TRAIN["source_fingerprint"](source, date_source)
         if artifact["version"] != TRAIN["VERSION"] or artifact["source_fingerprint"] != fingerprint:
             raise ValueError("The score source does not match the verified model")
         if args.scored_on != artifact["observed_through"]:
@@ -115,8 +116,9 @@ def main(argv=None):
         orders = FEATURES["load_orders"](source)
         titles = FEATURES["load_receivables"](source)
         customers = FEATURES["load_customers"](source)
-        if fingerprint != TRAIN["source_fingerprint"](source):
-            raise ValueError("Order inputs changed during the run")
+        orders = TRAIN["billing_history"](orders, titles, date_source)
+        if fingerprint != TRAIN["source_fingerprint"](source, date_source):
+            raise ValueError("Billing inputs changed during the run")
         scores = score_active_customers(artifact, orders, titles, customers, args.scored_on)
         if scores["customerCode"].duplicated().any():
             raise ValueError("Duplicate customer score")

@@ -4,7 +4,8 @@ DistriLux needs time to act before a buyer reaches 90 days without a billed orde
 
 ## What Changes
 
-- Build historical customer features and churn labels from verified order and receivable inputs.
+- Build historical customer features and churn labels from verified order and receivable inputs. Reconcile billing dates using eligible titles linked by order number and customer code.
+- Treat both `Ativo` and `ok` as active in the current customer workbook.
 - Train a candidate model using earlier data and report exact early-warning recall and baseline recall on the same held-out event cohort.
 - Produce an aggregate report and, when supported by the evidence, a private CSV with a risk band, a Portuguese explanation, and a calculation date for each confirmed active buyer.
 - Record any limits on billing-date evidence, active-customer coverage, and the longer inactivity window for construction companies.

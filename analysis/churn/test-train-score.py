@@ -195,7 +195,7 @@ class ChurnCommandTests(unittest.TestCase):
     def score(self, *options):
         return self.command(SCORE, "--scored-on", self.observed_through.isoformat(), *options)
 
-    def write_history(self):
+    def write_history(self, *, include_unmapped_order=True):
         fixtures = runpy.run_path(str(HERE / "test-build-features.py"))
         write_orders = fixtures["write_orders"]
         write_customers = fixtures["write_customers"]
@@ -210,7 +210,8 @@ class ChurnCommandTests(unittest.TestCase):
                     "Faturado", 1, 20 * number,
                 ))
         rows.append((len(rows) + 1, start, "C0010", "Cancelado", 1, 10))
-        rows.append((len(rows) + 1, start, "Synthetic Name Marker", "Faturado", 1, 10))
+        if include_unmapped_order:
+            rows.append((len(rows) + 1, start, "Synthetic Name Marker", "Faturado", 1, 10))
         write_orders(self.source, rows)
         write_customers(self.source, [
             ("C0001", "Construtora", " Ativo "),
@@ -273,7 +274,7 @@ class ChurnCommandTests(unittest.TestCase):
             reader = csv.DictReader(stream)
             self.assertEqual(reader.fieldnames, ["customerCode", "band", "mainReason", "scoredOn"])
             scores = list(reader)
-        self.assertCountEqual([row["customerCode"] for row in scores], ["C0001", "C0002"])
+        self.assertCountEqual([row["customerCode"] for row in scores], ["C0001", "C0002", "C0003"])
         for row in scores:
             self.assertIn(row["band"], {"high", "medium", "low"})
             self.assertRegex(row["mainReason"], r"\b(?:pedido|compr|cliente|título|histórico|risco)\w*\b")
@@ -284,6 +285,71 @@ class ChurnCommandTests(unittest.TestCase):
             self.assertRegex(report, re.compile(pattern, re.IGNORECASE))
         self.assertNotIn("Synthetic Name Marker", report)
         self.assertNotRegex(report, r"\bC\d{4}\b|\b\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}\b")
+
+    def test_title_billing_mode_reports_missing_dates_without_falling_back(self):
+        self.write_history()
+        result = self.train("--billing-date-source", "title-issue")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        report = self.report.read_text(encoding="utf-8")
+        self.assertRegex(report, r"(?i)non-evaluable")
+        self.assertIn("Reconciled billing orders: 0", report)
+        self.assertFalse((self.output / MODEL_NAME).exists())
+        self.assertFalse((self.output / SCORES_NAME).exists())
+
+    def write_title_history(self, *, omit_first_order=False):
+        self.write_history(include_unmapped_order=False)
+        features = runpy.run_path(str(HERE / "build-features.py"))
+        orders = features["load_orders"](self.source)
+        if omit_first_order:
+            orders = orders.iloc[1:]
+        titles = self.source / features["RECEIVABLES_FILE"]
+        reader = features["TITLE_DIAGNOSIS"]
+        with titles.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.writer(stream, delimiter=";")
+            writer.writerow(reader["HEADER"])
+            for number, order in enumerate(orders.itertuples(index=False), 1):
+                issued = order.order_date.date() + timedelta(days=1)
+                writer.writerow((
+                    number, order.customer_code, order.order_id, "1/1", "20,00",
+                    issued.isoformat(), (issued + timedelta(days=30)).isoformat(), "", "Em aberto",
+                ))
+        return titles
+
+    def test_title_based_scoring_uses_the_verified_title_file_and_keeps_scores_on_change(self):
+        titles = self.write_title_history()
+        trained = self.train(
+            "--billing-date-source", "title-issue", "--billing-dates-verified",
+            "--orders-observed-through", self.observed_through.isoformat(),
+        )
+        self.assertEqual(trained.returncode, 0, trained.stdout + trained.stderr)
+        scored = self.score()
+        self.assertEqual(scored.returncode, 0, scored.stdout + scored.stderr)
+        scores = self.output / SCORES_NAME
+        previous = scores.read_bytes()
+        with scores.open(encoding="utf-8", newline="") as stream:
+            self.assertCountEqual(
+                [row["customerCode"] for row in csv.DictReader(stream)],
+                ["C0001", "C0002", "C0003"],
+            )
+
+        with titles.open("a", encoding="utf-8") as stream:
+            stream.write("\n")
+        self.assertNotEqual(self.score().returncode, 0)
+        self.assertEqual(scores.read_bytes(), previous)
+
+    def test_attestation_cannot_publish_scores_when_a_billed_order_is_unmatched(self):
+        self.write_title_history(omit_first_order=True)
+        trained = self.train(
+            "--billing-date-source", "title-issue", "--billing-dates-verified",
+            "--orders-observed-through", self.observed_through.isoformat(),
+        )
+        self.assertEqual(trained.returncode, 0, trained.stdout + trained.stderr)
+        report = self.report.read_text(encoding="utf-8")
+        self.assertIn("Known gaps remain in the billed-order history.", report)
+        self.assertIn("Unmatched billing orders: 1", report)
+        self.assertRegex(report, r"(?i)non-evaluable")
+        self.assertFalse((self.output / MODEL_NAME).exists())
+        self.assertFalse((self.output / SCORES_NAME).exists())
 
     def test_unverified_billing_does_not_publish_a_model_or_scores(self):
         self.assertTrue(TRAIN.is_file(), "The train command is unavailable")

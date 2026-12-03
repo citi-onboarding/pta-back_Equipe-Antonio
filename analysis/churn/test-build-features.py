@@ -80,6 +80,81 @@ class ChurnFeatureTests(unittest.TestCase):
             self.features["load_customers"](self.source),
         )
 
+    def reconcile_billing_dates(self, orders, title_rows):
+        write_orders(self.source, orders)
+        (self.source / "titulos.csv").write_text(
+            RECEIVABLE_HEADER + "\n".join(title_rows) + "\n", encoding="utf-8"
+        )
+        reconcile = self.features.get("reconcile_billing_dates")
+        self.assertTrue(callable(reconcile), "Title-based billing reconciliation is unavailable")
+        return reconcile(
+            self.features["load_orders"](self.source),
+            self.features["load_receivables"](self.source),
+        )
+
+    def test_billing_date_requires_order_and_customer_and_starts_the_inactivity_clock(self):
+        billed = self.reconcile_billing_dates(
+            [
+                (101, ORDER_START, "C0077", "Faturado", 2, "10.00"),
+                (102, ORDER_START, "C0002", "Faturado", 1, "10.00"),
+            ],
+            [
+                "1;C77;101;1/2;10,00;04/01/2025;04/02/2025;;Em aberto",
+                "2;C0077;101;2/2;10,00;04/01/2025;04/03/2025;;Em aberto",
+                "3;C0002;101;1/1;10,00;02/01/2025;02/02/2025;;Em aberto",
+                "4;C0077;102;1/1;10,00;01/01/2025;01/02/2025;;Em aberto",
+            ],
+        )
+        self.assertEqual(billed["order_id"].tolist(), ["101"])
+        self.assertEqual(billed["order_date"].dt.date.tolist(), [ORDER_START + timedelta(days=3)])
+        self.assertEqual(billed["revenue_cents"].tolist(), [2000])
+        counts = billed.attrs["source_counts"]
+        self.assertEqual(counts["reconciled_billing_orders"], 1)
+        self.assertEqual(counts["unmatched_billing_orders"], 1)
+
+        events = self.features["build_churn_events"](
+            billed, event_start=ORDER_START + timedelta(days=90),
+            event_end=ORDER_START + timedelta(days=95),
+            orders_observed_through=ORDER_START + timedelta(days=95),
+        )
+        self.assertEqual(events["churn_event_date"].dt.date.tolist(), [ORDER_START + timedelta(days=93)])
+
+    def test_ambiguous_reversed_and_out_of_range_title_dates_are_quarantined(self):
+        billed = self.reconcile_billing_dates(
+            [(order, ORDER_START, "C0077", "Faturado", 1, 10) for order in range(101, 106)],
+            [
+                "1;C77;101;1/1;10,00;01/01/2025;01/02/2025;;Em aberto",
+                "2;C77;102;1/2;10,00;02/01/2025;02/02/2025;;Em aberto",
+                "3;C77;102;2/2;10,00;03/01/2025;03/02/2025;;Em aberto",
+                "4;C77;103;1/1;10,00;31/12/2024;01/02/2025;;Em aberto",
+                "5;C77;104;1/1;10,00;05/01/2025;01/02/2025;;Em aberto",
+                "6;C77;105;1/1;10,00;02/01/2025;01/02/2025;;Em aberto",
+                "7;C77;105;1/1;-10,00;02/01/2025;01/02/2025;;Estornado",
+            ],
+        )
+        self.assertEqual(billed["order_id"].tolist(), ["101"])
+        counts = billed.attrs["source_counts"]
+        self.assertEqual(counts["ambiguous_billing_orders"], 2)
+        self.assertEqual(counts["out_of_range_billing_orders"], 2)
+
+    def test_ok_and_ativo_are_equivalent_before_deduplicating_customer_rows(self):
+        write_customers(self.source, [
+            ("C0001", "Varejo", " OK "),
+            ("C0001", "Varejo", "Ativo"),
+            ("C0002", "Varejo", "ok"),
+            ("C0003", "Varejo", "ok"),
+            ("C0003", "Varejo", "Inativo"),
+            ("C0004", "Varejo", "Pendente"),
+        ])
+        customers = self.features["load_customers"](self.source)
+        self.assertEqual(
+            customers[["customer_code", "status"]].to_records(index=False).tolist(),
+            [("C0001", "ativo"), ("C0002", "ativo")],
+        )
+        self.assertEqual(customers.attrs["source_counts"]["confirmed_active_codes"], 2)
+        self.assertEqual(customers.attrs["source_counts"]["conflicting_customer_codes"], 1)
+        self.assertEqual(customers.attrs["source_counts"]["unknown_status_customer_codes"], 1)
+
     def test_billed_order_items_set_revenue_and_one_order_without_future_attributes(self):
         orders, titles, customers = self.snapshot_inputs()
         snapshots = self.features["build_customer_snapshots"](

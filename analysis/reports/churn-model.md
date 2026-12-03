@@ -2,11 +2,14 @@
 
 ## Result
 
-**Formal RN-18 validation and the 70% target are non-evaluable.** The order
-workbook records an order date and the status in the extract. It does not
-establish the billing date or when the billed status became available.
-Any metrics below use the order date as an exploratory proxy and may be
-affected by timing leakage. This run did not publish a model or scores.
+Billing dates come from eligible title issues matched by order number
+and customer code. Matched installments must agree on an issue date zero
+to 3 days after the order date. Unmatched and ambiguous orders are
+excluded from this evaluation.
+**Formal RN-18 validation and the 70% target are non-evaluable.**
+Known gaps remain in the billed-order history.
+Missing orders can change which customers reach 90 days of inactivity.
+This run did not publish a model or scores.
 
 ## Held-out early warning
 
@@ -18,13 +21,13 @@ affected by timing leakage. This run did not publish a model or scores.
 
 An event is one observed inactivity spell reaching 90 days after a billed
 order. Both methods use the same event cohort, including spells with no
-eligible warning snapshot. A single event moves the measured recall by 6.7 percentage points in this cohort.
+eligible warning snapshot. A single event moves the measured recall by 7.1 percentage points in this cohort.
 
 | Method             | Lead time                    | Events detected |   Recall |
 | ------------------ | ---------------------------- | --------------: | -------: |
-| Model, high band   | At least 30 days             |           11/15 |  73.333% |
-| Strict 60-day rule | At least 30 days             |            0/15 |   0.000% |
-| Strict 60-day rule | Any warning before the event |           15/15 | 100.000% |
+| Model, high band   | At least 30 days             |           10/14 |  71.429% |
+| Strict 60-day rule | At least 30 days             |            0/14 |   0.000% |
+| Strict 60-day rule | Any warning before the event |           14/14 | 100.000% |
 
 **Exploratory 70% recall verdict: PASS.** The verdict uses the exact event counts.
 The candidate exceeded the baseline at the matched 30-day lead.
@@ -35,12 +38,12 @@ shorter-lead row describes a separate operating condition.
 
 ## Model selection
 
-Logistic regression was fitted through 2025-07-10 (2924 snapshots). Internal selection started 2025-10-09 (1238 snapshots).
+Logistic regression was fitted through 2025-07-10 (2880 snapshots). Internal selection started 2025-10-09 (1240 snapshots).
 Preprocessing was fitted only on the earlier slice. The high threshold
 maximizes precision on the later internal snapshot slice among thresholds
 meeting 70% snapshot recall there. The medium threshold is the median
 score below the high cutoff, or half the high cutoff when no scores are lower.
-Frozen cutoffs were 0.0934731548344 for medium and 0.272484882726 for high.
+Frozen cutoffs were 0.0649391809653 for medium and 0.207523276764 for high.
 The model scores are uncalibrated. Internal snapshot recall is distinct
 from final event recall at a 30-day lead.
 
@@ -54,7 +57,8 @@ Non-evaluable. The current customer workbook does not establish historical segme
 ## Source coverage and privacy
 
 - Current customer status and segment are excluded from historical features.
-- Undocumented active statuses and conflicting codes are excluded from scoring.
+- Customer statuses Ativo and ok are equivalent. Blocked, inactive, unknown,
+  and conflicting records are excluded from scoring.
 - Receivable features use payment dates and become unavailable after
   2026-11-05. Historical coverage depends
   on titles retained in the extract.
@@ -64,14 +68,18 @@ Non-evaluable. The current customer workbook does not establish historical segme
 
 ### Orders
 
+- Ambiguous billing orders: 15
 - Billed order lines: 14779
 - Cancelled order lines: 580
 - Conflicting billed orders: 380
 - Invalid order amount lines: 0
 - Invalid order lines: 0
 - Mapped name only order lines: 0
+- Out of range billing orders: 0
+- Reconciled billing orders: 4202
 - Unknown order status lines: 0
 - Unmapped order lines: 411
+- Unmatched billing orders: 27
 - Usable billed orders: 4244
 
 ### Receivables
@@ -85,13 +93,13 @@ Non-evaluable. The current customer workbook does not establish historical segme
 
 ### Customers
 
-- Confirmed active codes: 99
+- Blocked customer codes: 10
+- Confirmed active codes: 107
 - Confirmed inactive codes: 3
-- Conflicting customer codes: 1
+- Conflicting customer codes: 0
 - Invalid customer rows: 8
-- Unknown status customer codes: 17
+- Unknown status customer codes: 0
 
-To confirm acceptance, obtain dated billing history or verify both the
-date semantics and historical status availability, including the observed
-coverage end. Resolve order-identity conflicts before treating the held-out
-cohort as complete, then rerun the validation.
+To confirm acceptance, verify the historical billing source and the
+observation cutoff. Resolve missing or conflicting orders that affect
+held-out coverage, then rerun the validation.
