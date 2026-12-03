@@ -404,10 +404,13 @@ export const ModelName = {
   SyncState: 'SyncState',
   ErpSyncStatus: 'ErpSyncStatus',
   SyncRun: 'SyncRun',
+  AgentRun: 'AgentRun',
+  AgentRunStep: 'AgentRunStep',
   ErpSyncLease: 'ErpSyncLease',
   User: 'User',
   Session: 'Session',
   LoginAttempt: 'LoginAttempt',
+  TriageDocument: 'TriageDocument',
   Order: 'Order',
   OrderItem: 'OrderItem',
   OrderStatusChange: 'OrderStatusChange'
@@ -426,7 +429,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "customer" | "customerSellerChange" | "product" | "receivable" | "syncState" | "erpSyncStatus" | "syncRun" | "erpSyncLease" | "user" | "session" | "loginAttempt" | "order" | "orderItem" | "orderStatusChange"
+    modelProps: "customer" | "customerSellerChange" | "product" | "receivable" | "syncState" | "erpSyncStatus" | "syncRun" | "agentRun" | "agentRunStep" | "erpSyncLease" | "user" | "session" | "loginAttempt" | "triageDocument" | "order" | "orderItem" | "orderStatusChange"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -948,6 +951,154 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    AgentRun: {
+      payload: Prisma.$AgentRunPayload<ExtArgs>
+      fields: Prisma.AgentRunFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.AgentRunFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentRunPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.AgentRunFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentRunPayload>
+        }
+        findFirst: {
+          args: Prisma.AgentRunFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentRunPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.AgentRunFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentRunPayload>
+        }
+        findMany: {
+          args: Prisma.AgentRunFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentRunPayload>[]
+        }
+        create: {
+          args: Prisma.AgentRunCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentRunPayload>
+        }
+        createMany: {
+          args: Prisma.AgentRunCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.AgentRunCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentRunPayload>[]
+        }
+        delete: {
+          args: Prisma.AgentRunDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentRunPayload>
+        }
+        update: {
+          args: Prisma.AgentRunUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentRunPayload>
+        }
+        deleteMany: {
+          args: Prisma.AgentRunDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.AgentRunUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.AgentRunUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentRunPayload>[]
+        }
+        upsert: {
+          args: Prisma.AgentRunUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentRunPayload>
+        }
+        aggregate: {
+          args: Prisma.AgentRunAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateAgentRun>
+        }
+        groupBy: {
+          args: Prisma.AgentRunGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AgentRunGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.AgentRunCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AgentRunCountAggregateOutputType> | number
+        }
+      }
+    }
+    AgentRunStep: {
+      payload: Prisma.$AgentRunStepPayload<ExtArgs>
+      fields: Prisma.AgentRunStepFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.AgentRunStepFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentRunStepPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.AgentRunStepFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentRunStepPayload>
+        }
+        findFirst: {
+          args: Prisma.AgentRunStepFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentRunStepPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.AgentRunStepFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentRunStepPayload>
+        }
+        findMany: {
+          args: Prisma.AgentRunStepFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentRunStepPayload>[]
+        }
+        create: {
+          args: Prisma.AgentRunStepCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentRunStepPayload>
+        }
+        createMany: {
+          args: Prisma.AgentRunStepCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.AgentRunStepCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentRunStepPayload>[]
+        }
+        delete: {
+          args: Prisma.AgentRunStepDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentRunStepPayload>
+        }
+        update: {
+          args: Prisma.AgentRunStepUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentRunStepPayload>
+        }
+        deleteMany: {
+          args: Prisma.AgentRunStepDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.AgentRunStepUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.AgentRunStepUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentRunStepPayload>[]
+        }
+        upsert: {
+          args: Prisma.AgentRunStepUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentRunStepPayload>
+        }
+        aggregate: {
+          args: Prisma.AgentRunStepAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateAgentRunStep>
+        }
+        groupBy: {
+          args: Prisma.AgentRunStepGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AgentRunStepGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.AgentRunStepCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AgentRunStepCountAggregateOutputType> | number
+        }
+      }
+    }
     ErpSyncLease: {
       payload: Prisma.$ErpSyncLeasePayload<ExtArgs>
       fields: Prisma.ErpSyncLeaseFieldRefs
@@ -1241,6 +1392,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.LoginAttemptCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.LoginAttemptCountAggregateOutputType> | number
+        }
+      }
+    }
+    TriageDocument: {
+      payload: Prisma.$TriageDocumentPayload<ExtArgs>
+      fields: Prisma.TriageDocumentFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.TriageDocumentFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TriageDocumentPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.TriageDocumentFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TriageDocumentPayload>
+        }
+        findFirst: {
+          args: Prisma.TriageDocumentFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TriageDocumentPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.TriageDocumentFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TriageDocumentPayload>
+        }
+        findMany: {
+          args: Prisma.TriageDocumentFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TriageDocumentPayload>[]
+        }
+        create: {
+          args: Prisma.TriageDocumentCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TriageDocumentPayload>
+        }
+        createMany: {
+          args: Prisma.TriageDocumentCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.TriageDocumentCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TriageDocumentPayload>[]
+        }
+        delete: {
+          args: Prisma.TriageDocumentDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TriageDocumentPayload>
+        }
+        update: {
+          args: Prisma.TriageDocumentUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TriageDocumentPayload>
+        }
+        deleteMany: {
+          args: Prisma.TriageDocumentDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.TriageDocumentUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.TriageDocumentUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TriageDocumentPayload>[]
+        }
+        upsert: {
+          args: Prisma.TriageDocumentUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TriageDocumentPayload>
+        }
+        aggregate: {
+          args: Prisma.TriageDocumentAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateTriageDocument>
+        }
+        groupBy: {
+          args: Prisma.TriageDocumentGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.TriageDocumentGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.TriageDocumentCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.TriageDocumentCountAggregateOutputType> | number
         }
       }
     }
@@ -1605,6 +1830,40 @@ export const SyncRunScalarFieldEnum = {
 export type SyncRunScalarFieldEnum = (typeof SyncRunScalarFieldEnum)[keyof typeof SyncRunScalarFieldEnum]
 
 
+export const AgentRunScalarFieldEnum = {
+  id: 'id',
+  userId: 'userId',
+  documentId: 'documentId',
+  purpose: 'purpose',
+  startedAt: 'startedAt',
+  endedAt: 'endedAt',
+  status: 'status',
+  model: 'model',
+  inputTokens: 'inputTokens',
+  outputTokens: 'outputTokens',
+  cacheCreationInputTokens: 'cacheCreationInputTokens',
+  cacheReadInputTokens: 'cacheReadInputTokens',
+  estimatedCostMicros: 'estimatedCostMicros',
+  reservedMicros: 'reservedMicros',
+  errorKind: 'errorKind'
+} as const
+
+export type AgentRunScalarFieldEnum = (typeof AgentRunScalarFieldEnum)[keyof typeof AgentRunScalarFieldEnum]
+
+
+export const AgentRunStepScalarFieldEnum = {
+  runId: 'runId',
+  position: 'position',
+  kind: 'kind',
+  toolName: 'toolName',
+  summary: 'summary',
+  allowed: 'allowed',
+  createdAt: 'createdAt'
+} as const
+
+export type AgentRunStepScalarFieldEnum = (typeof AgentRunStepScalarFieldEnum)[keyof typeof AgentRunStepScalarFieldEnum]
+
+
 export const ErpSyncLeaseScalarFieldEnum = {
   id: 'id',
   owner: 'owner',
@@ -1642,6 +1901,25 @@ export const LoginAttemptScalarFieldEnum = {
 } as const
 
 export type LoginAttemptScalarFieldEnum = (typeof LoginAttemptScalarFieldEnum)[keyof typeof LoginAttemptScalarFieldEnum]
+
+
+export const TriageDocumentScalarFieldEnum = {
+  id: 'id',
+  uploadedByUserId: 'uploadedByUserId',
+  fileName: 'fileName',
+  sizeBytes: 'sizeBytes',
+  pageCount: 'pageCount',
+  sha256: 'sha256',
+  content: 'content',
+  status: 'status',
+  documentType: 'documentType',
+  customerCode: 'customerCode',
+  result: 'result',
+  createdAt: 'createdAt',
+  deleteAfter: 'deleteAfter'
+} as const
+
+export type TriageDocumentScalarFieldEnum = (typeof TriageDocumentScalarFieldEnum)[keyof typeof TriageDocumentScalarFieldEnum]
 
 
 export const OrderScalarFieldEnum = {
@@ -1691,6 +1969,14 @@ export const SortOrder = {
 export type SortOrder = (typeof SortOrder)[keyof typeof SortOrder]
 
 
+export const NullableJsonNullValueInput = {
+  DbNull: DbNull,
+  JsonNull: JsonNull
+} as const
+
+export type NullableJsonNullValueInput = (typeof NullableJsonNullValueInput)[keyof typeof NullableJsonNullValueInput]
+
+
 export const QueryMode = {
   default: 'default',
   insensitive: 'insensitive'
@@ -1705,6 +1991,15 @@ export const NullsOrder = {
 } as const
 
 export type NullsOrder = (typeof NullsOrder)[keyof typeof NullsOrder]
+
+
+export const JsonNullValueFilter = {
+  DbNull: DbNull,
+  JsonNull: JsonNull,
+  AnyNull: AnyNull
+} as const
+
+export type JsonNullValueFilter = (typeof JsonNullValueFilter)[keyof typeof JsonNullValueFilter]
 
 
 
@@ -1847,6 +2142,34 @@ export type ListEnumSyncRunResultFieldRefInput<$PrismaModel> = FieldRefInputType
 
 
 /**
+ * Reference to a field of type 'AgentRunStatus'
+ */
+export type EnumAgentRunStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'AgentRunStatus'>
+    
+
+
+/**
+ * Reference to a field of type 'AgentRunStatus[]'
+ */
+export type ListEnumAgentRunStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'AgentRunStatus[]'>
+    
+
+
+/**
+ * Reference to a field of type 'BigInt'
+ */
+export type BigIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'BigInt'>
+    
+
+
+/**
+ * Reference to a field of type 'BigInt[]'
+ */
+export type ListBigIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'BigInt[]'>
+    
+
+
+/**
  * Reference to a field of type 'Role'
  */
 export type EnumRoleFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Role'>
@@ -1857,6 +2180,62 @@ export type EnumRoleFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel
  * Reference to a field of type 'Role[]'
  */
 export type ListEnumRoleFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Role[]'>
+    
+
+
+/**
+ * Reference to a field of type 'Bytes'
+ */
+export type BytesFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Bytes'>
+    
+
+
+/**
+ * Reference to a field of type 'Bytes[]'
+ */
+export type ListBytesFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Bytes[]'>
+    
+
+
+/**
+ * Reference to a field of type 'TriageDocumentStatus'
+ */
+export type EnumTriageDocumentStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'TriageDocumentStatus'>
+    
+
+
+/**
+ * Reference to a field of type 'TriageDocumentStatus[]'
+ */
+export type ListEnumTriageDocumentStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'TriageDocumentStatus[]'>
+    
+
+
+/**
+ * Reference to a field of type 'TriageDocumentType'
+ */
+export type EnumTriageDocumentTypeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'TriageDocumentType'>
+    
+
+
+/**
+ * Reference to a field of type 'TriageDocumentType[]'
+ */
+export type ListEnumTriageDocumentTypeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'TriageDocumentType[]'>
+    
+
+
+/**
+ * Reference to a field of type 'Json'
+ */
+export type JsonFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Json'>
+    
+
+
+/**
+ * Reference to a field of type 'QueryMode'
+ */
+export type EnumQueryModeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'QueryMode'>
     
 
 
@@ -2045,10 +2424,13 @@ export type GlobalOmitConfig = {
   syncState?: Prisma.SyncStateOmit
   erpSyncStatus?: Prisma.ErpSyncStatusOmit
   syncRun?: Prisma.SyncRunOmit
+  agentRun?: Prisma.AgentRunOmit
+  agentRunStep?: Prisma.AgentRunStepOmit
   erpSyncLease?: Prisma.ErpSyncLeaseOmit
   user?: Prisma.UserOmit
   session?: Prisma.SessionOmit
   loginAttempt?: Prisma.LoginAttemptOmit
+  triageDocument?: Prisma.TriageDocumentOmit
   order?: Prisma.OrderOmit
   orderItem?: Prisma.OrderItemOmit
   orderStatusChange?: Prisma.OrderStatusChangeOmit

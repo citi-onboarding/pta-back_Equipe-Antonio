@@ -1,5 +1,5 @@
 ---
-title: ADR-0015
+title: ADR-0017
 status: proposed
 date: 2026-12-01
 owners: [Alam Guilherme Tavares Menezes]
@@ -8,7 +8,7 @@ supersedes: ADR-0012
 superseded_by: null
 ---
 
-# 0015: Confirm prices before order handoff
+# 0017: Confirm prices before order handoff
 
 ## Context
 
