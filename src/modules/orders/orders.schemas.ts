@@ -89,7 +89,7 @@ export const listOrdersQuerySchema = z.object({
   status: orderStatusSchema.optional(),
   seller: z.string().min(1).max(100).optional().openapi({
     description:
-      "Seller of the order, matched exactly. Not allowed for a SELLER.",
+      "Seller code stored when the order was created, matched exactly. A portfolio transfer does not change it. Not allowed for a SELLER.",
     example: "Juliana Freitas",
   }),
   page: z.coerce.number().int().min(1).max(100_000).default(1),

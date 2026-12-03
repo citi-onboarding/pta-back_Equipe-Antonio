@@ -27,8 +27,8 @@ A seller phones the office to ask whether an order went through. This change giv
 
 - A SELLER sees the orders the seller created and those of customers currently in the seller's portfolio. After a transfer the new seller sees the whole history and the former seller keeps seeing what that seller created.
 - A seller reading an order of a customer outside the own portfolio gets `credit: null`; the customer's receivables are not read.
-- MANAGER and FINANCE see every order, with the credit position, and may filter by the seller stored on the order.
-- A SELLER sending `seller` gets 400. ADMIN and a SELLER without a seller code get 403. An order that does not exist or may not be seen is 404 with the same problem.
+- MANAGER and FINANCE see every order, with the credit position, and may filter by the exact seller code stored when the order was created. A portfolio transfer does not change that code.
+- A SELLER sending `seller` gets 400. ADMIN and a SELLER with a missing or empty seller code get 403 when the request is valid. An order that does not exist or may not be seen is 404 with the same problem.
 - The history lists every status change in order, with who made it as `name` (the seller code, or `null`) and `role`, the date and time, and the note as stored.
 
 ## Impact
@@ -52,6 +52,18 @@ Run on 2026-12-02 with Node 22 and pnpm 12.5.1, on `648237f` plus this change, w
 | `pnpm test:integration`                                                                                                  | 22 files, 409 tests passed                                                                         |
 | `pnpm test:container`                                                                                                    | Not applicable: no migration, Docker or runtime delivery change                                    |
 
+The S2-08 review fixes were verified on 2026-12-03 with Node 22.23.5 and pnpm 12.5.1.
+
+| Command                              | Result                                                                                       |
+| ------------------------------------ | -------------------------------------------------------------------------------------------- |
+| Focused service and repository tests | Red: 3 expected failures. Green: 5 passed.                                                   |
+| `pnpm format:check`                  | All matched files use Prettier code style                                                    |
+| `pnpm verify`                        | 909 unit tests, 3 architecture tests and 14 strict OpenSpec validations passed               |
+| `pnpm test:coverage`                 | 909 passed, statements 93.31%, branches 90.77%, functions 90.9%, lines 94.29%                |
+| `pnpm build`                         | Exit 0                                                                                       |
+| `pnpm test:integration`              | 22 files, 409 tests passed after updating the failure fixture to target the list transaction |
+| `pnpm openapi:check`                 | Exit 0                                                                                       |
+
 ## Related artifacts
 
 - [Proposal](../../openspec/changes/archive/2026-12-02-add-order-tracking/proposal.md)
@@ -60,6 +72,7 @@ Run on 2026-12-02 with Node 22 and pnpm 12.5.1, on `648237f` plus this change, w
 - [Spec delta: order-draft](../../openspec/changes/archive/2026-12-02-add-order-tracking/specs/order-draft/spec.md)
 - [Tasks](../../openspec/changes/archive/2026-12-02-add-order-tracking/tasks.md)
 - [ADR-0017](../adr/0017-order-read-visibility.md)
+- [Review follow-up](../../openspec/changes/tighten-order-tracking/proposal.md)
 
 ## Usage
 
@@ -68,6 +81,7 @@ Run on 2026-12-02 with Node 22 and pnpm 12.5.1, on `648237f` plus this change, w
 ## Implementation notes
 
 - Measured with 10,000 synthetic orders: the MANAGER page query took 9.7 ms and the SELLER one 8.0 ms, below the 50 ms threshold, so no index was added.
-- The page and the count are two statements without a shared snapshot; an order created between them can make `totalPages` differ by one for that request.
+- The page and the count share a repeatable-read snapshot for each response.
 - `PUT` answers 403 where `GET` answers 404 (ADR-0017).
-- MANAGER and FINANCE changes show only the role until `users` has a name column.
+- History uses the current seller code of the user who made the change. MANAGER and FINANCE changes show only the role when the user has no seller code.
+- The credit position uses the current stored limit and unpaid receivables. It does not account for in-flight orders.

@@ -211,24 +211,27 @@ export function createOrdersRepository(database: Database): OrdersRepository {
     listOrders: ({ scope, filters, page, pageSize }) =>
       failSafely(async () => {
         const where = listWhere(scope, filters);
-        const [orders, count] = await Promise.all([
-          database.order.findMany({
-            where,
-            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-            skip: (page - 1) * pageSize,
-            take: pageSize,
-            select: {
-              id: true,
-              sellerCode: true,
-              createdAt: true,
-              totalCents: true,
-              status: true,
-              erpOrderNumber: true,
-              customer: { select: { erpCode: true, companyName: true } },
-            },
-          }),
-          database.order.count({ where }),
-        ]);
+        const [orders, count] = await database.$transaction(
+          [
+            database.order.findMany({
+              where,
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+              skip: (page - 1) * pageSize,
+              take: pageSize,
+              select: {
+                id: true,
+                sellerCode: true,
+                createdAt: true,
+                totalCents: true,
+                status: true,
+                erpOrderNumber: true,
+                customer: { select: { erpCode: true, companyName: true } },
+              },
+            }),
+            database.order.count({ where }),
+          ],
+          { isolationLevel: "RepeatableRead" },
+        );
         return {
           orders: orders.map((order) => ({
             id: order.id,

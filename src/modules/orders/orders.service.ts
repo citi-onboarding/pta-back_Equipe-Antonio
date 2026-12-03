@@ -193,7 +193,7 @@ export function createOrdersService(
       throw forbidden();
     }
     const sellerCode = await repository.findSellerCode(session.id);
-    if (sellerCode === null) {
+    if (sellerCode === null || sellerCode === "") {
       throw forbidden();
     }
     return sellerCode;

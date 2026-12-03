@@ -4613,11 +4613,11 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 100,
-              "description": "Seller of the order, matched exactly. Not allowed for a SELLER.",
+              "description": "Seller code stored when the order was created, matched exactly. A portfolio transfer does not change it. Not allowed for a SELLER.",
               "example": "Juliana Freitas"
             },
             "required": false,
-            "description": "Seller of the order, matched exactly. Not allowed for a SELLER.",
+            "description": "Seller code stored when the order was created, matched exactly. A portfolio transfer does not change it. Not allowed for a SELLER.",
             "name": "seller",
             "in": "query"
           },

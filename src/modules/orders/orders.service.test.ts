@@ -453,19 +453,25 @@ describe("orders service getOrder", () => {
     expect(repository.listUnpaidReceivables).not.toHaveBeenCalled();
   });
 
-  it("refuses an ADMIN and a seller without code before reading orders", async () => {
-    const repository = fakeRepository({
-      findSellerCode: vi.fn(() => Promise.resolve(null)),
-    });
-    const service = createOrdersService(repository, now);
+  it.each([null, ""])(
+    "refuses an ADMIN and a seller with seller code %j before reading orders",
+    async (sellerCode) => {
+      const repository = fakeRepository({
+        findSellerCode: vi.fn(() => Promise.resolve(sellerCode)),
+      });
+      const service = createOrdersService(repository, now);
 
-    for (const session of [{ id: "user-x", role: "ADMIN" } as const, seller]) {
-      const problem = await rejection(service.getOrder(session, "order-1"));
-      expect(problem.status).toBe(403);
-    }
-    expect(repository.findVisibleOrder).not.toHaveBeenCalled();
-    expect(repository.findOrder).not.toHaveBeenCalled();
-  });
+      for (const session of [
+        { id: "user-x", role: "ADMIN" } as const,
+        seller,
+      ]) {
+        const problem = await rejection(service.getOrder(session, "order-1"));
+        expect(problem.status).toBe(403);
+      }
+      expect(repository.findVisibleOrder).not.toHaveBeenCalled();
+      expect(repository.findOrder).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("orders service replaceItems", () => {
@@ -1008,16 +1014,24 @@ describe("orders service listOrders", () => {
     expect(result.totalPages).toBe(totalPages);
   });
 
-  it("refuses an ADMIN and a seller without code before reading orders", async () => {
-    const repository = fakeRepository({
-      findSellerCode: vi.fn(() => Promise.resolve(null)),
-    });
-    const service = createOrdersService(repository, now);
+  it.each([null, ""])(
+    "refuses an ADMIN and a seller with seller code %j before reading orders",
+    async (sellerCode) => {
+      const repository = fakeRepository({
+        findSellerCode: vi.fn(() => Promise.resolve(sellerCode)),
+      });
+      const service = createOrdersService(repository, now);
 
-    for (const session of [{ id: "user-x", role: "ADMIN" } as const, seller]) {
-      const problem = await rejection(service.listOrders(session, { page: 1 }));
-      expect(problem.status).toBe(403);
-    }
-    expect(repository.listOrders).not.toHaveBeenCalled();
-  });
+      for (const session of [
+        { id: "user-x", role: "ADMIN" } as const,
+        seller,
+      ]) {
+        const problem = await rejection(
+          service.listOrders(session, { page: 1 }),
+        );
+        expect(problem.status).toBe(403);
+      }
+      expect(repository.listOrders).not.toHaveBeenCalled();
+    },
+  );
 });
