@@ -8,6 +8,7 @@ import {
 } from "testcontainers";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { seedDemoContracts } from "../../prisma/seed-contracts.js";
 import {
   createDatabase,
   type Database,
@@ -61,6 +62,26 @@ describe("demo contract seed", () => {
     }
   });
 
+  async function insertCustomers(codes: string[]) {
+    for (const erpCode of codes) {
+      await database.customer.create({
+        data: {
+          erpCode,
+          companyName: `Fictional Company ${erpCode}`,
+          cnpj: "00000000000100",
+          city: "Recife",
+          state: "PE",
+          segment: "Revenda",
+          creditLimitCents: 5_000_000,
+          sellerCode: "Seller One",
+          registeredOn: new Date("2026-01-01T00:00:00Z"),
+          status: "ATIVO",
+          erpUpdatedAt: new Date("2026-11-24T00:00:00Z"),
+        },
+      });
+    }
+  }
+
   function runSeed() {
     const result = spawnSync(process.execPath, [prismaCli, "db", "seed"], {
       env: {
@@ -75,11 +96,14 @@ describe("demo contract seed", () => {
     return result;
   }
 
-  it("creates 6 contracts and the users, and a second run changes nothing (T18)", async () => {
+  it("creates 6 contracts for C0001 to C0006 and the users, adds no customer, and a second run changes nothing (T18)", async () => {
+    await insertCustomers(customerCodes);
+
     const first = runSeed();
     expect(first.status, first.stderr).toBe(0);
     expect(await database.contract.count()).toBe(6);
     expect(await database.user.count()).toBe(4);
+    expect(await database.customer.count()).toBe(6);
     const original = await database.contract.findMany({
       orderBy: { number: "asc" },
     });
@@ -91,23 +115,41 @@ describe("demo contract seed", () => {
       "DEMO-005",
       "DEMO-006",
     ]);
+    expect(original.map(({ customerCode }) => customerCode)).toEqual(
+      customerCodes,
+    );
 
     const second = runSeed();
     expect(second.status, second.stderr).toBe(0);
     expect(
       await database.contract.findMany({ orderBy: { number: "asc" } }),
     ).toEqual(original);
+    expect(await database.customer.count()).toBe(6);
   });
 
-  it("links all demo contracts to dedicated demo customers", async () => {
+  it("exits 1 with no contract when one ERP customer is missing, after creating the users (T18)", async () => {
+    await insertCustomers(customerCodes.slice(0, 5));
+
     const result = runSeed();
-    expect(result.status, result.stderr).toBe(0);
-    const contracts = await database.contract.findMany({
-      include: { customer: true },
-      orderBy: { number: "asc" },
-    });
-    expect(contracts.map(({ customer }) => customer.erpCode)).toEqual(
-      customerCodes.map((_, index) => `DEMO-CUSTOMER-00${index + 1}`),
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      "Demo contracts need ERP customers C0001 to C0006; 1 are missing. Run pnpm sync:erp before pnpm db:seed.",
     );
+    expect(await database.contract.count()).toBe(0);
+    expect(await database.user.count()).toBe(4);
+    expect(await database.customer.count()).toBe(5);
+  });
+
+  it("rejects before writing any contract when no ERP customer exists", async () => {
+    await expect(
+      database.$transaction((transaction) =>
+        seedDemoContracts(transaction, "2026-12-04"),
+      ),
+    ).rejects.toThrow(
+      "Demo contracts need ERP customers C0001 to C0006; 6 are missing. Run pnpm sync:erp before pnpm db:seed.",
+    );
+    expect(await database.contract.count()).toBe(0);
+    expect(await database.customer.count()).toBe(0);
   });
 });

@@ -1,3 +1,4 @@
+import type { Prisma } from "../src/shared/database/generated/client.js";
 import { addDays } from "../src/shared/time/business-date.js";
 
 export interface SeedContract {
@@ -43,4 +44,36 @@ export function buildSeedContracts(today: string): SeedContract[] {
     minimumMonthlyCents: (index + 1) * 100_000,
     hasAmendment: contract.amended,
   }));
+}
+
+/**
+ * Writes the demo contracts for the ERP customers C0001 to C0006 inside the
+ * caller's transaction. It creates no customer: when any of them is missing it
+ * throws before writing a contract.
+ */
+export async function seedDemoContracts(
+  transaction: Prisma.TransactionClient,
+  today: string,
+): Promise<void> {
+  const contracts = buildSeedContracts(today);
+  const codes = contracts.map((contract) => contract.customerCode);
+  const found = await transaction.customer.findMany({
+    where: { erpCode: { in: codes } },
+    select: { erpCode: true },
+  });
+  const missing = codes.length - found.length;
+  if (missing > 0) {
+    throw new Error(
+      `Demo contracts need ERP customers C0001 to C0006; ${String(missing)} are missing. Run pnpm sync:erp before pnpm db:seed.`,
+    );
+  }
+
+  await transaction.contract.createMany({
+    data: contracts.map((contract) => ({
+      ...contract,
+      startsOn: new Date(`${contract.startsOn}T00:00:00Z`),
+      endsOn: new Date(`${contract.endsOn}T00:00:00Z`),
+    })),
+    skipDuplicates: true,
+  });
 }

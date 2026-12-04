@@ -3,7 +3,7 @@ import { z } from "zod";
 import { hashPassword } from "../src/shared/security/password.js";
 import { todayInRecife } from "../src/shared/time/business-date.js";
 
-import { buildSeedContracts } from "./seed-contracts.js";
+import { seedDemoContracts } from "./seed-contracts.js";
 import { seedUsers } from "./seed-users.js";
 
 if (process.env.NODE_ENV === "production") {
@@ -55,47 +55,12 @@ try {
     });
   }
 
+  // The accounts above are kept even when the demo contracts fail below.
   const today = todayInRecife(new Date());
-  const demoContracts = buildSeedContracts(today);
-  await database.$transaction(async (transaction) => {
-    for (const [index, contract] of demoContracts.entries()) {
-      const suffix = String(index + 1).padStart(3, "0");
-      const customerCode = `DEMO-CUSTOMER-${suffix}`;
-      await transaction.customer.upsert({
-        where: { erpCode: customerCode },
-        update: {},
-        create: {
-          erpCode: customerCode,
-          companyName: `Demo Company ${suffix}`,
-          cnpj: `DEMO-${suffix}`,
-          city: "Recife",
-          state: "PE",
-          segment: "Demo",
-          creditLimitCents: 0,
-          sellerCode: "DEMO",
-          registeredOn: new Date(`${today}T00:00:00Z`),
-          status: "ATIVO",
-          erpUpdatedAt: new Date(`${today}T00:00:00Z`),
-        },
-      });
-      // Repair links created by the previous seed without changing the dates.
-      await transaction.contract.updateMany({
-        where: { number: contract.number, customerCode: contract.customerCode },
-        data: { customerCode },
-      });
-      await transaction.contract.createMany({
-        data: [
-          {
-            ...contract,
-            customerCode,
-            startsOn: new Date(`${contract.startsOn}T00:00:00Z`),
-            endsOn: new Date(`${contract.endsOn}T00:00:00Z`),
-          },
-        ],
-        skipDuplicates: true,
-      });
-    }
-  });
+  await database.$transaction(
+    (transaction) => seedDemoContracts(transaction, today),
+    { timeout: 30_000 },
+  );
 } finally {
   await database.$disconnect();
 }
