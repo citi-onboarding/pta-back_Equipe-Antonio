@@ -42,3 +42,16 @@
 - [x] 6.2 Reject duplicate title identifiers, distinguish stale snapshots from a non-DRAFT state, and publish the HTTP parser responses. Rerun Red selections as Green.
 - [x] 6.3 Reuse the same validation problem type in the middleware and OpenAPI without changing the generated contract.
 - [ ] 6.4 Run the repository gates on the corrected head and request a fresh independent verdict.
+
+## 7. Review corrections (Antonio's session, 03/12)
+
+- [x] 7.1 Merge `develop` with S2-08 and renumber the ADR to 0019 (D43, D44).
+- [ ] 7.2 Keep DRAFT for any reason other than the limit alone and return that block before the price preview (D30).
+- [ ] 7.3 Read the titles with `tamanho=50` in up to 3 pages, checked across pages (D28).
+- [ ] 7.4 Use a 15-second deadline for the submission reads (D34).
+- [ ] 7.5 Lock the customer and discount the orders in transit inside the transaction (D29).
+- [ ] 7.6 Store SEND_ERROR and answer 503 when the sender fails (D31).
+- [ ] 7.7 Log ERP and sender failures and block a customer missing in the ERP (D48).
+- [ ] 7.8 Limit submissions to 10 per minute per user (D34).
+- [ ] 7.9 Document `ORDER_PRICE_QUOTE_SECRET` and require the submission port in the repository.
+- [ ] 7.10 Store no note on system transitions (D47).

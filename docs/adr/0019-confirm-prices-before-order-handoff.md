@@ -31,9 +31,24 @@ price and total the seller confirmed and the sender will receive.
   and eligibility again.
 - The portal rechecks the local portfolio, draft and active product data
   inside the database transaction. It commits the selected prices, status and
-  history together. A credit-limit block stores its reasons and credit
-  figures in the history. Finance can distinguish limit-only blocks from
-  orders that also failed other eligibility checks.
+  history together. Status notes never carry credit figures: system
+  transitions store no note. The seller receives the figures in the 409.
+- Only a block whose single reason is `CREDIT_LIMIT` becomes CREDIT_BLOCKED.
+  Any other set of reasons keeps DRAFT and returns all of them, before any
+  price preview. A customer missing in the ERP is the same blocked 409 with
+  `CUSTOMER_NOT_FOUND` and `credit: null`.
+- RN-01 (changed): available credit = ERP limit − unpaid titles since
+  2026-10-01 − orders in transit. An order in transit is another order of the
+  same customer in SENDING, SENT, APPROVED or SEND_ERROR whose ERP order number
+  is empty or is not the `pedidoErp` of a title read. The decision runs inside
+  the transaction: the customer row is locked with `FOR NO KEY UPDATE` and a
+  separate statement sums the orders in transit, so two submissions of the
+  same customer run one after the other.
+- RN-15 (changed): at most 4 ERP reads per submission (the customer and up to
+  3 pages of 50 titles), each with the ADR-0003 retry, within 15 seconds. More
+  than 3 pages answers 503 instead of deciding with a cut list.
+- A sender failure after the commit stores SEND_ERROR and answers 503
+  `order-send-failed`. A seller submits at most 10 orders per minute.
 - S2-05 takes the committed SENDING order by UUID and receives the initiating
   user ID. It owns ERP creation, idempotency and recovery. ADR-0012's existing
   draft ownership, price storage, edit rules and order states still apply.
@@ -44,8 +59,10 @@ price and total the seller confirmed and the sender will receive.
 
 - Credit validation, price consent and the sender use the same stored total.
 - Confirmation survives requests served by different app instances.
-- Status history records which seller submitted the order and why credit
-  blocked it.
+- Status history records which seller submitted the order, and its notes
+  stay free of credit figures for readers who may no longer see the customer.
+- Every CREDIT_BLOCKED order is a limit-only block, ready for financial
+  approval.
 
 ### Negative
 
@@ -53,7 +70,13 @@ price and total the seller confirmed and the sender will receive.
   requires sellers with a pending quote to request a fresh one.
 - A price change between preview and confirmation adds another confirmation.
 - S2-05 must be configured before submission can hand off orders. S2-05 also
-  owns recovery when delivery acknowledgement fails after SENDING commits.
+  owns recovery when an order stays SENDING because even SEND_ERROR could not
+  be stored.
+- Finance does not see the credit figures of the moment of the block.
+- A portal order stays discounted until the ERP creates a title for it. If the
+  ERP never does, the customer loses that credit; S2-05 checks this in its
+  rehearsal.
+- A customer with more than 150 titles since 2026-10-01 cannot submit.
 
 ## Alternatives considered
 
