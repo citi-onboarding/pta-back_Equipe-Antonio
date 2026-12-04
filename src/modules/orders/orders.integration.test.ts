@@ -443,6 +443,7 @@ describe("POST /orders/:id/submit persistence", () => {
         quoteSecret: "synthetic-test-secret-for-order-quotes",
         erp: { getCustomer, listCustomerReceivables },
         sender: { send },
+        logger: { warn: vi.fn(), error: vi.fn() },
       },
       now,
     );

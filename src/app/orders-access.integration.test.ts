@@ -254,16 +254,13 @@ describe("order submission composition", () => {
   it.each([
     {
       name: "customer credentials rejected",
+      kind: "rejected_credentials",
       read: "customer",
       response: () => new Response(syntheticUpstreamBody, { status: 401 }),
     },
     {
-      name: "missing customer",
-      read: "customer",
-      response: () => new Response(syntheticUpstreamBody, { status: 404 }),
-    },
-    {
       name: "wrong customer identity",
+      kind: "invalid_payload",
       read: "customer",
       response: () =>
         Response.json({
@@ -274,6 +271,7 @@ describe("order submission composition", () => {
     },
     {
       name: "customer transport timeout",
+      kind: "timeout",
       read: "customer",
       response: () => {
         throw new DOMException(syntheticUpstreamBody, "TimeoutError");
@@ -281,6 +279,7 @@ describe("order submission composition", () => {
     },
     {
       name: "titles service unavailable",
+      kind: "unavailable",
       read: "titles",
       response: () =>
         new Response(syntheticUpstreamBody, {
@@ -290,11 +289,13 @@ describe("order submission composition", () => {
     },
     {
       name: "unusable titles JSON",
+      kind: "invalid_payload",
       read: "titles",
       response: () => new Response(syntheticUpstreamBody),
     },
     {
       name: "wrong title identity",
+      kind: "invalid_payload",
       read: "titles",
       response: () =>
         Response.json({
@@ -306,6 +307,7 @@ describe("order submission composition", () => {
     },
     {
       name: "titles split over two pages",
+      kind: "invalid_payload",
       read: "titles",
       response: () =>
         Response.json({
@@ -317,6 +319,7 @@ describe("order submission composition", () => {
     },
     {
       name: "truncated titles page",
+      kind: "invalid_payload",
       read: "titles",
       response: () =>
         Response.json({
@@ -328,6 +331,7 @@ describe("order submission composition", () => {
     },
     {
       name: "duplicate titles on an otherwise complete page",
+      kind: "invalid_payload",
       read: "titles",
       response: () =>
         Response.json({
@@ -339,7 +343,7 @@ describe("order submission composition", () => {
     },
   ])(
     "keeps the order and protects logs after $name",
-    async ({ read: failingRead, response }) => {
+    async ({ read: failingRead, response, kind }) => {
       let logs = "";
       const destination = new Writable({
         write(chunk, _encoding, callback) {
@@ -372,6 +376,20 @@ describe("order submission composition", () => {
         expect(logs).toContain(path);
         expect(logs).not.toContain(syntheticKey);
         expect(logs).not.toContain(syntheticUpstreamBody);
+        // 27.8: the warning names the order, the read and the failure kind,
+        // never the customer.
+        const warning = logs
+          .split("\n")
+          .find((line) => line.includes("ORDER_SUBMIT_ERP_FAILED"));
+        expect(warning).toBeDefined();
+        expect(JSON.parse(warning ?? "{}")).toMatchObject({
+          module: "orders",
+          orderId,
+          read: failingRead === "customer" ? "customer" : "receivables",
+          kind,
+        });
+        expect(logs).not.toContain("Construtora Maracatu");
+        expect(logs).not.toContain(erpCustomer.razaoSocial);
         const requests = fetch.mock.calls.map((args) => new Request(...args));
         expect(requests.map((call) => new URL(call.url).pathname)).toEqual(
           failingRead === "customer"
@@ -402,6 +420,29 @@ describe("order submission composition", () => {
     expect(await read()).toEqual(before);
     expect(send).not.toHaveBeenCalled();
   }, 5_000);
+
+  // 27.8 (D48): a customer missing in the ERP is a block, not an outage.
+  it("blocks a customer missing in the ERP with a null credit and keeps DRAFT", async () => {
+    const { fetch, send, read, server, path } = await fixture();
+    fetch.mockImplementationOnce(() =>
+      Promise.resolve(new Response(syntheticUpstreamBody, { status: 404 })),
+    );
+    const before = await read();
+
+    const result = await request(server)
+      .post(path)
+      .set(auth(sessions.patricia))
+      .expect(409);
+    expect(result.body).toMatchObject({
+      type: "https://node-boilerplate.dev/problems/order-submit-blocked",
+      reasons: ["CUSTOMER_NOT_FOUND"],
+      credit: null,
+    });
+    expect(result.text).not.toContain(syntheticUpstreamBody);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(await read()).toEqual(before);
+    expect(send).not.toHaveBeenCalled();
+  });
 
   it("rejects unsupported submission media before querying the ERP", async () => {
     const { fetch, send, read, server, path } = await fixture();

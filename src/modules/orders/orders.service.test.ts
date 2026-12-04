@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { ErpRequestError } from "../../shared/erp/erp-request-error.js";
 import { HttpProblem } from "../../shared/http/problem.js";
 import type {
   ErpCustomer,
@@ -188,15 +189,17 @@ describe("orders service submitOrder", () => {
         .fn<OrderSubmissionDependencies["sender"]["send"]>()
         .mockResolvedValue(undefined),
     };
+    const logger = { warn: vi.fn(), error: vi.fn() };
     const dependencies = {
       erp,
       sender,
       quoteSecret: "synthetic-test-secret-for-order-quotes",
+      logger,
     };
     const service = createOrdersService(repository, at, dependencies);
     const submit = (options: SubmitOrderOptions = {}) =>
       service.submitOrder(orderId, seller, options);
-    return { repository, erp, sender, submit };
+    return { repository, erp, sender, submit, logger };
   }
 
   it("uses current ERP credit at equality and awaits handoff after the committed transition", async () => {
@@ -469,11 +472,21 @@ describe("orders service submitOrder", () => {
     expect(sender.send).not.toHaveBeenCalled();
   });
 
-  it.each(["getCustomer", "listCustomerReceivables"] as const)(
-    "turns an ERP %s failure into a safe 503 with no mutation or handoff",
-    async (read) => {
-      const { repository, erp, sender, submit } = setup();
-      const upstream = new Error("synthetic sensitive ERP data");
+  // 27.8: only an ERP failure becomes the 503, with a warning that names the
+  // order, the read, the page, the kind and the status.
+  it.each([
+    { read: "getCustomer", name: "customer", page: undefined },
+    { read: "listCustomerReceivables", name: "receivables", page: 2 },
+  ] as const)(
+    "turns an ERP $read failure into a safe 503 with no mutation or handoff",
+    async ({ read, name, page }) => {
+      const { repository, erp, sender, submit, logger } = setup();
+      const upstream = new ErpRequestError("synthetic sensitive ERP data", {
+        kind: "unavailable",
+        status: 503,
+        retryAfterMs: undefined,
+        ...(page === undefined ? {} : { page }),
+      });
       erp[read].mockRejectedValue(upstream);
 
       const error = await rejection(submit());
@@ -481,8 +494,51 @@ describe("orders service submitOrder", () => {
       expect(error.message).not.toContain(upstream.message);
       expect(repository.commitSubmission).not.toHaveBeenCalled();
       expect(sender.send).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          orderId,
+          read: name,
+          page,
+          kind: "unavailable",
+          status: 503,
+        }),
+        expect.any(String),
+      );
+      expect(JSON.stringify(logger.warn.mock.calls)).not.toContain(
+        upstream.message,
+      );
     },
   );
+
+  it("lets an error that is not an ERP failure surface as a 500 (27.8)", async () => {
+    const { erp, sender, submit, logger } = setup();
+    const bug = new TypeError("synthetic bug");
+    erp.listCustomerReceivables.mockRejectedValue(bug);
+
+    await expect(submit()).rejects.toBe(bug);
+    expect(logger.warn).not.toHaveBeenCalled();
+    expect(sender.send).not.toHaveBeenCalled();
+  });
+
+  it("blocks a customer missing in the ERP with a null credit (27.8)", async () => {
+    const { repository, erp, sender, submit } = setup();
+    erp.getCustomer.mockRejectedValue(
+      new ErpRequestError("synthetic missing customer", {
+        kind: "not_found",
+        status: 404,
+        retryAfterMs: undefined,
+      }),
+    );
+
+    await expect(submit()).resolves.toEqual({
+      kind: "blocked",
+      reasons: ["CUSTOMER_NOT_FOUND"],
+      credit: null,
+    });
+    expect(erp.listCustomerReceivables).not.toHaveBeenCalled();
+    expect(repository.commitSubmission).not.toHaveBeenCalled();
+    expect(sender.send).not.toHaveBeenCalled();
+  });
 
   it("requires the matching current quote before booking a block on the repriced total", async () => {
     const { repository, erp, sender, submit } = setup();
@@ -615,8 +671,22 @@ describe("orders service submitOrder", () => {
     expect(sender.send).toHaveBeenCalledExactlyOnceWith(orderId, seller.id);
   });
 
+  it("logs the name of the sender failure, never its message (27.8)", async () => {
+    const { sender, submit, logger } = setup();
+    sender.send.mockRejectedValue(new RangeError("synthetic private detail"));
+
+    await rejection(submit());
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ orderId, error: "RangeError" }),
+      expect.any(String),
+    );
+    expect(JSON.stringify(logger.error.mock.calls)).not.toContain(
+      "synthetic private detail",
+    );
+  });
+
   it("still answers 503 when SEND_ERROR cannot be stored (27.7)", async () => {
-    const { repository, sender, submit } = setup();
+    const { repository, sender, submit, logger } = setup();
     sender.send.mockRejectedValue(new Error("synthetic sender failure"));
     vi.mocked(repository.markSendError).mockRejectedValue(
       new Error("synthetic storage failure"),
@@ -625,6 +695,8 @@ describe("orders service submitOrder", () => {
     const error = await rejection(submit());
     expect(error.status).toBe(503);
     expect(sender.send).toHaveBeenCalledOnce();
+    // 27.8: the order stays SENDING, and the log says so.
+    expect(logger.error).toHaveBeenCalledTimes(2);
   });
 });
 

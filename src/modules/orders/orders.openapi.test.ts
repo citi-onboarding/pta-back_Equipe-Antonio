@@ -373,17 +373,33 @@ describe("registerOrdersOpenApi order submission", () => {
     const conflict = submit?.responses["409"];
     expect(conflict?.headers).toHaveProperty("Order-Price-Quote");
     const problem = conflict?.content?.["application/problem+json"]?.schema;
-    const variants = (problem?.oneOf ?? problem?.anyOf)?.map((variant) =>
+    // 27.8 (D48): the members exclude each other, so the union is a oneOf;
+    // the CUSTOMER_NOT_FOUND block is its own member, with a null credit.
+    expect(problem?.anyOf).toBeUndefined();
+    const variants = problem?.oneOf?.map((variant) =>
       variant.$ref === undefined
         ? variant
         : schemas?.[variant.$ref.replace("#/components/schemas/", "")],
     );
-    expect(variants).toHaveLength(4);
+    expect(variants).toHaveLength(5);
     const variantFor = (type: string) =>
       variants?.find((variant) => JSON.stringify(variant)?.includes(type));
     expect(variantFor("/order-submit-blocked")).toMatchObject({
       required: expect.arrayContaining(["reasons", "credit"]),
     });
+    const notFound = component(schemas, "OrderSubmitCustomerNotFoundProblem");
+    expect(notFound?.required).toEqual(
+      expect.arrayContaining(["reasons", "credit"]),
+    );
+    expect(notFound?.properties?.reasons?.items?.enum).toEqual([
+      "CUSTOMER_NOT_FOUND",
+    ]);
+    expect(allowsNull(notFound?.properties?.credit)).toBe(true);
+    expect(
+      JSON.stringify(
+        component(schemas, "OrderSubmitBlockedProblem")?.properties?.reasons,
+      ),
+    ).not.toContain("CUSTOMER_NOT_FOUND");
     expect(variantFor("/order-prices-changed")).toMatchObject({
       required: expect.arrayContaining(["items", "newTotalCents"]),
     });

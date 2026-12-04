@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { HttpProblem, problemHandler } from "../../shared/http/problem.js";
 import { createOrdersRouter } from "./orders.router.js";
+import { submitOrderConflictSchema } from "./orders.schemas.js";
 
 type Service = Parameters<typeof createOrdersRouter>[0];
 type Role = "SELLER" | "MANAGER" | "FINANCE" | "ADMIN";
@@ -542,6 +543,53 @@ describe("orders router POST /:id/submit", () => {
     expect(submitOrder).toHaveBeenCalledExactlyOnceWith(orderId, seller, {
       confirmPrices: false,
     });
+  });
+
+  // 27.8 (D48): a customer missing in the ERP is the blocked 409 with
+  // credit null, a member of its own in the published union.
+  it("returns the CUSTOMER_NOT_FOUND block with a null credit", async () => {
+    const { app, submitOrder } = setup("SELLER");
+    submitOrder.mockResolvedValue({
+      kind: "blocked",
+      reasons: ["CUSTOMER_NOT_FOUND"],
+      credit: null,
+    });
+
+    const response = await request(app).post(url);
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      type: "https://node-boilerplate.dev/problems/order-submit-blocked",
+      status: 409,
+      reasons: ["CUSTOMER_NOT_FOUND"],
+      credit: null,
+    });
+    expect(submitOrderConflictSchema.safeParse(response.body).success).toBe(
+      true,
+    );
+  });
+
+  it("refuses CUSTOMER_NOT_FOUND mixed with another reason or with credit figures", async () => {
+    const { app, submitOrder } = setup("SELLER");
+    for (const result of [
+      {
+        kind: "blocked",
+        reasons: ["CUSTOMER_NOT_FOUND", "CREDIT_LIMIT"],
+        credit: null,
+      },
+      {
+        kind: "blocked",
+        reasons: ["CUSTOMER_NOT_FOUND"],
+        credit: blocked.credit,
+      },
+      { kind: "blocked", reasons: ["CREDIT_LIMIT"], credit: null },
+    ]) {
+      submitOrder.mockResolvedValue(result as never);
+
+      const response = await request(app).post(url);
+
+      expect(response.status).toBe(500);
+    }
   });
 
   it("returns a distinct price problem and the quote in its response header", async () => {
