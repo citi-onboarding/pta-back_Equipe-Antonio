@@ -1,5 +1,5 @@
 import type { Response } from "express";
-import type { ZodType } from "zod";
+import type { output, ZodType } from "zod";
 
 /**
  * Sends a body only when it matches its schema, with the keys the schema
@@ -8,10 +8,10 @@ import type { ZodType } from "zod";
  * schema's fields. The error has a fixed message and no cause, so the problem
  * handler logs it without any part of the body and answers a generic 500.
  */
-export function sendValidated(
+export function sendValidated<S extends ZodType>(
   response: Response,
-  schema: ZodType,
-  body: unknown,
+  schema: S,
+  body: output<S>,
 ): void {
   const result = schema.safeParse(body);
   if (!result.success) {

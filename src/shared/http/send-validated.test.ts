@@ -3,6 +3,7 @@ import type { Response } from "express";
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
+import type { output } from "zod";
 
 import { z } from "./openapi-zod.js";
 import { problemHandler } from "./problem.js";
@@ -30,7 +31,7 @@ function appSending(body: unknown, logError = vi.fn<LogError>()) {
     },
   );
   app.get("/answer", (_request, response) => {
-    sendValidated(response, answerSchema, body);
+    sendValidated(response, answerSchema, body as output<typeof answerSchema>);
   });
   app.use(problemHandler);
   return app;
@@ -46,6 +47,13 @@ function errorThrownBy(action: () => void): unknown {
 }
 
 describe("sendValidated", () => {
+  it("ties the body type to the schema", () => {
+    const verifyTypes = () => {
+      // @ts-expect-error A response body without amountCents is not valid for this schema.
+      sendValidated({} as Response, answerSchema, { code: "C0001" });
+    };
+    expect(typeof verifyTypes).toBe("function");
+  });
   it("sends only the schema keys of a body that matches the schema", async () => {
     const response = await request(
       appSending({

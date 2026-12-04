@@ -1,4 +1,5 @@
 import { Router } from "express";
+import type { output } from "zod";
 
 import { requireRole } from "../../shared/http/require-role.js";
 import { HttpProblem } from "../../shared/http/problem.js";
@@ -74,7 +75,7 @@ export function createAgentRunsRouter(
       total: result.total,
       ...spending,
       spendLimitMicros,
-    });
+    } as output<typeof agentRunListResponseSchema>);
   });
   router.get("/:id", requireRole("ADMIN"), async (request, response) => {
     const { id } = agentRunIdParamSchema.parse(request.params);
@@ -93,7 +94,7 @@ export function createAgentRunsRouter(
       },
       ...spending,
       spendLimitMicros,
-    });
+    } as output<typeof agentRunDetailResponseSchema>);
   });
   return router;
 }

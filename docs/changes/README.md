@@ -30,6 +30,7 @@ to date as the change evolves.
 
 | Change ID                      | Title                                                                                       | Status      | Related ADRs                                                                                                  |
 | ------------------------------ | ------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------- |
+| fix-server-response-validation | [S2-20 server response validation](fix-server-response-validation.md)                       | in-progress | —                                                                                                             |
 | tighten-order-tracking         | [S2-08 review follow-up](tighten-order-tracking.md)                                         | in-progress | [ADR-0017](../adr/0017-order-read-visibility.md)                                                              |
 | add-order-tracking             | [S2-08 order list and order detail by role](add-order-tracking.md)                          | in-progress | [ADR-0017](../adr/0017-order-read-visibility.md)                                                              |
 | load-legacy-history            | [Load the legacy order and receivable history](load-legacy-history.md)                      | in-progress | [ADR-0018](../adr/0018-legacy-history-generation-and-transaction.md)                                          |
