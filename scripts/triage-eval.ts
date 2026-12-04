@@ -13,8 +13,10 @@
 // Only --run calls the model; no mode, a misspelled one or two modes are
 // refused with exit code 2. --run requires TRIAGE_EVAL_SPEND_LIMIT_MICROS, at
 // most 3000000 (US$ 3); it must also fit the credit left in the Console (see
-// MAX_EVAL_SPEND_LIMIT_MICROS). Optional: TRIAGE_EVAL_ONLY (for example
-// "claude-sonnet-5-5:low").
+// MAX_EVAL_SPEND_LIMIT_MICROS). By default only claude-opus-5-5:low, the
+// production configuration, runs; TRIAGE_EVAL_ONLY=all runs the four, and a
+// list (for example "claude-sonnet-5-5:low,claude-opus-5-5:low") runs each
+// combination once, in the order of EVAL_COMBINATIONS.
 // The answers file has the format of scripts/triage-eval-answers.example.json.
 // It uses no database and prints labels, numbers and categories only.
 import Anthropic from "@anthropic-ai/sdk";

@@ -56,7 +56,8 @@ export interface EvalCombination {
 /**
  * The same model is never run twice in a row: the PDF is cached for a few
  * minutes after a call, and a second pass of the same model right away could
- * read it and look cheaper than it is.
+ * read it and look cheaper than it is. The first one is the production
+ * configuration, the only one run by default.
  */
 export const EVAL_COMBINATIONS: readonly EvalCombination[] = [
   { model: "claude-opus-5-5", effort: "low" },
@@ -131,20 +132,29 @@ function refuse(reason: string): { ok: false; message: string } {
   return { ok: false, message: `Refusing to run: ${reason}` };
 }
 
+const DEFAULT_COMBINATIONS: readonly EvalCombination[] =
+  EVAL_COMBINATIONS.slice(0, 1);
+
+/**
+ * "all", or a list of known combinations, each once. The list always runs in
+ * the order of EVAL_COMBINATIONS, whatever order it is written in.
+ */
 function parseCombinations(
   value: string,
-): readonly EvalCombination[] | undefined {
-  const combinations: EvalCombination[] = [];
+): readonly EvalCombination[] | "unknown" | "repeated" {
+  if (value === "all") return EVAL_COMBINATIONS;
+  const chosen = new Set<EvalCombination>();
   for (const item of value.split(",")) {
     const [model, effort, ...rest] = item.trim().split(":");
     const known = EVAL_COMBINATIONS.find(
       (combination) =>
         combination.model === model && combination.effort === effort,
     );
-    if (known === undefined || rest.length > 0) return undefined;
-    combinations.push(known);
+    if (known === undefined || rest.length > 0) return "unknown";
+    if (chosen.has(known)) return "repeated";
+    chosen.add(known);
   }
-  return combinations;
+  return EVAL_COMBINATIONS.filter((combination) => chosen.has(combination));
 }
 
 const EVAL_MODES = {
@@ -217,11 +227,14 @@ export function checkEvalEnvironment(
   }
   const only = valueOf(environment.TRIAGE_EVAL_ONLY);
   const combinations =
-    only === undefined ? EVAL_COMBINATIONS : parseCombinations(only);
-  if (combinations === undefined) {
+    only === undefined ? DEFAULT_COMBINATIONS : parseCombinations(only);
+  if (combinations === "unknown") {
     return refuse(
       "TRIAGE_EVAL_ONLY accepts claude-opus-5-5 or claude-sonnet-5-5 with low or medium.",
     );
+  }
+  if (combinations === "repeated") {
+    return refuse("TRIAGE_EVAL_ONLY repeats a combination.");
   }
   return {
     ok: true,

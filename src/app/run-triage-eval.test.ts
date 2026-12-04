@@ -217,7 +217,8 @@ describe("checkEvalEnvironment", () => {
   });
 
   // 30.1: the US$ 10 default is gone; the limit is required and at most US$ 3.
-  it("runs the four combinations with a key and the given limit", () => {
+  // 30.4: by default only the production combination, Opus low.
+  it("runs only Opus low by default, with a key and the given limit", () => {
     expect(checkEvalEnvironment(paid, ["--run"])).toEqual({
       ok: true,
       mode: "run",
@@ -225,7 +226,28 @@ describe("checkEvalEnvironment", () => {
       answersPath: "/data/answers.json",
       apiKey: key,
       spendLimitMicros: 1_000_000,
-      combinations: EVAL_COMBINATIONS,
+      combinations: [{ model: "claude-opus-5-5", effort: "low" }],
+    });
+  });
+
+  it("runs the four combinations with TRIAGE_EVAL_ONLY=all", () => {
+    expect(
+      checkEvalEnvironment({ ...paid, TRIAGE_EVAL_ONLY: "all" }, ["--run"]),
+    ).toMatchObject({ ok: true, combinations: EVAL_COMBINATIONS });
+  });
+
+  it("refuses a combination written twice", () => {
+    expect(
+      checkEvalEnvironment(
+        {
+          ...paid,
+          TRIAGE_EVAL_ONLY: "claude-opus-5-5:low,claude-opus-5-5:low",
+        },
+        ["--run"],
+      ),
+    ).toEqual({
+      ok: false,
+      message: "Refusing to run: TRIAGE_EVAL_ONLY repeats a combination.",
     });
   });
 
@@ -263,7 +285,7 @@ describe("checkEvalEnvironment", () => {
     ]);
   });
 
-  it("can repeat only some combinations, in the given order", () => {
+  it("runs only some combinations, always in the order of EVAL_COMBINATIONS", () => {
     expect(
       checkEvalEnvironment(
         {
@@ -275,8 +297,8 @@ describe("checkEvalEnvironment", () => {
     ).toMatchObject({
       ok: true,
       combinations: [
-        { model: "claude-sonnet-5-5", effort: "medium" },
         { model: "claude-opus-5-5", effort: "low" },
+        { model: "claude-sonnet-5-5", effort: "medium" },
       ],
     });
   });
