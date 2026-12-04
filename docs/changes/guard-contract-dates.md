@@ -5,7 +5,7 @@ status: in-progress
 owners: [Alam Menezes, Kaio Ruan]
 tags: [contracts, notice-deadline, seed, production-operations]
 related_adrs: [ADR-0013]
-openspec_change: openspec/changes/guard-contract-dates/
+openspec_change: openspec/changes/archive/2026-12-04-guard-contract-dates/
 ---
 
 # S2-15 review: representable contract dates, ERP-based demo seed and a guarded production import
@@ -83,10 +83,10 @@ Run on branch `feat/s2-15-contratos` after merging `develop` (`7e14015`), with N
 
 ## Related artifacts
 
-- Proposal: `openspec/changes/guard-contract-dates/proposal.md`
-- Specification: `openspec/changes/guard-contract-dates/specs/contract-deadlines/spec.md`
-- Design: `openspec/changes/guard-contract-dates/design.md`
-- Tasks: `openspec/changes/guard-contract-dates/tasks.md`
+- Proposal: `openspec/changes/archive/2026-12-04-guard-contract-dates/proposal.md`
+- Specification: `openspec/changes/archive/2026-12-04-guard-contract-dates/specs/contract-deadlines/spec.md`
+- Design: `openspec/changes/archive/2026-12-04-guard-contract-dates/design.md`
+- Tasks: `openspec/changes/archive/2026-12-04-guard-contract-dates/tasks.md`
 - ADR: [ADR-0013](../adr/0013-contract-situation-computed-on-read-and-ends-on-is-last-day.md), unchanged. No new ADR: the decisions are local to the contracts seed and import and follow the existing production guard of `scripts/provision-users.ts`.
 - Base change: [add-contract-deadlines](add-contract-deadlines.md).
 
