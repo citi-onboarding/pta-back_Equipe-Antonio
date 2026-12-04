@@ -362,8 +362,9 @@ export function createOrdersService(
       // reason keeps the draft and records nothing.
       const overLimit = reasons.length === 1 && reasons[0] === "CREDIT_LIMIT";
       const block: CreditBlock = { kind: "blocked", reasons, credit };
-      const draftResponse =
-        preview ?? (reasons.length > 0 && !overLimit ? block : undefined);
+      // A block that records nothing comes before the price preview; the
+      // preview comes before a CREDIT_BLOCKED transition.
+      const draftResponse = reasons.length > 0 && !overLimit ? block : preview;
 
       const saved = await repository.commitSubmission({
         order,
