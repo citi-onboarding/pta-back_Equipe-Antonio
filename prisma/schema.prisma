@@ -124,21 +124,94 @@ enum SyncRunResult {
 
 /// One record per started synchronization round (or, from S2, history load).
 model SyncRun {
-  id                Int           @id @default(autoincrement())
+  id                Int                @id @default(autoincrement())
   kind              SyncRunKind
-  startedAt         DateTime      @map("started_at") @db.Timestamptz(3)
-  endedAt           DateTime?     @map("ended_at") @db.Timestamptz(3)
+  startedAt         DateTime           @map("started_at") @db.Timestamptz(3)
+  endedAt           DateTime?          @map("ended_at") @db.Timestamptz(3)
   result            SyncRunResult
-  failureKind       String?       @map("failure_kind")
-  failureHttpStatus Int?          @map("failure_http_status")
-  customersSaved    Int           @default(0) @map("customers_saved")
-  productsSaved     Int           @default(0) @map("products_saved")
-  receivablesSaved  Int           @default(0) @map("receivables_saved")
-  rateLimitWaits    Int           @default(0) @map("rate_limit_waits")
-  outageRetries     Int           @default(0) @map("outage_retries")
+  failureKind       String?            @map("failure_kind")
+  failureHttpStatus Int?               @map("failure_http_status")
+  customersSaved    Int                @default(0) @map("customers_saved")
+  productsSaved     Int                @default(0) @map("products_saved")
+  receivablesSaved  Int                @default(0) @map("receivables_saved")
+  rateLimitWaits    Int                @default(0) @map("rate_limit_waits")
+  outageRetries     Int                @default(0) @map("outage_retries")
+  historyCounts     HistoryLoadCount[]
 
   @@index([startedAt(sort: Desc), id(sort: Desc)])
   @@map("sync_runs")
+}
+
+model HistoryOrder {
+  orderNumber   String             @id @map("order_number")
+  orderedOn     DateTime           @map("ordered_on") @db.Date
+  customerCode  String             @map("customer_code")
+  sellerCode    String             @map("seller_code")
+  cancelled     Boolean
+  payloadDigest String             @map("payload_digest")
+  items         HistoryOrderItem[]
+
+  @@map("history_orders")
+}
+
+model HistoryOrderItem {
+  sourceFile     String       @map("source_file")
+  sourceLine     Int          @map("source_line")
+  orderNumber    String       @map("order_number")
+  productCode    String       @map("product_code")
+  quantity       Int
+  unit           String
+  unitPriceCents Int          @map("unit_price_cents")
+  totalCents     Int          @map("total_cents")
+  identityDigest String       @unique @map("identity_digest")
+  payloadDigest  String       @map("payload_digest")
+  order          HistoryOrder @relation(fields: [orderNumber], references: [orderNumber])
+
+  @@id([sourceFile, sourceLine])
+  @@map("history_order_items")
+}
+
+model HistoryReceivable {
+  number        Int              @id
+  customerCode  String           @map("customer_code")
+  orderNumber   String           @map("order_number")
+  installment   String
+  amountCents   Int              @map("amount_cents")
+  issuedOn      DateTime         @map("issued_on") @db.Date
+  dueOn         DateTime         @map("due_on") @db.Date
+  paidOn        DateTime?        @map("paid_on") @db.Date
+  status        ReceivableStatus
+  sourceFile    String           @map("source_file")
+  sourceLine    Int              @map("source_line")
+  payloadDigest String           @map("payload_digest")
+
+  @@map("history_receivables")
+}
+
+model HistoryLoadIssue {
+  generationDigest String @map("generation_digest")
+  sourceFile       String @map("source_file")
+  sourceLine       Int    @map("source_line")
+  action           String
+  reason           String
+
+  @@id([generationDigest, sourceFile, sourceLine, action, reason])
+  @@map("history_load_issues")
+}
+
+model HistoryLoadCount {
+  runId            Int     @map("run_id")
+  generationDigest String  @map("generation_digest")
+  sourceFile       String  @map("source_file")
+  read             Int
+  loaded           Int
+  discarded        Int
+  pending          Int
+  corrected        Int
+  run              SyncRun @relation(fields: [runId], references: [id])
+
+  @@id([runId, sourceFile])
+  @@map("history_load_counts")
 }
 
 enum AgentRunStatus {

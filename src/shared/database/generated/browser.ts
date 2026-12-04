@@ -53,6 +53,31 @@ export type ErpSyncStatus = Prisma.ErpSyncStatusModel
  */
 export type SyncRun = Prisma.SyncRunModel
 /**
+ * Model HistoryOrder
+ * 
+ */
+export type HistoryOrder = Prisma.HistoryOrderModel
+/**
+ * Model HistoryOrderItem
+ * 
+ */
+export type HistoryOrderItem = Prisma.HistoryOrderItemModel
+/**
+ * Model HistoryReceivable
+ * 
+ */
+export type HistoryReceivable = Prisma.HistoryReceivableModel
+/**
+ * Model HistoryLoadIssue
+ * 
+ */
+export type HistoryLoadIssue = Prisma.HistoryLoadIssueModel
+/**
+ * Model HistoryLoadCount
+ * 
+ */
+export type HistoryLoadCount = Prisma.HistoryLoadCountModel
+/**
  * Model AgentRun
  * 
  */
