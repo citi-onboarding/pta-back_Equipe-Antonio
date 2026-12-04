@@ -276,7 +276,7 @@ export function registerOrdersOpenApi(
       ),
       500: problem("An unexpected error occurred."),
       503: problem(
-        "Order submission or reliable ERP data is temporarily unavailable.",
+        "Order submission or reliable ERP data is temporarily unavailable, and the order stays DRAFT; or the sender failed after the commit (type order-send-failed), and the order is SEND_ERROR (or still SENDING when even that could not be stored).",
       ),
     },
   });

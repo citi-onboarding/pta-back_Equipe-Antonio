@@ -484,6 +484,29 @@ export function createOrdersRepository(database: Database): OrdersRepository {
         }),
       ),
 
+    // The history entry is written only if this update changed the order:
+    // the sender may have moved it before failing.
+    markSendError: ({ orderId, changedByUserId, changedAt }) =>
+      failSafely(() =>
+        database.$transaction(async (transaction) => {
+          const updated = await transaction.order.updateMany({
+            where: { id: orderId, status: "SENDING" },
+            data: { status: "SEND_ERROR", updatedAt: changedAt },
+          });
+          if (updated.count !== 1) return false;
+          await transaction.orderStatusChange.create({
+            data: {
+              orderId,
+              fromStatus: "SENDING",
+              toStatus: "SEND_ERROR",
+              changedByUserId,
+              changedAt,
+            },
+          });
+          return true;
+        }),
+      ),
+
     // The order and its first status change are saved together (RN-12).
     createDraft: (draft) =>
       failSafely(() =>

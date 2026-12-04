@@ -65,6 +65,8 @@ export const orderSubmitBlockedType =
   "https://node-boilerplate.dev/problems/order-submit-blocked";
 export const orderPricesChangedType =
   "https://node-boilerplate.dev/problems/order-prices-changed";
+export const orderSendFailedType =
+  "https://node-boilerplate.dev/problems/order-send-failed";
 
 export const submitOrderBodySchema = z
   .strictObject({

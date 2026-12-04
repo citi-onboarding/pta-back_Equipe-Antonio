@@ -13,6 +13,7 @@ import { HttpProblem } from "../../shared/http/problem.js";
 import { todayInRecife } from "../../shared/time/business-date.js";
 import {
   orderNotDraftType,
+  orderSendFailedType,
   orderSubmissionStaleType,
 } from "./orders.schemas.js";
 import type { SubmitOrderResult } from "./orders.schemas.js";
@@ -188,6 +189,12 @@ export interface SubmissionCommit {
   decide(inTransitCents: number): SubmissionDecision;
 }
 
+export interface SendFailure {
+  orderId: string;
+  changedByUserId: string;
+  changedAt: Date;
+}
+
 export interface OrderSender {
   send(orderId: string, initiatingUserId: string): Promise<void>;
 }
@@ -214,6 +221,8 @@ export interface OrdersRepository {
   ): Promise<StoredOrderDetail | null>;
   findProducts(codes: string[]): Promise<ProductForOrder[]>;
   replaceItems(replacement: ItemsReplacement): Promise<boolean>;
+  /** SENDING to SEND_ERROR; false when the order was no longer SENDING. */
+  markSendError(failure: SendFailure): Promise<boolean>;
   listOrders(
     request: OrderListRequest,
   ): Promise<{ orders: OrderSummary[]; count: number }>;
@@ -411,10 +420,22 @@ export function createOrdersService(
       try {
         await sender.send(order.id, session.id);
       } catch {
+        // D31: SEND_ERROR is where S2-05 sends again from. If even this
+        // write fails, the order stays SENDING for the S2-05 recovery.
+        try {
+          await repository.markSendError({
+            orderId: order.id,
+            changedByUserId: session.id,
+            changedAt: now(),
+          });
+        } catch {
+          // The 503 below still tells the seller the handoff failed.
+        }
         throw new HttpProblem(
-          500,
-          "Internal Server Error",
+          503,
+          "Service Unavailable",
           "The order sender did not acknowledge the handoff.",
+          orderSendFailedType,
         );
       }
       return { kind: "accepted" };
