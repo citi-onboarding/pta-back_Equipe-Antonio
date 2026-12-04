@@ -63,7 +63,14 @@ export const EVAL_COMBINATIONS: readonly EvalCombination[] = [
   { model: "claude-sonnet-5-5", effort: "medium" },
 ];
 
-const DEFAULT_SPEND_LIMIT_MICROS = 10_000_000;
+/*
+ * No default: a paid run states its own limit, at most US$ 3. The evaluation
+ * spends outside the application counter (agent_runs), so the limit must also
+ * fit the credit left in the Console: limit + US$ 0.40 (one more answer) <=
+ * remaining credit - (application limit - what agent_runs already counts) -
+ * US$ 0.80 (one large production analysis).
+ */
+export const MAX_EVAL_SPEND_LIMIT_MICROS = 3_000_000;
 // The production default of AI_RUN_RESERVE_MICROS: one run may spend US$ 1.
 const RUN_RESERVE_MICROS = 1_000_000;
 
@@ -160,8 +167,7 @@ export function checkEvalEnvironment(
     );
   }
   const limit = valueOf(environment.TRIAGE_EVAL_SPEND_LIMIT_MICROS);
-  const spendLimitMicros =
-    limit === undefined ? DEFAULT_SPEND_LIMIT_MICROS : Number(limit);
+  const spendLimitMicros = Number(limit);
   if (
     limit !== undefined &&
     (!/^\d+$/.test(limit) ||
@@ -169,6 +175,11 @@ export function checkEvalEnvironment(
       spendLimitMicros <= 0)
   ) {
     return refuse("TRIAGE_EVAL_SPEND_LIMIT_MICROS must be a positive integer.");
+  }
+  if (limit === undefined || spendLimitMicros > MAX_EVAL_SPEND_LIMIT_MICROS) {
+    return refuse(
+      `TRIAGE_EVAL_SPEND_LIMIT_MICROS is required (at most ${String(MAX_EVAL_SPEND_LIMIT_MICROS)}, US$ 3).`,
+    );
   }
   const only = valueOf(environment.TRIAGE_EVAL_ONLY);
   const combinations =

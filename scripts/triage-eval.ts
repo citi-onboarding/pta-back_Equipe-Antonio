@@ -7,11 +7,14 @@
 //   $env:TRIAGE_EVAL_ANSWERS = "analysis\data\triage-eval-answers.json"
 //   pnpm triage:eval --check           # no key, no call: checks the files
 //   $env:ANTHROPIC_API_KEY = "<key from the password manager>"
+//   $env:TRIAGE_EVAL_SPEND_LIMIT_MICROS = "1500000"
 //   pnpm --silent triage:eval --run > analysis\data\triage-eval-report.md
 //
 // Only --run calls the model; no mode, a misspelled one or two modes are
-// refused with exit code 2. Optional: TRIAGE_EVAL_SPEND_LIMIT_MICROS (default
-// 10000000, US$ 10) and TRIAGE_EVAL_ONLY (for example "claude-sonnet-5-5:low").
+// refused with exit code 2. --run requires TRIAGE_EVAL_SPEND_LIMIT_MICROS, at
+// most 3000000 (US$ 3); it must also fit the credit left in the Console (see
+// MAX_EVAL_SPEND_LIMIT_MICROS). Optional: TRIAGE_EVAL_ONLY (for example
+// "claude-sonnet-5-5:low").
 // The answers file has the format of scripts/triage-eval-answers.example.json.
 // It uses no database and prints labels, numbers and categories only.
 import Anthropic from "@anthropic-ai/sdk";

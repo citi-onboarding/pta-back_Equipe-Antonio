@@ -198,6 +198,12 @@ describe("checkEvalEnvironment", () => {
     TRIAGE_EVAL_DIR: "/data/pdfs",
     TRIAGE_EVAL_ANSWERS: "/data/answers.json",
   };
+  // What a paid run needs besides the paths.
+  const paid = {
+    ...paths,
+    ANTHROPIC_API_KEY: key,
+    TRIAGE_EVAL_SPEND_LIMIT_MICROS: "1000000",
+  };
 
   it("checks the folder and the answers without a key in --check mode", () => {
     expect(checkEvalEnvironment(paths, ["--check"])).toEqual({
@@ -208,18 +214,42 @@ describe("checkEvalEnvironment", () => {
     });
   });
 
-  it("runs the four combinations with a key and a US$ 10 default limit", () => {
-    expect(
-      checkEvalEnvironment({ ...paths, ANTHROPIC_API_KEY: key }, ["--run"]),
-    ).toEqual({
+  // 30.1: the US$ 10 default is gone; the limit is required and at most US$ 3.
+  it("runs the four combinations with a key and the given limit", () => {
+    expect(checkEvalEnvironment(paid, ["--run"])).toEqual({
       ok: true,
       mode: "run",
       folder: "/data/pdfs",
       answersPath: "/data/answers.json",
       apiKey: key,
-      spendLimitMicros: 10_000_000,
+      spendLimitMicros: 1_000_000,
       combinations: EVAL_COMBINATIONS,
     });
+  });
+
+  it.each([[undefined], [""], ["3000001"], ["10000000"]])(
+    "refuses a paid run with the spending limit %j",
+    (value) => {
+      expect(
+        checkEvalEnvironment(
+          { ...paid, TRIAGE_EVAL_SPEND_LIMIT_MICROS: value },
+          ["--run"],
+        ),
+      ).toEqual({
+        ok: false,
+        message:
+          "Refusing to run: TRIAGE_EVAL_SPEND_LIMIT_MICROS is required (at most 3000000, US$ 3).",
+      });
+    },
+  );
+
+  it("refuses a limit that is not a safe integer", () => {
+    expect(
+      checkEvalEnvironment(
+        { ...paid, TRIAGE_EVAL_SPEND_LIMIT_MICROS: "9".repeat(20) },
+        ["--run"],
+      ),
+    ).toMatchObject({ ok: false });
   });
 
   it("orders the combinations so that the same model is not run twice in a row", () => {
@@ -235,8 +265,7 @@ describe("checkEvalEnvironment", () => {
     expect(
       checkEvalEnvironment(
         {
-          ...paths,
-          ANTHROPIC_API_KEY: key,
+          ...paid,
           TRIAGE_EVAL_ONLY: "claude-sonnet-5-5:medium, claude-opus-5-5:low",
         },
         ["--run"],
@@ -254,8 +283,7 @@ describe("checkEvalEnvironment", () => {
     expect(
       checkEvalEnvironment(
         {
-          ...paths,
-          ANTHROPIC_API_KEY: key,
+          ...paid,
           TRIAGE_EVAL_ONLY: "claude-opus-5-5:high",
         },
         ["--run"],
@@ -271,13 +299,12 @@ describe("checkEvalEnvironment", () => {
     expect(
       checkEvalEnvironment(
         {
-          ...paths,
-          ANTHROPIC_API_KEY: key,
-          TRIAGE_EVAL_SPEND_LIMIT_MICROS: "4000000",
+          ...paid,
+          TRIAGE_EVAL_SPEND_LIMIT_MICROS: "3000000",
         },
         ["--run"],
       ),
-    ).toMatchObject({ ok: true, spendLimitMicros: 4_000_000 });
+    ).toMatchObject({ ok: true, spendLimitMicros: 3_000_000 });
   });
 
   it.each([["0"], ["-1"], ["1.5"], ["abc"]])(
@@ -286,8 +313,7 @@ describe("checkEvalEnvironment", () => {
       expect(
         checkEvalEnvironment(
           {
-            ...paths,
-            ANTHROPIC_API_KEY: key,
+            ...paid,
             TRIAGE_EVAL_SPEND_LIMIT_MICROS: value,
           },
           ["--run"],
@@ -301,7 +327,7 @@ describe("checkEvalEnvironment", () => {
   );
 
   it("refuses to run without a key and never names one", () => {
-    const checked = checkEvalEnvironment({ ...paths, ANTHROPIC_API_KEY: " " }, [
+    const checked = checkEvalEnvironment({ ...paid, ANTHROPIC_API_KEY: " " }, [
       "--run",
     ]);
     expect(checked).toEqual({
@@ -315,8 +341,7 @@ describe("checkEvalEnvironment", () => {
     "refuses to start without %s",
     (variable) => {
       const environment: Record<string, string | undefined> = {
-        ...paths,
-        ANTHROPIC_API_KEY: key,
+        ...paid,
       };
       environment[variable] = undefined;
       expect(checkEvalEnvironment(environment, ["--run"])).toEqual({
@@ -348,10 +373,7 @@ describe("checkEvalEnvironment", () => {
 
   it("refuses to run in production", () => {
     expect(
-      checkEvalEnvironment(
-        { ...paths, ANTHROPIC_API_KEY: key, NODE_ENV: "production" },
-        ["--run"],
-      ),
+      checkEvalEnvironment({ ...paid, NODE_ENV: "production" }, ["--run"]),
     ).toEqual({
       ok: false,
       message: "Refusing to run: NODE_ENV is production.",
