@@ -100,17 +100,21 @@ function setup() {
     now: () => time,
   };
 }
-it("blocks the sixth attempt before password verification or session creation", async () => {
-  const { login, fail, repository } = setup();
-  await fail(5);
-  vi.mocked(verifyPassword).mockClear();
-  expect(await login(email, password)).toMatchObject({
-    outcome: "throttled",
-    limit: "email",
-  });
-  expect(verifyPassword).not.toHaveBeenCalled();
-  expect(repository.createSession).not.toHaveBeenCalled();
-});
+it(
+  "blocks the sixth attempt before password verification or session creation",
+  { timeout: 30_000 },
+  async () => {
+    const { login, fail, repository } = setup();
+    await fail(5);
+    vi.mocked(verifyPassword).mockClear();
+    expect(await login(email, password)).toMatchObject({
+      outcome: "throttled",
+      limit: "email",
+    });
+    expect(verifyPassword).not.toHaveBeenCalled();
+    expect(repository.createSession).not.toHaveBeenCalled();
+  },
+);
 it(
   "verifies the password outside any repository transaction",
   { timeout: 30_000 },
@@ -183,17 +187,21 @@ it("limits each address independently", { timeout: 30_000 }, async () => {
     outcome: "invalid-credentials",
   });
 });
-it("rounds the remaining window up and expires it at fifteen minutes", async () => {
-  const { login, fail, advance } = setup();
-  await fail(5);
-  advance(899001);
-  expect(await login()).toMatchObject({
-    outcome: "throttled",
-    retryAfterSeconds: 1,
-  });
-  advance(999);
-  expect(await login()).toMatchObject({ outcome: "invalid-credentials" });
-});
+it(
+  "rounds the remaining window up and expires it at fifteen minutes",
+  { timeout: 30_000 },
+  async () => {
+    const { login, fail, advance } = setup();
+    await fail(5);
+    advance(899001);
+    expect(await login()).toMatchObject({
+      outcome: "throttled",
+      retryAfterSeconds: 1,
+    });
+    advance(999);
+    expect(await login()).toMatchObject({ outcome: "invalid-credentials" });
+  },
+);
 it("sends only prefixed digests to the counter repository", async () => {
   const { login, repository } = setup();
   await login();

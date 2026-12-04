@@ -127,6 +127,7 @@ Zod schemas validate inputs and serialized responses and generate OpenAPI. Never
 | `pnpm test:container`             | Build and smoke-test the production image                    |
 | `pnpm spec:validate`              | Validate every OpenSpec artifact strictly                    |
 | `pnpm sync:erp`                   | Run one ERP synchronization round from the operator machine  |
+| `pnpm triage:eval`                | Evaluate the triage on the client's PDFs, locally (no DB)    |
 | `pnpm skills:sync`                | Regenerate the Claude Code mirror of the CITi agent skills   |
 | `pnpm gen:module team-members`    | Generate a module starter                                    |
 | `pnpm remove:example`             | Safely remove the demonstration module                       |

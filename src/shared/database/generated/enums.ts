@@ -63,6 +63,16 @@ export const SyncRunResult = {
 export type SyncRunResult = (typeof SyncRunResult)[keyof typeof SyncRunResult]
 
 
+export const AgentRunStatus = {
+  running: 'running',
+  completed: 'completed',
+  failed: 'failed',
+  refused: 'refused'
+} as const
+
+export type AgentRunStatus = (typeof AgentRunStatus)[keyof typeof AgentRunStatus]
+
+
 export const Role = {
   SELLER: 'SELLER',
   MANAGER: 'MANAGER',

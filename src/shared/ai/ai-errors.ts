@@ -4,22 +4,33 @@ export class AiSpendLimitError extends Error {
   }
 }
 
-export type ClaudeAnalysisErrorKind =
-  | "refusal"
-  | "invalid_output"
-  | "unknown_tool"
-  | "truncated"
-  | "too_many_tool_calls"
-  | "too_many_turns"
-  | "auth"
-  | "forbidden"
-  | "not_found"
-  | "rate_limited"
-  | "timeout"
-  | "connection"
-  | "bad_request"
-  | "provider_error"
-  | "unexpected";
+/** The run has spent its reservation; no further model call may be made. */
+export class RunBudgetExceededError extends Error {
+  constructor() {
+    super("AI run budget exceeded.");
+  }
+}
+
+export const claudeAnalysisErrorKinds = [
+  "refusal",
+  "invalid_output",
+  "unknown_tool",
+  "truncated",
+  "too_many_tool_calls",
+  "too_many_turns",
+  "tool_failed",
+  "auth",
+  "forbidden",
+  "not_found",
+  "rate_limited",
+  "timeout",
+  "connection",
+  "bad_request",
+  "provider_error",
+  "unexpected",
+] as const;
+
+export type ClaudeAnalysisErrorKind = (typeof claudeAnalysisErrorKinds)[number];
 
 // The request ID is copied from a response header into the logs, so only a
 // plain identifier is kept.

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { ClaudeAnalysisError } from "./ai-errors.js";
 import type { AiRunEvents } from "./ai-run-events.js";
 import type { AiCallerScope, AiCustomerLookup } from "./customer-lookup.js";
+import { InvalidStructuredOutputError } from "./structured-output.js";
 
 // Reasoning cannot be turned off on this model and counts inside max_tokens, so
 // a small limit cuts the answer before the JSON. This is the value the API
@@ -122,6 +123,15 @@ const invalidToolInput: ToolOutcome = {
   isError: true,
 };
 
+// A failed lookup keeps its category and nothing of the original error.
+async function readLocal<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch {
+    throw new ClaudeAnalysisError("tool_failed");
+  }
+}
+
 async function callLocalTool(
   name: string,
   input: unknown,
@@ -134,14 +144,20 @@ async function callLocalTool(
     const digits = parsed.data.cnpj.replace(/\D/g, "");
     const found =
       digits.length === 14
-        ? (await customers.findByCnpj(digits, scope)).slice(0, 5)
+        ? (await readLocal(() => customers.findByCnpj(digits, scope))).slice(
+            0,
+            5,
+          )
         : [];
     return { content: JSON.stringify(found), isError: false };
   }
   if (name === "searchCustomers") {
     const parsed = searchInputSchema.safeParse(input);
     if (!parsed.success) return invalidToolInput;
-    const found = (await customers.searchByName(parsed.data.search, scope))
+    const matches = await readLocal(() =>
+      customers.searchByName(parsed.data.search, scope),
+    );
+    const found = matches
       .slice(0, 5)
       .map(({ code, companyName }) => ({ code, companyName }));
     return { content: JSON.stringify(found), isError: false };
@@ -177,6 +193,9 @@ export function createClaudeDocumentAnalyzer(
                 media_type: "application/pdf",
                 data: content.toString("base64"),
               },
+              // From the second call of the tool loop, and in the retry, the PDF
+              // is read from the cache at a fraction of the input price.
+              cache_control: { type: "ephemeral" },
             },
             {
               type: "text",
@@ -187,6 +206,8 @@ export function createClaudeDocumentAnalyzer(
       ];
 
       for (let turn = 0; turn < 4; turn += 1) {
+        // Outside the try below: a refusal here is not a provider failure.
+        await events.beforeModelCall();
         let response;
         try {
           response = await client.messages.create(
@@ -237,10 +258,7 @@ export function createClaudeDocumentAnalyzer(
           const results = [];
           for (const use of uses) {
             const declared = tools.some((tool) => tool.name === use.name);
-            const allowed = await events.authorizeTool(
-              declared ? use.name : "unknown_tool",
-              declared,
-            );
+            const allowed = await events.authorizeTool(use.name, declared);
             if (!declared || !allowed) {
               throw new ClaudeAnalysisError("unknown_tool");
             }
@@ -265,6 +283,8 @@ export function createClaudeDocumentAnalyzer(
           continue;
         }
 
+        // An answer that did not end normally is not asked for again. Only a
+        // final text that is not the expected JSON is.
         if (
           response.stop_reason !== "end_turn" &&
           response.stop_reason !== "stop_sequence"
@@ -278,7 +298,7 @@ export function createClaudeDocumentAnalyzer(
         try {
           return JSON.parse(text) as unknown;
         } catch {
-          throw new ClaudeAnalysisError("invalid_output");
+          throw new InvalidStructuredOutputError();
         }
       }
       // Four calls ended with a tool request each. Repeating this would cost

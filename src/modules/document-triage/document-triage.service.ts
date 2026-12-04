@@ -5,6 +5,7 @@ import {
   AiSpendLimitError,
   ClaudeAnalysisError,
 } from "../../shared/ai/ai-errors.js";
+import { InvalidStructuredOutputError } from "../../shared/ai/structured-output.js";
 import type { AiRunEvents } from "../../shared/ai/ai-run-events.js";
 import type { AiCustomerLookup } from "../../shared/ai/customer-lookup.js";
 import { HttpProblem } from "../../shared/http/problem.js";
@@ -46,6 +47,8 @@ export interface DocumentTriageAnalyzer {
 }
 
 export interface AiRunGovernance {
+  /** Rejects with AiSpendLimitError when no analysis fits the budget now. */
+  assertCanStart(context: { userId: string }): Promise<void>;
   execute(
     context: { documentId: string; userId: string },
     operation: (events: AiRunEvents) => Promise<unknown>,
@@ -70,6 +73,14 @@ function uniqueOptions(customers: LocalCustomer[]): LocalCustomer[] {
       return true;
     })
     .slice(0, 5);
+}
+
+function spendLimitReached(): HttpProblem {
+  return new HttpProblem(
+    503,
+    "Service Unavailable",
+    "Limite de uso da IA atingido",
+  );
 }
 
 function baseResult(saved: { id: string; fileName: string; createdAt: Date }) {
@@ -101,6 +112,24 @@ export function createDocumentTriageService(
           "Document triage storage failed",
         );
       };
+      // Asked before the PDF is stored: an analysis that cannot happen leaves no
+      // copy of the document behind.
+      try {
+        await execution.governance.assertCanStart({ userId: scope.id });
+      } catch (error) {
+        if (error instanceof AiSpendLimitError) {
+          logger.warn(
+            {
+              code: "TRIAGE_BUDGET_EXCEEDED",
+              durationMs: Math.max(0, Date.now() - startedAt),
+            },
+            "Document triage was refused",
+          );
+          throw spendLimitReached();
+        }
+        storageFailed();
+        throw error;
+      }
       let saved;
       try {
         saved = await repository.begin(upload, scope.id, at);
@@ -161,6 +190,8 @@ export function createDocumentTriageService(
           async (events) => {
             observedCnpjLookups.clear();
             observedNameCandidates.length = 0;
+            // Only the attempt that ends the run is told in the result.
+            steps.length = 0;
             steps.push({
               kind: "reading",
               summary: "Leitura do PDF recebido iniciada.",
@@ -201,6 +232,7 @@ export function createDocumentTriageService(
                 },
               },
               events: {
+                beforeModelCall: () => events.beforeModelCall(),
                 recordModelUsage: (usage) => events.recordModelUsage(usage),
                 async authorizeTool(name, declared) {
                   const allowed = await events.authorizeTool(name, declared);
@@ -219,25 +251,26 @@ export function createDocumentTriageService(
               },
             });
             const parsed = modelOutcomeSchema.safeParse(value);
-            if (!parsed.success) throw new Error("Invalid model output.");
+            if (!parsed.success) throw new InvalidStructuredOutputError();
             return parsed.data;
           },
         );
         const parsed = modelOutcomeSchema.safeParse(raw);
-        if (!parsed.success) throw new Error("Invalid model output.");
+        if (!parsed.success) throw new InvalidStructuredOutputError();
         outcome = parsed.data;
       } catch (error) {
         if (error instanceof AiSpendLimitError) {
           await fail("TRIAGE_BUDGET_EXCEEDED");
-          throw new HttpProblem(
-            503,
-            "Service Unavailable",
-            "Limite de uso da IA atingido",
-          );
+          throw spendLimitReached();
         }
+        // Here after its only retry: it has a category like any other failure.
+        const cause =
+          error instanceof InvalidStructuredOutputError
+            ? new ClaudeAnalysisError("invalid_output")
+            : error;
         return fail(
           "TRIAGE_ANALYSIS_FAILED",
-          error instanceof ClaudeAnalysisError ? error : undefined,
+          cause instanceof ClaudeAnalysisError ? cause : undefined,
         );
       }
 

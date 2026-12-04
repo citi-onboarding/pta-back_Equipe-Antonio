@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it, vi } from "vitest";
 
+import { resolveModelPrices } from "../shared/ai/model-prices.js";
 import {
   buildSyntheticOrderPdf,
   checkSmokeEnvironment,
@@ -59,10 +60,24 @@ function clientAnswering(...answers: unknown[]) {
   return { messages: { create } };
 }
 
+const noOverrides = {
+  inputPerMtokMicros: undefined,
+  outputPerMtokMicros: undefined,
+  cacheWritePerMtokMicros: undefined,
+  cacheReadPerMtokMicros: undefined,
+};
+
+function tablePrices(model: string) {
+  const prices = resolveModelPrices(model, noOverrides);
+  if (!prices) throw new Error("The model is not in the price table.");
+  return prices;
+}
+
 const options = {
   model: "claude-opus-5-5",
   effort: "low",
   timeoutMs: 120_000,
+  prices: tablePrices("claude-opus-5-5"),
 } as const;
 
 describe("checkSmokeEnvironment", () => {
@@ -78,8 +93,68 @@ describe("checkSmokeEnvironment", () => {
       apiKey: key,
       model: "claude-opus-5-5",
       effort: "medium",
+      prices: tablePrices("claude-opus-5-5"),
     });
   });
+
+  it("takes the prices of the model, with each price variable on top", () => {
+    expect(
+      checkSmokeEnvironment({
+        ANTHROPIC_API_KEY: key,
+        AI_MODEL: "claude-sonnet-5-5",
+        AI_PRICE_OUTPUT_PER_MTOK_MICROS: "11000000",
+        AI_PRICE_INPUT_PER_MTOK_MICROS: "",
+      }),
+    ).toMatchObject({
+      ok: true,
+      prices: {
+        ...tablePrices("claude-sonnet-5-5"),
+        outputPerMtokMicros: 11_000_000,
+      },
+    });
+  });
+
+  it("runs an unlisted model when its four prices are set", () => {
+    expect(
+      checkSmokeEnvironment({
+        ANTHROPIC_API_KEY: key,
+        AI_MODEL: "claude-unlisted-1",
+        AI_PRICE_INPUT_PER_MTOK_MICROS: "1",
+        AI_PRICE_OUTPUT_PER_MTOK_MICROS: "2",
+        AI_PRICE_CACHE_WRITE_PER_MTOK_MICROS: "3",
+        AI_PRICE_CACHE_READ_PER_MTOK_MICROS: "4",
+      }),
+    ).toMatchObject({ ok: true, prices: { cacheReadPerMtokMicros: 4 } });
+  });
+
+  it("refuses a model without a price, with only a code and its name", () => {
+    expect(
+      checkSmokeEnvironment({
+        ANTHROPIC_API_KEY: key,
+        AI_MODEL: "claude-unlisted-1",
+      }),
+    ).toEqual({
+      ok: false,
+      message:
+        "Refusing to run: AI_MODEL_WITHOUT_PRICE model=claude-unlisted-1",
+    });
+  });
+
+  it.each(["0", "-1", "1.5", "cheap"])(
+    "refuses a price of %j, naming only the variable",
+    (price) => {
+      expect(
+        checkSmokeEnvironment({
+          ANTHROPIC_API_KEY: key,
+          AI_PRICE_CACHE_READ_PER_MTOK_MICROS: price,
+        }),
+      ).toEqual({
+        ok: false,
+        message:
+          "Refusing to run: AI_PRICE_CACHE_READ_PER_MTOK_MICROS must be a positive integer.",
+      });
+    },
+  );
 
   it("defaults to the Opus model and low effort", () => {
     expect(checkSmokeEnvironment({ ANTHROPIC_API_KEY: key })).toMatchObject({
@@ -111,6 +186,21 @@ describe("checkSmokeEnvironment", () => {
     });
     expect(result).toMatchObject({ ok: false });
     expect(JSON.stringify(result)).not.toContain(key);
+  });
+});
+
+describe("the smoke module", () => {
+  // The script runs in a bare terminal: only the key is set.
+  it("loads without the environment of the service", async () => {
+    vi.stubEnv("DATABASE_URL", undefined);
+    vi.resetModules();
+    try {
+      await expect(import("./run-triage-smoke.js")).resolves.toHaveProperty(
+        "runTriageSmoke",
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 
@@ -325,27 +415,22 @@ describe("formatSmokeReport", () => {
     expect(text).not.toContain("PROVIDER-MESSAGE-SENTINEL");
   });
 
-  it("estimates the cost with the default prices", () => {
-    const text = formatSmokeReport({
-      model: "claude-opus-5-5",
-      effort: "low",
-      turns: [
-        {
-          stopReason: "end_turn",
-          inputTokens: 1_000_000,
-          outputTokens: 1_000_000,
-          cacheCreationInputTokens: 0,
-          cacheReadInputTokens: 0,
-          tools: [],
-          durationMs: 1_000,
-        },
-      ],
-      toolCalls: [],
-      outcome: { kind: "classified", documentType: "order", cnpjMatches: true },
-      estimatedCostMicros: 24_000_000,
-      acceptance: [],
-    }).join("\n");
+  it.each([
+    // 3,000 in, 800 out, 100 written and 50 read from cache, then 2,000 in
+    // and 500 out.
+    ["claude-opus-5-5", 28_510 + 18_000],
+    ["claude-sonnet-5-5", 14_255 + 9_000],
+  ])("prices every call from the table of %s", async (model, micros) => {
+    const report = await runTriageSmoke({
+      client: clientAnswering(toolTurn(), response()),
+      ...options,
+      model,
+      prices: tablePrices(model),
+    });
 
-    expect(text).toContain("US$ 24.0000");
+    expect(report.estimatedCostMicros).toBe(micros);
+    expect(formatSmokeReport(report).join("\n")).toContain(
+      `estimated cost (model prices, not the invoice): US$ ${(micros / 1_000_000).toFixed(4)}`,
+    );
   });
 });

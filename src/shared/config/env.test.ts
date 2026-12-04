@@ -9,6 +9,88 @@ const validEnvironment = {
 };
 
 describe("parseEnvironment", () => {
+  // A default here would always beat the price table of the configured model.
+  it.each(["", undefined])(
+    "leaves the four AI prices unset when they are %j and defaults the spending limit",
+    (value) => {
+      const environment = parseEnvironment({
+        ...validEnvironment,
+        AI_PRICE_INPUT_PER_MTOK_MICROS: value,
+        AI_PRICE_OUTPUT_PER_MTOK_MICROS: value,
+        AI_PRICE_CACHE_WRITE_PER_MTOK_MICROS: value,
+        AI_PRICE_CACHE_READ_PER_MTOK_MICROS: value,
+      });
+
+      expect(environment.AI_PRICE_INPUT_PER_MTOK_MICROS).toBeUndefined();
+      expect(environment.AI_PRICE_OUTPUT_PER_MTOK_MICROS).toBeUndefined();
+      expect(environment.AI_PRICE_CACHE_WRITE_PER_MTOK_MICROS).toBeUndefined();
+      expect(environment.AI_PRICE_CACHE_READ_PER_MTOK_MICROS).toBeUndefined();
+      expect(environment.AI_SPEND_LIMIT_MICROS).toBe(18_000_000);
+      expect(environment.AI_RUN_RESERVE_MICROS).toBe(1_000_000);
+      expect(environment.AI_TRIAGE_USER_LIMIT_PER_HOUR).toBe(10);
+    },
+  );
+
+  it("accepts a reservation just below the spending limit", () => {
+    expect(
+      parseEnvironment({
+        ...validEnvironment,
+        AI_SPEND_LIMIT_MICROS: "100",
+        AI_RUN_RESERVE_MICROS: "99",
+      }),
+    ).toMatchObject({ AI_RUN_RESERVE_MICROS: 99 });
+  });
+
+  // Otherwise no analysis could ever start, and every upload would be refused.
+  it.each([
+    { AI_SPEND_LIMIT_MICROS: "100", AI_RUN_RESERVE_MICROS: "100" },
+    { AI_SPEND_LIMIT_MICROS: "100", AI_RUN_RESERVE_MICROS: "101" },
+    { AI_SPEND_LIMIT_MICROS: "1000000" },
+  ])("refuses a reservation that is not below the limit: %j", (values) => {
+    expect(() => parseEnvironment({ ...validEnvironment, ...values })).toThrow(
+      /AI_RUN_RESERVE_MICROS must be lower than AI_SPEND_LIMIT_MICROS/,
+    );
+  });
+
+  it.each(["0", "-1", "NaN", "9007199254740992"])(
+    "rejects an unsafe AI price or limit: %s",
+    (invalid) => {
+      for (const key of [
+        "AI_PRICE_INPUT_PER_MTOK_MICROS",
+        "AI_PRICE_OUTPUT_PER_MTOK_MICROS",
+        "AI_PRICE_CACHE_WRITE_PER_MTOK_MICROS",
+        "AI_PRICE_CACHE_READ_PER_MTOK_MICROS",
+        "AI_SPEND_LIMIT_MICROS",
+        "AI_RUN_RESERVE_MICROS",
+        "AI_TRIAGE_USER_LIMIT_PER_HOUR",
+      ]) {
+        expect(() =>
+          parseEnvironment({ ...validEnvironment, [key]: invalid }),
+        ).toThrow();
+      }
+    },
+  );
+
+  it.each([
+    [undefined, false],
+    ["", false],
+    ["false", false],
+    ["true", true],
+  ])("reads the triage switch %j as %s", (value, enabled) => {
+    expect(
+      parseEnvironment({ ...validEnvironment, AI_TRIAGE_ENABLED: value }),
+    ).toMatchObject({ AI_TRIAGE_ENABLED: enabled });
+  });
+
+  it.each(["yes", "TRUE", "False", "1", "0", " true"])(
+    "refuses to start with the triage switch %j",
+    (value) => {
+      expect(() =>
+        parseEnvironment({ ...validEnvironment, AI_TRIAGE_ENABLED: value }),
+      ).toThrow(/AI_TRIAGE_ENABLED/);
+    },
+  );
+
   it("parses defaults and a comma-separated CORS allowlist", () => {
     const environment = parseEnvironment(validEnvironment);
 

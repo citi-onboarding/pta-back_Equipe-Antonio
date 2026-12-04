@@ -184,7 +184,7 @@ function Assert-ProductionTarget {
 function Invoke-ProductionDatabaseStep {
   param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('migrate', 'provision', 'provision-allow', 'sync', 'contracts', 'restore')][string]$Step,
+    [ValidateSet('migrate', 'provision', 'provision-allow', 'sync', 'history-load', 'contracts', 'restore')][string]$Step,
     [string]$Confirmation,
     [string]$DumpPath,
     [string]$RestoreConfirmation
@@ -240,6 +240,7 @@ function Invoke-ProductionDatabaseStep {
       'provision' { pnpm users:provision secrets/users.csv --confirm-production }
       'provision-allow' { pnpm users:provision secrets/users.csv --confirm-production --allow-seller-without-customers }
       'sync' { pnpm sync:erp }
+      'history-load' { pnpm history:load --confirm-production }
       'contracts' { pnpm import:contracts secrets/contracts.json --confirm-production }
       'restore' { pg_restore --clean --if-exists --single-transaction --exit-on-error --no-owner --no-privileges --dbname=$env:PGDATABASE $dump }
     }
