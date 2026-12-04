@@ -829,7 +829,11 @@ function customerOutcome(
   expected: AiCustomerMatch | null,
   result: z.infer<typeof resultSchema>,
 ): CustomerOutcome {
-  if (expected === null) return result.customer === null ? "ok" : "wrong";
+  if (expected === null) {
+    if (result.customer !== null) return "wrong";
+    // Right only when the model returned a type, not after a failure.
+    return result.status === "classified" ? "ok" : "missing";
+  }
   if (result.customer !== null) {
     return result.customer.code === expected.code ? "ok" : "wrong";
   }
@@ -852,10 +856,8 @@ function emptyRun(
     returned,
     typeCorrect: false,
     cnpj: document.expectedCustomer === null ? "n/a" : "missing",
-    customer:
-      document.expectedCustomer === null && returned !== "not_run"
-        ? "ok"
-        : "missing",
+    // Unreadable, rejected or not run: never a right customer.
+    customer: "missing",
     toolUsed: false,
     calls: 0,
     inputTokens: 0,

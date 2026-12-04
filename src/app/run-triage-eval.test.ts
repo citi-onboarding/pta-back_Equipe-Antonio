@@ -763,6 +763,40 @@ describe("runTriageEval", () => {
     expect(run).toMatchObject({ cnpj: "n/a", customer: "ok" });
   });
 
+  // A run with no expected customer counts as right only when the model
+  // returned a type: a failure or an unreadable file is not a right answer.
+  it("does not count a failed or unreadable run as the right customer", async () => {
+    const answersPath = await writeCase([
+      { ...orderEntry, expectedCustomerCode: null },
+      {
+        ...contractEntry,
+        expectedCustomerCode: null,
+        content: Buffer.from("%PDF-1.7 broken body"),
+      },
+    ]);
+    const loaded = await loadEvalPlan({ folder, answersPath });
+    if (!loaded.ok) throw new Error(loaded.message);
+    const broken = {
+      ...finalTurn(answer()),
+      content: [{ type: "text", text: "not json" }],
+    };
+
+    const report = await runTriageEval({
+      ...baseRun,
+      plan: loaded.plan,
+      client: clientAnswering(broken, broken),
+      combinations: opusLow,
+    });
+
+    expect(
+      report.runs.map(({ returned, customer }) => ({ returned, customer })),
+    ).toEqual([
+      { returned: "failed", customer: "missing" },
+      { returned: "unreadable", customer: "missing" },
+    ]);
+    expect(summarizeEval(report)[0]?.customerCorrect).toBe(0);
+  });
+
   it("records a provider failure as its category only", async () => {
     const plan = await planOf([orderEntry]);
     const refused = new Anthropic.RateLimitError(
