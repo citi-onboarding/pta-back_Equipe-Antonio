@@ -1275,7 +1275,8 @@ it("order submission: reads a single complete filtered titles page", async () =>
     cliente: submissionCustomerCode,
     emissaoDesde: "2026-10-01",
     pagina: "1",
-    tamanho: "20",
+    // 27.4 (D28): 50 titles per page, the Swagger maximum.
+    tamanho: "50",
   });
   expect(request.headers.get("X-Api-Key")).toBe("test-team-key");
 });
@@ -1315,8 +1316,13 @@ it.each([
 
 it.each([
   {
-    case: "multiple pages",
+    // 27.4 (D28): a first page short of 50 cannot be followed by another.
+    case: "a first page short of 50 followed by another",
     body: { ...completeSubmissionPage, total: 21, totalPaginas: 2 },
+  },
+  {
+    case: "a page count that does not match the total",
+    body: { ...completeSubmissionPage, total: 1, totalPaginas: 2 },
   },
   { case: "a truncated page", body: { ...completeSubmissionPage, total: 2 } },
   {
@@ -1516,3 +1522,196 @@ it.each(submissionReads)(
     expect(fetch).toHaveBeenCalledOnce();
   },
 );
+
+// 27.4 (D28): up to 3 pages of 50 titles, checked across pages.
+function submissionTitles(count: number, first = 1) {
+  return Array.from({ length: count }, (_, index) => ({
+    ...submissionReceivable,
+    numero: first + index,
+  }));
+}
+
+function submissionPage(
+  pagina: number,
+  dados: object[],
+  total: number,
+  totalPaginas: number,
+) {
+  return { dados, pagina, tamanho: 50, total, totalPaginas };
+}
+
+function pagedClient(pages: object[]) {
+  const requests: URL[] = [];
+  const transport = vi.fn<typeof fetch>((input, init) => {
+    requests.push(new URL(new Request(input, init).url));
+    const body = pages[requests.length - 1];
+    return Promise.resolve(
+      body === undefined
+        ? new Response(null, { status: 500 })
+        : Response.json(body),
+    );
+  });
+  return { client: createTestClient(transport), requests, transport };
+}
+
+it.each([
+  { case: "one full page", counts: [50] },
+  { case: "two pages", counts: [50, 3] },
+  { case: "three pages", counts: [50, 50, 1] },
+  { case: "three full pages", counts: [50, 50, 50] },
+])(
+  "order submission: reads $case of titles, 50 per page",
+  async ({ counts }) => {
+    const total = counts.reduce((sum, count) => sum + count, 0);
+    let first = 1;
+    const pages = counts.map((count, index) => {
+      const page = submissionPage(
+        index + 1,
+        submissionTitles(count, first),
+        total,
+        counts.length,
+      );
+      first += count;
+      return page;
+    });
+    const { client, requests } = pagedClient(pages);
+
+    const titles = await client.listCustomerReceivables(submissionCustomerCode);
+
+    expect(titles).toHaveLength(total);
+    expect(new Set(titles.map((title) => title.numero)).size).toBe(total);
+    expect(requests).toHaveLength(counts.length);
+    expect(requests.map((url) => Object.fromEntries(url.searchParams))).toEqual(
+      counts.map((_, index) => ({
+        cliente: submissionCustomerCode,
+        emissaoDesde: "2026-10-01",
+        pagina: String(index + 1),
+        tamanho: "50",
+      })),
+    );
+  },
+);
+
+it("order submission: refuses more than three title pages without reading them", async () => {
+  const { client, transport } = pagedClient([
+    submissionPage(1, submissionTitles(50), 151, 4),
+  ]);
+
+  const error = await captureRejection(
+    client.listCustomerReceivables(submissionCustomerCode),
+  );
+
+  expect(error).toMatchObject({
+    name: "ErpRequestError",
+    kind: "too_many_receivables",
+    totalPages: 4,
+  });
+  expect(transport).toHaveBeenCalledOnce();
+});
+
+it.each([
+  {
+    case: "a total that changes between pages",
+    second: submissionPage(2, submissionTitles(3, 51), 54, 2),
+  },
+  {
+    case: "a page count that changes between pages",
+    second: submissionPage(2, submissionTitles(3, 51), 53, 3),
+  },
+  {
+    case: "a title number repeated between pages",
+    second: submissionPage(
+      2,
+      [...submissionTitles(2, 51), ...submissionTitles(1, 1)],
+      53,
+      2,
+    ),
+  },
+  {
+    case: "the wrong page number",
+    second: submissionPage(1, submissionTitles(3, 51), 53, 2),
+  },
+  {
+    case: "pages that do not add up to the total",
+    second: submissionPage(2, submissionTitles(2, 51), 53, 2),
+  },
+  {
+    case: "a title of another customer on a later page",
+    second: submissionPage(
+      2,
+      [
+        ...submissionTitles(2, 51),
+        { ...submissionReceivable, numero: 99, cliente: "other" },
+      ],
+      53,
+      2,
+    ),
+  },
+])("order submission: rejects $case on the second page", async ({ second }) => {
+  const { client, transport } = pagedClient([
+    submissionPage(1, submissionTitles(50), 53, 2),
+    second,
+  ]);
+
+  const error = await captureRejection(
+    client.listCustomerReceivables(submissionCustomerCode),
+  );
+
+  expect(error).toMatchObject({
+    name: "ErpRequestError",
+    kind: "invalid_payload",
+    page: 2,
+  });
+  expect(transport).toHaveBeenCalledTimes(2);
+});
+
+it("order submission: tells which title page failed", async () => {
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json(submissionPage(1, submissionTitles(50), 53, 2)),
+    )
+    .mockResolvedValueOnce(new Response(null, { status: 401 }));
+
+  const error = await captureRejection(
+    createTestClient(transport).listCustomerReceivables(submissionCustomerCode),
+  );
+
+  expect(error).toMatchObject({
+    name: "ErpRequestError",
+    kind: "rejected_credentials",
+    status: 401,
+    page: 2,
+  });
+});
+
+it("order submission: reads every title page within the same deadline", async () => {
+  let now = 0;
+  const pages = [
+    submissionPage(1, submissionTitles(50), 53, 2),
+    submissionPage(2, submissionTitles(3, 51), 53, 2),
+  ];
+  const transport = vi.fn<typeof fetch>(() => {
+    const page = pages[transport.mock.calls.length - 1];
+    // The first page ends just before the deadline, the second one after it.
+    now = transport.mock.calls.length === 1 ? 999 : 1_500;
+    return Promise.resolve(Response.json(page));
+  });
+  const client = createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "synthetic",
+    fetch: transport,
+    now: () => now,
+  });
+
+  await expect(
+    client.listCustomerReceivables(submissionCustomerCode, {
+      deadlineMs: 1_000,
+    }),
+  ).rejects.toMatchObject({
+    name: "ErpRequestError",
+    kind: "timeout",
+    page: 2,
+  });
+  expect(transport).toHaveBeenCalledTimes(2);
+});
