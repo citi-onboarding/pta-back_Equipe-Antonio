@@ -83,7 +83,10 @@ export type ErpReceivable = z.output<typeof receivableSchema>;
 
 const unadvertisedOutageDelayMs = 1000;
 const maxClientRetryDelayMs = 5 * 60 * 1000;
-const submissionReceivablesPageSize = 20;
+// D28: the Swagger maximum page size, and at most 3 pages, so a submission
+// makes at most 4 reads (the customer and the title pages).
+const submissionReceivablesPageSize = 50;
+const submissionReceivablesMaxPages = 3;
 export const receivablesCoverageStart = "2026-10-01";
 
 const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -391,26 +394,85 @@ export function createErpClient(options: {
         query,
         { expectsNotFound: true, submissionRead: true },
       ),
+    // Every title since the coverage start, or a failure: credit is never
+    // decided with a cut list.
     async listCustomerReceivables(code: string, query: ReadOptions = {}) {
-      const completePage = receivablePageSchema.refine(
-        ({ dados, pagina, tamanho, total, totalPaginas }) =>
-          pagina === 1 &&
-          tamanho > 0 &&
-          total === dados.length &&
-          total <= Math.min(tamanho, submissionReceivablesPageSize) &&
-          (totalPaginas === 1 || (total === 0 && totalPaginas === 0)) &&
-          new Set(dados.map((title) => title.numero)).size === total &&
-          dados.every((title) => title.cliente === code),
-      );
-      const page = await listPage(
-        "/v1/titulos",
-        "customer receivable listing",
-        completePage,
-        { ...query, page: 1, pageSize: submissionReceivablesPageSize },
-        { cliente: code, emissaoDesde: receivablesCoverageStart },
-        true,
-      );
-      return page.dados;
+      const operation = "customer receivable listing";
+      const invalid = (page: number) =>
+        new ErpRequestError(`ERP ${operation} returned an invalid payload.`, {
+          kind: "invalid_payload",
+          status: 200,
+          retryAfterMs: undefined,
+          page,
+        });
+      const readPage = async (page: number) => {
+        try {
+          return await listPage(
+            "/v1/titulos",
+            operation,
+            receivablePageSchema.refine(
+              ({ dados, pagina, tamanho }) =>
+                pagina === page &&
+                tamanho > 0 &&
+                dados.every((title) => title.cliente === code),
+            ),
+            { ...query, page, pageSize: submissionReceivablesPageSize },
+            { cliente: code, emissaoDesde: receivablesCoverageStart },
+            true,
+          );
+        } catch (error) {
+          if (!(error instanceof ErpRequestError)) throw error;
+          throw new ErpRequestError(error.message, {
+            kind: error.kind,
+            status: error.status,
+            retryAfterMs: error.retryAfterMs,
+            page,
+          });
+        }
+      };
+
+      const first = await readPage(1);
+      const { total, totalPaginas } = first;
+      if (totalPaginas > submissionReceivablesMaxPages) {
+        throw new ErpRequestError(
+          `ERP ${operation} has more than ${String(submissionReceivablesMaxPages)} pages.`,
+          {
+            kind: "too_many_receivables",
+            status: undefined,
+            retryAfterMs: undefined,
+            page: 1,
+            totalPages: totalPaginas,
+          },
+        );
+      }
+      const pageCount = Math.ceil(total / submissionReceivablesPageSize);
+      if (total === 0 ? totalPaginas > 1 : totalPaginas !== pageCount) {
+        throw invalid(1);
+      }
+
+      const titles: ErpReceivable[] = [];
+      for (let page = 1; page <= Math.max(pageCount, 1); page += 1) {
+        const current = page === 1 ? first : await readPage(page);
+        // Every page but the last is full; together they hold the total.
+        const expected =
+          page < pageCount
+            ? submissionReceivablesPageSize
+            : total - submissionReceivablesPageSize * (page - 1);
+        if (
+          current.total !== total ||
+          current.totalPaginas !== totalPaginas ||
+          current.dados.length !== expected
+        ) {
+          throw invalid(page);
+        }
+        titles.push(...current.dados);
+        if (
+          new Set(titles.map((title) => title.numero)).size !== titles.length
+        ) {
+          throw invalid(page);
+        }
+      }
+      return titles;
     },
   };
 }
