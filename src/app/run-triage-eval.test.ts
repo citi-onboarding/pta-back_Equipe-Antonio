@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -52,8 +52,6 @@ let folder: string;
 
 beforeEach(async () => {
   folder = await mkdtemp(path.join(tmpdir(), "triage-eval-"));
-  await mkdir(path.join(folder, "Pedidos em PDF (12)"));
-  await mkdir(path.join(folder, "Contratos em PDF (6)"));
 });
 
 afterEach(async () => {
@@ -96,14 +94,15 @@ async function writeCase(
 
 const orderEntry: AnswerEntry = {
   label: "pedido 01",
-  file: `Pedidos em PDF (12)/${fileSentinel} 1.pdf`,
+  // 30.5: the 18 PDFs are copied to one flat folder; the file is a bare name.
+  file: `${fileSentinel} 1.pdf`,
   expectedType: "order",
   expectedCustomerCode: "EVAL01",
 };
 
 const contractEntry: AnswerEntry = {
   label: "contrato 01",
-  file: `Contratos em PDF (6)/${fileSentinel} 2.pdf`,
+  file: `${fileSentinel} 2.pdf`,
   expectedType: "contract",
   expectedCustomerCode: "EVAL02",
 };
@@ -508,7 +507,7 @@ describe("loadEvalPlan", () => {
       },
       {
         label: "pedido 02",
-        file: "Pedidos em PDF (12)/broken.pdf",
+        file: "broken.pdf",
         expectedType: "order",
         expectedCustomerCode: "EVAL01",
         content: Buffer.from("%PDF-1.7 broken body"),
@@ -534,8 +533,10 @@ describe("loadEvalPlan", () => {
 
   it("refuses a PDF in the folder that the answers file does not list, without naming it", async () => {
     const answersPath = await writeCase([orderEntry]);
+    // A PDF in a subfolder counts too.
+    await mkdir(path.join(folder, "sub"));
     await writeFile(
-      path.join(folder, "Contratos em PDF (6)", `${fileSentinel} solto.pdf`),
+      path.join(folder, "sub", `${fileSentinel} solto.pdf`),
       await syntheticPdf(["x"]),
     );
 
@@ -571,7 +572,7 @@ describe("loadEvalPlan", () => {
     ],
     [
       "a missing file",
-      { ...orderEntry, file: "Pedidos em PDF (12)/missing.pdf" },
+      { ...orderEntry, file: "missing.pdf" },
       "Answers file: document 1 points to a file that does not exist.",
     ],
   ])("refuses %s", async (_case, entry, message) => {
@@ -948,7 +949,7 @@ describe("runTriageEval", () => {
     const entries = [1, 2, 3, 4, 5].map((number) => ({
       ...orderEntry,
       label: `pedido 0${String(number)}`,
-      file: `Pedidos em PDF (12)/${fileSentinel} ${String(number)}.pdf`,
+      file: `${fileSentinel} ${String(number)}.pdf`,
     }));
     const plan = await planOf(entries);
     const create = vi.fn();
@@ -1193,6 +1194,10 @@ describe("formatEvalReport", () => {
     expect(text).toContain(
       "Stopped by the spending limit in claude-opus-5-5:low: 1 run(s) were not made.",
     );
+    // 30.5: the evaluation spends outside agent_runs.
+    expect(text).toContain(
+      `Spent outside the application counter: at least US$ ${(report.spentMicros / 1_000_000).toFixed(4)}. Subtract it from the remaining credit.`,
+    );
     expect(text).toContain(
       "Limit per analysis (the reserve, one maximum answer for the largest PDF): claude-opus-5-5:low US$ 0.3430. Production reserves US$ 1.0000",
     );
@@ -1282,6 +1287,39 @@ describe("runEvalCommand", () => {
       );
     },
   );
+
+  it("accepts the example answers file with --check in a flat folder", async () => {
+    const example = JSON.parse(
+      await readFile(
+        path.join(process.cwd(), "scripts", "triage-eval-answers.example.json"),
+        "utf8",
+      ),
+    ) as { documents: { file: string }[] };
+    for (const document of example.documents) {
+      await writeFile(
+        path.join(folder, document.file),
+        await syntheticPdf(["Documento sintético"]),
+      );
+    }
+
+    const result = await command(
+      {
+        TRIAGE_EVAL_DIR: folder,
+        TRIAGE_EVAL_ANSWERS: path.join(
+          process.cwd(),
+          "scripts",
+          "triage-eval-answers.example.json",
+        ),
+      },
+      ["--check"],
+    );
+
+    expect(result.errors).toEqual([]);
+    expect(result.exitCode).toBe(0);
+    expect(result.out).toContain(
+      "documents=2 orders=1 contracts=1 customers=1",
+    );
+  });
 
   // 30.2: --estimate needs TRIAGE_EVAL_DIR only.
   async function estimateFolder(): Promise<string> {

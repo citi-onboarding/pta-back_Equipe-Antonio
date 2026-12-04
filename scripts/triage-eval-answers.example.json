@@ -9,13 +9,13 @@
   "documents": [
     {
       "label": "pedido 01",
-      "file": "Pedidos em PDF (12)/<file name>.pdf",
+      "file": "PEDIDO EXEMPLO 01.pdf",
       "expectedType": "order",
       "expectedCustomerCode": "C0000"
     },
     {
       "label": "contrato 01",
-      "file": "Contratos em PDF (6)/<file name>.pdf",
+      "file": "CONTRATO EXEMPLO 01.pdf",
       "expectedType": "contract",
       "expectedCustomerCode": null
     }

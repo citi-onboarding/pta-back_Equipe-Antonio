@@ -1248,6 +1248,11 @@ export function formatEvalReport(report: EvalReport): string[] {
       `Stopped by the spending limit in ${report.stoppedAt.join(", ")}: ${String(notRun)} run(s) were not made.`,
     );
   }
+  // "At least": a call abandoned by a timeout reports no usage and may still
+  // be charged (ADR-0016).
+  lines.push(
+    `Spent outside the application counter: at least US$ ${dollars(report.spentMicros)}. Subtract it from the remaining credit.`,
+  );
   const mismatched = report.runs.filter((run) => run.priceMismatch).length;
   if (mismatched > 0) {
     lines.push(
