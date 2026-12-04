@@ -16,8 +16,10 @@ import {
 } from "../modules/document-triage/document-triage.service.js";
 import { MAX_PDF_BYTES } from "../modules/document-triage/document-triage.upload.js";
 import {
+  calculateEstimatedCostMicros,
   createAiRunGovernance,
   type AgentRunStore,
+  type AiPrices,
 } from "../shared/ai/agent-run-recorder.js";
 import type { AiModelUsage } from "../shared/ai/ai-run-events.js";
 import { createClaudeDocumentAnalyzer } from "../shared/ai/claude-document-analyzer.js";
@@ -72,7 +74,39 @@ export const EVAL_COMBINATIONS: readonly EvalCombination[] = [
  */
 export const MAX_EVAL_SPEND_LIMIT_MICROS = 3_000_000;
 // The production default of AI_RUN_RESERVE_MICROS: one run may spend US$ 1.
-const RUN_RESERVE_MICROS = 1_000_000;
+const PRODUCTION_RESERVE_MICROS = 1_000_000;
+
+/*
+ * The fixed input of each call: the prompt, the two tools, the output schema
+ * and the system prompt the API adds for tools and a JSON schema. The text in
+ * claude-document-analyzer.ts is about 2,000 characters (some 500 tokens at 4
+ * characters per token); the added system prompt is not in the code and the
+ * two smokes of 2026-12-02 report a total cost only, no tokens. So this is a
+ * conservative estimate, not a measure.
+ */
+export const ESTIMATED_FIXED_INPUT_TOKENS = 2_000;
+/** Anthropic: a PDF page usually takes 1,500 to 3,000 tokens. */
+export const PDF_TOKENS_PER_PAGE = { floor: 1_500, upper: 3_000 } as const;
+/** MAX_OUTPUT_TOKENS of claude-document-analyzer.ts: the most one call answers. */
+export const MAX_OUTPUT_TOKENS_PER_CALL = 16_000;
+
+/**
+ * The reserve of one analysis: one maximum answer with the largest PDF written
+ * to the cache. It is also the limit of each analysis, since the governance
+ * refuses the next call once an analysis has spent its reserve.
+ */
+export function evalReserveMicros(prices: AiPrices, maxPages: number): number {
+  return calculateEstimatedCostMicros(
+    {
+      inputTokens: ESTIMATED_FIXED_INPUT_TOKENS,
+      outputTokens: MAX_OUTPUT_TOKENS_PER_CALL,
+      cacheCreationInputTokens:
+        Math.max(1, maxPages) * PDF_TOKENS_PER_PAGE.upper,
+      cacheReadInputTokens: 0,
+    },
+    prices,
+  );
+}
 
 export type EvalEnvironment =
   | { ok: true; mode: "check"; folder: string; answersPath: string }
@@ -420,11 +454,20 @@ export interface EvalRun {
   cacheFromEarlierRun: boolean;
 }
 
+export interface EvalReserve {
+  model: EvalModel;
+  effort: EvalEffort;
+  reserveMicros: number;
+}
+
 export interface EvalReport {
   documents: number;
   runs: EvalRun[];
   spentMicros: number;
   stoppedByBudget: boolean;
+  /** The combinations ("model:effort") in which the limit left a run out. */
+  stoppedAt: string[];
+  reserves: EvalReserve[];
 }
 
 interface MemoryRun {
@@ -630,6 +673,41 @@ function emptyRun(
 
 const evaluator = { id: randomUUID(), role: "MANAGER" as const };
 
+function pricesOf(model: EvalModel): AiPrices {
+  const prices = resolveModelPrices(model, {
+    inputPerMtokMicros: undefined,
+    outputPerMtokMicros: undefined,
+    cacheWritePerMtokMicros: undefined,
+    cacheReadPerMtokMicros: undefined,
+  });
+  if (prices === undefined) {
+    throw new Error("An evaluated model has no price.");
+  }
+  return prices;
+}
+
+/** The pages of the largest PDF the route would send to the model. */
+function largestPdfPages(plan: EvalPlan): number {
+  return Math.max(
+    1,
+    ...plan.documents
+      .filter((document) => document.upload === "accepted")
+      .map((document) => document.pageCount ?? 1),
+  );
+}
+
+/** The reserve of each combination for this plan. */
+export function evalReserves(
+  plan: EvalPlan,
+  combinations: readonly EvalCombination[],
+): EvalReserve[] {
+  const pages = largestPdfPages(plan);
+  return combinations.map((combination) => ({
+    ...combination,
+    reserveMicros: evalReserveMicros(pricesOf(combination.model), pages),
+  }));
+}
+
 /** Every document in every combination, one combination after the other. */
 export async function runTriageEval(input: {
   plan: EvalPlan;
@@ -644,18 +722,13 @@ export async function runTriageEval(input: {
   const customers = createMemoryCustomers(input.plan.customers);
   const repository = createMemoryTriageRepository();
   const runs: EvalRun[] = [];
-  let stoppedByBudget = false;
+  const stoppedAt: string[] = [];
+  const reserves = evalReserves(input.plan, input.combinations);
 
-  for (const combination of input.combinations) {
-    const prices = resolveModelPrices(combination.model, {
-      inputPerMtokMicros: undefined,
-      outputPerMtokMicros: undefined,
-      cacheWritePerMtokMicros: undefined,
-      cacheReadPerMtokMicros: undefined,
-    });
-    if (prices === undefined) {
-      throw new Error("An evaluated model has no price.");
-    }
+  for (const [index, combination] of input.combinations.entries()) {
+    const prices = pricesOf(combination.model);
+    const reserveMicros = reserves[index]?.reserveMicros ?? 0;
+    const name = `${combination.model}:${combination.effort}`;
     const analyzer = createClaudeDocumentAnalyzer(
       input.client as Parameters<typeof createClaudeDocumentAnalyzer>[0],
       {
@@ -684,7 +757,7 @@ export async function runTriageEval(input: {
           model: combination.model,
           prices,
           spendLimitMicros: input.spendLimitMicros,
-          reserveMicros: RUN_RESERVE_MICROS,
+          reserveMicros,
           logger: { warn: () => undefined },
         }),
       },
@@ -718,7 +791,7 @@ export async function runTriageEval(input: {
         );
       } catch (error) {
         if (error instanceof HttpProblem && error.status === 503) {
-          stoppedByBudget = true;
+          if (!stoppedAt.includes(name)) stoppedAt.push(name);
           runs.push(emptyRun(document, combination, "not_run", "spend_limit"));
           continue;
         }
@@ -768,7 +841,9 @@ export async function runTriageEval(input: {
     documents: input.plan.documents.length,
     runs,
     spentMicros: memory.spentMicros(),
-    stoppedByBudget,
+    stoppedByBudget: stoppedAt.length > 0,
+    stoppedAt,
+    reserves,
   };
 }
 
@@ -897,10 +972,20 @@ export function formatEvalReport(report: EvalReport): string[] {
     "",
     "Customer: ok = chosen by the service; options = offered for a person to choose; wrong = another customer chosen; missing = neither. Tool skipped: the model answered without calling findCustomerByCnpj (failures not counted).",
   );
+  lines.push(
+    `Limit per analysis (the reserve, one maximum answer for the largest PDF): ${report.reserves
+      .map(
+        (reserve) =>
+          `${reserve.model}:${reserve.effort} US$ ${dollars(reserve.reserveMicros)}`,
+      )
+      .join(
+        ", ",
+      )}. Production reserves US$ ${dollars(PRODUCTION_RESERVE_MICROS)}, so an analysis may stop here (run_budget_exceeded) where production would finish.`,
+  );
   const notRun = report.runs.filter((run) => run.returned === "not_run").length;
   if (report.stoppedByBudget) {
     lines.push(
-      `Stopped by the spending limit: ${String(notRun)} run(s) were not made.`,
+      `Stopped by the spending limit in ${report.stoppedAt.join(", ")}: ${String(notRun)} run(s) were not made.`,
     );
   }
   const crossed = report.runs.filter((run) => run.cacheFromEarlierRun).length;
@@ -938,6 +1023,16 @@ export async function runEvalCommand(input: {
   if (checked.mode === "check") {
     for (const line of formatPlanCheck(loaded.plan)) input.write(line);
     return 0;
+  }
+  // The admission rule opens a run when spent + reserve <= limit: a reserve that
+  // is not below the limit would leave room for one analysis at most.
+  for (const reserve of evalReserves(loaded.plan, checked.combinations)) {
+    if (reserve.reserveMicros >= checked.spendLimitMicros) {
+      input.writeError(
+        `Refusing to run: one analysis of ${reserve.model}:${reserve.effort} may cost up to US$ ${dollars(reserve.reserveMicros)} (the reserve), which is not below TRIAGE_EVAL_SPEND_LIMIT_MICROS (US$ ${dollars(checked.spendLimitMicros)}).`,
+      );
+      return 2;
+    }
   }
   const report = await runTriageEval({
     plan: loaded.plan,

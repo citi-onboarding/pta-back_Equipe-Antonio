@@ -106,7 +106,9 @@ const contractEntry: AnswerEntry = {
   expectedCustomerCode: "EVAL02",
 };
 
-async function planOf(documents: AnswerEntry[]): Promise<EvalPlan> {
+async function planOf(
+  documents: (AnswerEntry & { content?: Buffer })[],
+): Promise<EvalPlan> {
   const answersPath = await writeCase(documents);
   const loaded = await loadEvalPlan({ folder, answersPath });
   if (!loaded.ok) throw new Error(loaded.message);
@@ -745,14 +747,15 @@ describe("runTriageEval", () => {
       finalTurn(answer(), { input_tokens: 400_000, output_tokens: 10_000 }),
     );
 
-    // The first run costs US$ 1.80; with a US$ 1 reserve per run, a US$ 2.50
+    // 30.3: the reserve is now one maximum answer for the largest PDF (US$
+    // 0.343 for Opus and one page). The first run costs US$ 1.80, so a US$ 2
     // limit leaves no room for the second one.
     const report = await runTriageEval({
       ...baseRun,
       plan,
       client,
       combinations: opusLow,
-      spendLimitMicros: 2_500_000,
+      spendLimitMicros: 2_000_000,
     });
 
     expect(client.messages.create).toHaveBeenCalledTimes(1);
@@ -763,6 +766,100 @@ describe("runTriageEval", () => {
       calls: 0,
     });
     expect(report.stoppedByBudget).toBe(true);
+  });
+
+  it("reserves one maximum answer per analysis, so a US$ 1 limit runs several", async () => {
+    const entries = [1, 2, 3, 4, 5].map((number) => ({
+      ...orderEntry,
+      label: `pedido 0${String(number)}`,
+      file: `Pedidos em PDF (12)/${fileSentinel} ${String(number)}.pdf`,
+    }));
+    const plan = await planOf(entries);
+    const create = vi.fn();
+    // US$ 0.20 per analysis with the Opus prices.
+    create.mockImplementation(() =>
+      Promise.resolve(
+        finalTurn(answer(), { input_tokens: 25_000, output_tokens: 5_000 }),
+      ),
+    );
+
+    const report = await runTriageEval({
+      ...baseRun,
+      plan,
+      client: { messages: { create } },
+      combinations: opusLow,
+      spendLimitMicros: 1_000_000,
+    });
+
+    // 0.80 spent + 0.343 reserved is above US$ 1: the fifth one is not opened.
+    expect(create).toHaveBeenCalledTimes(4);
+    expect(report.runs.map((run) => run.returned)).toEqual([
+      "order",
+      "order",
+      "order",
+      "order",
+      "not_run",
+    ]);
+    expect(report.reserves).toEqual([
+      { model: "claude-opus-5-5", effort: "low", reserveMicros: 343_000 },
+    ]);
+    expect(report.stoppedAt).toEqual(["claude-opus-5-5:low"]);
+  });
+
+  it("computes the reserve from the largest PDF of the plan and the model", async () => {
+    const plan = await planOf([
+      orderEntry,
+      { ...contractEntry, content: await syntheticPdf(["Contrato"], 3) },
+    ]);
+    const create = vi.fn();
+    create.mockImplementation((params: { model: string }) =>
+      Promise.resolve({ ...finalTurn(answer()), model: params.model }),
+    );
+
+    const report = await runTriageEval({
+      ...baseRun,
+      plan,
+      client: { messages: { create } },
+      combinations: [
+        { model: "claude-opus-5-5", effort: "low" },
+        { model: "claude-sonnet-5-5", effort: "low" },
+      ],
+    });
+
+    // 2,000 fixed input tokens, 16,000 output tokens, 3 pages x 3,000 tokens
+    // written to the cache.
+    expect(report.reserves).toEqual([
+      { model: "claude-opus-5-5", effort: "low", reserveMicros: 373_000 },
+      { model: "claude-sonnet-5-5", effort: "low", reserveMicros: 186_500 },
+    ]);
+  });
+
+  it("lets a medium analysis whose first call costs US$ 0.30 finish with the tool", async () => {
+    const plan = await planOf([orderEntry]);
+    const client = clientAnswering(
+      {
+        ...toolTurn(),
+        usage: { input_tokens: 25_000, output_tokens: 10_000 },
+      },
+      finalTurn(answer()),
+    );
+
+    const [run] = (
+      await runTriageEval({
+        ...baseRun,
+        plan,
+        client,
+        combinations: [{ model: "claude-opus-5-5", effort: "medium" }],
+        spendLimitMicros: 1_000_000,
+      })
+    ).runs;
+
+    expect(client.messages.create).toHaveBeenCalledTimes(2);
+    expect(run).toMatchObject({
+      returned: "order",
+      toolUsed: true,
+      failure: null,
+    });
   });
 
   it("flags a run whose first call read a cache written by an earlier run", async () => {
@@ -912,13 +1009,16 @@ describe("formatEvalReport", () => {
       plan,
       client,
       combinations: opusLow,
-      spendLimitMicros: 2_500_000,
+      spendLimitMicros: 2_000_000,
     });
 
     const text = formatEvalReport(report).join("\n");
 
     expect(text).toContain(
-      "Stopped by the spending limit: 1 run(s) were not made.",
+      "Stopped by the spending limit in claude-opus-5-5:low: 1 run(s) were not made.",
+    );
+    expect(text).toContain(
+      "Limit per analysis (the reserve, one maximum answer for the largest PDF): claude-opus-5-5:low US$ 0.3430. Production reserves US$ 1.0000",
     );
     expect(text).toContain(
       "1 run(s) read on their first call a cache written by an earlier run",
@@ -969,6 +1069,25 @@ describe("runEvalCommand", () => {
       ]);
     },
   );
+
+  it("refuses before creating a client when one analysis may cost more than the limit", async () => {
+    const answersPath = await writeCase([orderEntry]);
+
+    const result = await command(
+      {
+        ...paidEnvironment(),
+        TRIAGE_EVAL_ANSWERS: answersPath,
+        TRIAGE_EVAL_SPEND_LIMIT_MICROS: "343000",
+      },
+      ["--run"],
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(result.createClient).not.toHaveBeenCalled();
+    expect(result.errors).toEqual([
+      "Refusing to run: one analysis of claude-opus-5-5:low may cost up to US$ 0.3430 (the reserve), which is not below TRIAGE_EVAL_SPEND_LIMIT_MICROS (US$ 0.3430).",
+    ]);
+  });
 
   it.each([[["--check"]], [["--", "--check"]]])(
     "checks the files with %j and a key in the window, without creating a client",
