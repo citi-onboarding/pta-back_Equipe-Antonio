@@ -3,6 +3,8 @@ import { z } from "zod";
 import { daysBetween, isCivilDate } from "../../shared/time/business-date.js";
 
 const maxRows = 1000;
+// The first day of the four-digit civil-date range (PostgreSQL has no year 0).
+const earliestCivilDate = "0001-01-01";
 const postgresIntegerMax = 2_147_483_647;
 
 const civilDate = z.string().refine(isCivilDate);
@@ -12,7 +14,7 @@ const contractImportRowSchema = z
   .strictObject({
     number: z.string().trim().min(1).max(64),
     customerCode: z.string().min(1).max(64),
-    startsOn: civilDate,
+    startsOn: civilDate.refine((value) => value >= earliestCivilDate),
     endsOn: civilDate,
     noticeDays: z.number().int().min(0).max(3650),
     autoRenewal: z.boolean(),
@@ -24,8 +26,8 @@ const contractImportRowSchema = z
   .refine(
     (row) =>
       !isCivilDate(row.endsOn) ||
-      (row.endsOn >= "0001-01-01" &&
-        row.noticeDays <= daysBetween("0001-01-01", row.endsOn)),
+      (row.endsOn >= earliestCivilDate &&
+        row.noticeDays <= daysBetween(earliestCivilDate, row.endsOn)),
     { path: ["noticeDays"] },
   );
 

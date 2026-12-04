@@ -61,7 +61,7 @@ export async function runImportContractsCommand({
     write(`Imported ${String(result.written)} contracts.`);
     return 0;
   } catch {
-    write(failure("the database could not be written"));
+    write(failure("the database could not be read or written"));
     return 1;
   }
 }

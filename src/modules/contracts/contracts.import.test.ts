@@ -154,3 +154,20 @@ describe("notice deadline range", () => {
     ).toBe(true);
   });
 });
+
+describe("start date range", () => {
+  it("rejects a start date before 0001-01-01 naming only the field", () => {
+    const result = parseContractImport([
+      { ...validRow, startsOn: "0000-06-01" },
+    ]);
+
+    expect(result).toEqual({ ok: false, issues: ["0.startsOn"] });
+    expect(JSON.stringify(result)).not.toContain("0000-06-01");
+  });
+
+  it("accepts a start date of 0001-01-01", () => {
+    expect(
+      parseContractImport([{ ...validRow, startsOn: "0001-01-01" }]).ok,
+    ).toBe(true);
+  });
+});
