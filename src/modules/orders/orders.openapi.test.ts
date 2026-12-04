@@ -359,6 +359,8 @@ describe("registerOrdersOpenApi order submission", () => {
       "413",
       "415",
       "422",
+      // 27.9 (D34): the per-user submission limit.
+      "429",
       "500",
       "503",
     ]);

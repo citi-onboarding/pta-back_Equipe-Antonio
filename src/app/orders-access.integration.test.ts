@@ -444,6 +444,37 @@ describe("order submission composition", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  // 27.9 (D34): 10 submissions per minute per user, before any ERP read.
+  it("answers 429 to the 11th submission of a user in a minute, without ERP reads", async () => {
+    const { fetch, server, path } = await fixture();
+    fetch
+      .mockImplementationOnce(() => Promise.resolve(Response.json(erpCustomer)))
+      .mockImplementationOnce(() => Promise.resolve(Response.json(emptyPage)));
+
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const response = await request(server)
+        .post(path)
+        .set(auth(sessions.patricia));
+      statuses.push(response.status);
+    }
+    expect(statuses).toEqual([202, ...Array<number>(9).fill(409)]);
+
+    const limited = await request(server)
+      .post(path)
+      .set(auth(sessions.patricia))
+      .expect(429);
+    expect(limited.type).toBe("application/problem+json");
+    expect(limited.body).toMatchObject({
+      status: 429,
+      detail: "Muitos envios em pouco tempo. Tente de novo em 1 minuto.",
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    // Another seller has a count of its own.
+    await request(server).post(path).set(auth(sessions.juliana)).expect(403);
+  });
+
   it("rejects unsupported submission media before querying the ERP", async () => {
     const { fetch, send, read, server, path } = await fixture();
     fetch

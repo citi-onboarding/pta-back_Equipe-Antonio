@@ -46,6 +46,7 @@ function appWith(
   role: Role | undefined,
   user?: Record<string, unknown>,
   logError = vi.fn(),
+  options?: Parameters<typeof createOrdersRouter>[1],
 ) {
   const app = express();
   app.use(express.json());
@@ -64,7 +65,7 @@ function appWith(
       next();
     },
   );
-  app.use("/orders", createOrdersRouter(service));
+  app.use("/orders", createOrdersRouter(service, options));
   app.use(problemHandler);
   return app;
 }
@@ -590,6 +591,31 @@ describe("orders router POST /:id/submit", () => {
 
       expect(response.status).toBe(500);
     }
+  });
+
+  // 27.9 (D34): the limiter runs after the role check and before the body.
+  it("runs the submission limiter after the role check and before the service", async () => {
+    const submitLimiter = vi.fn<express.RequestHandler>(
+      (_request, _response, next) => {
+        next(new HttpProblem(429, "Too Many Requests", "Limited."));
+      },
+    );
+    const service = fakeService();
+    const seller = appWith(service, "SELLER", undefined, vi.fn(), {
+      submitLimiter,
+    });
+    const manager = appWith(service, "MANAGER", undefined, vi.fn(), {
+      submitLimiter,
+    });
+
+    await request(manager).post(url).expect(403);
+    expect(submitLimiter).not.toHaveBeenCalled();
+    const response = await request(seller)
+      .post(url)
+      .send({ confirmPrices: "not a boolean" });
+    expect(response.status).toBe(429);
+    expect(submitLimiter).toHaveBeenCalledOnce();
+    expect(service.submitOrder).not.toHaveBeenCalled();
   });
 
   it("returns a distinct price problem and the quote in its response header", async () => {
