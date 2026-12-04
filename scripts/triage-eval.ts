@@ -4,6 +4,7 @@
 // ignored):
 //
 //   $env:TRIAGE_EVAL_DIR = "C:\...\PTA-2026.2"
+//   pnpm triage:eval --estimate        # no key, no call, no answers file
 //   $env:TRIAGE_EVAL_ANSWERS = "analysis\data\triage-eval-answers.json"
 //   pnpm triage:eval --check           # no key, no call: checks the files
 //   $env:ANTHROPIC_API_KEY = "<key from the password manager>"

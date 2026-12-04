@@ -10,6 +10,8 @@ import { calculateEstimatedCostMicros } from "../shared/ai/agent-run-recorder.js
 import { resolveModelPrices } from "../shared/ai/model-prices.js";
 import {
   checkEvalEnvironment,
+  ESTIMATED_FIXED_INPUT_TOKENS,
+  estimateDocumentMicros,
   EVAL_COMBINATIONS,
   formatEvalReport,
   formatPlanCheck,
@@ -193,7 +195,7 @@ const baseRun = {
 };
 
 const modeList =
-  "--check (files only, no call) or --run (paid calls to the model)";
+  "--check (files only, no call), --estimate (cost estimate, no call, no answers file) or --run (paid calls to the model)";
 
 describe("checkEvalEnvironment", () => {
   const paths = {
@@ -431,6 +433,28 @@ describe("checkEvalEnvironment", () => {
     expect(checkEvalEnvironment({ ANTHROPIC_API_KEY: key }, args)).toEqual({
       ok: false,
       message: `Refusing to run: choose exactly one mode: ${modeList}.`,
+    });
+  });
+
+  it("estimates with the folder only, without reading the key or the answers", () => {
+    expect(
+      checkEvalEnvironment(
+        { TRIAGE_EVAL_DIR: "/data/pdfs", ANTHROPIC_API_KEY: key },
+        ["--estimate"],
+      ),
+    ).toEqual({
+      ok: true,
+      mode: "estimate",
+      folder: "/data/pdfs",
+      pricing: {
+        model: "claude-opus-5-5",
+        overrides: {
+          inputPerMtokMicros: undefined,
+          outputPerMtokMicros: undefined,
+          cacheWritePerMtokMicros: undefined,
+          cacheReadPerMtokMicros: undefined,
+        },
+      },
     });
   });
 
@@ -1258,4 +1282,105 @@ describe("runEvalCommand", () => {
       );
     },
   );
+
+  // 30.2: --estimate needs TRIAGE_EVAL_DIR only.
+  async function estimateFolder(): Promise<string> {
+    const flat = path.join(folder, "flat");
+    await mkdir(flat);
+    await writeFile(
+      path.join(flat, `${fileSentinel} a.pdf`),
+      await syntheticPdf(["Pedido"]),
+    );
+    await writeFile(
+      path.join(flat, `${fileSentinel} b.pdf`),
+      await syntheticPdf(["Contrato"], 3),
+    );
+    return flat;
+  }
+
+  it("estimates the cost with a key and a limit in the window, without a client or an answers file", async () => {
+    const flat = await estimateFolder();
+
+    const result = await command(
+      { ...paidEnvironment(), TRIAGE_EVAL_DIR: flat },
+      ["--estimate"],
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.errors).toEqual([]);
+    expect(result.createClient).not.toHaveBeenCalled();
+    const text = result.out.join("\n");
+    expect(text).toContain("no call to the model");
+    expect(text).toContain("documents=2 accepted=2 pages=4");
+    expect(text).toMatch(/documento 01: pages=1 size=\d+ KB upload=accepted/);
+    expect(text).toMatch(/documento 02: pages=3 size=\d+ KB upload=accepted/);
+    expect(text).toContain("16000");
+    expect(text).not.toContain(fileSentinel);
+    expect(text).not.toContain(key);
+    for (const combination of EVAL_COMBINATIONS) {
+      const name = `${combination.model}:${combination.effort}`;
+      const line = result.out.find((item) => item.startsWith(`| ${name}`));
+      const [floor, upper] = (line ?? "")
+        .split("|")
+        .slice(3, 5)
+        .map((cell) => Number(cell.trim()));
+      expect(upper).toBeGreaterThan(floor ?? Infinity);
+    }
+  });
+
+  it("changes the estimate with the AI_PRICE_* of the environment", async () => {
+    const flat = await estimateFolder();
+    const opusLine = (out: string[]) =>
+      out.find((line) => line.startsWith("| claude-opus-5-5:low"));
+
+    const table = await command({ TRIAGE_EVAL_DIR: flat }, ["--estimate"]);
+    const priced = await command(
+      { TRIAGE_EVAL_DIR: flat, AI_PRICE_OUTPUT_PER_MTOK_MICROS: "40000000" },
+      ["--estimate"],
+    );
+
+    expect(opusLine(priced.out)).not.toEqual(opusLine(table.out));
+    expect(
+      priced.out.find((line) => line.startsWith("| claude-sonnet-5-5:low")),
+    ).toEqual(
+      table.out.find((line) => line.startsWith("| claude-sonnet-5-5:low")),
+    );
+  });
+});
+
+describe("estimateDocumentMicros", () => {
+  const opus = resolveModelPrices("claude-opus-5-5", {
+    inputPerMtokMicros: undefined,
+    outputPerMtokMicros: undefined,
+    cacheWritePerMtokMicros: undefined,
+    cacheReadPerMtokMicros: undefined,
+  });
+
+  it("writes the PDF to the cache on the first call and reads it on the second", () => {
+    if (!opus) throw new Error("No price.");
+    const first = calculateEstimatedCostMicros(
+      {
+        inputTokens: ESTIMATED_FIXED_INPUT_TOKENS,
+        outputTokens: 1_500,
+        cacheCreationInputTokens: 2 * 3_000,
+        cacheReadInputTokens: 0,
+      },
+      opus,
+    );
+    const second = calculateEstimatedCostMicros(
+      {
+        inputTokens: ESTIMATED_FIXED_INPUT_TOKENS,
+        outputTokens: 1_500,
+        cacheCreationInputTokens: 0,
+        cacheReadInputTokens: 2 * 3_000,
+      },
+      opus,
+    );
+
+    expect(estimateDocumentMicros(2, "low", opus, "upper")).toBe(first);
+    expect(estimateDocumentMicros(2, "medium", opus, "upper")).toBe(
+      first + second,
+    );
+    expect(estimateDocumentMicros(2, "low", opus, "floor")).toBeLessThan(first);
+  });
 });

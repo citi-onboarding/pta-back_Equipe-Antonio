@@ -94,6 +94,15 @@ export const ESTIMATED_FIXED_INPUT_TOKENS = 2_000;
 export const PDF_TOKENS_PER_PAGE = { floor: 1_500, upper: 3_000 } as const;
 /** MAX_OUTPUT_TOKENS of claude-document-analyzer.ts: the most one call answers. */
 export const MAX_OUTPUT_TOKENS_PER_CALL = 16_000;
+/*
+ * The output of one call in the estimate: a guess, not a limit. The smoke at
+ * low effort (one call, a one-page synthetic PDF) cost US$ 0.0224 with Opus,
+ * close to the floor below; a call may answer up to MAX_OUTPUT_TOKENS_PER_CALL.
+ */
+export const ESTIMATED_OUTPUT_TOKENS_PER_CALL = {
+  floor: 500,
+  upper: 1_500,
+} as const;
 
 /**
  * The reserve of one analysis: one maximum answer with the largest PDF written
@@ -125,6 +134,7 @@ export interface EvalPricing {
 
 export type EvalEnvironment =
   | { ok: true; mode: "check"; folder: string; answersPath: string }
+  | { ok: true; mode: "estimate"; folder: string; pricing: EvalPricing }
   | {
       ok: true;
       mode: "run";
@@ -204,10 +214,11 @@ function parseCombinations(
 
 const EVAL_MODES = {
   "--check": "files only, no call",
+  "--estimate": "cost estimate, no call, no answers file",
   "--run": "paid calls to the model",
 } as const;
 
-type EvalMode = "check" | "run";
+type EvalMode = "check" | "estimate" | "run";
 
 function modeList(): string {
   const items = Object.entries(EVAL_MODES).map(
@@ -225,6 +236,7 @@ function parseMode(args: readonly string[]): EvalMode | undefined {
   if (given.length !== 1) return undefined;
   const [flag] = given;
   if (flag === "--check") return "check";
+  if (flag === "--estimate") return "estimate";
   if (flag === "--run") return "run";
   return undefined;
 }
@@ -243,6 +255,12 @@ export function checkEvalEnvironment(
   }
   const folder = valueOf(environment.TRIAGE_EVAL_DIR);
   if (folder === undefined) return refuse("set TRIAGE_EVAL_DIR.");
+  if (mode === "estimate") {
+    // Before the answers file and the key: neither is read.
+    const pricing = readPricing(environment);
+    if ("ok" in pricing) return pricing;
+    return { ok: true, mode: "estimate", folder, pricing };
+  }
   const answersPath = valueOf(environment.TRIAGE_EVAL_ANSWERS);
   if (answersPath === undefined) return refuse("set TRIAGE_EVAL_ANSWERS.");
   if (mode === "check") {
@@ -472,6 +490,120 @@ export async function loadEvalPlan(input: {
 
   loaded.sort((a, b) => labelOrder(a.label) - labelOrder(b.label));
   return { ok: true, plan: { documents: loaded, customers } };
+}
+
+export interface EstimateDocument {
+  pageCount: number | null;
+  upload: UploadCheck;
+  bytes: number;
+}
+
+/**
+ * Every PDF of the folder with the upload rules of the route, without the
+ * answers file. Nothing about a file but its pages and size is kept.
+ */
+export async function loadEstimate(
+  folder: string,
+): Promise<
+  { ok: true; documents: EstimateDocument[] } | { ok: false; message: string }
+> {
+  let files: string[];
+  try {
+    files = (await listPdfs(path.resolve(folder))).sort();
+  } catch {
+    return {
+      ok: false,
+      message: "TRIAGE_EVAL_DIR: the folder cannot be read.",
+    };
+  }
+  if (files.length === 0) {
+    return { ok: false, message: "TRIAGE_EVAL_DIR has no PDF." };
+  }
+  const documents: EstimateDocument[] = [];
+  for (const file of files) {
+    const content = await readFile(file);
+    documents.push({ bytes: content.length, ...(await checkUpload(content)) });
+  }
+  return { ok: true, documents };
+}
+
+/**
+ * The estimated cost of one analysis: one call at low effort, two at medium
+ * (the CNPJ lookup). The first call writes the PDF to the cache and the second
+ * reads it, as the analyzer marks the PDF with cache_control.
+ */
+export function estimateDocumentMicros(
+  pages: number,
+  effort: EvalEffort,
+  prices: AiPrices,
+  bound: "floor" | "upper",
+): number {
+  const pdfTokens = pages * PDF_TOKENS_PER_PAGE[bound];
+  const outputTokens = ESTIMATED_OUTPUT_TOKENS_PER_CALL[bound];
+  const first = calculateEstimatedCostMicros(
+    {
+      inputTokens: ESTIMATED_FIXED_INPUT_TOKENS,
+      outputTokens,
+      cacheCreationInputTokens: pdfTokens,
+      cacheReadInputTokens: 0,
+    },
+    prices,
+  );
+  if (effort === "low") return first;
+  return (
+    first +
+    calculateEstimatedCostMicros(
+      {
+        inputTokens: ESTIMATED_FIXED_INPUT_TOKENS,
+        outputTokens,
+        cacheCreationInputTokens: 0,
+        cacheReadInputTokens: pdfTokens,
+      },
+      prices,
+    )
+  );
+}
+
+/** What --estimate prints: pages per document and a range per combination. */
+export function formatEstimate(
+  documents: EstimateDocument[],
+  pricing: EvalPricing,
+): string[] {
+  const accepted = documents.filter(
+    (document) => document.upload === "accepted",
+  );
+  const pages = accepted.map((document) => document.pageCount ?? 1);
+  const totalPages = pages.reduce((total, count) => total + count, 0);
+  const largest = Math.max(1, ...pages);
+  const lines = [
+    "Triage evaluation estimate: no call to the model, no answers file. Every amount is an estimate from the price table, not the invoice.",
+    `documents=${String(documents.length)} accepted=${String(accepted.length)} pages=${String(totalPages)}`,
+    ...documents.map(
+      (document, index) =>
+        `documento ${String(index + 1).padStart(2, "0")}: pages=${document.pageCount === null ? "none" : String(document.pageCount)} size=${String(Math.ceil(document.bytes / 1_024))} KB upload=${document.upload}`,
+    ),
+    "",
+    `Assumed per call: ${String(ESTIMATED_FIXED_INPUT_TOKENS)} fixed input tokens (prompt, tools and schema; an estimate, not a measure), ${String(PDF_TOKENS_PER_PAGE.floor)} to ${String(PDF_TOKENS_PER_PAGE.upper)} tokens per PDF page (written to the cache on the first call, read from it on the second) and ${String(ESTIMATED_OUTPUT_TOKENS_PER_CALL.floor)} to ${String(ESTIMATED_OUTPUT_TOKENS_PER_CALL.upper)} output tokens. One call at low effort, two at medium. A call may answer up to ${String(MAX_OUTPUT_TOKENS_PER_CALL)} output tokens, so the upper estimate is not a ceiling: the spending limit and the reserve are.`,
+    `Prices: the table of the application; the AI_PRICE_* of the environment apply to ${pricing.model} only.`,
+    "",
+    "| Combination | Calls per document | Floor estimate (US$) | Upper estimate (US$) | Reserve per analysis (US$) |",
+    "| --- | --- | --- | --- | --- |",
+  ];
+  for (const combination of EVAL_COMBINATIONS) {
+    const prices = pricesOf(combination.model, pricing);
+    const total = (bound: "floor" | "upper") =>
+      pages.reduce(
+        (sum, count) =>
+          sum +
+          estimateDocumentMicros(count, combination.effort, prices, bound),
+        0,
+      );
+    const isDefault = combination === DEFAULT_COMBINATIONS[0];
+    lines.push(
+      `| ${combination.model}:${combination.effort}${isDefault ? " (default)" : ""} | ${combination.effort === "low" ? "1" : "2"} | ${dollars(total("floor"))} | ${dollars(total("upper"))} | ${dollars(evalReserveMicros(prices, largest))} |`,
+    );
+  }
+  return lines;
 }
 
 export interface EvalClient {
@@ -1148,6 +1280,17 @@ export async function runEvalCommand(input: {
   if (!checked.ok) {
     input.writeError(checked.message);
     return 2;
+  }
+  if (checked.mode === "estimate") {
+    const estimate = await loadEstimate(checked.folder);
+    if (!estimate.ok) {
+      input.writeError(estimate.message);
+      return 2;
+    }
+    for (const line of formatEstimate(estimate.documents, checked.pricing)) {
+      input.write(line);
+    }
+    return 0;
   }
   const loaded = await loadEvalPlan(checked);
   if (!loaded.ok) {
