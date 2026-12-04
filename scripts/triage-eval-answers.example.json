@@ -1,0 +1,23 @@
+{
+  "customers": [
+    {
+      "code": "C0000",
+      "companyName": "Construtora Teste Maracatu Ltda",
+      "cnpj": "11.222.333/0001-81"
+    }
+  ],
+  "documents": [
+    {
+      "label": "pedido 01",
+      "file": "PEDIDO EXEMPLO 01.pdf",
+      "expectedType": "order",
+      "expectedCustomerCode": "C0000"
+    },
+    {
+      "label": "contrato 01",
+      "file": "CONTRATO EXEMPLO 01.pdf",
+      "expectedType": "contract",
+      "expectedCustomerCode": null
+    }
+  ]
+}
