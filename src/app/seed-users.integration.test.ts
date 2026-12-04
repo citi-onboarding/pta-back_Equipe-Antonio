@@ -51,6 +51,32 @@ describe("test user seed", () => {
       env: { ...process.env, DATABASE_URL: databaseUrl },
     });
     database = createDatabase(databaseUrl);
+    // The seed also writes the demo contracts, which need the ERP customers
+    // C0001 to C0006 (loaded by pnpm sync:erp outside the tests).
+    for (const erpCode of [
+      "C0001",
+      "C0002",
+      "C0003",
+      "C0004",
+      "C0005",
+      "C0006",
+    ]) {
+      await database.customer.create({
+        data: {
+          erpCode,
+          companyName: `Fictional Company ${erpCode}`,
+          cnpj: "00000000000100",
+          city: "Recife",
+          state: "PE",
+          segment: "Revenda",
+          creditLimitCents: 5_000_000,
+          sellerCode: "Seller One",
+          registeredOn: new Date("2026-01-01T00:00:00Z"),
+          status: "ATIVO",
+          erpUpdatedAt: new Date("2026-11-24T00:00:00Z"),
+        },
+      });
+    }
     app = createApp({
       database,
       environment: parseEnvironment({
