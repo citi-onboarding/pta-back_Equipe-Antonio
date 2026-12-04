@@ -1,3 +1,4 @@
+import { problemSchema } from "../../shared/http/problem.js";
 import { z } from "../../shared/http/openapi-zod.js";
 
 export const orderStatusSchema = z
@@ -54,6 +55,118 @@ export const replaceItemsBodySchema = z
       .max(50),
   })
   .openapi("ReplaceOrderItemsRequest");
+
+export const orderPriceQuoteHeader = "Order-Price-Quote";
+export const orderNotDraftType =
+  "https://node-boilerplate.dev/problems/order-not-draft";
+export const orderSubmissionStaleType =
+  "https://node-boilerplate.dev/problems/order-submission-stale";
+export const orderSubmitBlockedType =
+  "https://node-boilerplate.dev/problems/order-submit-blocked";
+export const orderPricesChangedType =
+  "https://node-boilerplate.dev/problems/order-prices-changed";
+export const orderSendFailedType =
+  "https://node-boilerplate.dev/problems/order-send-failed";
+
+export const submitOrderBodySchema = z
+  .strictObject({
+    confirmPrices: z.boolean().optional().openapi({
+      description: "Acknowledges the current Order-Price-Quote.",
+    }),
+  })
+  .openapi("SubmitOrderRequest");
+
+export const submitOrderAcceptedSchema = z
+  .object({ status: z.literal("SENDING") })
+  .openapi("SubmitOrderAccepted");
+
+// Two members, not a refinement: each one is a closed shape the OpenAPI
+// union can tell apart (D48).
+const orderBlockedDetailsSchema = z.object({
+  reasons: z
+    .array(
+      z.enum([
+        "CREDIT_LIMIT",
+        "OVERDUE_RECEIVABLES",
+        "CUSTOMER_INACTIVE",
+        "CUSTOMER_BLOCKED",
+      ]),
+    )
+    .min(1),
+  credit: z.object({
+    availableCents: z.int(),
+    totalCents: z.int().min(0),
+    exceedsCents: z.int().min(0),
+  }),
+});
+
+// The ERP no longer has the customer: no credit figure exists.
+const customerNotFoundDetailsSchema = z.object({
+  reasons: z.array(z.literal("CUSTOMER_NOT_FOUND")).length(1),
+  credit: z.null(),
+});
+
+const orderPriceChangesSchema = z.object({
+  items: z.array(
+    z.object({
+      productCode: z.string(),
+      oldUnitPriceCents: z.int().min(0),
+      newUnitPriceCents: z.int().min(0),
+    }),
+  ),
+  newTotalCents: z.int().min(0),
+});
+
+export const submitOrderResultSchema = z.union([
+  z.object({ kind: z.literal("accepted") }),
+  orderBlockedDetailsSchema.extend({ kind: z.literal("blocked") }),
+  customerNotFoundDetailsSchema.extend({ kind: z.literal("blocked") }),
+  orderPriceChangesSchema.extend({
+    kind: z.literal("prices_changed"),
+    quote: z.string().regex(/^[A-Za-z0-9_-]+$/),
+  }),
+]);
+
+export type SubmitOrderResult = z.infer<typeof submitOrderResultSchema>;
+
+// The members exclude each other, so the published union is a oneOf.
+export const submitOrderConflictSchema = z
+  .union([
+    problemSchema
+      .extend({
+        type: z.literal(orderSubmitBlockedType),
+        status: z.literal(409),
+        ...orderBlockedDetailsSchema.shape,
+      })
+      .openapi("OrderSubmitBlockedProblem"),
+    problemSchema
+      .extend({
+        type: z.literal(orderSubmitBlockedType),
+        status: z.literal(409),
+        ...customerNotFoundDetailsSchema.shape,
+      })
+      .openapi("OrderSubmitCustomerNotFoundProblem"),
+    problemSchema
+      .extend({
+        type: z.literal(orderPricesChangedType),
+        status: z.literal(409),
+        ...orderPriceChangesSchema.shape,
+      })
+      .openapi("OrderPricesChangedProblem"),
+    problemSchema
+      .extend({
+        type: z.literal(orderNotDraftType),
+        status: z.literal(409),
+      })
+      .openapi("OrderNotDraftProblem"),
+    problemSchema
+      .extend({
+        type: z.literal(orderSubmissionStaleType),
+        status: z.literal(409),
+      })
+      .openapi("OrderSubmissionStaleProblem"),
+  ])
+  .openapi({}, { unionPreferredType: "oneOf" });
 
 const orderItemSchema = z
   .object({
