@@ -284,6 +284,36 @@ describe("orders service submitOrder", () => {
     },
   );
 
+  it.each([
+    { status: "INATIVO", reason: "CUSTOMER_INACTIVE", titles: [] },
+    { status: "BLOQUEADO", reason: "CUSTOMER_BLOCKED", titles: [] },
+    {
+      status: "ATIVO",
+      reason: "OVERDUE_RECEIVABLES",
+      titles: [{ ...title, vencimento: "2026-11-27" }],
+    },
+  ] as const)(
+    "keeps DRAFT when $reason comes with the limit (27.2)",
+    async ({ status, reason, titles }) => {
+      const { repository, erp, sender, submit } = setup();
+      erp.getCustomer.mockResolvedValue({
+        ...liveCustomer,
+        status,
+        limiteCreditoCentavos: 1_000,
+      });
+      erp.listCustomerReceivables.mockResolvedValue([...titles]);
+
+      await expect(submit()).resolves.toMatchObject({
+        kind: "blocked",
+        reasons: [reason, "CREDIT_LIMIT"],
+      });
+      expect(repository.commitSubmission).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ status: "REVALIDATE" }),
+      );
+      expect(sender.send).not.toHaveBeenCalled();
+    },
+  );
+
   it("uses the Recife date and payment date when evaluating titles", async () => {
     const { repository, erp, submit } = setup(
       () => new Date("2026-11-29T02:59:00Z"),

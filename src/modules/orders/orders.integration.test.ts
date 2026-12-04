@@ -531,7 +531,8 @@ describe("POST /orders/:id/submit persistence", () => {
     { status: "BLOQUEADO", reason: "CUSTOMER_BLOCKED" },
     { status: "ATIVO", reason: "OVERDUE_RECEIVABLES" },
   ] as const)(
-    "keeps DRAFT for $reason and records it with a later limit block",
+    // 27.2 (D30): a reason combined with the limit keeps DRAFT too.
+    "keeps DRAFT for $reason, alone and combined with the limit",
     async ({ status, reason }) => {
       const { submit, read, send, getCustomer, listCustomerReceivables } =
         await setup();
@@ -559,12 +560,7 @@ describe("POST /orders/:id/submit persistence", () => {
         exceedsCents: 1,
       };
       expect(combined.body).toMatchObject({ reasons, credit });
-      const stored = await read();
-      expect(stored.status).toBe("CREDIT_BLOCKED");
-      expect(JSON.parse(stored.statusChanges[1]?.note ?? "null")).toEqual({
-        reasons,
-        credit,
-      });
+      expect(await read()).toEqual(before);
       expect(send).not.toHaveBeenCalled();
     },
   );
@@ -654,7 +650,8 @@ describe("POST /orders/:id/submit persistence", () => {
     expect(listCustomerReceivables).toHaveBeenCalledTimes(2);
   });
 
-  it("stores the exact credit block and complete reason note without a handoff", async () => {
+  // 27.2 (D30): the overdue title keeps DRAFT even with the limit passed.
+  it("keeps DRAFT and records nothing when the limit comes with an overdue title", async () => {
     const { submit, read, send, listCustomerReceivables } = await setup(2_889);
     listCustomerReceivables.mockResolvedValue([
       { ...currentTitle, vencimento: "2026-11-28" },
@@ -666,25 +663,15 @@ describe("POST /orders/:id/submit persistence", () => {
       exceedsCents: 1,
     };
 
+    const before = await read();
+
     const response = await submit().expect(409);
     expect(response.body).toMatchObject({
-      reasons: expect.arrayContaining(reasons),
+      type: "https://node-boilerplate.dev/problems/order-submit-blocked",
+      reasons,
       credit,
     });
-    const stored = await read();
-    expect(stored.status).toBe("CREDIT_BLOCKED");
-    expect(stored.statusChanges).toHaveLength(2);
-    const history = stored.statusChanges[1];
-    expect(history).toMatchObject({
-      fromStatus: "DRAFT",
-      toStatus: "CREDIT_BLOCKED",
-      changedByUserId: users.patricia,
-      changedAt,
-    });
-    expect(JSON.parse(history?.note ?? "null")).toEqual({
-      reasons: expect.arrayContaining(reasons),
-      credit,
-    });
+    expect(await read()).toEqual(before);
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -939,7 +926,8 @@ describe("POST /orders/:id/submit persistence", () => {
       reasons: ["CUSTOMER_INACTIVE", "CREDIT_LIMIT"],
       credit: { availableCents: 1_889, totalCents: 1_890, exceedsCents: 1 },
     });
-    expect((await read()).status).toBe("CREDIT_BLOCKED");
+    // 27.2 (D30): a combined block keeps DRAFT.
+    expect(await read()).toEqual(before);
     expect(send).not.toHaveBeenCalled();
   });
 
