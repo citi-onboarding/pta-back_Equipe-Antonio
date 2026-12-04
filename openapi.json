@@ -1043,6 +1043,208 @@
         ],
         "additionalProperties": false
       },
+      "OrderList": {
+        "type": "object",
+        "properties": {
+          "orders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "customer": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "companyName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "companyName"
+                  ]
+                },
+                "seller": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "totalCents": {
+                  "type": "integer"
+                },
+                "status": {
+                  "$ref": "#/components/schemas/OrderStatus"
+                },
+                "erpOrderNumber": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "customer",
+                "seller",
+                "createdAt",
+                "totalCents",
+                "status",
+                "erpOrderNumber"
+              ]
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "totalPages": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "orders",
+          "page",
+          "totalPages"
+        ]
+      },
+      "OrderDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderStatus"
+          },
+          "customer": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "companyName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "companyName"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderItem"
+            }
+          },
+          "totalCents": {
+            "type": "integer"
+          },
+          "credit": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "availableCents": {
+                "type": "integer"
+              },
+              "exceedsCents": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "availableCents",
+              "exceedsCents"
+            ]
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "fromStatus": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/OrderStatus"
+                    },
+                    {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  ]
+                },
+                "toStatus": {
+                  "$ref": "#/components/schemas/OrderStatus"
+                },
+                "changedBy": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "SELLER",
+                        "MANAGER",
+                        "FINANCE",
+                        "ADMIN"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "role"
+                  ]
+                },
+                "changedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "fromStatus",
+                "toStatus",
+                "changedBy",
+                "changedAt",
+                "note"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "customer",
+          "items",
+          "totalCents",
+          "credit",
+          "history"
+        ]
+      },
       "OrderConflictProblem": {
         "type": "object",
         "properties": {
@@ -4375,12 +4577,248 @@
             }
           }
         }
+      },
+      "get": {
+        "summary": "List orders",
+        "description": "Returns the orders the signed-in user may see, newest first, 20 per page. A SELLER sees the orders the seller created and those of customers currently in the seller's portfolio; MANAGER and FINANCE see all. Filters combine and never widen what the user may see.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "ERP customer code, matched exactly.",
+              "example": "C0007"
+            },
+            "required": false,
+            "description": "ERP customer code, matched exactly.",
+            "name": "customer",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/OrderStatus"
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Seller code stored when the order was created, matched exactly. A portfolio transfer does not change it. Not allowed for a SELLER.",
+              "example": "Juliana Freitas"
+            },
+            "required": false,
+            "description": "Seller code stored when the order was created, matched exactly. A portfolio transfer does not change it. Not allowed for a SELLER.",
+            "name": "seller",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of orders.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A filter or the page is invalid, or a SELLER sent the seller filter.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "integer"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "instance": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "errors": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "message"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "title",
+                        "status",
+                        "detail",
+                        "instance",
+                        "errors"
+                      ],
+                      "additionalProperties": {}
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "integer"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "instance": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "title",
+                        "status",
+                        "detail",
+                        "instance"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid session is required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "An ADMIN, or a seller without a seller code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/orders/{id}": {
       "get": {
-        "summary": "Read an order draft",
-        "description": "Returns the order with its lines ordered by product code, the total and the credit position of today. Only the seller who created the order may read it, and only while the customer is in that seller's portfolio. Reading never checks whether the customer may still order.",
+        "summary": "Read an order",
+        "description": "Returns the order with its lines ordered by product code, the total, the status history and the credit position of today. A SELLER may read the orders the seller created and those of customers currently in the seller's portfolio; MANAGER and FINANCE may read all. The credit position is null for a SELLER reading an order of a customer outside the own portfolio. Reading never checks whether the customer may still order.",
         "security": [
           {
             "bearerAuth": []
@@ -4401,11 +4839,11 @@
         ],
         "responses": {
           "200": {
-            "description": "The order.",
+            "description": "The order with its status history.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Order"
+                  "$ref": "#/components/schemas/OrderDetail"
                 }
               }
             }
@@ -4506,7 +4944,7 @@
             }
           },
           "403": {
-            "description": "Not the seller who created the order, another role, a seller without a seller code, or the customer left the portfolio.",
+            "description": "An ADMIN, or a seller without a seller code.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4544,7 +4982,7 @@
             }
           },
           "404": {
-            "description": "No order has this id.",
+            "description": "No order has this id, or the user may not see it.",
             "content": {
               "application/problem+json": {
                 "schema": {

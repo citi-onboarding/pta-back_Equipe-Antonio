@@ -4,7 +4,7 @@ date: 2026-12-02
 status: in-progress
 owners: [data]
 tags: [s2-12, churn, analytics]
-related_adrs: [ADR-0017]
+related_adrs: [ADR-0020]
 openspec_change: openspec/changes/churn-risk-model/
 ---
 
@@ -112,7 +112,7 @@ also produce a private model and enable the four-field score handoff.
 - [Design](../../openspec/changes/churn-risk-model/design.md)
 - [Tasks](../../openspec/changes/churn-risk-model/tasks.md)
 - [Validation report](../../analysis/reports/churn-model.md)
-- [ADR-0017](../adr/0017-private-churn-scores-handoff-to-f27.md)
+- [ADR-0020](../adr/0020-private-churn-scores-handoff-to-f27.md)
 
 ## Usage
 

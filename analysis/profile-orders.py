@@ -168,9 +168,12 @@ def profile_quantity(cell, unit):
     if cell.kind == "n":
         return decimal_value(cell.value)
     if cell.kind == "text":
-        match = re.fullmatch(r"(-?\d+(?:[,.]\d+)?)\s*([a-z]*)", normalize(cell.value))
+        match = re.fullmatch(r"(-?(?:\d{1,3}(?:\.\d{3})+|\d+(?:[,.]\d+)?))\s*([a-z]*)", normalize(cell.value))
         if match and match[2] in {"", unit}:
-            return decimal_value(match[1].replace(",", "."))
+            amount = match[1]
+            if re.fullmatch(r"-?\d{1,3}(?:\.\d{3})+", amount):
+                amount = amount.replace(".", "")
+            return decimal_value(amount.replace(",", "."))
     return None
 
 

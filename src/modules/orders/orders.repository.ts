@@ -1,6 +1,11 @@
 import type { Database } from "../../shared/database/create-database.js";
+import type { Prisma } from "../../shared/database/generated/client.js";
 import { databaseDateToIsoDay } from "../../shared/time/business-date.js";
-import type { OrdersRepository } from "./orders.service.js";
+import type {
+  OrderFilters,
+  OrdersRepository,
+  ReadScope,
+} from "./orders.service.js";
 
 class OrdersStorageError extends Error {
   override readonly name = "OrdersStorageError";
@@ -19,6 +24,59 @@ async function failSafely<T>(run: () => Promise<T>): Promise<T> {
   } catch {
     throw new OrdersStorageError();
   }
+}
+
+// Who may see which order (RN-08). It is part of every read query, never a
+// filter afterwards.
+function visibleTo(scope: ReadScope): Prisma.OrderWhereInput {
+  if (scope === null) {
+    return {};
+  }
+  return {
+    OR: [
+      { createdByUserId: scope.userId },
+      { customer: { sellerCode: scope.sellerCode } },
+    ],
+  };
+}
+
+// Combined with AND, so that no filter can replace the visibility condition.
+function listWhere(
+  scope: ReadScope,
+  { customer, status, seller }: OrderFilters,
+): Prisma.OrderWhereInput {
+  return {
+    AND: [
+      visibleTo(scope),
+      customer === undefined ? {} : { customerCode: customer },
+      status === undefined ? {} : { status },
+      seller === undefined ? {} : { sellerCode: seller },
+    ],
+  };
+}
+
+const itemsSelect = {
+  orderBy: { productCode: "asc" },
+  select: {
+    productCode: true,
+    quantity: true,
+    unitPriceCents: true,
+    needsReview: true,
+    product: { select: { description: true, unit: true } },
+  },
+} satisfies Prisma.Order$itemsArgs;
+
+function toItem(
+  item: Prisma.OrderItemGetPayload<{ select: typeof itemsSelect.select }>,
+) {
+  return {
+    productCode: item.productCode,
+    description: item.product.description,
+    unit: item.product.unit,
+    quantity: item.quantity,
+    unitPriceCents: item.unitPriceCents,
+    needsReview: item.needsReview,
+  };
 }
 
 export function createOrdersRepository(database: Database): OrdersRepository {
@@ -90,16 +148,7 @@ export function createOrdersRepository(database: Database): OrdersRepository {
             customerCode: true,
             createdByUserId: true,
             totalCents: true,
-            items: {
-              orderBy: { productCode: "asc" },
-              select: {
-                productCode: true,
-                quantity: true,
-                unitPriceCents: true,
-                needsReview: true,
-                product: { select: { description: true, unit: true } },
-              },
-            },
+            items: itemsSelect,
           },
         });
         if (order === null) {
@@ -111,14 +160,92 @@ export function createOrdersRepository(database: Database): OrdersRepository {
           customerCode: order.customerCode,
           createdByUserId: order.createdByUserId,
           totalCents: order.totalCents,
-          items: order.items.map((item) => ({
-            productCode: item.productCode,
-            description: item.product.description,
-            unit: item.product.unit,
-            quantity: item.quantity,
-            unitPriceCents: item.unitPriceCents,
-            needsReview: item.needsReview,
+          items: order.items.map(toItem),
+        };
+      }),
+
+    findVisibleOrder: (id, scope) =>
+      failSafely(async () => {
+        const order = await database.order.findFirst({
+          where: { id, AND: [visibleTo(scope)] },
+          select: {
+            id: true,
+            status: true,
+            totalCents: true,
+            items: itemsSelect,
+            customer: {
+              select: {
+                erpCode: true,
+                companyName: true,
+                sellerCode: true,
+                creditLimitCents: true,
+              },
+            },
+            statusChanges: {
+              orderBy: [{ changedAt: "asc" }, { id: "asc" }],
+              select: {
+                fromStatus: true,
+                toStatus: true,
+                changedAt: true,
+                note: true,
+                // Never the e-mail of another user.
+                changedBy: { select: { role: true, sellerCode: true } },
+              },
+            },
+          },
+        });
+        if (order === null) {
+          return null;
+        }
+        const { erpCode, ...customer } = order.customer;
+        return {
+          id: order.id,
+          status: order.status,
+          totalCents: order.totalCents,
+          items: order.items.map(toItem),
+          customer: { code: erpCode, ...customer },
+          history: order.statusChanges,
+        };
+      }),
+
+    listOrders: ({ scope, filters, page, pageSize }) =>
+      failSafely(async () => {
+        const where = listWhere(scope, filters);
+        const [orders, count] = await database.$transaction(
+          [
+            database.order.findMany({
+              where,
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+              skip: (page - 1) * pageSize,
+              take: pageSize,
+              select: {
+                id: true,
+                sellerCode: true,
+                createdAt: true,
+                totalCents: true,
+                status: true,
+                erpOrderNumber: true,
+                customer: { select: { erpCode: true, companyName: true } },
+              },
+            }),
+            database.order.count({ where }),
+          ],
+          { isolationLevel: "RepeatableRead" },
+        );
+        return {
+          orders: orders.map((order) => ({
+            id: order.id,
+            customer: {
+              code: order.customer.erpCode,
+              companyName: order.customer.companyName,
+            },
+            seller: order.sellerCode,
+            createdAt: order.createdAt,
+            totalCents: order.totalCents,
+            status: order.status,
+            erpOrderNumber: order.erpOrderNumber,
           })),
+          count,
         };
       }),
 

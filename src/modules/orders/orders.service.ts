@@ -28,10 +28,16 @@ export interface OrderItemView {
 
 type OrderItemToView = Omit<OrderItemView, "subtotalCents">;
 
+/** The customer as an order shows it. */
+export interface OrderCustomerRef {
+  code: string;
+  companyName: string;
+}
+
 export interface OrderView {
   id: string;
   status: OrderStatus;
-  customer: { code: string; companyName: string };
+  customer: OrderCustomerRef;
   items: OrderItemView[];
   totalCents: number;
   credit: { availableCents: number; exceedsCents: number };
@@ -43,7 +49,66 @@ export interface StoredOrder {
   customerCode: string;
   createdByUserId: string;
   totalCents: number;
-  items: Omit<OrderItemView, "subtotalCents">[];
+  items: OrderItemToView[];
+}
+
+// What a seller may read: the own creations and the orders of the customers in
+// the portfolio today. `null` means every order.
+export type ReadScope = { userId: string; sellerCode: string } | null;
+
+export interface OrderFilters {
+  customer?: string | undefined;
+  status?: OrderStatus | undefined;
+  seller?: string | undefined;
+}
+
+export interface OrderListRequest {
+  scope: ReadScope;
+  filters: OrderFilters;
+  page: number;
+  pageSize: number;
+}
+
+export interface OrderSummary {
+  id: string;
+  customer: OrderCustomerRef;
+  seller: string;
+  createdAt: Date;
+  totalCents: number;
+  status: OrderStatus;
+  erpOrderNumber: number | null;
+}
+
+export interface StoredStatusChange {
+  fromStatus: OrderStatus | null;
+  toStatus: OrderStatus;
+  changedBy: { role: Role; sellerCode: string | null };
+  changedAt: Date;
+  note: string | null;
+}
+
+/** An order as the reader may see it, with the customer as it is today. */
+export interface StoredOrderDetail {
+  id: string;
+  status: OrderStatus;
+  totalCents: number;
+  items: OrderItemToView[];
+  customer: Pick<
+    OrderCustomer,
+    "code" | "companyName" | "sellerCode" | "creditLimitCents"
+  >;
+  history: StoredStatusChange[];
+}
+
+export interface OrderDetailView extends Omit<OrderView, "credit"> {
+  credit: OrderView["credit"] | null;
+  history: {
+    fromStatus: OrderStatus | null;
+    toStatus: OrderStatus;
+    changedBy: { name: string | null; role: Role };
+    changedAt: string;
+    note: string | null;
+  }[];
 }
 
 export interface ProductForOrder {
@@ -87,12 +152,20 @@ export interface OrdersRepository {
   listUnpaidReceivables(customerCode: string): Promise<UnpaidReceivable[]>;
   createDraft(draft: NewDraft): Promise<{ id: string }>;
   findOrder(id: string): Promise<StoredOrder | null>;
+  findVisibleOrder(
+    id: string,
+    scope: ReadScope,
+  ): Promise<StoredOrderDetail | null>;
   findProducts(codes: string[]): Promise<ProductForOrder[]>;
   replaceItems(replacement: ItemsReplacement): Promise<boolean>;
+  listOrders(
+    request: OrderListRequest,
+  ): Promise<{ orders: OrderSummary[]; count: number }>;
 }
 
 const maxQuantity = 9999;
 const maxLines = 50;
+const pageSize = 20;
 // Postgres INTEGER, the type of total_cents.
 const maxTotalCents = 2_147_483_647;
 // Metre units: the portal never converts them, it only flags the line.
@@ -113,27 +186,35 @@ export function createOrdersService(
   repository: OrdersRepository,
   now: () => Date,
 ) {
-  // Only a seller with a seller code may use these routes. The code is read on
-  // every call, never taken from the session.
+  // A seller needs a seller code. It is read on every call, never taken from
+  // the session.
   async function sellerCodeOf(session: OrderSession): Promise<string> {
     if (session.role !== "SELLER") {
       throw forbidden();
     }
     const sellerCode = await repository.findSellerCode(session.id);
-    if (sellerCode === null) {
+    if (sellerCode === null || sellerCode.trim() === "") {
       throw forbidden();
     }
     return sellerCode;
   }
 
-  // The order, found by id, must belong to this seller and to a customer that
+  // Reading is wider than writing: MANAGER and FINANCE see every order.
+  async function readScopeOf(session: OrderSession): Promise<ReadScope> {
+    if (session.role === "MANAGER" || session.role === "FINANCE") {
+      return null;
+    }
+    return { userId: session.id, sellerCode: await sellerCodeOf(session) };
+  }
+
+  // To change an order it must belong to this seller and to a customer that
   // is still in the seller's current portfolio.
   async function loadOwnOrder(session: OrderSession, id: string) {
     const sellerCode = await sellerCodeOf(session);
 
     const order = await repository.findOrder(id);
     if (order === null) {
-      throw new HttpProblem(404, "Not Found", "Order was not found.");
+      throw orderNotFound();
     }
     if (order.createdByUserId !== session.id) {
       throw forbidden();
@@ -149,7 +230,10 @@ export function createOrdersService(
     return { order, customer };
   }
 
-  async function creditOf(customer: OrderCustomer, at: Date) {
+  async function creditOf(
+    customer: Pick<OrderCustomer, "code" | "creditLimitCents">,
+    at: Date,
+  ) {
     return calculateCredit(
       customer.creditLimitCents,
       await repository.listUnpaidReceivables(customer.code),
@@ -158,6 +242,27 @@ export function createOrdersService(
   }
 
   return {
+    async listOrders(
+      session: OrderSession,
+      { page, ...filters }: OrderFilters & { page: number },
+    ) {
+      const scope = await readScopeOf(session);
+      const { orders, count } = await repository.listOrders({
+        scope,
+        filters,
+        page,
+        pageSize,
+      });
+      return {
+        orders: orders.map((order) => ({
+          ...order,
+          createdAt: order.createdAt.toISOString(),
+        })),
+        page,
+        totalPages: Math.ceil(count / pageSize),
+      };
+    },
+
     async createDraft(
       session: OrderSession,
       customerCode: string,
@@ -192,10 +297,31 @@ export function createOrdersService(
 
     // Reading never checks eligibility: a draft stays readable after its
     // customer became overdue or blocked.
-    async getOrder(session: OrderSession, id: string): Promise<OrderView> {
-      const { order, customer } = await loadOwnOrder(session, id);
-      const credit = await creditOf(customer, now());
-      return toView(order, customer, credit.availableCents);
+    async getOrder(
+      session: OrderSession,
+      id: string,
+    ): Promise<OrderDetailView> {
+      const scope = await readScopeOf(session);
+      const order = await repository.findVisibleOrder(id, scope);
+      if (order === null) {
+        throw orderNotFound();
+      }
+      // A seller who sees an order only as its creator gets no credit figure of
+      // a customer of another portfolio, and its receivables are not read.
+      const { customer } = order;
+      const showsCredit =
+        scope === null || customer.sellerCode === scope.sellerCode;
+      const credit = showsCredit
+        ? creditPosition(
+            (await creditOf(customer, now())).availableCents,
+            order.totalCents,
+          )
+        : null;
+      return {
+        ...orderBody(order, customer),
+        credit,
+        history: order.history.map(toHistoryEntry),
+      };
     },
 
     async replaceItems(
@@ -315,11 +441,20 @@ function priceItems(
   return { items, totalCents };
 }
 
+type OrderToView = Pick<StoredOrder, "id" | "status" | "totalCents" | "items">;
+
 function toView(
-  order: Pick<StoredOrder, "id" | "status" | "totalCents" | "items">,
+  order: OrderToView,
   customer: OrderCustomer,
   availableCents: number,
 ): OrderView {
+  return {
+    ...orderBody(order, customer),
+    credit: creditPosition(availableCents, order.totalCents),
+  };
+}
+
+function orderBody(order: OrderToView, customer: OrderCustomerRef) {
   return {
     id: order.id,
     status: order.status,
@@ -331,7 +466,20 @@ function toView(
         subtotalCents: item.quantity * item.unitPriceCents,
       })),
     totalCents: order.totalCents,
-    credit: creditPosition(availableCents, order.totalCents),
+  };
+}
+
+// The name of who changed the status is the seller code, which only sellers
+// have. The e-mail never gets here.
+function toHistoryEntry({
+  changedBy,
+  changedAt,
+  ...change
+}: StoredStatusChange) {
+  return {
+    ...change,
+    changedBy: { name: changedBy.sellerCode, role: changedBy.role },
+    changedAt: changedAt.toISOString(),
   };
 }
 
@@ -395,6 +543,10 @@ function forbidden(): HttpProblem {
     "Forbidden",
     "You do not have access to this customer.",
   );
+}
+
+function orderNotFound(): HttpProblem {
+  return new HttpProblem(404, "Not Found", "Order was not found.");
 }
 
 function notFound(): HttpProblem {

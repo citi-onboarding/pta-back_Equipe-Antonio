@@ -1,5 +1,5 @@
 ---
-title: ADR-0017
+title: ADR-0020
 status: proposed
 date: 2026-12-02
 owners: [data]
@@ -8,7 +8,7 @@ supersedes: null
 superseded_by: null
 ---
 
-# 0017: Private churn scores handoff to F27
+# 0020: Private churn scores handoff to F27
 
 ## Context
 
