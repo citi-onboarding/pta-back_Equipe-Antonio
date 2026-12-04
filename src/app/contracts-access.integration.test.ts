@@ -191,6 +191,33 @@ describe("GET /api/v1/contracts", () => {
     }
   });
 
+  it("applies CONTRACT_NOTICE_WARNING_DAYS from the environment to the route", async () => {
+    // The shared app uses the default window of 30 days.
+    const appWithFiveDays = createApp({
+      database: db(),
+      environment: parseEnvironment({
+        NODE_ENV: "test",
+        DATABASE_URL: postgres?.url ?? "",
+        LOG_LEVEL: "silent",
+        CONTRACT_NOTICE_WARNING_DAYS: "5",
+      }),
+    });
+    const situationOfT003 = (body: {
+      contracts: { number: string; situation: string }[];
+    }) =>
+      body.contracts.find((contract) => contract.number === "T-003")?.situation;
+
+    const withFiveDays = await request(appWithFiveDays)
+      .get("/api/v1/contracts")
+      .set("Authorization", `Bearer ${tokens.manager}`);
+    const withDefault = await get(tokens.manager);
+
+    // T-003 has its notice deadline in 10 days.
+    expect(withFiveDays.status).toBe(200);
+    expect(situationOfT003(withFiveDays.body)).toBe("on_track");
+    expect(situationOfT003(withDefault.body)).toBe("notify_by");
+  });
+
   it.each(["seller", "finance", "admin"] as const)(
     "answers 403 to the %s without any contract data (T11)",
     async (role) => {
