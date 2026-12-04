@@ -357,8 +357,10 @@ export function createOrdersService(
         liveCredit.overdueReceivables.length > 0,
       );
       const reasons: CreditBlock["reasons"] = [...eligibility.reasons];
-      const overLimit = credit.exceedsCents > 0;
-      if (overLimit) reasons.push("CREDIT_LIMIT");
+      if (credit.exceedsCents > 0) reasons.push("CREDIT_LIMIT");
+      // Only the limit alone goes to financial approval (D30); any other
+      // reason keeps the draft and records nothing.
+      const overLimit = reasons.length === 1 && reasons[0] === "CREDIT_LIMIT";
       const block: CreditBlock = { kind: "blocked", reasons, credit };
       const draftResponse =
         preview ?? (reasons.length > 0 && !overLimit ? block : undefined);
