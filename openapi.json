@@ -1446,6 +1446,57 @@
         ],
         "additionalProperties": {}
       },
+      "OrderSubmitCustomerNotFoundProblem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "https://node-boilerplate.dev/problems/order-submit-blocked"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "CUSTOMER_NOT_FOUND"
+              ]
+            }
+          },
+          "credit": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "instance",
+          "reasons",
+          "credit"
+        ],
+        "additionalProperties": {}
+      },
       "OrderPricesChangedProblem": {
         "type": "object",
         "properties": {
@@ -5879,7 +5930,7 @@
             }
           },
           "409": {
-            "description": "The order left DRAFT, its checked snapshot changed during submission, it failed eligibility or credit checks, or it needs confirmation of the current price quote.",
+            "description": "The order left DRAFT, its checked snapshot changed during submission, it failed eligibility or credit checks, or it needs confirmation of the current price quote. A block whose only reason is CREDIT_LIMIT stores CREDIT_BLOCKED; any other set of reasons keeps DRAFT. A customer the ERP no longer has is the block with reasons [\"CUSTOMER_NOT_FOUND\"] and a null credit.",
             "headers": {
               "Order-Price-Quote": {
                 "description": "The current quote. Present only for a price conflict.",
@@ -5891,9 +5942,12 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "anyOf": [
+                  "oneOf": [
                     {
                       "$ref": "#/components/schemas/OrderSubmitBlockedProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrderSubmitCustomerNotFoundProblem"
                     },
                     {
                       "$ref": "#/components/schemas/OrderPricesChangedProblem"

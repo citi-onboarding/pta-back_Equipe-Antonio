@@ -292,6 +292,7 @@ export function createApp({
           }),
           sender: orderSubmission.sender,
           quoteSecret: ORDER_PRICE_QUOTE_SECRET,
+          logger: logger.child({ module: "orders" }),
         }
       : undefined;
   app.use(

@@ -255,7 +255,7 @@ export function registerOrdersOpenApi(
       404: problem("No order has this id."),
       409: {
         description:
-          "The order left DRAFT, its checked snapshot changed during submission, it failed eligibility or credit checks, or it needs confirmation of the current price quote.",
+          'The order left DRAFT, its checked snapshot changed during submission, it failed eligibility or credit checks, or it needs confirmation of the current price quote. A block whose only reason is CREDIT_LIMIT stores CREDIT_BLOCKED; any other set of reasons keeps DRAFT. A customer the ERP no longer has is the block with reasons ["CUSTOMER_NOT_FOUND"] and a null credit.',
         content: {
           "application/problem+json": { schema: submitOrderConflictSchema },
         },
