@@ -28,10 +28,12 @@ const validRow = {
 
 let directory = "";
 let validFile = "";
+let missingFile = "";
 
 beforeAll(async () => {
   directory = await mkdtemp(join(tmpdir(), "run-import-contracts-"));
   validFile = join(directory, "contracts.json");
+  missingFile = join(directory, "missing.json");
   await writeFile(validFile, JSON.stringify([validRow]));
 });
 
@@ -96,10 +98,11 @@ describe("runImportContractsCommand database failures", () => {
 });
 
 describe("runImportContractsCommand in production", () => {
-  it("exits 1 without the confirmation and imports nothing", async () => {
+  it("exits 1 without the confirmation before reading the file", async () => {
     const repository = fakeRepository();
 
-    const result = await run(repository, [validFile], "production");
+    // A missing file proves the guard answers before any read.
+    const result = await run(repository, [missingFile], "production");
 
     expect(result.code).toBe(1);
     expect(result.lines).toEqual(["Production requires --confirm-production."]);
@@ -174,10 +177,14 @@ describe("parseImportContractsArguments", () => {
     expect(parseImportContractsArguments(args)).toEqual({ ok: false });
   });
 
-  it("exits 1 with the usage line and imports nothing for invalid arguments", async () => {
+  it("exits 1 with the usage line before reading the file for invalid arguments", async () => {
     const repository = fakeRepository();
 
-    const result = await run(repository, [validFile, "--force"], "production");
+    const result = await run(
+      repository,
+      [missingFile, "--force"],
+      "production",
+    );
 
     expect(result.code).toBe(1);
     expect(result.lines).toEqual([

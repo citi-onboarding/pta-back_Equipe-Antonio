@@ -237,7 +237,9 @@ describe("import contracts command", () => {
     const result = await runCommand(join(directory, "does-not-exist.json"));
 
     expect(result.code).toBe(1);
-    expect(result.output).toContain("could not be read");
+    expect(result.output).toBe(
+      "Contract import failed: the file could not be read. Nothing was written.",
+    );
     expect(await db().contract.count()).toBe(0);
   });
 });

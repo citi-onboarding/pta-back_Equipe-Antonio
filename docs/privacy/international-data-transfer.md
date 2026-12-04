@@ -25,7 +25,8 @@ protects the data, and what is missing.
 
 ## 2. Personal data inventory
 
-DistriLux is the controller. "Today" means the code on `develop` on 2026-11-30;
+DistriLux is the controller. "Today" means the code on `develop` on 2026-11-30,
+and for the supply contracts row, from the merge of PR #25 (S2-15);
 "planned" means a Sprint 2 task that is not merged yet. "Feature branch" is
 code under review, not a deployed or legally authorized data flow.
 

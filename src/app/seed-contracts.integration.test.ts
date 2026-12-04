@@ -179,7 +179,15 @@ describe("demo contract seed", () => {
     await seedFor("2026-10-01");
     await database.contract.update({
       where: { number: "DEMO-001" },
-      data: { customerCode: "C0006", minimumMonthlyCents: 1 },
+      // Every term that does not depend on the day is changed too.
+      data: {
+        customerCode: "C0006",
+        noticeDays: 7,
+        autoRenewal: true,
+        paymentTermsDays: 99,
+        minimumMonthlyCents: 1,
+        hasAmendment: true,
+      },
     });
 
     await seedFor("2026-12-04");
