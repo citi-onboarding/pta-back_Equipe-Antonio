@@ -556,6 +556,7 @@ describe("products and orders behind the session", () => {
     const calls = [
       request(app).get("/api/v1/products").query({ search: "cabo" }),
       request(app).post("/api/v1/orders").send({ customerCode: "C0007" }),
+      request(app).get("/api/v1/orders"),
       request(app).get(`/api/v1/orders/${orderId}`),
       request(app).put(`/api/v1/orders/${orderId}/items`).send({ items: [] }),
     ];
@@ -609,7 +610,18 @@ describe("products and orders behind the session", () => {
       .get(`/api/v1/orders/${id}`)
       .set(auth(sessions.patricia));
     expect(read.status).toBe(200);
-    expect(read.body).toEqual(filled.body);
+    expect(read.body).toEqual({
+      ...(filled.body as object),
+      history: [
+        {
+          fromStatus: null,
+          toStatus: "DRAFT",
+          changedBy: { name: "Patrícia Lins", role: "SELLER" },
+          changedAt: expect.any(String),
+          note: null,
+        },
+      ],
+    });
   });
 
   it("applies the roles", async () => {
@@ -647,7 +659,7 @@ describe("the published contract", () => {
     const response = await request(app).get("/openapi.json");
 
     const document = response.body as {
-      paths: Record<string, unknown>;
+      paths: Record<string, object | undefined>;
       components: { schemas: Record<string, { enum?: string[] }> };
     };
     for (const path of [
@@ -659,6 +671,12 @@ describe("the published contract", () => {
       expect(Object.keys(document.paths)).toContain(path);
     }
     expect(document.components.schemas.OrderStatus?.enum).toHaveLength(8);
+    expect(Object.keys(document.paths["/api/v1/orders"] ?? {})).toContain(
+      "get",
+    );
+    expect(Object.keys(document.components.schemas)).toEqual(
+      expect.arrayContaining(["Order", "OrderList", "OrderDetail"]),
+    );
   });
 });
 
@@ -681,11 +699,12 @@ describe("logs and failures", () => {
     };
   }
 
-  const secret = "relation failed for Construtora Maracatu 12.345.678/0001-90";
+  const secret =
+    "relation failed for Construtora Maracatu 12.345.678/0001-90 u@example.com";
 
-  // Fails every call of the named models, in the database and in the
-  // transactions the order module opens, like a broken connection would.
-  function failingDatabase(real: Database, models: string[]): Database {
+  // Fails the list batch transaction when targeted, or calls to the named
+  // models on the client and inside interactive transactions.
+  function failingDatabase(real: Database, targets: string[]): Database {
     const failing = new Proxy(
       {},
       { get: () => () => Promise.reject(new Error(secret)) },
@@ -693,19 +712,24 @@ describe("logs and failures", () => {
     const wrap = <T extends object>(target: T): T =>
       new Proxy(target, {
         get(inner, property) {
-          if (typeof property === "string" && models.includes(property)) {
-            return failing;
-          }
           if (property === "$transaction") {
-            return (run: (tx: object) => unknown, options?: object) =>
-              (
-                inner as unknown as {
-                  $transaction: (
-                    callback: (tx: object) => unknown,
-                    options?: object,
-                  ) => unknown;
-                }
-              ).$transaction((tx) => run(wrap(tx)), options);
+            type Callback = (tx: object) => unknown;
+            const transaction = Reflect.get(inner, property, inner) as (
+              run: Callback | readonly unknown[],
+              options?: object,
+            ) => unknown;
+            return (run: Callback | readonly unknown[], options?: object) => {
+              if (typeof run === "function") {
+                return transaction.call(inner, (tx) => run(wrap(tx)), options);
+              }
+              if (targets.includes(property)) {
+                return Promise.reject(new Error(secret));
+              }
+              return transaction.call(inner, run, options);
+            };
+          }
+          if (typeof property === "string" && targets.includes(property)) {
+            return failing;
           }
           const value: unknown = Reflect.get(inner, property, inner);
           return typeof value === "function"
@@ -716,9 +740,9 @@ describe("logs and failures", () => {
     return wrap(real);
   }
 
-  function logged(models: string[]) {
+  function logged(targets: string[]) {
     return createApp({
-      database: failingDatabase(db(), models),
+      database: failingDatabase(db(), targets),
       environment: environmentFor(postgres?.url ?? "", "info"),
     });
   }
@@ -747,6 +771,15 @@ describe("logs and failures", () => {
         request(logged(["order"]))
           .get(`/api/v1/orders/${id}`)
           .set(auth(sessions.patricia)),
+        request(logged(["$transaction"]))
+          .get("/api/v1/orders")
+          .set(auth(sessions.patricia)),
+        request(logged(["$transaction"]))
+          .get("/api/v1/orders")
+          .set(auth(sessions.manager)),
+        request(logged(["order"]))
+          .get(`/api/v1/orders/${id}`)
+          .set(auth(sessions.finance)),
         request(logged(["product"]))
           .put(`/api/v1/orders/${id}/items`)
           .set(auth(sessions.patricia))
@@ -767,11 +800,13 @@ describe("logs and failures", () => {
         const body = JSON.stringify(response.body);
         expect(body).not.toContain("relation failed");
         expect(body).not.toContain("12.345.678");
+        expect(body).not.toContain("example.com");
       }
       const output = logs.output().toLowerCase();
       expect(output).not.toContain("maracatu");
       expect(output).not.toContain("12.345.678");
       expect(output).not.toContain("relation failed");
+      expect(output).not.toContain("example.com");
     } finally {
       logs.stop();
     }

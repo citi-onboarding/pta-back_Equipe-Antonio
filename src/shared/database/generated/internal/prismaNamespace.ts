@@ -404,6 +404,11 @@ export const ModelName = {
   SyncState: 'SyncState',
   ErpSyncStatus: 'ErpSyncStatus',
   SyncRun: 'SyncRun',
+  HistoryOrder: 'HistoryOrder',
+  HistoryOrderItem: 'HistoryOrderItem',
+  HistoryReceivable: 'HistoryReceivable',
+  HistoryLoadIssue: 'HistoryLoadIssue',
+  HistoryLoadCount: 'HistoryLoadCount',
   AgentRun: 'AgentRun',
   AgentRunStep: 'AgentRunStep',
   ErpSyncLease: 'ErpSyncLease',
@@ -429,7 +434,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "customer" | "customerSellerChange" | "product" | "receivable" | "syncState" | "erpSyncStatus" | "syncRun" | "agentRun" | "agentRunStep" | "erpSyncLease" | "user" | "session" | "loginAttempt" | "triageDocument" | "order" | "orderItem" | "orderStatusChange"
+    modelProps: "customer" | "customerSellerChange" | "product" | "receivable" | "syncState" | "erpSyncStatus" | "syncRun" | "historyOrder" | "historyOrderItem" | "historyReceivable" | "historyLoadIssue" | "historyLoadCount" | "agentRun" | "agentRunStep" | "erpSyncLease" | "user" | "session" | "loginAttempt" | "triageDocument" | "order" | "orderItem" | "orderStatusChange"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -948,6 +953,376 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.SyncRunCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.SyncRunCountAggregateOutputType> | number
+        }
+      }
+    }
+    HistoryOrder: {
+      payload: Prisma.$HistoryOrderPayload<ExtArgs>
+      fields: Prisma.HistoryOrderFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.HistoryOrderFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryOrderPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.HistoryOrderFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryOrderPayload>
+        }
+        findFirst: {
+          args: Prisma.HistoryOrderFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryOrderPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.HistoryOrderFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryOrderPayload>
+        }
+        findMany: {
+          args: Prisma.HistoryOrderFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryOrderPayload>[]
+        }
+        create: {
+          args: Prisma.HistoryOrderCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryOrderPayload>
+        }
+        createMany: {
+          args: Prisma.HistoryOrderCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.HistoryOrderCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryOrderPayload>[]
+        }
+        delete: {
+          args: Prisma.HistoryOrderDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryOrderPayload>
+        }
+        update: {
+          args: Prisma.HistoryOrderUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryOrderPayload>
+        }
+        deleteMany: {
+          args: Prisma.HistoryOrderDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.HistoryOrderUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.HistoryOrderUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryOrderPayload>[]
+        }
+        upsert: {
+          args: Prisma.HistoryOrderUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryOrderPayload>
+        }
+        aggregate: {
+          args: Prisma.HistoryOrderAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateHistoryOrder>
+        }
+        groupBy: {
+          args: Prisma.HistoryOrderGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.HistoryOrderGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.HistoryOrderCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.HistoryOrderCountAggregateOutputType> | number
+        }
+      }
+    }
+    HistoryOrderItem: {
+      payload: Prisma.$HistoryOrderItemPayload<ExtArgs>
+      fields: Prisma.HistoryOrderItemFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.HistoryOrderItemFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryOrderItemPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.HistoryOrderItemFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryOrderItemPayload>
+        }
+        findFirst: {
+          args: Prisma.HistoryOrderItemFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryOrderItemPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.HistoryOrderItemFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryOrderItemPayload>
+        }
+        findMany: {
+          args: Prisma.HistoryOrderItemFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryOrderItemPayload>[]
+        }
+        create: {
+          args: Prisma.HistoryOrderItemCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryOrderItemPayload>
+        }
+        createMany: {
+          args: Prisma.HistoryOrderItemCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.HistoryOrderItemCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryOrderItemPayload>[]
+        }
+        delete: {
+          args: Prisma.HistoryOrderItemDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryOrderItemPayload>
+        }
+        update: {
+          args: Prisma.HistoryOrderItemUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryOrderItemPayload>
+        }
+        deleteMany: {
+          args: Prisma.HistoryOrderItemDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.HistoryOrderItemUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.HistoryOrderItemUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryOrderItemPayload>[]
+        }
+        upsert: {
+          args: Prisma.HistoryOrderItemUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryOrderItemPayload>
+        }
+        aggregate: {
+          args: Prisma.HistoryOrderItemAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateHistoryOrderItem>
+        }
+        groupBy: {
+          args: Prisma.HistoryOrderItemGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.HistoryOrderItemGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.HistoryOrderItemCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.HistoryOrderItemCountAggregateOutputType> | number
+        }
+      }
+    }
+    HistoryReceivable: {
+      payload: Prisma.$HistoryReceivablePayload<ExtArgs>
+      fields: Prisma.HistoryReceivableFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.HistoryReceivableFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryReceivablePayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.HistoryReceivableFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryReceivablePayload>
+        }
+        findFirst: {
+          args: Prisma.HistoryReceivableFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryReceivablePayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.HistoryReceivableFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryReceivablePayload>
+        }
+        findMany: {
+          args: Prisma.HistoryReceivableFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryReceivablePayload>[]
+        }
+        create: {
+          args: Prisma.HistoryReceivableCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryReceivablePayload>
+        }
+        createMany: {
+          args: Prisma.HistoryReceivableCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.HistoryReceivableCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryReceivablePayload>[]
+        }
+        delete: {
+          args: Prisma.HistoryReceivableDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryReceivablePayload>
+        }
+        update: {
+          args: Prisma.HistoryReceivableUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryReceivablePayload>
+        }
+        deleteMany: {
+          args: Prisma.HistoryReceivableDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.HistoryReceivableUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.HistoryReceivableUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryReceivablePayload>[]
+        }
+        upsert: {
+          args: Prisma.HistoryReceivableUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryReceivablePayload>
+        }
+        aggregate: {
+          args: Prisma.HistoryReceivableAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateHistoryReceivable>
+        }
+        groupBy: {
+          args: Prisma.HistoryReceivableGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.HistoryReceivableGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.HistoryReceivableCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.HistoryReceivableCountAggregateOutputType> | number
+        }
+      }
+    }
+    HistoryLoadIssue: {
+      payload: Prisma.$HistoryLoadIssuePayload<ExtArgs>
+      fields: Prisma.HistoryLoadIssueFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.HistoryLoadIssueFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryLoadIssuePayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.HistoryLoadIssueFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryLoadIssuePayload>
+        }
+        findFirst: {
+          args: Prisma.HistoryLoadIssueFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryLoadIssuePayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.HistoryLoadIssueFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryLoadIssuePayload>
+        }
+        findMany: {
+          args: Prisma.HistoryLoadIssueFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryLoadIssuePayload>[]
+        }
+        create: {
+          args: Prisma.HistoryLoadIssueCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryLoadIssuePayload>
+        }
+        createMany: {
+          args: Prisma.HistoryLoadIssueCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.HistoryLoadIssueCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryLoadIssuePayload>[]
+        }
+        delete: {
+          args: Prisma.HistoryLoadIssueDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryLoadIssuePayload>
+        }
+        update: {
+          args: Prisma.HistoryLoadIssueUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryLoadIssuePayload>
+        }
+        deleteMany: {
+          args: Prisma.HistoryLoadIssueDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.HistoryLoadIssueUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.HistoryLoadIssueUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryLoadIssuePayload>[]
+        }
+        upsert: {
+          args: Prisma.HistoryLoadIssueUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryLoadIssuePayload>
+        }
+        aggregate: {
+          args: Prisma.HistoryLoadIssueAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateHistoryLoadIssue>
+        }
+        groupBy: {
+          args: Prisma.HistoryLoadIssueGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.HistoryLoadIssueGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.HistoryLoadIssueCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.HistoryLoadIssueCountAggregateOutputType> | number
+        }
+      }
+    }
+    HistoryLoadCount: {
+      payload: Prisma.$HistoryLoadCountPayload<ExtArgs>
+      fields: Prisma.HistoryLoadCountFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.HistoryLoadCountFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryLoadCountPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.HistoryLoadCountFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryLoadCountPayload>
+        }
+        findFirst: {
+          args: Prisma.HistoryLoadCountFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryLoadCountPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.HistoryLoadCountFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryLoadCountPayload>
+        }
+        findMany: {
+          args: Prisma.HistoryLoadCountFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryLoadCountPayload>[]
+        }
+        create: {
+          args: Prisma.HistoryLoadCountCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryLoadCountPayload>
+        }
+        createMany: {
+          args: Prisma.HistoryLoadCountCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.HistoryLoadCountCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryLoadCountPayload>[]
+        }
+        delete: {
+          args: Prisma.HistoryLoadCountDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryLoadCountPayload>
+        }
+        update: {
+          args: Prisma.HistoryLoadCountUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryLoadCountPayload>
+        }
+        deleteMany: {
+          args: Prisma.HistoryLoadCountDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.HistoryLoadCountUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.HistoryLoadCountUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryLoadCountPayload>[]
+        }
+        upsert: {
+          args: Prisma.HistoryLoadCountUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$HistoryLoadCountPayload>
+        }
+        aggregate: {
+          args: Prisma.HistoryLoadCountAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateHistoryLoadCount>
+        }
+        groupBy: {
+          args: Prisma.HistoryLoadCountGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.HistoryLoadCountGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.HistoryLoadCountCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.HistoryLoadCountCountAggregateOutputType> | number
         }
       }
     }
@@ -1830,6 +2205,77 @@ export const SyncRunScalarFieldEnum = {
 export type SyncRunScalarFieldEnum = (typeof SyncRunScalarFieldEnum)[keyof typeof SyncRunScalarFieldEnum]
 
 
+export const HistoryOrderScalarFieldEnum = {
+  orderNumber: 'orderNumber',
+  orderedOn: 'orderedOn',
+  customerCode: 'customerCode',
+  sellerCode: 'sellerCode',
+  cancelled: 'cancelled',
+  payloadDigest: 'payloadDigest'
+} as const
+
+export type HistoryOrderScalarFieldEnum = (typeof HistoryOrderScalarFieldEnum)[keyof typeof HistoryOrderScalarFieldEnum]
+
+
+export const HistoryOrderItemScalarFieldEnum = {
+  sourceFile: 'sourceFile',
+  sourceLine: 'sourceLine',
+  orderNumber: 'orderNumber',
+  productCode: 'productCode',
+  quantity: 'quantity',
+  unit: 'unit',
+  unitPriceCents: 'unitPriceCents',
+  totalCents: 'totalCents',
+  identityDigest: 'identityDigest',
+  payloadDigest: 'payloadDigest'
+} as const
+
+export type HistoryOrderItemScalarFieldEnum = (typeof HistoryOrderItemScalarFieldEnum)[keyof typeof HistoryOrderItemScalarFieldEnum]
+
+
+export const HistoryReceivableScalarFieldEnum = {
+  number: 'number',
+  customerCode: 'customerCode',
+  orderNumber: 'orderNumber',
+  installment: 'installment',
+  amountCents: 'amountCents',
+  issuedOn: 'issuedOn',
+  dueOn: 'dueOn',
+  paidOn: 'paidOn',
+  status: 'status',
+  sourceFile: 'sourceFile',
+  sourceLine: 'sourceLine',
+  payloadDigest: 'payloadDigest'
+} as const
+
+export type HistoryReceivableScalarFieldEnum = (typeof HistoryReceivableScalarFieldEnum)[keyof typeof HistoryReceivableScalarFieldEnum]
+
+
+export const HistoryLoadIssueScalarFieldEnum = {
+  generationDigest: 'generationDigest',
+  sourceFile: 'sourceFile',
+  sourceLine: 'sourceLine',
+  action: 'action',
+  reason: 'reason'
+} as const
+
+export type HistoryLoadIssueScalarFieldEnum = (typeof HistoryLoadIssueScalarFieldEnum)[keyof typeof HistoryLoadIssueScalarFieldEnum]
+
+
+export const HistoryLoadCountScalarFieldEnum = {
+  runId: 'runId',
+  generationDigest: 'generationDigest',
+  sourceFile: 'sourceFile',
+  read: 'read',
+  loaded: 'loaded',
+  discarded: 'discarded',
+  pending: 'pending',
+  corrected: 'corrected'
+} as const
+
+export type HistoryLoadCountScalarFieldEnum = (typeof HistoryLoadCountScalarFieldEnum)[keyof typeof HistoryLoadCountScalarFieldEnum]
+
+
 export const AgentRunScalarFieldEnum = {
   id: 'id',
   userId: 'userId',
@@ -2424,6 +2870,11 @@ export type GlobalOmitConfig = {
   syncState?: Prisma.SyncStateOmit
   erpSyncStatus?: Prisma.ErpSyncStatusOmit
   syncRun?: Prisma.SyncRunOmit
+  historyOrder?: Prisma.HistoryOrderOmit
+  historyOrderItem?: Prisma.HistoryOrderItemOmit
+  historyReceivable?: Prisma.HistoryReceivableOmit
+  historyLoadIssue?: Prisma.HistoryLoadIssueOmit
+  historyLoadCount?: Prisma.HistoryLoadCountOmit
   agentRun?: Prisma.AgentRunOmit
   agentRunStep?: Prisma.AgentRunStepOmit
   erpSyncLease?: Prisma.ErpSyncLeaseOmit

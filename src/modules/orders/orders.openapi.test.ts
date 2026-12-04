@@ -12,7 +12,12 @@ interface ResponseSchema {
 
 interface Operation {
   security?: unknown;
-  parameters?: unknown[];
+  parameters?: {
+    name: string;
+    in: string;
+    required?: boolean;
+    schema?: Record<string, unknown>;
+  }[];
   responses: Record<
     string,
     {
@@ -35,6 +40,7 @@ function generate() {
   const paths = document.paths as
     Record<string, Record<string, Operation> | undefined> | undefined;
   return {
+    list: paths?.["/api/v1/orders"]?.get,
     create: paths?.["/api/v1/orders"]?.post,
     read: paths?.["/api/v1/orders/{id}"]?.get,
     replace: paths?.["/api/v1/orders/{id}/items"]?.put,
@@ -45,6 +51,30 @@ function generate() {
 
 const statuses = (operation: Operation | undefined) =>
   Object.keys(operation?.responses ?? {}).sort();
+
+interface JsonSchema {
+  $ref?: string;
+  type?: string | string[];
+  format?: string;
+  enum?: unknown[];
+  minimum?: number;
+  properties?: Record<string, JsonSchema>;
+  required?: string[];
+  items?: JsonSchema;
+}
+
+const component = (schemas: Schemas | undefined, name: string) =>
+  schemas?.[name] as JsonSchema | undefined;
+
+const keys = (schema: JsonSchema | undefined) =>
+  Object.keys(schema?.properties ?? {}).sort();
+
+const responseRef = (operation: Operation | undefined) =>
+  operation?.responses["200"]?.content?.["application/json"]?.schema?.$ref;
+
+// OpenAPI 3.1 says nullable with the "null" type, directly or in a union.
+const allowsNull = (schema: JsonSchema | undefined) =>
+  JSON.stringify(schema ?? {}).includes('"null"');
 
 describe("registerOrdersOpenApi", () => {
   it("documents the three routes behind the session scheme", () => {
@@ -153,6 +183,135 @@ describe("registerOrdersOpenApi", () => {
     const rule = schemas?.OrderRuleProblem;
     expect(JSON.stringify(rule?.properties)).toContain("productCodes");
     expect(rule?.required).not.toContain("productCodes");
+  });
+
+  it("documents the order list behind the session scheme with its statuses", () => {
+    const { list } = generate();
+
+    expect(list?.security).toEqual([{ sessionScheme: [] }]);
+    expect(statuses(list)).toEqual(["200", "400", "401", "403"]);
+  });
+
+  it("documents the four optional query parameters of the list and their limits", () => {
+    const { list } = generate();
+
+    const parameters = Object.fromEntries(
+      (list?.parameters ?? []).map((parameter) => [parameter.name, parameter]),
+    );
+    expect(Object.keys(parameters).sort()).toEqual([
+      "customer",
+      "page",
+      "seller",
+      "status",
+    ]);
+    for (const parameter of Object.values(parameters)) {
+      expect(parameter.in).toBe("query");
+      expect(parameter.required ?? false).toBe(false);
+    }
+    expect(parameters.customer?.schema).toMatchObject({
+      type: "string",
+      minLength: 1,
+      maxLength: 64,
+    });
+    expect(parameters.seller?.schema).toMatchObject({
+      type: "string",
+      minLength: 1,
+      maxLength: 100,
+    });
+    expect(parameters.status?.schema).toMatchObject({
+      $ref: "#/components/schemas/OrderStatus",
+    });
+    expect(parameters.page?.schema).toMatchObject({
+      type: "integer",
+      minimum: 1,
+      maximum: 100_000,
+      default: 1,
+    });
+  });
+
+  it("documents the body of the order list", () => {
+    const { list, schemas } = generate();
+
+    expect(responseRef(list)).toBe("#/components/schemas/OrderList");
+    const body = component(schemas, "OrderList");
+    expect(keys(body)).toEqual(["orders", "page", "totalPages"]);
+    expect(body?.properties?.page?.minimum).toBe(1);
+    expect(body?.properties?.totalPages?.minimum).toBe(0);
+
+    const order = body?.properties?.orders?.items;
+    const fields = [
+      "createdAt",
+      "customer",
+      "erpOrderNumber",
+      "id",
+      "seller",
+      "status",
+      "totalCents",
+    ];
+    expect(keys(order)).toEqual(fields);
+    expect([...(order?.required ?? [])].sort()).toEqual(fields);
+    expect(keys(order?.properties?.customer)).toEqual(["code", "companyName"]);
+    expect(order?.properties?.createdAt?.format).toBe("date-time");
+    expect(allowsNull(order?.properties?.erpOrderNumber)).toBe(true);
+  });
+
+  it("documents the order detail with the history and a nullable credit", () => {
+    const { read, schemas } = generate();
+
+    expect(responseRef(read)).toBe("#/components/schemas/OrderDetail");
+    const detail = component(schemas, "OrderDetail");
+    expect(keys(detail)).toEqual([
+      "credit",
+      "customer",
+      "history",
+      "id",
+      "items",
+      "status",
+      "totalCents",
+    ]);
+    expect(detail?.required).toContain("credit");
+    expect(detail?.required).toContain("history");
+    expect(allowsNull(detail?.properties?.credit)).toBe(true);
+
+    const entry = detail?.properties?.history?.items;
+    expect(keys(entry)).toEqual([
+      "changedAt",
+      "changedBy",
+      "fromStatus",
+      "note",
+      "toStatus",
+    ]);
+    expect(entry?.properties?.changedAt?.format).toBe("date-time");
+    expect(allowsNull(entry?.properties?.fromStatus)).toBe(true);
+    expect(allowsNull(entry?.properties?.note)).toBe(true);
+    // Who made the change: a name and a role, never an e-mail.
+    const changedBy = entry?.properties?.changedBy;
+    expect(keys(changedBy)).toEqual(["name", "role"]);
+    expect(allowsNull(changedBy?.properties?.name)).toBe(true);
+    expect(changedBy?.properties?.role?.enum).toEqual([
+      "SELLER",
+      "MANAGER",
+      "FINANCE",
+      "ADMIN",
+    ]);
+  });
+
+  it("keeps the body of creating and replacing without history and with a credit", () => {
+    const { create, replace, schemas } = generate();
+
+    for (const [operation, status] of [
+      [create, "201"],
+      [replace, "200"],
+    ] as const) {
+      expect(
+        operation?.responses[status]?.content?.["application/json"]?.schema
+          ?.$ref,
+      ).toBe("#/components/schemas/Order");
+    }
+    const order = component(schemas, "Order");
+    expect(keys(order)).not.toContain("history");
+    expect(order?.required).toContain("credit");
+    expect(allowsNull(order?.properties?.credit)).toBe(false);
   });
 });
 
