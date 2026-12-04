@@ -458,7 +458,15 @@ describe("POST /orders/:id/submit persistence", () => {
         where: { id },
         include: { items: true, statusChanges: { orderBy: { id: "asc" } } },
       });
-    return { id, submit, read, send, getCustomer, listCustomerReceivables };
+    return {
+      id,
+      submit,
+      read,
+      send,
+      getCustomer,
+      listCustomerReceivables,
+      server,
+    };
   }
 
   it("accepts Maracatu using live ERP credit despite contrary local data", async () => {
@@ -519,10 +527,8 @@ describe("POST /orders/:id/submit persistence", () => {
         "DRAFT",
         "CREDIT_BLOCKED",
       ]);
-      expect(JSON.parse(stored.statusChanges[1]?.note ?? "null")).toEqual({
-        reasons: ["CREDIT_LIMIT"],
-        credit,
-      });
+      // 27.13 (D47): system transitions store no note.
+      expect(stored.statusChanges[1]?.note).toBeNull();
       expect(send).not.toHaveBeenCalled();
     },
   );
@@ -841,6 +847,42 @@ describe("POST /orders/:id/submit persistence", () => {
       expect(send).not.toHaveBeenCalled();
     },
   );
+
+  // 27.13 (D47) with S2-08: the history never shows credit figures, also
+  // to the creator after the customer moved to another portfolio.
+  it("shows a CREDIT_BLOCKED order to readers without credit figures in the history", async () => {
+    const { id, submit, server } = await setup(2_889);
+    await submit().expect(409);
+
+    sign("manager", "MANAGER");
+    const listed = await request(server)
+      .get("/orders")
+      .query({ status: "CREDIT_BLOCKED" })
+      .expect(200);
+    expect(listed.body.orders).toEqual([
+      expect.objectContaining({ id, status: "CREDIT_BLOCKED" }),
+    ]);
+    const managerView = await request(server).get(`/orders/${id}`).expect(200);
+    expect(managerView.body.history).toEqual([
+      expect.objectContaining({ fromStatus: null, toStatus: "DRAFT" }),
+      expect.objectContaining({
+        fromStatus: "DRAFT",
+        toStatus: "CREDIT_BLOCKED",
+        changedBy: { name: "Patrícia Lins", role: "SELLER" },
+        note: null,
+      }),
+    ]);
+
+    await db().customer.update({
+      where: { erpCode: customerCode },
+      data: { sellerCode: "Juliana Freitas" },
+    });
+    sign("patricia", "SELLER");
+    const creatorView = await request(server).get(`/orders/${id}`).expect(200);
+    expect(creatorView.body.credit).toBeNull();
+    expect(creatorView.body.history[1].note).toBeNull();
+    expect(JSON.stringify(creatorView.body)).not.toContain("availableCents");
+  });
 
   describe("orders in transit (27.6)", () => {
     const fifteenThousand = 1_500_000;

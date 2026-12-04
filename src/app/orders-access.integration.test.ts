@@ -48,7 +48,13 @@ interface Session {
 }
 
 const sessions = {} as Record<
-  "patricia" | "juliana" | "noCode" | "manager" | "finance" | "admin",
+  | "patricia"
+  | "juliana"
+  | "noCode"
+  | "blankCode"
+  | "manager"
+  | "finance"
+  | "admin",
   Session
 >;
 
@@ -84,6 +90,7 @@ beforeAll(async () => {
   sessions.patricia = await createSession("SELLER", "Patrícia Lins");
   sessions.juliana = await createSession("SELLER", "Juliana Freitas");
   sessions.noCode = await createSession("SELLER", null);
+  sessions.blankCode = await createSession("SELLER", "   ");
   sessions.manager = await createSession("MANAGER", null);
   sessions.finance = await createSession("FINANCE", null);
   sessions.admin = await createSession("ADMIN", null);
@@ -520,6 +527,8 @@ describe("order submission composition", () => {
     { name: "admin", status: 403 },
     { name: "another seller", status: 403 },
     { name: "seller without code", status: 403 },
+    // 27.15 item 11: a code made only of spaces is no code.
+    { name: "seller with a blank code", status: 403 },
     { name: "lost local portfolio", status: 403 },
     { name: "unknown order", status: 404 },
     { name: "empty draft", status: 422 },
@@ -560,6 +569,9 @@ describe("order submission composition", () => {
           break;
         case "seller without code":
           session = sessions.noCode;
+          break;
+        case "seller with a blank code":
+          session = sessions.blankCode;
           break;
         case "lost local portfolio":
           await db().customer.update({
