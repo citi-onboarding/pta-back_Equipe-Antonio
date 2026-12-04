@@ -1,10 +1,10 @@
 ---
 change_id: validate-order-submission
 date: 2026-12-01
-status: in-progress
+status: done
 owners: [Alam Guilherme Tavares Menezes]
 tags: [orders, credit, erp, security]
-openspec_change: openspec/changes/validate-order-submission/
+openspec_change: openspec/changes/archive/2026-12-03-validate-order-submission/
 related_adrs: [ADR-0019, ADR-0012]
 ---
 
@@ -75,33 +75,27 @@ of the current price quote when prices changed.
 
 ## Validations executed
 
-Local gates ran on the provisional S2-02 base `df80dba`, using Node.js
-22.23.5 and Corepack pnpm 12.5.1.
+After the review corrections, local gates ran one at a time on the head that
+merges `develop` at `7e14015`, using Node.js 24.12.0 and Corepack pnpm 12.5.1.
 
-| Command                 | Result                                                                                                                          |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm format:check`     | All matched files use Prettier code style.                                                                                      |
-| `pnpm verify`           | 638 unit tests, 3 architecture tests and 10 strict OpenSpec items passed. Types, lint, OpenAPI and agent skill checks exited 0. |
-| `pnpm test:coverage`    | Statements 96.87%, branches 94.52%, functions 96.50%, lines 97.77%.                                                             |
-| `pnpm build`            | Typecheck and production TypeScript build exited 0.                                                                             |
-| `pnpm test:integration` | 276 tests passed across 15 files with PostgreSQL 17.                                                                            |
-
-The initial parallel verification timed out in two authentication cases and
-reported an extra verification in a third. The unchanged authentication
-suite passed all 10 cases in isolation. The complete gates above passed on
-retry with `VITEST_MAX_WORKERS=1`.
+| Command                 | Result                                                                                                                           |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check`     | All matched files use Prettier code style.                                                                                       |
+| `pnpm verify`           | 1105 unit tests, 3 architecture tests and 15 strict OpenSpec items passed. Types, lint, OpenAPI and agent skill checks exited 0. |
+| `pnpm build`            | Typecheck and production TypeScript build exited 0.                                                                              |
+| `pnpm test:integration` | 490 tests passed across 23 files with PostgreSQL 17.                                                                             |
+| `pnpm test:coverage`    | 1105 tests passed. Statements 93.60%, branches 91.18%, functions 91.36%, lines 94.67%.                                           |
 
 The container delivery gate is not applicable because the image, migrations,
-health checks and delivery configuration are unchanged. The gates must be
-repeated against the integrated S2-02 base.
+health checks and delivery configuration are unchanged.
 
 ## Related artifacts
 
-- [OpenSpec proposal](../../openspec/changes/validate-order-submission/proposal.md)
-- [Submission specification](../../openspec/changes/validate-order-submission/specs/order-submission/spec.md)
-- [Design](../../openspec/changes/validate-order-submission/design.md)
-- [Implementation tasks](../../openspec/changes/validate-order-submission/tasks.md)
-- [TDD evidence](../../openspec/changes/validate-order-submission/tdd-evidence.md)
+- [OpenSpec proposal](../../openspec/changes/archive/2026-12-03-validate-order-submission/proposal.md)
+- [Submission specification](../../openspec/changes/archive/2026-12-03-validate-order-submission/specs/order-submission/spec.md)
+- [Design](../../openspec/changes/archive/2026-12-03-validate-order-submission/design.md)
+- [Implementation tasks](../../openspec/changes/archive/2026-12-03-validate-order-submission/tasks.md)
+- [TDD evidence](../../openspec/changes/archive/2026-12-03-validate-order-submission/tdd-evidence.md)
 - [ADR-0019 — Confirm prices before order handoff](../adr/0019-confirm-prices-before-order-handoff.md)
 - [ADR-0012 — order draft ownership and price snapshot](../adr/0012-order-draft-ownership-and-price-snapshot.md)
 

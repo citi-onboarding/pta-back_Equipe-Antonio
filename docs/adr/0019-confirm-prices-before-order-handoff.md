@@ -96,4 +96,4 @@ quote binds the confirmation to that snapshot without adding database state.
 - [ADR-0012 — Order drafts](0012-order-draft-ownership-and-price-snapshot.md)
 - [ADR-0003 — ERP integration boundaries](0003-erp-integration-boundaries.md)
 - [S2-04 change summary](../changes/validate-order-submission.md)
-- [OpenSpec design](../../openspec/changes/validate-order-submission/design.md)
+- [OpenSpec design](../../openspec/changes/archive/2026-12-03-validate-order-submission/design.md)

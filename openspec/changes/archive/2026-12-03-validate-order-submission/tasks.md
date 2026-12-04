@@ -1,7 +1,7 @@
 ## 1. SDD
 
 - [x] 1.1 Record S2-04 scope, the provisional S2-02 head and the observable submission scenarios.
-- [ ] 1.2 Verify the sender, quote and credit-block audit contracts with S2-05, S2-06 and S2-07 before wiring.
+- [x] 1.2 Verify the sender, quote and credit-block audit contracts with S2-05, S2-06 and S2-07 before wiring. Closed by the review decisions (D47, D48): the block audit stores no note and the sender stays the `OrderSender` port until S2-05 wires it.
 
 ## 2. Red
 
@@ -32,16 +32,16 @@
 
 - [x] 5.1 Run format, typecheck, strict OpenSpec, lint, unit, coverage, PostgreSQL integration and build gates on the provisional base. Rerun existing draft coverage.
 - [x] 5.2 Record the change summary and submit-time repricing ADR boundary.
-- [ ] 5.3 Revalidate on the current S2-02 branch and obtain the independent Gate 2 verdict for the actual base and head.
-- [ ] 5.4 Prepare the PR with the investigation, gate evidence and CI checks. Revalidate against `develop` when S2-02 lands, before retargeting the PR (T13).
-- [ ] 5.5 Confirm OpenSpec archival separately. Track Antonio's PR acceptance and merge, then the DocuData handoff and approval.
+- [x] 5.3 Revalidate on the current S2-02 branch and obtain the independent Gate 2 verdict for the actual base and head. Superseded: S2-02 is in `develop`, merged here in 7.1, and Antonio's review replaced the Gate 2 verdict.
+- [x] 5.4 Prepare the PR with the investigation, gate evidence and CI checks. Revalidate against `develop` when S2-02 lands, before retargeting the PR (T13).
+- [x] 5.5 Confirm OpenSpec archival separately. Archived after section 7; the merge and the DocuData approval stay with Antonio.
 
 ## 6. Gate 2 corrections
 
 - [x] 6.1 Specify and reproduce the three implementation findings and extend the acceptance cases on the reviewed base.
 - [x] 6.2 Reject duplicate title identifiers, distinguish stale snapshots from a non-DRAFT state, and publish the HTTP parser responses. Rerun Red selections as Green.
 - [x] 6.3 Reuse the same validation problem type in the middleware and OpenAPI without changing the generated contract.
-- [ ] 6.4 Run the repository gates on the corrected head and request a fresh independent verdict.
+- [x] 6.4 Run the repository gates on the corrected head and request a fresh independent verdict. Replaced by section 7 and its gates.
 
 ## 7. Review corrections (Antonio's session, 03/12)
 
