@@ -85,6 +85,7 @@ function fakeRepository(
       Promise.resolve(codes.map((code) => product(code))),
     ),
     replaceItems: vi.fn(() => Promise.resolve(true)),
+    markSendError: vi.fn(() => Promise.resolve(true)),
     listOrders: vi.fn(() => Promise.resolve({ orders: [], count: 0 })),
     findVisibleOrder: vi.fn(() => Promise.resolve(visibleOrder())),
     ...overrides,
@@ -593,16 +594,37 @@ describe("orders service submitOrder", () => {
     expect(sender.send).not.toHaveBeenCalled();
   });
 
-  it("returns a safe 500 when the sender fails after commit and does not retry", async () => {
+  // 27.7 (D31): the sender failure becomes SEND_ERROR and a 503.
+  it("stores SEND_ERROR and answers 503 when the sender fails after commit, without a retry", async () => {
     const { repository, sender, submit } = setup();
     const failure = new Error("synthetic sensitive sender failure");
     sender.send.mockRejectedValue(failure);
 
     const error = await rejection(submit());
-    expect(error.status).toBe(500);
+    expect(error.status).toBe(503);
+    expect(error.type).toBe(
+      "https://node-boilerplate.dev/problems/order-send-failed",
+    );
     expect(error.message).not.toContain(failure.message);
     expect(repository.commitSubmission).toHaveBeenCalledOnce();
+    expect(repository.markSendError).toHaveBeenCalledExactlyOnceWith({
+      orderId,
+      changedByUserId: seller.id,
+      changedAt: now(),
+    });
     expect(sender.send).toHaveBeenCalledExactlyOnceWith(orderId, seller.id);
+  });
+
+  it("still answers 503 when SEND_ERROR cannot be stored (27.7)", async () => {
+    const { repository, sender, submit } = setup();
+    sender.send.mockRejectedValue(new Error("synthetic sender failure"));
+    vi.mocked(repository.markSendError).mockRejectedValue(
+      new Error("synthetic storage failure"),
+    );
+
+    const error = await rejection(submit());
+    expect(error.status).toBe(503);
+    expect(sender.send).toHaveBeenCalledOnce();
   });
 });
 

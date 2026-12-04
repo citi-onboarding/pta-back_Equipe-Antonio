@@ -992,25 +992,83 @@ describe("POST /orders/:id/submit persistence", () => {
     });
   });
 
-  it("keeps the committed handoff snapshot when sender acknowledgement fails", async () => {
+  // 27.7 (D31): a sender failure stores SEND_ERROR and answers 503.
+  it("stores SEND_ERROR and answers 503 when sender acknowledgement fails", async () => {
     const { id, submit, read, send, getCustomer, listCustomerReceivables } =
       await setup();
     const before = await read();
     send.mockRejectedValue(new Error("synthetic private sender failure"));
 
-    const result = await submit().expect(500);
+    const result = await submit().expect(503);
+    expect(result.body).toMatchObject({
+      type: "https://node-boilerplate.dev/problems/order-send-failed",
+      status: 503,
+    });
     expect(result.text).not.toContain("synthetic private sender failure");
     const stored = await read();
     expect(stored.items).toEqual(before.items);
     expect(stored.totalCents).toBe(before.totalCents);
-    expect(stored.status).toBe("SENDING");
+    expect(stored.status).toBe("SEND_ERROR");
+    expect(stored.statusChanges.map((entry) => entry.toStatus)).toEqual([
+      "DRAFT",
+      "SENDING",
+      "SEND_ERROR",
+    ]);
+    expect(stored.statusChanges[2]).toMatchObject({
+      fromStatus: "SENDING",
+      changedByUserId: users.patricia,
+      note: null,
+    });
+    expect(send).toHaveBeenCalledExactlyOnceWith(id, users.patricia);
+    expect(getCustomer).toHaveBeenCalledOnce();
+    expect(listCustomerReceivables).toHaveBeenCalledOnce();
+  });
+
+  it("writes no false history when the sender changed the status before failing (27.7)", async () => {
+    const { id, submit, read, send } = await setup();
+    send.mockImplementation(async () => {
+      await db().order.update({ where: { id }, data: { status: "SENT" } });
+      throw new Error("synthetic private sender failure");
+    });
+
+    await submit().expect(503);
+    const stored = await read();
+    expect(stored.status).toBe("SENT");
     expect(stored.statusChanges.map((entry) => entry.toStatus)).toEqual([
       "DRAFT",
       "SENDING",
     ]);
-    expect(send).toHaveBeenCalledExactlyOnceWith(id, users.patricia);
-    expect(getCustomer).toHaveBeenCalledOnce();
-    expect(listCustomerReceivables).toHaveBeenCalledOnce();
+  });
+
+  it("keeps SENDING when SEND_ERROR cannot be stored (27.7)", async () => {
+    const { submit, read, send } = await setup();
+    send.mockRejectedValue(new Error("synthetic private sender failure"));
+    await db().$executeRaw`
+    CREATE FUNCTION fail_send_error_audit() RETURNS trigger AS $$
+    BEGIN
+      IF NEW.to_status = 'SEND_ERROR' THEN
+        RAISE EXCEPTION 'synthetic audit insertion failure';
+      END IF;
+      RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql`;
+    try {
+      await db().$executeRaw`
+      CREATE TRIGGER fail_send_error_audit BEFORE INSERT ON order_status_changes
+      FOR EACH ROW EXECUTE FUNCTION fail_send_error_audit()`;
+      const result = await submit().expect(503);
+      expect(result.text).not.toContain("synthetic");
+      const stored = await read();
+      expect(stored.status).toBe("SENDING");
+      expect(stored.statusChanges.map((entry) => entry.toStatus)).toEqual([
+        "DRAFT",
+        "SENDING",
+      ]);
+    } finally {
+      await db()
+        .$executeRaw`DROP TRIGGER IF EXISTS fail_send_error_audit ON order_status_changes`;
+      await db().$executeRaw`DROP FUNCTION fail_send_error_audit()`;
+    }
   });
 
   it("keeps price consent bound to the exact quote, order and seller", async () => {
