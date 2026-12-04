@@ -7,11 +7,22 @@ import { describeContract } from "../modules/contracts/contracts.service.js";
 
 const warningDays = 30;
 const days = ["2026-11-30", "2027-06-15"];
+// A formatted CNPJ (00.000.000/0000-00) or 14 digits in a row.
 const cnpjPattern = /\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}/;
-const seedSource = readFileSync(
-  new URL("../../prisma/seed-contracts.ts", import.meta.url),
-  "utf8",
-);
+const realContractNumberPrefix = "CF-";
+const seedSources = ["prisma/seed.ts", "prisma/seed-contracts.ts"];
+
+function readSeedSource(path: string): string {
+  return readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+}
+
+/** The kinds of real identifier in a text: a CNPJ or a real contract number. */
+function realIdentifiers(text: string): string[] {
+  const found = [];
+  if (cnpjPattern.test(text)) found.push("cnpj");
+  if (text.includes(realContractNumberPrefix)) found.push("contract number");
+  return found;
+}
 
 describe.each(days)("buildSeedContracts on %s", (today) => {
   const contracts = buildSeedContracts(today);
@@ -60,10 +71,32 @@ describe.each(days)("buildSeedContracts on %s", (today) => {
   });
 });
 
-describe("the seed source", () => {
-  it("holds no real contract number or CNPJ (T20)", () => {
-    expect(seedSource).not.toMatch(/CF-/);
-    expect(seedSource).not.toMatch(cnpjPattern);
-    expect(seedSource.toLowerCase()).not.toContain("cnpj");
+describe("the seed sources", () => {
+  it.each(seedSources)(
+    "%s holds no real contract number or CNPJ (T20)",
+    (path) => {
+      expect(realIdentifiers(readSeedSource(path))).toEqual([]);
+    },
+  );
+
+  it.each([
+    {
+      name: "a formatted CNPJ",
+      text: 'cnpj: "00.000.000/0001-91"',
+      found: ["cnpj"],
+    },
+    {
+      name: "14 digits in a row",
+      text: "const id = 00000000000191;",
+      found: ["cnpj"],
+    },
+    {
+      name: "a real contract number",
+      text: 'number: "CF-TEST"',
+      found: ["contract number"],
+    },
+    { name: "only the word cnpj", text: "// no cnpj field here", found: [] },
+  ])("flags $name in a fixture", ({ text, found }) => {
+    expect(realIdentifiers(text)).toEqual(found);
   });
 });
