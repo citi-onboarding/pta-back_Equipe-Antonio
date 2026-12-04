@@ -471,13 +471,8 @@ export function createOrdersRepository(database: Database): OrdersRepository {
               toStatus: status,
               changedByUserId: current.ownerId,
               changedAt,
-              note:
-                decision.status === "CREDIT_BLOCKED"
-                  ? JSON.stringify({
-                      reasons: decision.result.reasons,
-                      credit: decision.result.credit,
-                    })
-                  : null,
+              // D47: status notes never carry credit figures; a system
+              // transition stores no note.
             },
           });
           return decision;
