@@ -453,7 +453,7 @@ describe("orders service getOrder", () => {
     expect(repository.listUnpaidReceivables).not.toHaveBeenCalled();
   });
 
-  it.each([null, ""])(
+  it.each([null, "", "  "])(
     "refuses an ADMIN and a seller with seller code %j before reading orders",
     async (sellerCode) => {
       const repository = fakeRepository({
@@ -1014,7 +1014,7 @@ describe("orders service listOrders", () => {
     expect(result.totalPages).toBe(totalPages);
   });
 
-  it.each([null, ""])(
+  it.each([null, "", "  "])(
     "refuses an ADMIN and a seller with seller code %j before reading orders",
     async (sellerCode) => {
       const repository = fakeRepository({
