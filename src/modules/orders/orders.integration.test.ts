@@ -931,6 +931,28 @@ describe("POST /orders/:id/submit persistence", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("returns an eligibility block before asking for price consent (27.3)", async () => {
+    const { submit, read, send, getCustomer, listCustomerReceivables } =
+      await setup();
+    getCustomer.mockResolvedValue({ ...currentCustomer, status: "INATIVO" });
+    await db().product.update({
+      where: { erpCode: productCode },
+      data: { listPriceCents: 1_940 },
+    });
+    const before = await read();
+
+    const response = await submit().expect(409);
+    expect(response.body).toMatchObject({
+      type: "https://node-boilerplate.dev/problems/order-submit-blocked",
+      reasons: ["CUSTOMER_INACTIVE"],
+    });
+    expect(response.get("Order-Price-Quote")).toBeUndefined();
+    expect(await read()).toEqual(before);
+    expect(getCustomer).toHaveBeenCalledOnce();
+    expect(listCustomerReceivables).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("returns a price preview before recording a credit block on the confirmed price", async () => {
     const { submit, read, send } = await setup(2_900);
     await db().product.update({

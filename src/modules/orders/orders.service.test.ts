@@ -453,6 +453,25 @@ describe("orders service submitOrder", () => {
     expect(sender.send).not.toHaveBeenCalled();
   });
 
+  it("returns a block that records nothing before a price preview (27.3)", async () => {
+    const { repository, erp, sender, submit } = setup();
+    repository.findProducts.mockResolvedValue([
+      product(productCode, { listPriceCents: 1_940 }),
+    ]);
+    erp.getCustomer.mockResolvedValue({ ...liveCustomer, status: "INATIVO" });
+
+    await expect(submit()).resolves.toMatchObject({
+      kind: "blocked",
+      reasons: ["CUSTOMER_INACTIVE"],
+    });
+    expect(erp.getCustomer).toHaveBeenCalledOnce();
+    expect(erp.listCustomerReceivables).toHaveBeenCalledOnce();
+    expect(repository.commitSubmission).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ status: "REVALIDATE" }),
+    );
+    expect(sender.send).not.toHaveBeenCalled();
+  });
+
   it("offers a fresh quote after a reversion to the draft price", async () => {
     const { repository, sender, submit } = setup();
     repository.findProducts.mockResolvedValueOnce([
