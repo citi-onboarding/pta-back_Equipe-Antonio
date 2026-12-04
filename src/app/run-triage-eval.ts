@@ -106,7 +106,34 @@ function parseCombinations(
   return combinations;
 }
 
-/** Reads only the paths, the key, the limit and the combinations. */
+const EVAL_MODES = {
+  "--check": "files only, no call",
+  "--run": "paid calls to the model",
+} as const;
+
+type EvalMode = "check" | "run";
+
+function modeList(): string {
+  const items = Object.entries(EVAL_MODES).map(
+    ([flag, meaning]) => `${flag} (${meaning})`,
+  );
+  return `${items.slice(0, -1).join(", ")} or ${items.at(-1) ?? ""}`;
+}
+
+/**
+ * Exactly one mode. A paid run needs --run: a misspelled or missing mode is
+ * refused, never taken for a paid run. A lone "--" (pnpm may pass it) is ignored.
+ */
+function parseMode(args: readonly string[]): EvalMode | undefined {
+  const given = args.filter((arg) => arg !== "--");
+  if (given.length !== 1) return undefined;
+  const [flag] = given;
+  if (flag === "--check") return "check";
+  if (flag === "--run") return "run";
+  return undefined;
+}
+
+/** Reads only the mode, the paths, the key, the limit and the combinations. */
 export function checkEvalEnvironment(
   environment: Record<string, string | undefined>,
   args: readonly string[],
@@ -114,11 +141,15 @@ export function checkEvalEnvironment(
   if (environment.NODE_ENV === "production") {
     return refuse("NODE_ENV is production.");
   }
+  const mode = parseMode(args);
+  if (mode === undefined) {
+    return refuse(`choose exactly one mode: ${modeList()}.`);
+  }
   const folder = valueOf(environment.TRIAGE_EVAL_DIR);
   if (folder === undefined) return refuse("set TRIAGE_EVAL_DIR.");
   const answersPath = valueOf(environment.TRIAGE_EVAL_ANSWERS);
   if (answersPath === undefined) return refuse("set TRIAGE_EVAL_ANSWERS.");
-  if (args.includes("--check")) {
+  if (mode === "check") {
     return { ok: true, mode: "check", folder, answersPath };
   }
 
@@ -868,4 +899,42 @@ export function formatEvalReport(report: EvalReport): string[] {
     );
   }
   return lines;
+}
+
+/**
+ * The whole command, with its dependencies given: the script only wires the
+ * real client and the terminal. The client is created in --run mode only, after
+ * every check passed. Returns the exit code.
+ */
+export async function runEvalCommand(input: {
+  environment: Record<string, string | undefined>;
+  args: readonly string[];
+  createClient: (apiKey: string) => EvalClient;
+  write: (line: string) => void;
+  writeError: (line: string) => void;
+  timeoutMs: number;
+}): Promise<number> {
+  const checked = checkEvalEnvironment(input.environment, input.args);
+  if (!checked.ok) {
+    input.writeError(checked.message);
+    return 2;
+  }
+  const loaded = await loadEvalPlan(checked);
+  if (!loaded.ok) {
+    input.writeError(loaded.message);
+    return 2;
+  }
+  if (checked.mode === "check") {
+    for (const line of formatPlanCheck(loaded.plan)) input.write(line);
+    return 0;
+  }
+  const report = await runTriageEval({
+    plan: loaded.plan,
+    client: input.createClient(checked.apiKey),
+    combinations: checked.combinations,
+    spendLimitMicros: checked.spendLimitMicros,
+    timeoutMs: input.timeoutMs,
+  });
+  for (const line of formatEvalReport(report)) input.write(line);
+  return 0;
 }

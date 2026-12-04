@@ -14,6 +14,7 @@ import {
   formatEvalReport,
   formatPlanCheck,
   loadEvalPlan,
+  runEvalCommand,
   runTriageEval,
   summarizeEval,
   type EvalPlan,
@@ -189,6 +190,9 @@ const baseRun = {
   spendLimitMicros: 10_000_000,
 };
 
+const modeList =
+  "--check (files only, no call) or --run (paid calls to the model)";
+
 describe("checkEvalEnvironment", () => {
   const paths = {
     TRIAGE_EVAL_DIR: "/data/pdfs",
@@ -206,7 +210,7 @@ describe("checkEvalEnvironment", () => {
 
   it("runs the four combinations with a key and a US$ 10 default limit", () => {
     expect(
-      checkEvalEnvironment({ ...paths, ANTHROPIC_API_KEY: key }, []),
+      checkEvalEnvironment({ ...paths, ANTHROPIC_API_KEY: key }, ["--run"]),
     ).toEqual({
       ok: true,
       mode: "run",
@@ -235,7 +239,7 @@ describe("checkEvalEnvironment", () => {
           ANTHROPIC_API_KEY: key,
           TRIAGE_EVAL_ONLY: "claude-sonnet-5-5:medium, claude-opus-5-5:low",
         },
-        [],
+        ["--run"],
       ),
     ).toMatchObject({
       ok: true,
@@ -254,7 +258,7 @@ describe("checkEvalEnvironment", () => {
           ANTHROPIC_API_KEY: key,
           TRIAGE_EVAL_ONLY: "claude-opus-5-5:high",
         },
-        [],
+        ["--run"],
       ),
     ).toEqual({
       ok: false,
@@ -271,7 +275,7 @@ describe("checkEvalEnvironment", () => {
           ANTHROPIC_API_KEY: key,
           TRIAGE_EVAL_SPEND_LIMIT_MICROS: "4000000",
         },
-        [],
+        ["--run"],
       ),
     ).toMatchObject({ ok: true, spendLimitMicros: 4_000_000 });
   });
@@ -286,7 +290,7 @@ describe("checkEvalEnvironment", () => {
             ANTHROPIC_API_KEY: key,
             TRIAGE_EVAL_SPEND_LIMIT_MICROS: value,
           },
-          [],
+          ["--run"],
         ),
       ).toEqual({
         ok: false,
@@ -297,10 +301,9 @@ describe("checkEvalEnvironment", () => {
   );
 
   it("refuses to run without a key and never names one", () => {
-    const checked = checkEvalEnvironment(
-      { ...paths, ANTHROPIC_API_KEY: " " },
-      [],
-    );
+    const checked = checkEvalEnvironment({ ...paths, ANTHROPIC_API_KEY: " " }, [
+      "--run",
+    ]);
     expect(checked).toEqual({
       ok: false,
       message:
@@ -316,18 +319,38 @@ describe("checkEvalEnvironment", () => {
         ANTHROPIC_API_KEY: key,
       };
       environment[variable] = undefined;
-      expect(checkEvalEnvironment(environment, [])).toEqual({
+      expect(checkEvalEnvironment(environment, ["--run"])).toEqual({
         ok: false,
         message: `Refusing to run: set ${variable}.`,
       });
     },
   );
 
+  // 30.0: a paid run needs --run; anything else is refused (exit code 2).
+  it.each([
+    ["no mode", []],
+    ["a misspelled mode", ["--chek"]],
+    ["two modes", ["--check", "--run"]],
+    ["an unknown argument", ["--run", "--fast"]],
+  ])("refuses %s, before reading TRIAGE_EVAL_DIR", (_case, args) => {
+    expect(checkEvalEnvironment({ ANTHROPIC_API_KEY: key }, args)).toEqual({
+      ok: false,
+      message: `Refusing to run: choose exactly one mode: ${modeList}.`,
+    });
+  });
+
+  it("ignores a lone -- passed by pnpm", () => {
+    expect(checkEvalEnvironment(paths, ["--", "--check"])).toMatchObject({
+      ok: true,
+      mode: "check",
+    });
+  });
+
   it("refuses to run in production", () => {
     expect(
       checkEvalEnvironment(
         { ...paths, ANTHROPIC_API_KEY: key, NODE_ENV: "production" },
-        [],
+        ["--run"],
       ),
     ).toEqual({
       ok: false,
@@ -879,4 +902,67 @@ describe("formatEvalReport", () => {
       "1 run(s) read on their first call a cache written by an earlier run",
     );
   });
+});
+
+describe("runEvalCommand", () => {
+  async function command(
+    environment: Record<string, string | undefined>,
+    args: string[],
+  ) {
+    const createClient = vi.fn(() => clientAnswering());
+    const out: string[] = [];
+    const errors: string[] = [];
+    const exitCode = await runEvalCommand({
+      environment,
+      args,
+      createClient,
+      write: (line) => out.push(line),
+      writeError: (line) => errors.push(line),
+      timeoutMs: 120_000,
+    });
+    return { exitCode, createClient, out, errors };
+  }
+
+  const paidEnvironment = () => ({
+    TRIAGE_EVAL_DIR: folder,
+    ANTHROPIC_API_KEY: key,
+    TRIAGE_EVAL_SPEND_LIMIT_MICROS: "1000000",
+  });
+
+  it.each([[["--estimat"]], [[]], [["--check", "--run"]]])(
+    "refuses %j with a key and a limit set, without creating a client",
+    async (args) => {
+      const answersPath = await writeCase([orderEntry]);
+
+      const result = await command(
+        { ...paidEnvironment(), TRIAGE_EVAL_ANSWERS: answersPath },
+        args,
+      );
+
+      expect(result.exitCode).toBe(2);
+      expect(result.createClient).not.toHaveBeenCalled();
+      expect(result.out).toEqual([]);
+      expect(result.errors).toEqual([
+        `Refusing to run: choose exactly one mode: ${modeList}.`,
+      ]);
+    },
+  );
+
+  it.each([[["--check"]], [["--", "--check"]]])(
+    "checks the files with %j and a key in the window, without creating a client",
+    async (args) => {
+      const answersPath = await writeCase([orderEntry]);
+
+      const result = await command(
+        { ...paidEnvironment(), TRIAGE_EVAL_ANSWERS: answersPath },
+        args,
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(result.createClient).not.toHaveBeenCalled();
+      expect(result.out[0]).toBe(
+        "Triage evaluation check: no call to the model",
+      );
+    },
+  );
 });
