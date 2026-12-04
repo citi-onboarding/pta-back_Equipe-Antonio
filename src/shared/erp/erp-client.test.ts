@@ -1691,10 +1691,12 @@ it("order submission: reads every title page within the same deadline", async ()
     submissionPage(1, submissionTitles(50), 53, 2),
     submissionPage(2, submissionTitles(3, 51), 53, 2),
   ];
+  let reads = 0;
   const transport = vi.fn<typeof fetch>(() => {
-    const page = pages[transport.mock.calls.length - 1];
+    const page = pages[reads];
+    reads += 1;
     // The first page ends just before the deadline, the second one after it.
-    now = transport.mock.calls.length === 1 ? 999 : 1_500;
+    now = reads === 1 ? 999 : 1_500;
     return Promise.resolve(Response.json(page));
   });
   const client = createErpClient({
