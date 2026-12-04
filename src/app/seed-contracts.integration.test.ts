@@ -8,7 +8,10 @@ import {
 } from "testcontainers";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { seedDemoContracts } from "../../prisma/seed-contracts.js";
+import {
+  buildSeedContracts,
+  seedDemoContracts,
+} from "../../prisma/seed-contracts.js";
 import {
   createDatabase,
   type Database,
@@ -151,5 +154,79 @@ describe("demo contract seed", () => {
     );
     expect(await database.contract.count()).toBe(0);
     expect(await database.customer.count()).toBe(0);
+  });
+
+  function seedFor(today: string) {
+    return database.$transaction((transaction) =>
+      seedDemoContracts(transaction, today),
+    );
+  }
+
+  async function storedDemoTerms() {
+    const rows = await database.contract.findMany({
+      where: { number: { startsWith: "DEMO-" } },
+      orderBy: { number: "asc" },
+    });
+    return rows.map(({ id: _id, createdAt: _createdAt, ...row }) => ({
+      ...row,
+      startsOn: row.startsOn.toISOString().slice(0, 10),
+      endsOn: row.endsOn.toISOString().slice(0, 10),
+    }));
+  }
+
+  it("rewrites every term of the demo contracts with the terms of the seed day", async () => {
+    await insertCustomers(customerCodes);
+    await seedFor("2026-10-01");
+    await database.contract.update({
+      where: { number: "DEMO-001" },
+      data: { customerCode: "C0006", minimumMonthlyCents: 1 },
+    });
+
+    await seedFor("2026-12-04");
+
+    expect(await storedDemoTerms()).toEqual(buildSeedContracts("2026-12-04"));
+  });
+
+  it("never changes a contract whose number is not a demo number", async () => {
+    await insertCustomers(customerCodes);
+    await database.contract.create({
+      data: {
+        number: "IMP-001",
+        customerCode: "C0001",
+        startsOn: new Date("2025-01-01T00:00:00Z"),
+        endsOn: new Date("2026-01-01T00:00:00Z"),
+        noticeDays: 90,
+        autoRenewal: true,
+        paymentTermsDays: 60,
+        minimumMonthlyCents: 7,
+        hasAmendment: true,
+      },
+    });
+    const original = await database.contract.findUniqueOrThrow({
+      where: { number: "IMP-001" },
+    });
+
+    await seedFor("2026-12-04");
+
+    expect(
+      await database.contract.findUniqueOrThrow({
+        where: { number: "IMP-001" },
+      }),
+    ).toEqual(original);
+    expect(await database.contract.count()).toBe(7);
+  });
+
+  it("gives the same rows when it runs twice on the same day", async () => {
+    await insertCustomers(customerCodes);
+    await seedFor("2026-12-04");
+    const first = await database.contract.findMany({
+      orderBy: { number: "asc" },
+    });
+
+    await seedFor("2026-12-04");
+
+    expect(
+      await database.contract.findMany({ orderBy: { number: "asc" } }),
+    ).toEqual(first);
   });
 });

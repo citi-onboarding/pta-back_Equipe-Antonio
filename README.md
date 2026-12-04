@@ -51,7 +51,9 @@ The seed also writes six fictional demo contracts (`DEMO-001` to `DEMO-006`)
 for the ERP customers `C0001` to `C0006`, so run `pnpm sync:erp` first (it needs
 `ERP_API_URL` and `ERP_API_KEY`). The seed creates no customer. When any of
 those customers is missing, it writes no contract and exits with code 1. The
-test accounts are created before that check, so they remain.
+test accounts are created before that check, so they remain. Every run rewrites
+the demo contracts with dates relative to that day; contracts with other
+numbers are never changed.
 
 | Email                            | Role      |
 | -------------------------------- | --------- |

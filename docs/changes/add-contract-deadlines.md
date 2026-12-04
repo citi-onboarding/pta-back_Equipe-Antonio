@@ -69,12 +69,12 @@ Run on branch `feat/s2-15-contratos` (base `origin/develop`, `474b52c`), Node 22
 ## Usage
 
 - Read the list: `GET /api/v1/contracts` with a manager session.
-- Demo data: run `pnpm db:seed` after `pnpm sync:erp` has loaded the customers. To refresh the demo dates, delete the `DEMO-` rows and run the seed again.
+- Demo data: run `pnpm sync:erp` and then `pnpm db:seed`. The seed needs the ERP customers `C0001` to `C0006`. Every run rewrites the six `DEMO-` contracts with dates relative to that day; contracts with other numbers are never changed.
 - Real contracts: prepare `analysis/data/contracts.json` locally (a JSON array of objects with `number`, `customerCode`, `startsOn`, `endsOn`, `noticeDays`, `autoRenewal`, `paymentTermsDays`, `minimumMonthlyCents`, `hasAmendment`; `paymentTermsDays` is the longest term the contract states) and run `pnpm import:contracts` or `pnpm import:contracts <path>`.
 - Warning window: set `CONTRACT_NOTICE_WARNING_DAYS` (1 to 365, default 30).
 
 ## Implementation notes
 
-- The seed dates are relative to the first run; existing numbers are kept on later runs.
+- The seed dates are relative to the day of the latest run: every run rewrites all terms of `DEMO-001` to `DEMO-006`.
 - The writer of a row stores the effective end date after an amendment; the code never reads amendment documents.
 - The import script computes no dates; a contract whose end date is not written in the document is settled by whoever prepares the file.

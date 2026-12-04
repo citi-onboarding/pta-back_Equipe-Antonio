@@ -13,9 +13,9 @@ export interface SeedContract {
   hasAmendment: boolean;
 }
 
-// Fictional demo contracts. Dates are offsets from the seed day, so the four
-// situations (with a 30-day warning window) are visible whenever the seed runs.
-// Nothing here comes from a real contract.
+// Fictional demo contracts. Dates are offsets from the seed day, and every seed
+// run rewrites them, so the four situations (with a 30-day warning window) are
+// visible on the day the seed last ran. Nothing here comes from a real contract.
 const demoContracts = [
   // Ended yesterday: expired.
   { code: "C0001", endsInDays: -1, notice: 30, renews: false, amended: false },
@@ -48,8 +48,9 @@ export function buildSeedContracts(today: string): SeedContract[] {
 
 /**
  * Writes the demo contracts for the ERP customers C0001 to C0006 inside the
- * caller's transaction. It creates no customer: when any of them is missing it
- * throws before writing a contract.
+ * caller's transaction, replacing every term of an existing demo contract.
+ * It creates no customer: when any of them is missing it throws before writing
+ * a contract.
  */
 export async function seedDemoContracts(
   transaction: Prisma.TransactionClient,
@@ -68,12 +69,17 @@ export async function seedDemoContracts(
     );
   }
 
-  await transaction.contract.createMany({
-    data: contracts.map((contract) => ({
+  // Keyed by the fixed DEMO- numbers, so no other contract is ever reached.
+  for (const contract of contracts) {
+    const terms = {
       ...contract,
       startsOn: new Date(`${contract.startsOn}T00:00:00Z`),
       endsOn: new Date(`${contract.endsOn}T00:00:00Z`),
-    })),
-    skipDuplicates: true,
-  });
+    };
+    await transaction.contract.upsert({
+      where: { number: contract.number },
+      update: terms,
+      create: terms,
+    });
+  }
 }
