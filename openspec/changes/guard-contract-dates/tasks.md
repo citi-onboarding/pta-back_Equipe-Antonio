@@ -23,5 +23,5 @@
 
 ## 5. Consolidation
 
-- [ ] 5.1 Run typecheck, strict OpenSpec validation, and applicable gates.
+- [x] 5.1 Run typecheck, strict OpenSpec validation, and applicable gates.
 - [x] 5.2 Document migration and deployment impact, the seed order, the production guide step and the international transfer record.

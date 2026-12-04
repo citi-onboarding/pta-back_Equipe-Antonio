@@ -62,13 +62,23 @@ Close the PR #25 review findings on the contracts change (S2-15):
 
 ## Validations executed
 
-Run on branch `feat/s2-15-contratos`, Node 22.23.2, pnpm 12.5.1, on 2026-12-04. Focused runs (Red and Green evidence in the PR description):
+Run on branch `feat/s2-15-contratos` after merging `develop` (`7e14015`), with Node 22.23.2 and pnpm 12.5.1, on 2026-12-04. The gates ran one at a time.
 
-- `pnpm exec vitest run --config vitest.integration.config.ts src/app/seed-contracts.integration.test.ts`: `Tests 6 passed (6)`.
-- `pnpm exec vitest run --config vitest.integration.config.ts src/app/contracts-access.integration.test.ts`: `Tests 6 passed (6)`.
-- `pnpm exec vitest run --config vitest.integration.config.ts src/app/import-contracts-command.integration.test.ts`: `Tests 16 passed (16)`.
-- `pnpm exec vitest run src/app/run-import-contracts-command.test.ts`: `Tests 15 passed (15)`.
-- `pnpm exec vitest run src/app/seed-contracts.test.ts`: `Tests 12 passed (12)`.
+- At `a6c3901`:
+  - `pnpm format:check`: `All matched files use Prettier code style!`
+  - `pnpm verify` exited 0:
+    - typecheck and lint;
+    - `Test Files 60 passed (60)`, `Tests 1092 passed (1092)`;
+    - architecture `Tests 3 passed (3)`;
+    - `openspec validate --all --strict`: `Totals: 16 passed, 0 failed (16 items)`;
+    - `openapi:check` and `skills:check`.
+  - `pnpm test:coverage`: `Tests 1092 passed (1092)`. All files: 93.58% statements, 91.03% branches, 91.45% functions, 94.5% lines.
+  - `pnpm build`: exit 0.
+  - `pnpm test:container`: `All migrations have been successfully applied.` and `Production container smoke test passed.`
+- `pnpm test:integration`:
+  - At `a6c3901`, it found that the user seed tests run the whole seed without the ERP customers, so they exited 1 under D24. Their database now holds the six fictional customers (`adbd79d`).
+  - At `adbd79d`: `Test Files 27 passed (27)`, `Tests 459 passed (459)`.
+  - One earlier run at `adbd79d` failed two `provision-users` tests with `EBUSY` on Windows; that file alone passed `Tests 56 passed (56)`.
 - `pnpm exec openspec validate guard-contract-dates --strict`: `Change 'guard-contract-dates' is valid`.
 
 ## Related artifacts
