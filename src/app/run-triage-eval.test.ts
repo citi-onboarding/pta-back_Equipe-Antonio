@@ -206,6 +206,7 @@ describe("checkEvalEnvironment", () => {
     ...paths,
     ANTHROPIC_API_KEY: key,
     TRIAGE_EVAL_SPEND_LIMIT_MICROS: "1000000",
+    TRIAGE_EVAL_REAL_TRANSFER_AUTHORIZED: "yes",
   };
 
   it("checks the folder and the answers without a key in --check mode", () => {
@@ -238,6 +239,45 @@ describe("checkEvalEnvironment", () => {
         },
       },
     });
+  });
+
+  // LGPD: real PDFs go to Anthropic only after the authorization (ADR-0010).
+  it.each([[undefined], [""], ["no"], ["true"]])(
+    "refuses a paid run with TRIAGE_EVAL_REAL_TRANSFER_AUTHORIZED=%j",
+    (value) => {
+      expect(
+        checkEvalEnvironment(
+          { ...paid, TRIAGE_EVAL_REAL_TRANSFER_AUTHORIZED: value },
+          ["--run"],
+        ),
+      ).toEqual({
+        ok: false,
+        message:
+          "Refusing to run: set TRIAGE_EVAL_REAL_TRANSFER_AUTHORIZED=yes only after DistriLux and Antonio authorized sending the real PDFs to Anthropic (ADR-0010).",
+      });
+    },
+  );
+
+  it("refuses a paid run with ANTHROPIC_BASE_URL set", () => {
+    expect(
+      checkEvalEnvironment(
+        { ...paid, ANTHROPIC_BASE_URL: "https://proxy.example" },
+        ["--run"],
+      ),
+    ).toEqual({
+      ok: false,
+      message:
+        "Refusing to run: ANTHROPIC_BASE_URL is set; remove it from this window, the evaluation calls Anthropic directly.",
+    });
+  });
+
+  it("checks and estimates without the authorization", () => {
+    expect(checkEvalEnvironment(paths, ["--check"])).toMatchObject({
+      ok: true,
+    });
+    expect(
+      checkEvalEnvironment({ TRIAGE_EVAL_DIR: "/data/pdfs" }, ["--estimate"]),
+    ).toMatchObject({ ok: true });
   });
 
   // 30.7: the same four prices and AI_MODEL as the API and the smoke.
@@ -1264,6 +1304,7 @@ describe("runEvalCommand", () => {
     TRIAGE_EVAL_DIR: folder,
     ANTHROPIC_API_KEY: key,
     TRIAGE_EVAL_SPEND_LIMIT_MICROS: "1000000",
+    TRIAGE_EVAL_REAL_TRANSFER_AUTHORIZED: "yes",
   });
 
   it.each([[["--estimat"]], [[]], [["--check", "--run"]]])(

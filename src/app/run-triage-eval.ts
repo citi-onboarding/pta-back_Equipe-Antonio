@@ -267,6 +267,19 @@ export function checkEvalEnvironment(
     return { ok: true, mode: "check", folder, answersPath };
   }
 
+  // LGPD: the real PDFs leave the country only after the authorization of
+  // DistriLux and Antonio (ADR-0010; add-document-triage task 11.4).
+  if (valueOf(environment.TRIAGE_EVAL_REAL_TRANSFER_AUTHORIZED) !== "yes") {
+    return refuse(
+      "set TRIAGE_EVAL_REAL_TRANSFER_AUTHORIZED=yes only after DistriLux and Antonio authorized sending the real PDFs to Anthropic (ADR-0010).",
+    );
+  }
+  // The SDK would send the PDFs and the key to that address instead.
+  if (valueOf(environment.ANTHROPIC_BASE_URL) !== undefined) {
+    return refuse(
+      "ANTHROPIC_BASE_URL is set; remove it from this window, the evaluation calls Anthropic directly.",
+    );
+  }
   const apiKey = valueOf(environment.ANTHROPIC_API_KEY);
   if (apiKey === undefined) {
     return refuse(
