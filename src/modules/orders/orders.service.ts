@@ -241,7 +241,7 @@ export interface OrdersRepository {
   listOrders(
     request: OrderListRequest,
   ): Promise<{ orders: OrderSummary[]; count: number }>;
-  commitSubmission?(
+  commitSubmission(
     submission: SubmissionCommit,
   ): Promise<SubmissionDecision | "not_draft" | "stale" | "forbidden">;
 }
@@ -345,9 +345,7 @@ export function createOrdersService(
       const codes = [...quantities.keys()].sort(compareText);
       const products = await repository.findProducts(codes);
       const priced = priceItems(codes, quantities, products);
-      if (!submission || !repository.commitSubmission) {
-        throw submitUnavailable();
-      }
+      if (!submission) throw submitUnavailable();
       const { erp, sender, quoteSecret, logger } = submission;
       const readOptions = { deadlineMs: now().getTime() + submitErpBudgetMs };
       // Only ERP failures become the 503; any other error is a bug and
@@ -710,7 +708,7 @@ function matchesPriceQuote(
   candidate: string | undefined,
   quote: string,
 ): boolean {
-  if (candidate?.length !== quote.length) return false;
+  if (candidate === undefined) return false;
   const input = Buffer.from(candidate, "utf8");
   const expected = Buffer.from(quote, "utf8");
   return input.length === expected.length && timingSafeEqual(input, expected);

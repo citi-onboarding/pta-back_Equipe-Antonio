@@ -87,6 +87,7 @@ function fakeRepository(
     ),
     replaceItems: vi.fn(() => Promise.resolve(true)),
     markSendError: vi.fn(() => Promise.resolve(true)),
+    commitSubmission: vi.fn(() => Promise.resolve("not_draft" as const)),
     listOrders: vi.fn(() => Promise.resolve({ orders: [], count: 0 })),
     findVisibleOrder: vi.fn(() => Promise.resolve(visibleOrder())),
     ...overrides,
@@ -169,7 +170,7 @@ describe("orders service submitOrder", () => {
       findOrder,
       findProducts,
       commitSubmission: vi
-        .fn<NonNullable<OrdersRepository["commitSubmission"]>>()
+        .fn<OrdersRepository["commitSubmission"]>()
         .mockImplementation((input) => {
           const decision = input.decide(inTransitCents);
           decisions.push(decision);
