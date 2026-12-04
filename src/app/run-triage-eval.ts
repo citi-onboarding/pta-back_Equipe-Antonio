@@ -27,7 +27,11 @@ import type {
   AiCustomerLookup,
   AiCustomerMatch,
 } from "../shared/ai/customer-lookup.js";
-import { resolveModelPrices } from "../shared/ai/model-prices.js";
+import {
+  optionalAiPrice,
+  resolveModelPrices,
+  type AiPriceOverrides,
+} from "../shared/ai/model-prices.js";
 import { hasRoomForRun } from "../shared/ai/spend-guard.js";
 import { HttpProblem } from "../shared/http/problem.js";
 
@@ -109,6 +113,16 @@ export function evalReserveMicros(prices: AiPrices, maxPages: number): number {
   );
 }
 
+/**
+ * AI_MODEL and the four AI_PRICE_* read as the API and the smoke read them. The
+ * prices apply to the combination whose model is AI_MODEL only; the others use
+ * the table.
+ */
+export interface EvalPricing {
+  model: string;
+  overrides: AiPriceOverrides;
+}
+
 export type EvalEnvironment =
   | { ok: true; mode: "check"; folder: string; answersPath: string }
   | {
@@ -119,6 +133,7 @@ export type EvalEnvironment =
       apiKey: string;
       spendLimitMicros: number;
       combinations: readonly EvalCombination[];
+      pricing: EvalPricing;
     }
   | { ok: false; message: string };
 
@@ -130,6 +145,36 @@ function valueOf(value: string | undefined): string | undefined {
 
 function refuse(reason: string): { ok: false; message: string } {
   return { ok: false, message: `Refusing to run: ${reason}` };
+}
+
+const DEFAULT_AI_MODEL = "claude-opus-5-5";
+
+const priceVariables: [keyof AiPriceOverrides, string][] = [
+  ["inputPerMtokMicros", "AI_PRICE_INPUT_PER_MTOK_MICROS"],
+  ["outputPerMtokMicros", "AI_PRICE_OUTPUT_PER_MTOK_MICROS"],
+  ["cacheWritePerMtokMicros", "AI_PRICE_CACHE_WRITE_PER_MTOK_MICROS"],
+  ["cacheReadPerMtokMicros", "AI_PRICE_CACHE_READ_PER_MTOK_MICROS"],
+];
+
+function readPricing(
+  environment: Record<string, string | undefined>,
+): EvalPricing | { ok: false; message: string } {
+  const overrides: AiPriceOverrides = {
+    inputPerMtokMicros: undefined,
+    outputPerMtokMicros: undefined,
+    cacheWritePerMtokMicros: undefined,
+    cacheReadPerMtokMicros: undefined,
+  };
+  for (const [price, variable] of priceVariables) {
+    const parsed = optionalAiPrice.safeParse(valueOf(environment[variable]));
+    if (!parsed.success)
+      return refuse(`${variable} must be a positive integer.`);
+    overrides[price] = parsed.data;
+  }
+  return {
+    model: valueOf(environment.AI_MODEL) ?? DEFAULT_AI_MODEL,
+    overrides,
+  };
 }
 
 const DEFAULT_COMBINATIONS: readonly EvalCombination[] =
@@ -236,6 +281,8 @@ export function checkEvalEnvironment(
   if (combinations === "repeated") {
     return refuse("TRIAGE_EVAL_ONLY repeats a combination.");
   }
+  const pricing = readPricing(environment);
+  if ("ok" in pricing) return pricing;
   return {
     ok: true,
     mode: "run",
@@ -244,6 +291,7 @@ export function checkEvalEnvironment(
     apiKey,
     spendLimitMicros,
     combinations,
+    pricing,
   };
 }
 
@@ -465,6 +513,11 @@ export interface EvalRun {
   durationMs: number;
   failure: string | null;
   cacheFromEarlierRun: boolean;
+  /** Of a provider failure: to find the call in the Console. Not personal data. */
+  httpStatus: number | null;
+  providerRequestId: string | null;
+  /** Another model answered and the combination's prices were applied. */
+  priceMismatch: boolean;
 }
 
 export interface EvalReserve {
@@ -681,18 +734,32 @@ function emptyRun(
     durationMs: 0,
     failure,
     cacheFromEarlierRun: false,
+    httpStatus: null,
+    providerRequestId: null,
+    priceMismatch: false,
   };
 }
 
 const evaluator = { id: randomUUID(), role: "MANAGER" as const };
 
-function pricesOf(model: EvalModel): AiPrices {
-  const prices = resolveModelPrices(model, {
+const tablePricing: EvalPricing = {
+  model: DEFAULT_AI_MODEL,
+  overrides: {
     inputPerMtokMicros: undefined,
     outputPerMtokMicros: undefined,
     cacheWritePerMtokMicros: undefined,
     cacheReadPerMtokMicros: undefined,
-  });
+  },
+};
+
+// As in the API: the configured prices belong to the configured model.
+function pricesOf(model: EvalModel, pricing: EvalPricing): AiPrices {
+  const prices = resolveModelPrices(
+    model,
+    pricing.model.startsWith(model)
+      ? pricing.overrides
+      : tablePricing.overrides,
+  );
   if (prices === undefined) {
     throw new Error("An evaluated model has no price.");
   }
@@ -713,13 +780,31 @@ function largestPdfPages(plan: EvalPlan): number {
 export function evalReserves(
   plan: EvalPlan,
   combinations: readonly EvalCombination[],
+  pricing: EvalPricing = tablePricing,
 ): EvalReserve[] {
   const pages = largestPdfPages(plan);
   return combinations.map((combination) => ({
     ...combination,
-    reserveMicros: evalReserveMicros(pricesOf(combination.model), pages),
+    reserveMicros: evalReserveMicros(
+      pricesOf(combination.model, pricing),
+      pages,
+    ),
   }));
 }
+
+const providerLogSchema = z.object({
+  httpStatus: z.number().int().optional(),
+  // A request ID only; anything else is not kept.
+  providerRequestId: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,128}$/)
+    .optional()
+    .catch(undefined),
+});
+
+const mismatchLogSchema = z.object({
+  code: z.literal("AI_MODEL_PRICE_MISMATCH"),
+});
 
 /** Every document in every combination, one combination after the other. */
 export async function runTriageEval(input: {
@@ -728,18 +813,42 @@ export async function runTriageEval(input: {
   combinations: readonly EvalCombination[];
   spendLimitMicros: number;
   timeoutMs: number;
+  pricing?: EvalPricing;
   now?: () => number;
 }): Promise<EvalReport> {
+  const pricing = input.pricing ?? tablePricing;
   const now = input.now ?? (() => performance.now());
   const memory = createMemoryRunStore();
   const customers = createMemoryCustomers(input.plan.customers);
   const repository = createMemoryTriageRepository();
   const runs: EvalRun[] = [];
   const stoppedAt: string[] = [];
-  const reserves = evalReserves(input.plan, input.combinations);
+  const reserves = evalReserves(input.plan, input.combinations, pricing);
+  // Written by the loggers of the service and of the governance, and cleared
+  // before each analysis.
+  const diagnostics = {
+    httpStatus: null as number | null,
+    providerRequestId: null as string | null,
+    priceMismatch: false,
+  };
+  const serviceLogger = {
+    warn: (entry: unknown) => {
+      const parsed = providerLogSchema.safeParse(entry);
+      if (!parsed.success) return;
+      diagnostics.httpStatus = parsed.data.httpStatus ?? null;
+      diagnostics.providerRequestId = parsed.data.providerRequestId ?? null;
+    },
+  };
+  const governanceLogger = {
+    warn: (entry: unknown) => {
+      if (mismatchLogSchema.safeParse(entry).success) {
+        diagnostics.priceMismatch = true;
+      }
+    },
+  };
 
   for (const [index, combination] of input.combinations.entries()) {
-    const prices = pricesOf(combination.model);
+    const prices = pricesOf(combination.model, pricing);
     const reserveMicros = reserves[index]?.reserveMicros ?? 0;
     const name = `${combination.model}:${combination.effort}`;
     const analyzer = createClaudeDocumentAnalyzer(
@@ -771,10 +880,10 @@ export async function runTriageEval(input: {
           prices,
           spendLimitMicros: input.spendLimitMicros,
           reserveMicros,
-          logger: { warn: () => undefined },
+          logger: governanceLogger,
         }),
       },
-      { warn: () => undefined },
+      serviceLogger,
     );
 
     for (const document of input.plan.documents) {
@@ -787,6 +896,9 @@ export async function runTriageEval(input: {
         continue;
       }
       rawCnpj = null;
+      diagnostics.httpStatus = null;
+      diagnostics.providerRequestId = null;
+      diagnostics.priceMismatch = false;
       memory.takeLatest();
       const startedAt = now();
       let result: z.infer<typeof resultSchema>;
@@ -846,6 +958,9 @@ export async function runTriageEval(input: {
         // Within a run, the second call reads the PDF from the cache, as in
         // production. On the first call, a read comes from an earlier run.
         cacheFromEarlierRun: (usages[0]?.cacheReadInputTokens ?? 0) > 0,
+        httpStatus: diagnostics.httpStatus,
+        providerRequestId: diagnostics.providerRequestId,
+        priceMismatch: diagnostics.priceMismatch,
       });
     }
   }
@@ -961,12 +1076,12 @@ export function formatEvalReport(report: EvalReport): string[] {
     "",
     "### Per document",
     "",
-    "| Document | Model | Effort | Expected | Returned | CNPJ | Customer | Tool | Calls | In | Out | Cache write | Cache read | Cost (US$) | Time (s) | Failure |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| Document | Model | Effort | Expected | Returned | CNPJ | Customer | Tool | Calls | In | Out | Cache write | Cache read | Cost (US$) | Time (s) | Failure | HTTP | Request ID |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   ];
   for (const run of report.runs) {
     lines.push(
-      `| ${run.label} | ${run.model} | ${run.effort} | ${run.expectedType} | ${run.returned} | ${run.cnpj} | ${run.customer} | ${run.toolUsed ? "yes" : "no"} | ${String(run.calls)} | ${String(run.inputTokens)} | ${String(run.outputTokens)} | ${String(run.cacheWriteTokens)} | ${String(run.cacheReadTokens)} | ${dollars(run.costMicros)} | ${seconds(run.durationMs)} | ${run.failure ?? "-"} |`,
+      `| ${run.label} | ${run.model} | ${run.effort} | ${run.expectedType} | ${run.returned} | ${run.cnpj} | ${run.customer} | ${run.toolUsed ? "yes" : "no"} | ${String(run.calls)} | ${String(run.inputTokens)} | ${String(run.outputTokens)} | ${String(run.cacheWriteTokens)} | ${String(run.cacheReadTokens)} | ${dollars(run.costMicros)} | ${seconds(run.durationMs)} | ${run.failure ?? "-"} | ${run.httpStatus === null ? "-" : String(run.httpStatus)} | ${run.providerRequestId ?? "-"} |`,
     );
   }
   lines.push(
@@ -999,6 +1114,12 @@ export function formatEvalReport(report: EvalReport): string[] {
   if (report.stoppedByBudget) {
     lines.push(
       `Stopped by the spending limit in ${report.stoppedAt.join(", ")}: ${String(notRun)} run(s) were not made.`,
+    );
+  }
+  const mismatched = report.runs.filter((run) => run.priceMismatch).length;
+  if (mismatched > 0) {
+    lines.push(
+      `Note: ${String(mismatched)} run(s) were answered by another model (AI_MODEL_PRICE_MISMATCH); the prices of the combination were applied.`,
     );
   }
   const crossed = report.runs.filter((run) => run.cacheFromEarlierRun).length;
@@ -1039,7 +1160,11 @@ export async function runEvalCommand(input: {
   }
   // The admission rule opens a run when spent + reserve <= limit: a reserve that
   // is not below the limit would leave room for one analysis at most.
-  for (const reserve of evalReserves(loaded.plan, checked.combinations)) {
+  for (const reserve of evalReserves(
+    loaded.plan,
+    checked.combinations,
+    checked.pricing,
+  )) {
     if (reserve.reserveMicros >= checked.spendLimitMicros) {
       input.writeError(
         `Refusing to run: one analysis of ${reserve.model}:${reserve.effort} may cost up to US$ ${dollars(reserve.reserveMicros)} (the reserve), which is not below TRIAGE_EVAL_SPEND_LIMIT_MICROS (US$ ${dollars(checked.spendLimitMicros)}).`,
@@ -1053,6 +1178,7 @@ export async function runEvalCommand(input: {
     combinations: checked.combinations,
     spendLimitMicros: checked.spendLimitMicros,
     timeoutMs: input.timeoutMs,
+    pricing: checked.pricing,
   });
   for (const line of formatEvalReport(report)) input.write(line);
   return 0;

@@ -227,6 +227,52 @@ describe("checkEvalEnvironment", () => {
       apiKey: key,
       spendLimitMicros: 1_000_000,
       combinations: [{ model: "claude-opus-5-5", effort: "low" }],
+      pricing: {
+        model: "claude-opus-5-5",
+        overrides: {
+          inputPerMtokMicros: undefined,
+          outputPerMtokMicros: undefined,
+          cacheWritePerMtokMicros: undefined,
+          cacheReadPerMtokMicros: undefined,
+        },
+      },
+    });
+  });
+
+  // 30.7: the same four prices and AI_MODEL as the API and the smoke.
+  it("reads AI_MODEL and the four AI_PRICE_* as the smoke does", () => {
+    expect(
+      checkEvalEnvironment(
+        {
+          ...paid,
+          AI_MODEL: "claude-sonnet-5-5",
+          AI_PRICE_OUTPUT_PER_MTOK_MICROS: "11000000",
+          AI_PRICE_INPUT_PER_MTOK_MICROS: "",
+        },
+        ["--run"],
+      ),
+    ).toMatchObject({
+      ok: true,
+      pricing: {
+        model: "claude-sonnet-5-5",
+        overrides: {
+          inputPerMtokMicros: undefined,
+          outputPerMtokMicros: 11_000_000,
+        },
+      },
+    });
+  });
+
+  it("refuses a price that is not a positive integer", () => {
+    expect(
+      checkEvalEnvironment(
+        { ...paid, AI_PRICE_CACHE_READ_PER_MTOK_MICROS: "0.5" },
+        ["--run"],
+      ),
+    ).toEqual({
+      ok: false,
+      message:
+        "Refusing to run: AI_PRICE_CACHE_READ_PER_MTOK_MICROS must be a positive integer.",
     });
   });
 
@@ -604,6 +650,9 @@ describe("runTriageEval", () => {
         durationMs: 12_300,
         failure: null,
         cacheFromEarlierRun: false,
+        httpStatus: null,
+        providerRequestId: null,
+        priceMismatch: false,
       },
     ]);
     expect(report.spentMicros).toBe(expectedCost);
@@ -714,7 +763,88 @@ describe("runTriageEval", () => {
       customer: "missing",
       calls: 0,
       failure: "rate_limited",
+      // 30.7: what is needed to find the call in the Console.
+      httpStatus: 429,
+      providerRequestId: "req_synthetic_9",
     });
+  });
+
+  it("starts each analysis without the request ID of the previous one", async () => {
+    const plan = await planOf([orderEntry, contractEntry]);
+    const refused = new Anthropic.RateLimitError(
+      429,
+      { error: { message: "x" } },
+      "x",
+      new Headers({ "request-id": "req_synthetic_9" }),
+    );
+
+    const report = await runTriageEval({
+      ...baseRun,
+      plan,
+      client: clientAnswering(refused, finalTurn(answer())),
+      combinations: opusLow,
+    });
+
+    expect(report.runs[1]).toMatchObject({
+      returned: "order",
+      httpStatus: null,
+      providerRequestId: null,
+    });
+  });
+
+  it("records when another model answered (AI_MODEL_PRICE_MISMATCH)", async () => {
+    const plan = await planOf([orderEntry]);
+    const client = clientAnswering({
+      ...finalTurn(answer()),
+      model: "claude-sonnet-5-5",
+    });
+
+    const report = await runTriageEval({
+      ...baseRun,
+      plan,
+      client,
+      combinations: opusLow,
+    });
+
+    expect(report.runs[0]?.priceMismatch).toBe(true);
+    expect(formatEvalReport(report).join("\n")).toContain(
+      "1 run(s) were answered by another model (AI_MODEL_PRICE_MISMATCH)",
+    );
+  });
+
+  it("applies the AI_PRICE_* of the environment to the AI_MODEL combination only", async () => {
+    const plan = await planOf([orderEntry]);
+    const create = vi.fn();
+    create.mockImplementation((params: { model: string }) =>
+      Promise.resolve({ ...finalTurn(answer()), model: params.model }),
+    );
+    const overrides = {
+      inputPerMtokMicros: undefined,
+      outputPerMtokMicros: 40_000_000,
+      cacheWritePerMtokMicros: undefined,
+      cacheReadPerMtokMicros: undefined,
+    };
+
+    const report = await runTriageEval({
+      ...baseRun,
+      plan,
+      client: { messages: { create } },
+      combinations: [
+        { model: "claude-opus-5-5", effort: "low" },
+        { model: "claude-sonnet-5-5", effort: "low" },
+      ],
+      pricing: { model: "claude-opus-5-5", overrides },
+    });
+
+    // Opus: 2,000 in x 4 + 400 out x 40 (the override); Sonnet: its table.
+    expect(report.runs.map((run) => run.costMicros)).toEqual([
+      24_000,
+      priced("claude-sonnet-5-5", { input_tokens: 2_000, output_tokens: 400 }),
+    ]);
+    expect(report.reserves.map((reserve) => reserve.reserveMicros)).toEqual([
+      8_000 + 640_000 + 15_000,
+      4_000 + 160_000 + 7_500,
+    ]);
   });
 
   it("retries an invalid output once, as the governance does, and then fails", async () => {
