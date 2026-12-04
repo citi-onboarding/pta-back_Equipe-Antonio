@@ -6077,6 +6077,44 @@
               }
             }
           },
+          "429": {
+            "description": "The seller sent more than 10 submissions in a minute; nothing was read or changed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
           "500": {
             "description": "An unexpected error occurred.",
             "content": {

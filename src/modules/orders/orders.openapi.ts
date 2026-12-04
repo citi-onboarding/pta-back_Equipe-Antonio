@@ -274,6 +274,9 @@ export function registerOrdersOpenApi(
       415: problem(
         "The body uses an unsupported media type, charset or content encoding.",
       ),
+      429: problem(
+        "The seller sent more than 10 submissions in a minute; nothing was read or changed.",
+      ),
       500: problem("An unexpected error occurred."),
       503: problem(
         "Order submission or reliable ERP data is temporarily unavailable, and the order stays DRAFT; or the sender failed after the commit (type order-send-failed), and the order is SEND_ERROR (or still SENDING when even that could not be stored).",

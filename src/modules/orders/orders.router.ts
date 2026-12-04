@@ -1,5 +1,5 @@
 import { Router } from "express";
-import type { Response } from "express";
+import type { RequestHandler, Response } from "express";
 
 import { HttpProblem } from "../../shared/http/problem.js";
 import { requireRole } from "../../shared/http/require-role.js";
@@ -39,7 +39,19 @@ function sessionOf(response: Response) {
   return session.data;
 }
 
-export function createOrdersRouter(service: OrdersService): Router {
+export interface OrdersRouterOptions {
+  /** Per-user submission limit (D34), mounted after the role check. */
+  submitLimiter?: RequestHandler;
+}
+
+const noLimit: RequestHandler = (_request, _response, next) => {
+  next();
+};
+
+export function createOrdersRouter(
+  service: OrdersService,
+  { submitLimiter = noLimit }: OrdersRouterOptions = {},
+): Router {
   const router = Router();
   const sellersOnly = requireRole("SELLER");
   const readers = requireRole("SELLER", "MANAGER", "FINANCE");
@@ -85,71 +97,76 @@ export function createOrdersRouter(service: OrdersService): Router {
     sendValidated(response, orderResponseSchema, order);
   });
 
-  router.post("/:id/submit", sellersOnly, async (request, response) => {
-    const { id } = orderIdParamSchema.parse(request.params);
-    const carriesBody =
-      Number(request.get("Content-Length") ?? 0) > 0 ||
-      request.get("Transfer-Encoding") !== undefined;
-    if (carriesBody && !request.is("application/json")) {
-      throw new HttpProblem(
-        415,
-        "Unsupported Media Type",
-        "The order submission body must use application/json.",
-      );
-    }
-    const { confirmPrices } = submitOrderBodySchema.parse(
-      request.body === undefined ? {} : request.body,
-    );
-    const user = sessionOf(response);
-    if (service.submitOrder === undefined) {
-      throw new HttpProblem(
-        503,
-        "Service Unavailable",
-        "Order submission is temporarily unavailable.",
-      );
-    }
-
-    const priceQuote = request.get(orderPriceQuoteHeader);
-    const result = submitOrderResultSchema.safeParse(
-      await service.submitOrder(id, user, {
-        ...(confirmPrices === undefined ? {} : { confirmPrices }),
-        ...(priceQuote === undefined ? {} : { priceQuote }),
-      }),
-    );
-    if (!result.success) {
-      throw new Error("An order submission result did not match its schema.");
-    }
-
-    switch (result.data.kind) {
-      case "accepted":
-        response.status(202);
-        sendValidated(response, submitOrderAcceptedSchema, {
-          status: "SENDING",
-        });
-        return;
-      case "blocked": {
-        const { reasons, credit } = result.data;
+  router.post(
+    "/:id/submit",
+    sellersOnly,
+    submitLimiter,
+    async (request, response) => {
+      const { id } = orderIdParamSchema.parse(request.params);
+      const carriesBody =
+        Number(request.get("Content-Length") ?? 0) > 0 ||
+        request.get("Transfer-Encoding") !== undefined;
+      if (carriesBody && !request.is("application/json")) {
         throw new HttpProblem(
-          409,
-          "Order Blocked",
-          "The order cannot be submitted.",
-          orderSubmitBlockedType,
-          { reasons, credit },
+          415,
+          "Unsupported Media Type",
+          "The order submission body must use application/json.",
         );
       }
-      case "prices_changed": {
-        const { items, newTotalCents, quote } = result.data;
-        response.set(orderPriceQuoteHeader, quote);
+      const { confirmPrices } = submitOrderBodySchema.parse(
+        request.body === undefined ? {} : request.body,
+      );
+      const user = sessionOf(response);
+      if (service.submitOrder === undefined) {
         throw new HttpProblem(
-          409,
-          "Order Prices Changed",
-          "Confirm the current price quote to submit the order.",
-          orderPricesChangedType,
-          { items, newTotalCents },
+          503,
+          "Service Unavailable",
+          "Order submission is temporarily unavailable.",
         );
       }
-    }
-  });
+
+      const priceQuote = request.get(orderPriceQuoteHeader);
+      const result = submitOrderResultSchema.safeParse(
+        await service.submitOrder(id, user, {
+          ...(confirmPrices === undefined ? {} : { confirmPrices }),
+          ...(priceQuote === undefined ? {} : { priceQuote }),
+        }),
+      );
+      if (!result.success) {
+        throw new Error("An order submission result did not match its schema.");
+      }
+
+      switch (result.data.kind) {
+        case "accepted":
+          response.status(202);
+          sendValidated(response, submitOrderAcceptedSchema, {
+            status: "SENDING",
+          });
+          return;
+        case "blocked": {
+          const { reasons, credit } = result.data;
+          throw new HttpProblem(
+            409,
+            "Order Blocked",
+            "The order cannot be submitted.",
+            orderSubmitBlockedType,
+            { reasons, credit },
+          );
+        }
+        case "prices_changed": {
+          const { items, newTotalCents, quote } = result.data;
+          response.set(orderPriceQuoteHeader, quote);
+          throw new HttpProblem(
+            409,
+            "Order Prices Changed",
+            "Confirm the current price quote to submit the order.",
+            orderPricesChangedType,
+            { items, newTotalCents },
+          );
+        }
+      }
+    },
+  );
 
   return router;
 }

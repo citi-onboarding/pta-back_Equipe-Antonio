@@ -295,6 +295,28 @@ export function createApp({
           logger: logger.child({ module: "orders" }),
         }
       : undefined;
+  // D34: 10 submissions per minute per user, also in tests. Like the upload
+  // limiter, the count lives in the process memory.
+  const submitLimiter = rateLimit({
+    windowMs: 60_000,
+    limit: 10,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    keyGenerator: (_request, response) => {
+      const user = response.locals.authenticatedUser;
+      if (!user) throw invalidSession();
+      return user.id;
+    },
+    handler: (_request, _response, next) => {
+      next(
+        new HttpProblem(
+          429,
+          "Too Many Requests",
+          "Muitos envios em pouco tempo. Tente de novo em 1 minuto.",
+        ),
+      );
+    },
+  });
   app.use(
     "/api/v1/orders",
     createOrdersRouter(
@@ -303,6 +325,7 @@ export function createApp({
         () => new Date(),
         orderDependencies,
       ),
+      { submitLimiter },
     ),
   );
   app.use(
