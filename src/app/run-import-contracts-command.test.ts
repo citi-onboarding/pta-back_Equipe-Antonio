@@ -5,7 +5,11 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { ContractsImportRepository } from "../modules/contracts/contracts.import.js";
-import { runImportContractsCommand } from "./run-import-contracts-command.js";
+import {
+  defaultContractsFile,
+  parseImportContractsArguments,
+  runImportContractsCommand,
+} from "./run-import-contracts-command.js";
 
 const databaseFailure =
   "Contract import failed: the database could not be read or written. Nothing was written.";
@@ -45,11 +49,16 @@ function fakeRepository(
   };
 }
 
-async function run(repository: ContractsImportRepository) {
+async function run(
+  repository: ContractsImportRepository,
+  args: string[] = [validFile],
+  nodeEnv: string | undefined = "test",
+) {
   const lines: string[] = [];
   const code = await runImportContractsCommand({
     repository,
-    filePath: validFile,
+    args,
+    nodeEnv,
     write: (line) => {
       lines.push(line);
     },
@@ -83,5 +92,97 @@ describe("runImportContractsCommand database failures", () => {
 
     expect(result.code).toBe(1);
     expect(result.lines).toEqual([databaseFailure]);
+  });
+});
+
+describe("runImportContractsCommand in production", () => {
+  it("exits 1 without the confirmation and imports nothing", async () => {
+    const repository = fakeRepository();
+
+    const result = await run(repository, [validFile], "production");
+
+    expect(result.code).toBe(1);
+    expect(result.lines).toEqual(["Production requires --confirm-production."]);
+    expect(repository.findExistingCustomerCodes).not.toHaveBeenCalled();
+    expect(repository.upsertContracts).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      order: "after the file",
+      args: () => [validFile, "--confirm-production"],
+    },
+    {
+      order: "before the file",
+      args: () => ["--confirm-production", validFile],
+    },
+  ])("imports with the confirmation $order", async ({ args }) => {
+    const repository = fakeRepository();
+
+    const result = await run(repository, args(), "production");
+
+    expect(result.code).toBe(0);
+    expect(result.lines).toEqual(["Imported 1 contracts."]);
+    expect(repository.upsertContracts).toHaveBeenCalledOnce();
+  });
+
+  it("does not ask for the confirmation outside production", async () => {
+    const repository = fakeRepository();
+
+    const result = await run(repository, [validFile], "development");
+
+    expect(result.code).toBe(0);
+    expect(repository.upsertContracts).toHaveBeenCalledOnce();
+  });
+});
+
+describe("parseImportContractsArguments", () => {
+  it.each([
+    { args: [], filePath: defaultContractsFile, confirmed: false },
+    {
+      args: ["--confirm-production"],
+      filePath: defaultContractsFile,
+      confirmed: true,
+    },
+    {
+      args: ["secrets/contracts.json"],
+      filePath: "secrets/contracts.json",
+      confirmed: false,
+    },
+    {
+      args: ["--confirm-production", "secrets/contracts.json"],
+      filePath: "secrets/contracts.json",
+      confirmed: true,
+    },
+  ])("reads $args", ({ args, filePath, confirmed }) => {
+    expect(parseImportContractsArguments(args)).toEqual({
+      ok: true,
+      filePath,
+      confirmed,
+    });
+  });
+
+  it.each([
+    { name: "an unknown option", args: ["--force"] },
+    {
+      name: "a repeated confirmation",
+      args: ["--confirm-production", "--confirm-production"],
+    },
+    { name: "two files", args: ["a.json", "b.json"] },
+    { name: "an empty file name", args: [""] },
+  ])("rejects $name", ({ args }) => {
+    expect(parseImportContractsArguments(args)).toEqual({ ok: false });
+  });
+
+  it("exits 1 with the usage line and imports nothing for invalid arguments", async () => {
+    const repository = fakeRepository();
+
+    const result = await run(repository, [validFile, "--force"], "production");
+
+    expect(result.code).toBe(1);
+    expect(result.lines).toEqual([
+      "Usage: pnpm import:contracts [<file>] [--confirm-production]",
+    ]);
+    expect(repository.findExistingCustomerCodes).not.toHaveBeenCalled();
   });
 });

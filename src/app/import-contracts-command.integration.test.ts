@@ -103,7 +103,8 @@ async function runCommand(
   const lines: string[] = [];
   const code = await runImportContractsCommand({
     repository,
-    filePath,
+    args: [filePath],
+    nodeEnv: "test",
     write: (line) => {
       lines.push(line);
     },
@@ -242,15 +243,16 @@ describe("import contracts command", () => {
 });
 
 describe("import:contracts script", () => {
-  function runScript(path: string) {
+  function runScript(args: string[], environment: NodeJS.ProcessEnv = {}) {
     return spawnSync(
       process.execPath,
-      ["--import", "tsx", "scripts/import-contracts.ts", path],
+      ["--import", "tsx", "scripts/import-contracts.ts", ...args],
       {
         env: {
           ...process.env,
           DATABASE_URL: postgres?.url ?? "",
           DOTENV_CONFIG_PATH: "tests/seed-integration-no-dotenv",
+          ...environment,
         },
         encoding: "utf8",
       },
@@ -258,7 +260,7 @@ describe("import:contracts script", () => {
   }
 
   it("loads a file given as the first argument and exits 0 (T16)", async () => {
-    const result = runScript(await writeFileOf([row(1), row(2)]));
+    const result = runScript([await writeFileOf([row(1), row(2)])]);
 
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout.trim().split("\n")).toHaveLength(1);
@@ -266,14 +268,37 @@ describe("import:contracts script", () => {
   });
 
   it("exits 1 without echoing the file when it is invalid (T17)", async () => {
-    const result = runScript(
+    const result = runScript([
       await writeFileOf([
         row(1, { number: "SECRET-NUMBER-99", startsOn: "x" }),
       ]),
-    );
+    ]);
 
     expect(result.status).toBe(1);
     expect(result.stdout + result.stderr).not.toContain("SECRET");
     expect(await db().contract.count()).toBe(0);
+  });
+
+  it("exits 1 in production without --confirm-production and writes nothing", async () => {
+    const result = runScript([await writeFileOf([row(1), row(2)])], {
+      NODE_ENV: "production",
+      TRUST_PROXY_HOPS: "0",
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.stdout.trim()).toBe(
+      "Production requires --confirm-production.",
+    );
+    expect(await db().contract.count()).toBe(0);
+  });
+
+  it("accepts --confirm-production before the file", async () => {
+    const result = runScript([
+      "--confirm-production",
+      await writeFileOf([row(1), row(2)]),
+    ]);
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(await db().contract.count()).toBe(2);
   });
 });

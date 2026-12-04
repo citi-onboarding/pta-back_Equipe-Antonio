@@ -184,7 +184,7 @@ function Assert-ProductionTarget {
 function Invoke-ProductionDatabaseStep {
   param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('migrate', 'provision', 'provision-allow', 'sync', 'restore')][string]$Step,
+    [ValidateSet('migrate', 'provision', 'provision-allow', 'sync', 'contracts', 'restore')][string]$Step,
     [string]$Confirmation,
     [string]$DumpPath,
     [string]$RestoreConfirmation
@@ -240,6 +240,7 @@ function Invoke-ProductionDatabaseStep {
       'provision' { pnpm users:provision secrets/users.csv --confirm-production }
       'provision-allow' { pnpm users:provision secrets/users.csv --confirm-production --allow-seller-without-customers }
       'sync' { pnpm sync:erp }
+      'contracts' { pnpm import:contracts secrets/contracts.json --confirm-production }
       'restore' { pg_restore --clean --if-exists --single-transaction --exit-on-error --no-owner --no-privileges --dbname=$env:PGDATABASE $dump }
     }
     if ($LASTEXITCODE -ne 0) { throw 'Database step failed. Review the safe diagnostic before retrying.' }
@@ -327,9 +328,15 @@ Compare-Object $expected $applied
 psql --no-psqlrc --tuples-only --no-align --command "SELECT count(*) FROM public.users WHERE lower(email) IN ('vendedor.teste@distrilux.com', 'gerente.teste@distrilux.com', 'financeiro.teste@distrilux.com', 'admin.teste@distrilux.com');"
 ```
 
-**Check.** The count is `0`. Record only the count.
+Then count the fictional demo contracts of the seed, which must never reach production either:
 
-**If it fails.** Stop. Antonio resolves the unexpected accounts before anything else runs.
+```powershell
+psql --no-psqlrc --tuples-only --no-align --command "SELECT count(*) FROM public.contracts WHERE number LIKE 'DEMO-%';"
+```
+
+**Check.** Both counts are `0`. Record only the counts.
+
+**If it fails.** Stop. Antonio resolves the unexpected accounts or demo contracts before anything else runs.
 
 ## 7. Run the initial ERP synchronization
 
@@ -422,6 +429,24 @@ The command prints only fixed messages with line numbers and column names. Fix t
 **Check.** The number of accounts equals the approved CSV, roles and seller codes match, no test account exists, and no `.pending` file is left.
 
 **If it fails.** See the table above and step 11.
+
+### Load the real contracts (when Antonio schedules it)
+
+**Goal.** Load the real supply contracts once, all or nothing, after the ERP synchronization (step 7), because every contract needs its customer.
+
+**Run.** Prepare `secrets/contracts.json` privately from the contract documents: a JSON array of objects with `number`, `customerCode`, `startsOn`, `endsOn`, `noticeDays`, `autoRenewal`, `paymentTermsDays`, `minimumMonthlyCents` and `hasAmendment`. Then:
+
+```powershell
+Invoke-ProductionDatabaseStep contracts '--confirm-production'
+```
+
+The guard function takes the backup and checks the target first. The command refuses to run in production without `--confirm-production` (`Production requires --confirm-production.`). It validates the whole file before writing and prints only counts or field paths, never a value from the file.
+
+**Check.** The output is `Imported N contracts.` with the number of contracts in the file, and `SELECT count(*) FROM public.contracts WHERE number LIKE 'DEMO-%';` is still `0`. Delete `secrets/contracts.json` afterwards.
+
+**If it fails.** `invalid file (fields: ...)` names the rows and fields to fix; `N customer code(s) are not in the database` means the synchronization is missing customers; `the database could not be read or written` is a connection problem (step 3). Nothing was written in any of these cases.
+
+**Do not run it again after the screen writes contracts.** Once contracts are created or edited through the portal (F20), a new import rewrites every row with the same number and loses those edits.
 
 ## 9. Final check
 
