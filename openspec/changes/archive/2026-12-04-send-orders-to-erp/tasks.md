@@ -28,4 +28,4 @@
 - [x] 5.1 Write the ADR and its index row, the order section of `docs/erp-api-contract.md` with the probe findings and the `.env.example` comment.
 - [x] 5.2 Run format check, verify (including typecheck), coverage, PostgreSQL integration, build and `openspec validate send-orders-to-erp --strict`.
 - [x] 5.3 Write `docs/changes/send-orders-to-erp.md`.
-- [ ] 5.4 Archive only after explicit user confirmation, then run gate 2 in a new session and prepare the PR.
+- [x] 5.4 Archive only after explicit user confirmation, then run gate 2 in a new session and prepare the PR.

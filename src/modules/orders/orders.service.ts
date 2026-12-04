@@ -207,12 +207,6 @@ export interface SubmissionCommit {
   decide(inTransitCents: number): SubmissionDecision;
 }
 
-export interface SendFailure {
-  orderId: string;
-  changedByUserId: string;
-  changedAt: Date;
-}
-
 /** How a delivery to the ERP ended, as already stored. */
 export type SendOutcome =
   | { kind: "sent"; erpOrderNumber: number }
@@ -237,7 +231,7 @@ export interface OrderSubmissionDependencies {
 
 export interface OrdersRepository extends Pick<
   OrderDeliveryRepository,
-  "claimForSending"
+  "claimForSending" | "markSendFailed"
 > {
   findSellerCode(userId: string): Promise<string | null>;
   findCustomer(code: string, portfolio: string): Promise<OrderCustomer | null>;
@@ -251,8 +245,6 @@ export interface OrdersRepository extends Pick<
   ): Promise<StoredOrderDetail | null>;
   findProducts(codes: string[]): Promise<ProductForOrder[]>;
   replaceItems(replacement: ItemsReplacement): Promise<boolean>;
-  /** SENDING to SEND_ERROR; false when the order was no longer SENDING. */
-  markSendError(failure: SendFailure): Promise<boolean>;
   listOrders(
     request: OrderListRequest,
   ): Promise<{ orders: OrderSummary[]; count: number }>;
@@ -512,7 +504,8 @@ export function createOrdersService(
       }
       if (saved.status !== "SENDING") return saved.result;
 
-      return delivery.deliver(submission, order.id, session.id);
+      // The commit just claimed the order at `changedAt`.
+      return delivery.deliver(submission, order.id, session.id, changedAt);
     },
 
     async listOrders(

@@ -1,7 +1,14 @@
 import type { OrderStatus } from "../../shared/database/generated/enums.js";
 
-/** D2: a delivery SENDING for longer than this can be taken over. */
-export const staleSendingAfterMs = 120_000;
+const staleSendingAfterMs = 120_000;
+
+/**
+ * D2: a delivery that entered SENDING before this moment can be taken over,
+ * that is, one SENDING for more than 2 minutes.
+ */
+export function staleSendingBefore(at: Date): Date {
+  return new Date(at.getTime() - staleSendingAfterMs);
+}
 
 // D4: the history says the values changed, never by how much.
 export const erpValuesAppliedNote =

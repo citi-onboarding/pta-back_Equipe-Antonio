@@ -1,5 +1,5 @@
 import { HttpProblem } from "../../shared/http/problem.js";
-import { staleSendingAfterMs } from "./orders-delivery.js";
+import { staleSendingBefore } from "./orders-delivery.js";
 import {
   orderBeingSentType,
   orderNotRetryableType,
@@ -21,7 +21,7 @@ export function createDeliveryUseCases({
   submission,
   loadOwnOrder,
 }: {
-  repository: Pick<OrdersRepository, "claimForSending" | "markSendError">;
+  repository: Pick<OrdersRepository, "claimForSending" | "markSendFailed">;
   now: () => Date;
   submission: OrderSubmissionDependencies | undefined;
   /** The order, only when the seller may change it (RN-08). */
@@ -36,6 +36,7 @@ export function createDeliveryUseCases({
     { sender, logger }: OrderSubmissionDependencies,
     orderId: string,
     userId: string,
+    claimedAt: Date,
   ) {
     let outcome: SendOutcome;
     try {
@@ -52,8 +53,10 @@ export function createDeliveryUseCases({
       // D31: SEND_ERROR is where a retry sends again from. If even this
       // write fails, the order stays SENDING until a retry takes it over.
       try {
-        await repository.markSendError({
+        // Fenced: a superseded attempt writes nothing over a newer claim.
+        await repository.markSendFailed({
           orderId,
+          claimedAt,
           changedByUserId: userId,
           changedAt: now(),
         });
@@ -85,14 +88,15 @@ export function createDeliveryUseCases({
     userId: string,
     lostClaim: () => HttpProblem,
   ) {
+    const claimedAt = now();
     const claimed = await repository.claimForSending({
       orderId,
       source,
       changedByUserId: userId,
-      changedAt: now(),
+      changedAt: claimedAt,
     });
     if (!claimed) throw lostClaim();
-    return deliver(dependencies, orderId, userId);
+    return deliver(dependencies, orderId, userId, claimedAt);
   }
 
   return {
@@ -103,8 +107,10 @@ export function createDeliveryUseCases({
     async retryOrder(id: string, session: OrderSession) {
       const { order } = await loadOwnOrder(session, id);
       if (order.status === "SENDING") {
-        const since = order.updatedAt?.getTime() ?? now().getTime();
-        if (now().getTime() - since <= staleSendingAfterMs) throw beingSent();
+        const at = now();
+        if ((order.updatedAt ?? at) >= staleSendingBefore(at)) {
+          throw beingSent();
+        }
       } else if (order.status !== "SEND_ERROR") {
         throw notRetryable();
       }

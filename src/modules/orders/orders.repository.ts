@@ -92,6 +92,7 @@ export function createOrdersRepository(database: Database): OrdersRepository {
   const delivery = createOrdersDeliveryRepository(database);
   return {
     claimForSending: (claim) => delivery.claimForSending(claim),
+    markSendFailed: (failure) => delivery.markSendFailed(failure),
 
     findSellerCode: (userId) =>
       failSafely(async () => {
@@ -464,29 +465,6 @@ export function createOrdersRepository(database: Database): OrdersRepository {
             },
           });
           return decision;
-        }),
-      ),
-
-    // The history entry is written only if this update changed the order:
-    // the sender may have moved it before failing.
-    markSendError: ({ orderId, changedByUserId, changedAt }) =>
-      failSafely(() =>
-        database.$transaction(async (transaction) => {
-          const updated = await transaction.order.updateMany({
-            where: { id: orderId, status: "SENDING" },
-            data: { status: "SEND_ERROR", updatedAt: changedAt },
-          });
-          if (updated.count !== 1) return false;
-          await transaction.orderStatusChange.create({
-            data: {
-              orderId,
-              fromStatus: "SENDING",
-              toStatus: "SEND_ERROR",
-              changedByUserId,
-              changedAt,
-            },
-          });
-          return true;
         }),
       ),
 

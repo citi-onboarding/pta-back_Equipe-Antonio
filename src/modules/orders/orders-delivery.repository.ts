@@ -2,7 +2,7 @@ import type { Database } from "../../shared/database/create-database.js";
 import type { OrderStatus } from "../../shared/database/generated/enums.js";
 import {
   erpValuesAppliedNote,
-  staleSendingAfterMs,
+  staleSendingBefore,
   type FailedDelivery,
   type OrderDeliveryRepository,
   type StatusWrite,
@@ -123,9 +123,7 @@ export function createOrdersDeliveryRepository(
             where: {
               id: orderId,
               status: "SENDING",
-              updatedAt: {
-                lt: new Date(changedAt.getTime() - staleSendingAfterMs),
-              },
+              updatedAt: { lt: staleSendingBefore(changedAt) },
             },
             data,
           });

@@ -176,7 +176,9 @@ describe("first attempt", () => {
     async (status) => {
       const { send, createOrder } = setup({ status });
 
-      await expect(send()).rejects.toThrow();
+      await expect(send()).rejects.toThrow(
+        "Only an order in SENDING can be sent.",
+      );
       expect(createOrder).not.toHaveBeenCalled();
     },
   );
@@ -185,7 +187,9 @@ describe("first attempt", () => {
     const { send, createOrder, repository } = setup();
     repository.readSendSnapshot.mockResolvedValue(null);
 
-    await expect(send()).rejects.toThrow();
+    await expect(send()).rejects.toThrow(
+      "Only an order in SENDING can be sent.",
+    );
     expect(createOrder).not.toHaveBeenCalled();
   });
 });

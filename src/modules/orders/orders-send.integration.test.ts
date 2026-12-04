@@ -557,6 +557,33 @@ describe("submitting to the ERP", () => {
       .expect(200);
   });
 
+  it.each([429, 401, 400])(
+    "keeps SEND_ERROR after one request answered %i, without a search",
+    async (status) => {
+      const id = await insertOrder();
+      erp.posts.push(() => upstreamProblem(status));
+
+      const response = await submit(id);
+
+      expect(response.status).toBe(503);
+      expect(response.body).toMatchObject({
+        type: problemType("order-send-failed"),
+      });
+      expect(erp.postCount()).toBe(1);
+      expect(
+        erp.calls.filter(
+          (call) => call.method === "GET" && call.path === "/v1/pedidos",
+        ),
+      ).toEqual([]);
+      const stored = await read(id);
+      expect(stored).toMatchObject({
+        status: "SEND_ERROR",
+        path: ["DRAFT>SENDING", "SENDING>SEND_ERROR"],
+      });
+      expect(stored.changes[1]?.note).toBeNull();
+    },
+  );
+
   it("keeps SEND_ERROR and raises an alert on a key conflict", async () => {
     const id = await insertOrder();
     erp.posts.push(() => upstreamProblem(409));
@@ -755,6 +782,30 @@ describe("an attempt that was taken over", () => {
     },
     20_000,
   );
+
+  it("writes nothing over the newer claim when storing its own result fails", async () => {
+    const { id, finishOld } = await superseded();
+    const newPosted = gate();
+    const newAnswer = gate();
+    erp.posts.push(async (accept) => {
+      newPosted.open();
+      await newAnswer.opened;
+      return accept();
+    });
+    const newer = retry(id);
+    await newPosted.opened;
+    const claimed = await read(id);
+
+    await failingStatus(["SENT"], async () => {
+      const old = await finishOld((accept) => accept());
+      expect(old.status).toBe(503);
+    });
+
+    expect(await read(id)).toEqual(claimed);
+    newAnswer.open();
+    expect((await newer).status).toBe(200);
+    expect((await read(id)).status).toBe("SENT");
+  }, 20_000);
 
   it("still marks SENT, once, when it is accepted after all", async () => {
     const { id, finishOld } = await superseded();

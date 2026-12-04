@@ -47,15 +47,25 @@ Run on 2026-12-04 with Node 22 and pnpm 12.5.1, on the base `origin/feat/s2-04-c
 | Command                                                                                                                  | Result                                                                                                                                          |
 | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pnpm format:check`                                                                                                      | `All matched files use Prettier code style!`                                                                                                    |
-| `pnpm verify` (typecheck, lint, unit, architecture, `openspec validate --all --strict`, `openapi:check`, `skills:check`) | exit 0; unit `Test Files 55 passed (55)`, `Tests 1230 passed (1230)`; architecture `Tests 3 passed (3)`; OpenSpec `Totals: 16 passed, 0 failed` |
-| `pnpm test:coverage`                                                                                                     | `Tests 1230 passed (1230)`; statements 93.85%, branches 91.48%, functions 92.15%, lines 94.99%                                                  |
+| `pnpm verify` (typecheck, lint, unit, architecture, `openspec validate --all --strict`, `openapi:check`, `skills:check`) | exit 0; unit `Test Files 55 passed (55)`, `Tests 1232 passed (1232)`; architecture `Tests 3 passed (3)`; OpenSpec `Totals: 16 passed, 0 failed` |
+| `pnpm test:coverage`                                                                                                     | `Tests 1232 passed (1232)`; statements 93.86%, branches 91.48%, functions 92.17%, lines 95%                                                     |
 | `pnpm build`                                                                                                             | exit 0                                                                                                                                          |
-| `pnpm test:integration`                                                                                                  | `Test Files 25 passed (25)`, `Tests 563 passed (563)`                                                                                           |
-| Send and delivery suites, three consecutive runs                                                                         | `Tests 67 passed (67)` in each                                                                                                                  |
-| `openspec validate send-orders-to-erp --strict`                                                                          | `Change 'send-orders-to-erp' is valid`                                                                                                          |
+| `pnpm test:integration`                                                                                                  | `Test Files 25 passed (25)`, `Tests 567 passed (567)`                                                                                           |
+| Send and delivery suites, three consecutive runs                                                                         | `Tests 71 passed (71)` in each                                                                                                                  |
+| `openspec validate send-orders-to-erp --strict` (before archiving)                                                       | `Change 'send-orders-to-erp' is valid`                                                                                                          |
 | `pnpm test:container`                                                                                                    | Not applicable: no change to the image, migrations, health checks or Docker files                                                               |
 
-TDD was run in six Red-Green-Refactor cycles. Some assertions already passed when written and guard against regression only: the five "no key, address or ERP body" cases of the send suite and three composition cases (the two unconfigured ones and the shared limit).
+TDD was run in six Red-Green-Refactor cycles, plus the correction below. Some assertions already passed when written and guard against regression only: the five "no key, address or ERP body" cases of the send suite and three composition cases (the two unconfigured ones and the shared limit).
+
+### Correction after the first gate 2 (2026-12-04)
+
+The first review of `5fb1dc0` passed with non-blocking points, now addressed. When the sender threw, `SEND_ERROR` was still written by the S2-04 operation, which did not check the claim, so a superseded attempt could overwrite a newer one, against the "superseded attempt" requirement of `order-delivery`. That path now uses the fenced write and the unfenced operation is gone; no specification changed.
+
+- Red: `orders.service.test.ts` `2 failed | 123 passed`; `orders-send.integration.test.ts` `1 failed | 40 passed` (`expected { status: 'SEND_ERROR' } to deeply equal { status: 'SENDING' }`).
+- Green: orders and architecture units `296 passed`; orders and app composition integration `212 passed`. No refactor was needed.
+- Also: `429`, `401` and `400` are now proven end to end, two sender assertions name the error, and the 2-minute rule is written once.
+
+The table above holds the run after this correction.
 
 ## Related artifacts
 

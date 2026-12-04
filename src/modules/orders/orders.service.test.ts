@@ -86,8 +86,8 @@ function fakeRepository(
       Promise.resolve(codes.map((code) => product(code))),
     ),
     replaceItems: vi.fn(() => Promise.resolve(true)),
-    markSendError: vi.fn(() => Promise.resolve(true)),
     claimForSending: vi.fn(() => Promise.resolve(true)),
+    markSendFailed: vi.fn(() => Promise.resolve(true)),
     commitSubmission: vi.fn(() => Promise.resolve("not_draft" as const)),
     listOrders: vi.fn(() => Promise.resolve({ orders: [], count: 0 })),
     findVisibleOrder: vi.fn(() => Promise.resolve(visibleOrder())),
@@ -665,8 +665,9 @@ describe("orders service submitOrder", () => {
     );
     expect(error.message).not.toContain(failure.message);
     expect(repository.commitSubmission).toHaveBeenCalledOnce();
-    expect(repository.markSendError).toHaveBeenCalledExactlyOnceWith({
+    expect(repository.markSendFailed).toHaveBeenCalledExactlyOnceWith({
       orderId,
+      claimedAt: now(),
       changedByUserId: seller.id,
       changedAt: now(),
     });
@@ -690,7 +691,7 @@ describe("orders service submitOrder", () => {
   it("still answers 503 when SEND_ERROR cannot be stored (27.7)", async () => {
     const { repository, sender, submit, logger } = setup();
     sender.send.mockRejectedValue(new Error("synthetic sender failure"));
-    vi.mocked(repository.markSendError).mockRejectedValue(
+    vi.mocked(repository.markSendFailed).mockRejectedValue(
       new Error("synthetic storage failure"),
     );
 
@@ -758,7 +759,7 @@ describe("orders service submitOrder", () => {
         message: "O ERP recusou o produto P00099.",
         extensions: { productCodes: ["P00099"] },
       });
-      expect(repository.markSendError).not.toHaveBeenCalled();
+      expect(repository.markSendFailed).not.toHaveBeenCalled();
     });
 
     it("answers 503 for a failure the sender already stored", async () => {
@@ -769,7 +770,7 @@ describe("orders service submitOrder", () => {
         status: 503,
         type: problemType("order-send-failed"),
       });
-      expect(repository.markSendError).not.toHaveBeenCalled();
+      expect(repository.markSendFailed).not.toHaveBeenCalled();
     });
 
     it("stores SEND_ERROR when the sender throws", async () => {
@@ -780,9 +781,50 @@ describe("orders service submitOrder", () => {
         status: 503,
         type: problemType("order-send-failed"),
       });
-      expect(repository.markSendError).toHaveBeenCalledOnce();
+      expect(repository.markSendFailed).toHaveBeenCalledOnce();
     });
   });
+
+  it.each(["submit", "retry"] as const)(
+    "stores the failure of a thrown %s only over its own claim",
+    async (route) => {
+      let ticks = 0;
+      // Every reading of the clock is one second later than the one before.
+      const clock = () => new Date(now().getTime() + 1_000 * ticks++);
+      const { repository, erp, sender, logger } = setup(clock);
+      if (route === "retry") {
+        repository.findOrder.mockResolvedValue(failedOrder);
+      }
+      sender.send.mockRejectedValue(new Error("synthetic sender failure"));
+      const service = createOrdersService(repository, clock, {
+        erp,
+        sender,
+        quoteSecret: "synthetic-test-secret-for-order-quotes",
+        logger,
+      });
+
+      await rejection(
+        route === "submit"
+          ? service.submitOrder(orderId, seller, {})
+          : service.retryOrder(orderId, seller),
+      );
+
+      const claimedAt =
+        route === "submit"
+          ? vi.mocked(repository.commitSubmission).mock.calls[0]?.[0].changedAt
+          : vi.mocked(repository.claimForSending).mock.calls[0]?.[0].changedAt;
+      expect(claimedAt).toBeInstanceOf(Date);
+      expect(repository.markSendFailed).toHaveBeenCalledExactlyOnceWith({
+        orderId,
+        claimedAt,
+        changedByUserId: seller.id,
+        changedAt: expect.any(Date),
+      });
+      expect(
+        vi.mocked(repository.markSendFailed).mock.calls[0]?.[0].changedAt,
+      ).not.toEqual(claimedAt);
+    },
+  );
 
   it("says that an order in SENDING is being sent", async () => {
     const { repository, submit, erp } = setupDelivery();
