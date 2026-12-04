@@ -216,13 +216,14 @@ describe("orders service submitOrder", () => {
     expect(settled).not.toHaveBeenCalled();
     acknowledge();
     await expect(outcome).resolves.toEqual({ kind: "accepted" });
+    // 27.5 (D34): every submission read shares one 15-second deadline.
     expect(erp.getCustomer).toHaveBeenCalledExactlyOnceWith("C0007", {
-      deadlineMs: now().getTime() + 270_000,
+      deadlineMs: now().getTime() + 15_000,
     });
     expect(erp.listCustomerReceivables).toHaveBeenCalledExactlyOnceWith(
       "C0007",
       {
-        deadlineMs: now().getTime() + 270_000,
+        deadlineMs: now().getTime() + 15_000,
       },
     );
     expect(repository.listUnpaidReceivables).not.toHaveBeenCalled();

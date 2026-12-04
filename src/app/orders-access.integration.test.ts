@@ -387,6 +387,22 @@ describe("order submission composition", () => {
     },
   );
 
+  // 27.5 (D34): a Retry-After that does not fit in 15 seconds fails at once.
+  it("answers 503 at once when the ERP asks to wait longer than the deadline", async () => {
+    const { fetch, send, read, server, path } = await fixture();
+    fetch.mockImplementationOnce(() =>
+      Promise.resolve(
+        new Response(null, { status: 429, headers: { "Retry-After": "120" } }),
+      ),
+    );
+    const before = await read();
+
+    await request(server).post(path).set(auth(sessions.patricia)).expect(503);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(await read()).toEqual(before);
+    expect(send).not.toHaveBeenCalled();
+  }, 5_000);
+
   it("rejects unsupported submission media before querying the ERP", async () => {
     const { fetch, send, read, server, path } = await fixture();
     fetch
