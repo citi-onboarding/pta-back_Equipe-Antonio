@@ -13,6 +13,7 @@ import type {
   ProductForOrder,
   StoredOrder,
   StoredOrderDetail,
+  SubmissionDecision,
   SubmitOrderOptions,
 } from "./orders.service.js";
 
@@ -141,7 +142,14 @@ describe("orders service submitOrder", () => {
     status: "EM_ABERTO",
     atualizadoEm: "2026-11-29T00:00:00Z",
   };
+  // 27.6: the repository sums the orders in transit and calls decide inside
+  // the transaction; the fake applies `inTransitCents` and keeps what decide
+  // returned.
+  const decisions: SubmissionDecision[] = [];
+  let inTransitCents = 0;
   function setup(at = now) {
+    decisions.length = 0;
+    inTransitCents = 0;
     const findOrder = vi
       .fn<OrdersRepository["findOrder"]>()
       .mockResolvedValue(draft);
@@ -160,7 +168,11 @@ describe("orders service submitOrder", () => {
       findProducts,
       commitSubmission: vi
         .fn<NonNullable<OrdersRepository["commitSubmission"]>>()
-        .mockResolvedValue("committed"),
+        .mockImplementation((input) => {
+          const decision = input.decide(inTransitCents);
+          decisions.push(decision);
+          return Promise.resolve(decision);
+        }),
     };
     const erp = {
       getCustomer: vi
@@ -250,11 +262,11 @@ describe("orders service submitOrder", () => {
         credit,
       });
       expect(repository.commitSubmission).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({
-          status: "CREDIT_BLOCKED",
-          totalCents: 1_890,
-        }),
+        expect.objectContaining({ totalCents: 1_890 }),
       );
+      expect(decisions.map((decision) => decision.status)).toEqual([
+        "CREDIT_BLOCKED",
+      ]);
       expect(sender.send).not.toHaveBeenCalled();
     },
   );
@@ -270,7 +282,7 @@ describe("orders service submitOrder", () => {
   ] as const)(
     "returns $reasons despite sufficient live credit",
     async ({ status, reasons, titles }) => {
-      const { repository, erp, sender, submit } = setup();
+      const { erp, sender, submit } = setup();
       erp.getCustomer.mockResolvedValue({ ...liveCustomer, status });
       erp.listCustomerReceivables.mockResolvedValue([...titles]);
 
@@ -278,9 +290,9 @@ describe("orders service submitOrder", () => {
         kind: "blocked",
         reasons,
       });
-      expect(repository.commitSubmission).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ status: "REVALIDATE" }),
-      );
+      expect(decisions.map((decision) => decision.status)).toEqual([
+        "REVALIDATE",
+      ]);
       expect(sender.send).not.toHaveBeenCalled();
     },
   );
@@ -296,7 +308,7 @@ describe("orders service submitOrder", () => {
   ] as const)(
     "keeps DRAFT when $reason comes with the limit (27.2)",
     async ({ status, reason, titles }) => {
-      const { repository, erp, sender, submit } = setup();
+      const { erp, sender, submit } = setup();
       erp.getCustomer.mockResolvedValue({
         ...liveCustomer,
         status,
@@ -308,12 +320,77 @@ describe("orders service submitOrder", () => {
         kind: "blocked",
         reasons: [reason, "CREDIT_LIMIT"],
       });
-      expect(repository.commitSubmission).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ status: "REVALIDATE" }),
-      );
+      expect(decisions.map((decision) => decision.status)).toEqual([
+        "REVALIDATE",
+      ]);
       expect(sender.send).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    {
+      name: "the limit alone",
+      status: "ATIVO",
+      limit: 5_000,
+      result: {
+        kind: "blocked",
+        reasons: ["CREDIT_LIMIT"],
+        credit: { availableCents: 1_800, totalCents: 1_890, exceedsCents: 90 },
+      },
+      decision: "CREDIT_BLOCKED",
+    },
+    {
+      name: "a block that records nothing",
+      status: "INATIVO",
+      limit: 10_000,
+      result: {
+        kind: "blocked",
+        reasons: ["CUSTOMER_INACTIVE"],
+        credit: { availableCents: 6_800, totalCents: 1_890, exceedsCents: 0 },
+      },
+      decision: "REVALIDATE",
+    },
+    {
+      name: "a handoff",
+      status: "ATIVO",
+      limit: 5_090,
+      result: { kind: "accepted" },
+      decision: "SENDING",
+    },
+  ] as const)(
+    "discounts the orders in transit in $name (27.6)",
+    async ({ status, limit, result, decision }) => {
+      const { erp, submit } = setup();
+      erp.getCustomer.mockResolvedValue({
+        ...liveCustomer,
+        status,
+        limiteCreditoCentavos: limit,
+      });
+      inTransitCents = 3_200;
+
+      await expect(submit()).resolves.toEqual(result);
+      expect(decisions.map((entry) => entry.status)).toEqual([decision]);
+    },
+  );
+
+  it("passes the ERP order number of every title read to the commit (27.6)", async () => {
+    const { repository, erp, submit } = setup();
+    erp.listCustomerReceivables.mockResolvedValue([
+      { ...title, numero: 1, pedidoErp: 11 },
+      {
+        ...title,
+        numero: 2,
+        pedidoErp: 12,
+        pagamento: "2026-11-20",
+        status: "PAGO",
+      },
+    ]);
+
+    await submit();
+    expect(repository.commitSubmission).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ erpOrderNumbers: [11, 12] }),
+    );
+  });
 
   it("uses the Recife date and payment date when evaluating titles", async () => {
     const { repository, erp, submit } = setup(
@@ -430,9 +507,11 @@ describe("orders service submitOrder", () => {
     await expect(
       submit({ confirmPrices: true, priceQuote: "stale" }),
     ).resolves.toEqual(preview);
-    expect(
-      repository.commitSubmission.mock.calls.map(([input]) => input.status),
-    ).toEqual(["REVALIDATE", "REVALIDATE", "REVALIDATE"]);
+    expect(decisions.map((decision) => decision.status)).toEqual([
+      "REVALIDATE",
+      "REVALIDATE",
+      "REVALIDATE",
+    ]);
 
     await expect(
       submit({ confirmPrices: true, priceQuote: preview.quote }),
@@ -442,10 +521,10 @@ describe("orders service submitOrder", () => {
       credit: { availableCents: 1_920, totalCents: 1_940, exceedsCents: 20 },
     });
     expect(erp.getCustomer).toHaveBeenCalledTimes(4);
+    expect(decisions[3]?.status).toBe("CREDIT_BLOCKED");
     expect(repository.commitSubmission).toHaveBeenNthCalledWith(
       4,
       expect.objectContaining({
-        status: "CREDIT_BLOCKED",
         items: [
           expect.objectContaining({ productCode, unitPriceCents: 1_940 }),
         ],
@@ -467,9 +546,9 @@ describe("orders service submitOrder", () => {
     });
     expect(erp.getCustomer).toHaveBeenCalledOnce();
     expect(erp.listCustomerReceivables).toHaveBeenCalledOnce();
-    expect(repository.commitSubmission).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ status: "REVALIDATE" }),
-    );
+    expect(decisions.map((decision) => decision.status)).toEqual([
+      "REVALIDATE",
+    ]);
     expect(sender.send).not.toHaveBeenCalled();
   });
 
@@ -494,9 +573,10 @@ describe("orders service submitOrder", () => {
     if (current.kind !== "prices_changed")
       throw new Error("Expected a fresh preview.");
     expect(current.quote).not.toBe(preview.quote);
-    expect(
-      repository.commitSubmission.mock.calls.map(([input]) => input.status),
-    ).toEqual(["REVALIDATE", "REVALIDATE"]);
+    expect(decisions.map((decision) => decision.status)).toEqual([
+      "REVALIDATE",
+      "REVALIDATE",
+    ]);
     expect(sender.send).not.toHaveBeenCalled();
     await expect(
       submit({ confirmPrices: true, priceQuote: current.quote }),

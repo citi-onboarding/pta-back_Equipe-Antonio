@@ -841,6 +841,157 @@ describe("POST /orders/:id/submit persistence", () => {
     },
   );
 
+  describe("orders in transit (27.6)", () => {
+    const fifteenThousand = 1_500_000;
+
+    async function secondDraft(totalCents: number) {
+      return insertOrder("patricia", customerCode, {
+        totalCents,
+        items: [{ productCode, quantity: 1, unitPriceCents: totalCents }],
+      });
+    }
+
+    it("discounts an order already handed off from the next submission", async () => {
+      const { submit, send } = await setup(2_501_000, {
+        totalCents: fifteenThousand,
+      });
+      const second = await secondDraft(fifteenThousand);
+
+      await submit().expect(202, { status: "SENDING" });
+      const blocked = await submit(undefined, second).expect(409);
+      expect(blocked.body).toMatchObject({
+        reasons: ["CREDIT_LIMIT"],
+        credit: {
+          availableCents: 1_000_000,
+          totalCents: fifteenThousand,
+          exceedsCents: 500_000,
+        },
+      });
+      expect(send).toHaveBeenCalledOnce();
+    });
+
+    it("lets exactly one of two submissions of the same customer pass at the same time", async () => {
+      const { submit, send, listCustomerReceivables } = await setup(2_501_000, {
+        totalCents: fifteenThousand,
+      });
+      const second = await secondDraft(fifteenThousand);
+      let release: () => void = vi.fn();
+      const bothRead = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      // The ERP holds both answers, so both submissions reach the lock together.
+      listCustomerReceivables.mockImplementation(async () => {
+        if (listCustomerReceivables.mock.calls.length === 2) release();
+        await bothRead;
+        return [currentTitle];
+      });
+
+      const results = await Promise.all([submit(), submit(undefined, second)]);
+
+      expect(results.map((response) => response.status).sort()).toEqual([
+        202, 409,
+      ]);
+      expect(
+        results.find((response) => response.status === 409)?.body,
+      ).toMatchObject({
+        reasons: ["CREDIT_LIMIT"],
+        credit: { availableCents: 1_000_000 },
+      });
+      expect(listCustomerReceivables).toHaveBeenCalledTimes(2);
+      expect(send).toHaveBeenCalledOnce();
+    }, 15_000);
+
+    it("does not count an order whose title was read, paid or not", async () => {
+      const { submit, send, listCustomerReceivables } = await setup(1_002_890);
+      await insertOrder("patricia", customerCode, {
+        status: "SENT",
+        totalCents: 1_000_000,
+        erpOrderNumber: 77,
+      });
+      await insertOrder("patricia", customerCode, {
+        status: "SENT",
+        totalCents: 5_000,
+        erpOrderNumber: 78,
+      });
+      listCustomerReceivables.mockResolvedValue([
+        currentTitle,
+        { ...currentTitle, numero: 2, pedidoErp: 77, valorCentavos: 1_000_000 },
+        {
+          ...currentTitle,
+          numero: 3,
+          pedidoErp: 78,
+          valorCentavos: 5_000,
+          pagamento: "2026-11-20",
+          status: "PAGO",
+        },
+      ]);
+
+      await submit().expect(202, { status: "SENDING" });
+      expect(send).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      { status: "SENDING", counted: true },
+      { status: "SENT", counted: true },
+      { status: "APPROVED", counted: true },
+      { status: "SEND_ERROR", counted: true },
+      { status: "DRAFT", counted: false },
+      { status: "CREDIT_BLOCKED", counted: false },
+      { status: "AWAITING_FINANCE", counted: false },
+      { status: "REJECTED", counted: false },
+    ] as const)(
+      "counts another $status order of the customer: $counted",
+      async ({ status, counted }) => {
+        const { submit, send } = await setup(1_000 + 1_890 + 500);
+        await insertOrder("patricia", customerCode, {
+          status,
+          totalCents: 1_000,
+        });
+        await insertOrder("juliana", "C0008", {
+          status: "SENDING",
+          totalCents: 1_000_000,
+        });
+
+        if (!counted) {
+          await submit().expect(202, { status: "SENDING" });
+          expect(send).toHaveBeenCalledOnce();
+          return;
+        }
+        const blocked = await submit().expect(409);
+        expect(blocked.body).toMatchObject({
+          reasons: ["CREDIT_LIMIT"],
+          credit: {
+            availableCents: 1_390,
+            totalCents: 1_890,
+            exceedsCents: 500,
+          },
+        });
+        expect(send).not.toHaveBeenCalled();
+      },
+    );
+
+    it("discounts them in a block that records nothing", async () => {
+      const { submit, read, send, listCustomerReceivables } =
+        await setup(10_000);
+      listCustomerReceivables.mockResolvedValue([
+        { ...currentTitle, vencimento: "2026-11-28" },
+      ]);
+      await insertOrder("patricia", customerCode, {
+        status: "SENDING",
+        totalCents: 4_000,
+      });
+      const before = await read();
+
+      const response = await submit().expect(409);
+      expect(response.body).toMatchObject({
+        reasons: ["OVERDUE_RECEIVABLES"],
+        credit: { availableCents: 5_000, totalCents: 1_890, exceedsCents: 0 },
+      });
+      expect(await read()).toEqual(before);
+      expect(send).not.toHaveBeenCalled();
+    });
+  });
+
   it("keeps the committed handoff snapshot when sender acknowledgement fails", async () => {
     const { id, submit, read, send, getCustomer, listCustomerReceivables } =
       await setup();
