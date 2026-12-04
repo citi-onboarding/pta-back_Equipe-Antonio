@@ -1,0 +1,69 @@
+import type { OrderStatus } from "../../shared/database/generated/enums.js";
+
+/** D2: a delivery SENDING for longer than this can be taken over. */
+export const staleSendingAfterMs = 120_000;
+
+// D4: the history says the values changed, never by how much.
+export const erpValuesAppliedNote =
+  "O ERP aplicou preços diferentes dos do portal; os valores do pedido foram atualizados.";
+
+export interface UnitPrice {
+  productCode: string;
+  unitPriceCents: number;
+}
+
+/** What one delivery attempt sends, read once from the stored order. */
+export interface SendSnapshot {
+  status: OrderStatus;
+  customerCode: string;
+  erpOrderNumber: number | null;
+  /** Sorted by product code, so every attempt sends the same bytes. */
+  items: (UnitPrice & { quantity: number })[];
+  totalCents: number;
+  /** When the current claim was taken; fences refusals and failures. */
+  claimedAt: Date;
+  /** How many times the order entered SENDING. */
+  sendingCount: number;
+}
+
+export interface StatusWrite {
+  orderId: string;
+  changedByUserId: string;
+  changedAt: Date;
+}
+
+export interface SendClaim extends StatusWrite {
+  /** `retry` takes SEND_ERROR or a stale SENDING; `approved` only APPROVED. */
+  source: "retry" | "approved";
+}
+
+export interface AcceptedDelivery extends StatusWrite {
+  erpOrderNumber: number;
+  unitPrices: UnitPrice[];
+  totalCents: number;
+}
+
+export interface FailedDelivery extends StatusWrite {
+  claimedAt: Date;
+}
+
+export interface RefusedDelivery extends FailedDelivery {
+  note: string;
+}
+
+export type AcceptedResult =
+  | { kind: "stored"; valuesDiffer: boolean }
+  | { kind: "already_sent"; erpOrderNumber: number }
+  | { kind: "stale" };
+
+export interface OrderDeliveryRepository {
+  readSendSnapshot(orderId: string): Promise<SendSnapshot | null>;
+  /** Moves the order into SENDING; false when it could not be claimed. */
+  claimForSending(claim: SendClaim): Promise<boolean>;
+  /** Proof from the ERP: it also applies over a later SEND_ERROR (D4). */
+  markSent(delivery: AcceptedDelivery): Promise<AcceptedResult>;
+  /** SENDING to DRAFT; false when the claim is no longer the current one. */
+  markRefused(refusal: RefusedDelivery): Promise<boolean>;
+  /** SENDING to SEND_ERROR; false when the claim is no longer current. */
+  markSendFailed(failure: FailedDelivery): Promise<boolean>;
+}

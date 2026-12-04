@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { HttpProblem, problemHandler } from "../../shared/http/problem.js";
 import { createOrdersRouter } from "./orders.router.js";
-import { submitOrderConflictSchema } from "./orders.schemas.js";
+import {
+  retryOrderConflictSchema,
+  submitOrderConflictSchema,
+} from "./orders.schemas.js";
 
 type Service = Parameters<typeof createOrdersRouter>[0];
 type Role = "SELLER" | "MANAGER" | "FINANCE" | "ADMIN";
@@ -35,7 +38,12 @@ function fakeService(overrides: Partial<Service> = {}): Service {
     listOrders: vi.fn(() =>
       Promise.resolve({ orders: [], page: 1, totalPages: 0 }),
     ),
-    submitOrder: vi.fn(() => Promise.resolve({ kind: "accepted" as const })),
+    submitOrder: vi.fn(() =>
+      Promise.resolve({ kind: "sent" as const, erpOrderNumber: 70_001 }),
+    ),
+    retryOrder: vi.fn(() =>
+      Promise.resolve({ kind: "sent" as const, erpOrderNumber: 70_001 }),
+    ),
     ...overrides,
   };
   return service;
@@ -437,18 +445,18 @@ describe("orders router POST /:id/submit", () => {
   function setup(role: Role | undefined) {
     const submitOrder = vi
       .fn<NonNullable<Service["submitOrder"]>>()
-      .mockResolvedValue({ kind: "accepted" });
+      .mockResolvedValue({ kind: "sent", erpOrderNumber: 70_001 });
     const service = { ...fakeService(), submitOrder };
     return { app: appWith(service, role), submitOrder };
   }
 
-  it("answers 202 with SENDING and accepts a request without a body", async () => {
+  it("answers 200 with the ERP number and accepts a request without a body", async () => {
     const { app, submitOrder } = setup("SELLER");
 
     const response = await request(app).post(url);
 
-    expect(response.status).toBe(202);
-    expect(response.body).toEqual({ status: "SENDING" });
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ status: "SENT", erpOrderNumber: 70_001 });
     expect(submitOrder).toHaveBeenCalledExactlyOnceWith(orderId, seller, {});
   });
 
@@ -477,7 +485,7 @@ describe("orders router POST /:id/submit", () => {
       .set("Order-Price-Quote", priceQuote)
       .send({ confirmPrices: true });
 
-    expect(response.status).toBe(202);
+    expect(response.status).toBe(200);
     expect(submitOrder).toHaveBeenCalledExactlyOnceWith(orderId, seller, {
       confirmPrices: true,
       priceQuote,
@@ -807,4 +815,105 @@ describe("orders router GET /", () => {
     expect(response.status).toBe(500);
     expect(response.body.detail).toBe("An unexpected error occurred.");
   });
+});
+
+describe("orders router POST /:id/retry", () => {
+  const url = `/orders/${orderId}/retry`;
+  const seller = { id: "user-1", role: "SELLER" };
+
+  it("answers 200 with the ERP number for a request without a body", async () => {
+    const service = fakeService();
+
+    const response = await request(appWith(service, "SELLER")).post(url);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ status: "SENT", erpOrderNumber: 70_001 });
+    expect(service.retryOrder).toHaveBeenCalledExactlyOnceWith(orderId, seller);
+  });
+
+  it("accepts an empty object", async () => {
+    await request(appWith(fakeService(), "SELLER"))
+      .post(url)
+      .send({})
+      .expect(200);
+  });
+
+  it.each([
+    { name: "an invalid UUID", path: "/orders/not-a-uuid/retry", body: {} },
+    { name: "a confirmation", path: url, body: { confirmPrices: true } },
+    { name: "items", path: url, body: { items: [] } },
+  ])("refuses $name before calling the service", async ({ path, body }) => {
+    const service = fakeService();
+
+    const response = await request(appWith(service, "SELLER"))
+      .post(path)
+      .send(body);
+
+    expect(response.status).toBe(400);
+    expect(response.type).toBe("application/problem+json");
+    expect(service.retryOrder).not.toHaveBeenCalled();
+  });
+
+  it("refuses a body that is not JSON with 415", async () => {
+    const service = fakeService();
+
+    await request(appWith(service, "SELLER"))
+      .post(url)
+      .set("Content-Type", "text/plain")
+      .send("again")
+      .expect(415);
+    expect(service.retryOrder).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { role: undefined, status: 401 },
+    { role: "MANAGER", status: 403 },
+    { role: "FINANCE", status: 403 },
+    { role: "ADMIN", status: 403 },
+  ] as const)("answers $status to role $role", async ({ role, status }) => {
+    const service = fakeService();
+
+    await request(appWith(service, role))
+      .post("/orders/not-a-uuid/retry")
+      .expect(status);
+    expect(service.retryOrder).not.toHaveBeenCalled();
+  });
+
+  it("shares the limiter of the submission", async () => {
+    const submitLimiter = vi.fn<express.RequestHandler>(
+      (_request, _response, next) => {
+        next(new HttpProblem(429, "Too Many Requests", "Limited."));
+      },
+    );
+    const service = fakeService();
+    const app = appWith(service, "SELLER", undefined, vi.fn(), {
+      submitLimiter,
+    });
+
+    await request(app).post(url).expect(429);
+    await request(app).post(`/orders/${orderId}/submit`).expect(429);
+    expect(submitLimiter).toHaveBeenCalledTimes(2);
+    expect(service.retryOrder).not.toHaveBeenCalled();
+  });
+
+  it.each(["order-being-sent", "order-not-retryable"])(
+    "publishes the %s conflict as a member of the 409 union",
+    async (name) => {
+      const type = `https://node-boilerplate.dev/problems/${name}`;
+      const service = fakeService({
+        retryOrder: vi.fn(() =>
+          Promise.reject(new HttpProblem(409, "Conflict", "Conflict.", type)),
+        ),
+      });
+
+      const response = await request(appWith(service, "SELLER"))
+        .post(url)
+        .expect(409);
+
+      expect(response.body).toMatchObject({ type });
+      expect(retryOrderConflictSchema.safeParse(response.body).success).toBe(
+        true,
+      );
+    },
+  );
 });

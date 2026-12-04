@@ -87,6 +87,7 @@ function fakeRepository(
     ),
     replaceItems: vi.fn(() => Promise.resolve(true)),
     markSendError: vi.fn(() => Promise.resolve(true)),
+    claimForSending: vi.fn(() => Promise.resolve(true)),
     commitSubmission: vi.fn(() => Promise.resolve("not_draft" as const)),
     listOrders: vi.fn(() => Promise.resolve({ orders: [], count: 0 })),
     findVisibleOrder: vi.fn(() => Promise.resolve(visibleOrder())),
@@ -103,6 +104,8 @@ async function rejection(promise: Promise<unknown>): Promise<HttpProblem> {
   }
   throw new Error("Expected the call to be rejected.");
 }
+
+const sent = { kind: "sent", erpOrderNumber: 70_001 } as const;
 
 describe("orders service submitOrder", () => {
   const productCode = "P00012";
@@ -188,7 +191,7 @@ describe("orders service submitOrder", () => {
     const sender = {
       send: vi
         .fn<OrderSubmissionDependencies["sender"]["send"]>()
-        .mockResolvedValue(undefined),
+        .mockResolvedValue(sent),
     };
     const logger = { warn: vi.fn(), error: vi.fn() };
     const dependencies = {
@@ -221,7 +224,7 @@ describe("orders service submitOrder", () => {
     sender.send.mockImplementation(() => {
       expect(repository.commitSubmission).toHaveBeenCalledOnce();
       notifyHandoff();
-      return handoffAcknowledged;
+      return handoffAcknowledged.then(() => sent);
     });
     const settled = vi.fn();
 
@@ -232,7 +235,7 @@ describe("orders service submitOrder", () => {
     await Promise.race([handoffStarted, outcome]);
     expect(settled).not.toHaveBeenCalled();
     acknowledge();
-    await expect(outcome).resolves.toEqual({ kind: "accepted" });
+    await expect(outcome).resolves.toEqual(sent);
     // 27.5 (D34): every submission read shares one 15-second deadline.
     expect(erp.getCustomer).toHaveBeenCalledExactlyOnceWith("C0007", {
       deadlineMs: now().getTime() + 15_000,
@@ -359,7 +362,7 @@ describe("orders service submitOrder", () => {
       name: "a handoff",
       status: "ATIVO",
       limit: 5_090,
-      result: { kind: "accepted" },
+      result: { kind: "sent", erpOrderNumber: 70_001 },
       decision: "SENDING",
     },
   ] as const)(
@@ -638,9 +641,7 @@ describe("orders service submitOrder", () => {
     expect(sender.send).not.toHaveBeenCalled();
     await expect(
       submit({ confirmPrices: true, priceQuote: current.quote }),
-    ).resolves.toEqual({
-      kind: "accepted",
-    });
+    ).resolves.toEqual(sent);
   });
 
   it("never hands off when the checked draft could not be committed", async () => {
@@ -698,6 +699,217 @@ describe("orders service submitOrder", () => {
     expect(sender.send).toHaveBeenCalledOnce();
     // 27.8: the order stays SENDING, and the log says so.
     expect(logger.error).toHaveBeenCalledTimes(2);
+  });
+  const problemType = (name: string) =>
+    `https://node-boilerplate.dev/problems/${name}`;
+  const beingSent = {
+    status: 409,
+    type: problemType("order-being-sent"),
+    message: "Este pedido já está sendo enviado.",
+  };
+  const stuckSince = (ms: number) => ({
+    ...draft,
+    status: "SENDING" as const,
+    updatedAt: new Date(now().getTime() - ms),
+  });
+  const failedOrder = { ...draft, status: "SEND_ERROR" as const };
+
+  function setupDelivery() {
+    const context = setup();
+    const service = createOrdersService(context.repository, now, {
+      erp: context.erp,
+      sender: context.sender,
+      quoteSecret: "synthetic-test-secret-for-order-quotes",
+      logger: context.logger,
+    });
+    const deliveries = {
+      submit: () => context.submit(),
+      retry: () => service.retryOrder(orderId, seller),
+    };
+    return { ...context, service, deliveries };
+  }
+
+  describe.each(["submit", "retry"] as const)("outcome of a %s", (route) => {
+    function arrange() {
+      const context = setupDelivery();
+      if (route === "retry") {
+        context.repository.findOrder.mockResolvedValue(failedOrder);
+      }
+      return { ...context, deliver: context.deliveries[route] };
+    }
+
+    it("returns the ERP number", async () => {
+      const { deliver } = arrange();
+
+      await expect(deliver()).resolves.toEqual(sent);
+    });
+
+    it("answers a refusal with the Portuguese reason and the products", async () => {
+      const { deliver, sender, repository } = arrange();
+      sender.send.mockResolvedValue({
+        kind: "refused",
+        reason: "O ERP recusou o produto P00099.",
+        productCodes: ["P00099"],
+      });
+
+      await expect(deliver()).rejects.toMatchObject({
+        status: 422,
+        type: problemType("order-refused-by-erp"),
+        message: "O ERP recusou o produto P00099.",
+        extensions: { productCodes: ["P00099"] },
+      });
+      expect(repository.markSendError).not.toHaveBeenCalled();
+    });
+
+    it("answers 503 for a failure the sender already stored", async () => {
+      const { deliver, sender, repository } = arrange();
+      sender.send.mockResolvedValue({ kind: "failed" });
+
+      await expect(deliver()).rejects.toMatchObject({
+        status: 503,
+        type: problemType("order-send-failed"),
+      });
+      expect(repository.markSendError).not.toHaveBeenCalled();
+    });
+
+    it("stores SEND_ERROR when the sender throws", async () => {
+      const { deliver, sender, repository } = arrange();
+      sender.send.mockRejectedValue(new Error("synthetic sender failure"));
+
+      await expect(deliver()).rejects.toMatchObject({
+        status: 503,
+        type: problemType("order-send-failed"),
+      });
+      expect(repository.markSendError).toHaveBeenCalledOnce();
+    });
+  });
+
+  it("says that an order in SENDING is being sent", async () => {
+    const { repository, submit, erp } = setupDelivery();
+    repository.findOrder.mockResolvedValue(stuckSince(600_000));
+
+    await expect(submit()).rejects.toMatchObject(beingSent);
+    expect(erp.getCustomer).not.toHaveBeenCalled();
+  });
+
+  it("says the same to the loser of the commit race", async () => {
+    const { repository, submit, sender } = setupDelivery();
+    repository.commitSubmission.mockResolvedValue("being_sent");
+
+    await expect(submit()).rejects.toMatchObject(beingSent);
+    expect(sender.send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a failed order", failedOrder],
+    ["a delivery stuck for more than 2 minutes", stuckSince(120_001)],
+  ])("retries %s without checking credit again", async (_case, order) => {
+    const { repository, erp, sender, deliveries } = setupDelivery();
+    repository.findOrder.mockResolvedValue(order);
+
+    await expect(deliveries.retry()).resolves.toEqual(sent);
+
+    expect(repository.claimForSending).toHaveBeenCalledExactlyOnceWith({
+      orderId,
+      source: "retry",
+      changedByUserId: seller.id,
+      changedAt: now(),
+    });
+    expect(sender.send).toHaveBeenCalledExactlyOnceWith(orderId, seller.id);
+    expect(erp.getCustomer).not.toHaveBeenCalled();
+    expect(erp.listCustomerReceivables).not.toHaveBeenCalled();
+    expect(repository.findProducts).not.toHaveBeenCalled();
+    expect(repository.commitSubmission).not.toHaveBeenCalled();
+  });
+
+  it("does not take over a delivery of 2 minutes or less", async () => {
+    const { repository, sender, deliveries } = setupDelivery();
+    repository.findOrder.mockResolvedValue(stuckSince(120_000));
+
+    await expect(deliveries.retry()).rejects.toMatchObject(beingSent);
+    expect(repository.claimForSending).not.toHaveBeenCalled();
+    expect(sender.send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "DRAFT",
+    "SENT",
+    "APPROVED",
+    "CREDIT_BLOCKED",
+    "AWAITING_FINANCE",
+    "REJECTED",
+  ] as const)("does not retry a %s order", async (status) => {
+    const { repository, sender, deliveries } = setupDelivery();
+    repository.findOrder.mockResolvedValue({ ...draft, status });
+
+    await expect(deliveries.retry()).rejects.toMatchObject({
+      status: 409,
+      type: problemType("order-not-retryable"),
+      message:
+        "Only an order in SEND_ERROR, or stuck in SENDING, can be sent again.",
+    });
+    expect(repository.claimForSending).not.toHaveBeenCalled();
+    expect(sender.send).not.toHaveBeenCalled();
+  });
+
+  it("does not send when another retry claimed the order", async () => {
+    const { repository, sender, deliveries } = setupDelivery();
+    repository.findOrder.mockResolvedValue(failedOrder);
+    vi.mocked(repository.claimForSending).mockResolvedValue(false);
+
+    await expect(deliveries.retry()).rejects.toMatchObject(beingSent);
+    expect(sender.send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["another owner", { ...failedOrder, createdByUserId: "another" }, 403],
+    ["an unknown order", null, 404],
+  ])("refuses a retry of %s", async (_case, order, status) => {
+    const { repository, deliveries } = setupDelivery();
+    repository.findOrder.mockResolvedValue(order);
+
+    await expect(deliveries.retry()).rejects.toMatchObject({ status });
+    expect(repository.claimForSending).not.toHaveBeenCalled();
+  });
+
+  it("does not claim a retry without a configured delivery", async () => {
+    const { repository } = setupDelivery();
+    repository.findOrder.mockResolvedValue(failedOrder);
+
+    await expect(
+      createOrdersService(repository, now).retryOrder(orderId, seller),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(repository.claimForSending).not.toHaveBeenCalled();
+  });
+
+  it("delivers an approved order for the approver without an ownership check", async () => {
+    const { repository, sender, service } = setupDelivery();
+
+    await expect(
+      service.sendApprovedOrder(orderId, "user-finance"),
+    ).resolves.toEqual(sent);
+
+    expect(repository.claimForSending).toHaveBeenCalledExactlyOnceWith({
+      orderId,
+      source: "approved",
+      changedByUserId: "user-finance",
+      changedAt: now(),
+    });
+    expect(sender.send).toHaveBeenCalledExactlyOnceWith(
+      orderId,
+      "user-finance",
+    );
+    expect(repository.findSellerCode).not.toHaveBeenCalled();
+  });
+
+  it("does not deliver an order that cannot be claimed as approved", async () => {
+    const { repository, sender, service } = setupDelivery();
+    vi.mocked(repository.claimForSending).mockResolvedValue(false);
+
+    await expect(
+      service.sendApprovedOrder(orderId, "user-finance"),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(sender.send).not.toHaveBeenCalled();
   });
 });
 

@@ -1,0 +1,244 @@
+import type { Logger } from "pino";
+
+import type { createErpClient } from "../../shared/erp/erp-client.js";
+import {
+  matchesRequest,
+  type ErpListedOrder,
+  type ErpOrder,
+  type ErpOrderRequest,
+} from "../../shared/erp/erp-order.js";
+import {
+  ErpRequestError,
+  ErpUnexpectedStatusError,
+  type ErpOrderRefusal,
+} from "../../shared/erp/erp-request-error.js";
+import type { OrderDeliveryRepository } from "./orders-delivery.js";
+import type { SendOutcome } from "./orders.service.js";
+
+const postBudgetMs = 20_000;
+// Each search of the ERP orders has its own deadline.
+const searchBudgetMs = 15_000;
+
+export type OrderSenderErp = Pick<
+  ReturnType<typeof createErpClient>,
+  "createOrder" | "findOrdersByReference"
+>;
+
+export interface OrderSenderDependencies {
+  erp: OrderSenderErp;
+  /** The sender never claims: it works on an order already in SENDING. */
+  repository: Omit<OrderDeliveryRepository, "claimForSending">;
+  /** Gets only fixed codes, the order id, the failure kind and the status. */
+  logger: Pick<Logger, "warn" | "error">;
+  now: () => Date;
+}
+
+type SearchResult =
+  | { kind: "found"; order: ErpListedOrder }
+  | { kind: "absent" }
+  // The search failed, or what it found cannot be adopted.
+  | { kind: "unusable" };
+
+function refusalReason({ productCodes, customer }: ErpOrderRefusal): string {
+  if (productCodes.length === 1) {
+    return `O ERP recusou o produto ${productCodes.join()}.`;
+  }
+  if (productCodes.length > 1) {
+    return `O ERP recusou os produtos ${productCodes.join(", ")}.`;
+  }
+  return customer
+    ? "O ERP recusou o cliente do pedido."
+    : "O ERP recusou o pedido. Revise os itens e envie de novo.";
+}
+
+/**
+ * What the ERP orders carrying the reference allow: only a single order with
+ * the content that is being sent can be adopted.
+ */
+function judge(
+  found: ErpListedOrder[],
+  request: ErpOrderRequest,
+  logger: OrderSenderDependencies["logger"],
+): SearchResult {
+  const orderId = request.portalReference;
+  const [order, ...others] = found;
+  if (order === undefined) return { kind: "absent" };
+  if (others.length > 0) {
+    logger.error(
+      { code: "ORDER_ERP_DUPLICATE", orderId },
+      "The ERP holds more than one order for a portal order.",
+    );
+    return { kind: "unusable" };
+  }
+  if (!matchesRequest(order, request)) {
+    logger.error(
+      { code: "ORDER_ERP_MISMATCH", orderId },
+      "The ERP order of a portal order has other content.",
+    );
+    return { kind: "unusable" };
+  }
+  return { kind: "found", order };
+}
+
+/**
+ * Creates the ERP order of a SENDING order at most once and stores how it
+ * ended. A storage failure or a bug is thrown to the caller.
+ */
+export function createOrderSender({
+  erp,
+  repository,
+  logger,
+  now,
+}: OrderSenderDependencies) {
+  return {
+    async send(
+      orderId: string,
+      initiatingUserId: string,
+    ): Promise<SendOutcome> {
+      const snapshot = await repository.readSendSnapshot(orderId);
+      if (snapshot?.status === "SENT" && snapshot.erpOrderNumber !== null) {
+        return { kind: "sent", erpOrderNumber: snapshot.erpOrderNumber };
+      }
+      if (snapshot?.status !== "SENDING") {
+        throw new Error("Only an order in SENDING can be sent.");
+      }
+      const { claimedAt, sendingCount } = snapshot;
+      // The order id is the idempotency key and the reference of every
+      // attempt, and the content is only what the stored order holds.
+      const request: ErpOrderRequest = {
+        idempotencyKey: orderId,
+        customerCode: snapshot.customerCode,
+        items: snapshot.items.map(({ productCode, quantity }) => ({
+          productCode,
+          quantity,
+        })),
+        portalReference: orderId,
+      };
+      const write = () => ({
+        orderId,
+        changedByUserId: initiatingUserId,
+        changedAt: now(),
+      });
+
+      function superseded(): SendOutcome {
+        logger.warn(
+          { code: "ORDER_SEND_OUTCOME_STALE", orderId },
+          "A superseded delivery attempt stored nothing.",
+        );
+        return { kind: "failed" };
+      }
+
+      async function accept(order: ErpOrder | ErpListedOrder) {
+        const stored = await repository.markSent({
+          ...write(),
+          erpOrderNumber: order.numero,
+          unitPrices: order.itens.map((item) => ({
+            productCode: item.produto,
+            unitPriceCents: item.precoUnitarioCentavos,
+          })),
+          totalCents: order.valorTotalCentavos,
+        });
+        if (stored.kind === "stale") return superseded();
+        if (stored.kind === "already_sent") {
+          return {
+            kind: "sent" as const,
+            erpOrderNumber: stored.erpOrderNumber,
+          };
+        }
+        if (stored.valuesDiffer) {
+          logger.warn(
+            { code: "ORDER_ERP_TOTAL_DIFFERS", orderId },
+            "The ERP applied other values to an order.",
+          );
+        }
+        return { kind: "sent" as const, erpOrderNumber: order.numero };
+      }
+
+      async function fail(): Promise<SendOutcome> {
+        const stored = await repository.markSendFailed({
+          ...write(),
+          claimedAt,
+        });
+        return stored ? { kind: "failed" } : superseded();
+      }
+
+      async function refuse(refusal: ErpOrderRefusal): Promise<SendOutcome> {
+        const reason = refusalReason(refusal);
+        const stored = await repository.markRefused({
+          ...write(),
+          claimedAt,
+          note: reason,
+        });
+        return stored
+          ? { kind: "refused", reason, productCodes: refusal.productCodes }
+          : superseded();
+      }
+
+      async function search(): Promise<SearchResult> {
+        let found: ErpListedOrder[];
+        try {
+          found = await erp.findOrdersByReference(orderId, {
+            deadlineMs: now().getTime() + searchBudgetMs,
+          });
+        } catch (error) {
+          if (
+            !(error instanceof ErpRequestError) &&
+            !(error instanceof ErpUnexpectedStatusError)
+          ) {
+            throw error;
+          }
+          logger.warn(
+            {
+              code: "ORDER_ERP_SEARCH_FAILED",
+              orderId,
+              kind:
+                error instanceof ErpRequestError
+                  ? error.kind
+                  : "unexpected_status",
+              status: error.status,
+            },
+            "The ERP orders could not be searched.",
+          );
+          return { kind: "unusable" };
+        }
+        return judge(found, request, logger);
+      }
+
+      // More than one entry into SENDING means an earlier request may exist.
+      // It comes from the history, so it also holds after a crash.
+      if (sendingCount > 1) {
+        const earlier = await search();
+        if (earlier.kind === "found") return accept(earlier.order);
+        if (earlier.kind === "unusable") return fail();
+      }
+
+      let created: ErpOrder;
+      try {
+        created = await erp.createOrder(request, {
+          deadlineMs: now().getTime() + postBudgetMs,
+        });
+      } catch (error) {
+        if (!(error instanceof ErpRequestError)) throw error;
+        const { kind, status, refusal } = error;
+        if (kind === "key_conflict") {
+          // The alert: a key reused with other content is a defect.
+          logger.error(
+            { code: "ORDER_ERP_KEY_CONFLICT", orderId, status },
+            "The ERP refused a reused idempotency key.",
+          );
+          return fail();
+        }
+        logger.warn(
+          { code: "ORDER_SEND_ERP_FAILED", orderId, kind, status },
+          "The ERP did not accept an order.",
+        );
+        if (refusal !== undefined) return refuse(refusal);
+        if (kind !== "uncertain") return fail();
+        // Never a second request here: only a look at what the ERP holds.
+        const outcome = await search();
+        return outcome.kind === "found" ? accept(outcome.order) : fail();
+      }
+      return accept(created);
+    },
+  };
+}

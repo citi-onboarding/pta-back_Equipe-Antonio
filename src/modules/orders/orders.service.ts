@@ -18,8 +18,13 @@ import {
 import { HttpProblem } from "../../shared/http/problem.js";
 import { todayInRecife } from "../../shared/time/business-date.js";
 import {
+  beingSent,
+  createDeliveryUseCases,
+  submitUnavailable,
+} from "./orders-delivery.service.js";
+import type { OrderDeliveryRepository } from "./orders-delivery.js";
+import {
   orderNotDraftType,
-  orderSendFailedType,
   orderSubmissionStaleType,
 } from "./orders.schemas.js";
 import type { SubmitOrderResult } from "./orders.schemas.js";
@@ -208,8 +213,15 @@ export interface SendFailure {
   changedAt: Date;
 }
 
+/** How a delivery to the ERP ended, as already stored. */
+export type SendOutcome =
+  | { kind: "sent"; erpOrderNumber: number }
+  | { kind: "refused"; reason: string; productCodes: string[] }
+  | { kind: "failed" };
+
 export interface OrderSender {
-  send(orderId: string, initiatingUserId: string): Promise<void>;
+  /** Delivers a committed SENDING order and stores how it ended. */
+  send(orderId: string, initiatingUserId: string): Promise<SendOutcome>;
 }
 
 export interface OrderSubmissionDependencies {
@@ -223,7 +235,10 @@ export interface OrderSubmissionDependencies {
   logger: Pick<Logger, "warn" | "error">;
 }
 
-export interface OrdersRepository {
+export interface OrdersRepository extends Pick<
+  OrderDeliveryRepository,
+  "claimForSending"
+> {
   findSellerCode(userId: string): Promise<string | null>;
   findCustomer(code: string, portfolio: string): Promise<OrderCustomer | null>;
   customerExists(code: string): Promise<boolean>;
@@ -243,7 +258,9 @@ export interface OrdersRepository {
   ): Promise<{ orders: OrderSummary[]; count: number }>;
   commitSubmission(
     submission: SubmissionCommit,
-  ): Promise<SubmissionDecision | "not_draft" | "stale" | "forbidden">;
+  ): Promise<
+    SubmissionDecision | "not_draft" | "being_sent" | "stale" | "forbidden"
+  >;
 }
 
 // D34 and ADR-0019: every submission read (customer and up to 3 title pages)
@@ -327,13 +344,26 @@ export function createOrdersService(
     );
   }
 
+  const delivery = createDeliveryUseCases({
+    repository,
+    now,
+    submission,
+    loadOwnOrder,
+  });
+
   return {
+    retryOrder: (id: string, session: OrderSession) =>
+      delivery.retryOrder(id, session),
+    sendApprovedOrder: (id: string, initiatingUserId: string) =>
+      delivery.sendApprovedOrder(id, initiatingUserId),
+
     async submitOrder(
       id: string,
       session: OrderSession,
       options: SubmitOrderOptions,
     ): Promise<SubmitOrderResult> {
       const { order, customer } = await loadOwnOrder(session, id);
+      if (order.status === "SENDING") throw beingSent();
       if (order.status !== "DRAFT") throw notDraft();
       if (order.items.length === 0) {
         throw unprocessable(
@@ -346,7 +376,7 @@ export function createOrdersService(
       const products = await repository.findProducts(codes);
       const priced = priceItems(codes, quantities, products);
       if (!submission) throw submitUnavailable();
-      const { erp, sender, quoteSecret, logger } = submission;
+      const { erp, quoteSecret, logger } = submission;
       const readOptions = { deadlineMs: now().getTime() + submitErpBudgetMs };
       // Only ERP failures become the 503; any other error is a bug and
       // surfaces as the logged 500.
@@ -471,6 +501,7 @@ export function createOrdersService(
       });
       if (saved === "forbidden") throw forbidden();
       if (saved === "not_draft") throw notDraft();
+      if (saved === "being_sent") throw beingSent();
       if (saved === "stale") {
         throw new HttpProblem(
           409,
@@ -481,39 +512,7 @@ export function createOrdersService(
       }
       if (saved.status !== "SENDING") return saved.result;
 
-      try {
-        await sender.send(order.id, session.id);
-      } catch (error) {
-        logger.error(
-          {
-            code: "ORDER_SEND_FAILED",
-            orderId: order.id,
-            error: error instanceof Error ? error.name : typeof error,
-          },
-          "The order sender failed after the commit.",
-        );
-        // D31: SEND_ERROR is where S2-05 sends again from. If even this
-        // write fails, the order stays SENDING for the S2-05 recovery.
-        try {
-          await repository.markSendError({
-            orderId: order.id,
-            changedByUserId: session.id,
-            changedAt: now(),
-          });
-        } catch {
-          logger.error(
-            { code: "ORDER_SEND_ERROR_NOT_STORED", orderId: order.id },
-            "SEND_ERROR could not be stored; the order stays SENDING.",
-          );
-        }
-        throw new HttpProblem(
-          503,
-          "Service Unavailable",
-          "The order sender did not acknowledge the handoff.",
-          orderSendFailedType,
-        );
-      }
-      return { kind: "accepted" };
+      return delivery.deliver(submission, order.id, session.id);
     },
 
     async listOrders(
@@ -712,14 +711,6 @@ function matchesPriceQuote(
   const input = Buffer.from(candidate, "utf8");
   const expected = Buffer.from(quote, "utf8");
   return input.length === expected.length && timingSafeEqual(input, expected);
-}
-
-function submitUnavailable(): HttpProblem {
-  return new HttpProblem(
-    503,
-    "Service Unavailable",
-    "Order submission is temporarily unavailable.",
-  );
 }
 
 function customerNotFound(): CustomerNotFound {

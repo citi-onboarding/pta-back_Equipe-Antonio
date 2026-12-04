@@ -14,7 +14,7 @@ Allow a seller to submit an owned draft only after the portal verifies current E
 
 - **WHEN** an authorized seller supplies an invalid UUID, non-boolean confirmation or a price, total or discount, or a caller lacks a session, the role, ownership, a seller code (missing, empty or only spaces) or current local portfolio membership
 - **THEN** the API returns 400 for malformed input, 401 for no session or 403 for insufficient access, with no ERP read or mutation
-- **AND** a missing order returns 404, a non-DRAFT order returns the existing order-not-draft 409, and an empty draft or a missing or inactive current product returns 422 before any ERP read
+- **AND** a missing order returns 404, a SENDING order returns the order-being-sent 409, any other non-DRAFT order returns the existing order-not-draft 409, and an empty draft or a missing or inactive current product returns 422 before any ERP read
 
 #### Scenario: Refuse a seller reassigned in the ERP
 
@@ -47,8 +47,8 @@ An eligible submission SHALL use the current ERP customer and its titles issued 
 #### Scenario: Discount the orders already handed off
 
 - **WHEN** two drafts of 1,500,000 cents for the same customer are submitted one after the other against 2,500,000 cents of live available credit
-- **THEN** the first returns 202 and the second returns the CREDIT_LIMIT 409 with 1,000,000 cents available
-- **AND** when both are submitted at the same time, exactly one returns 202
+- **THEN** the first is accepted and the second returns the CREDIT_LIMIT 409 with 1,000,000 cents available
+- **AND** when both are submitted at the same time, exactly one is accepted
 - **AND** a SENT order whose ERP order number appears as `pedidoErp` of a title read is not counted twice, a SEND_ERROR order is counted, a CREDIT_BLOCKED order is not counted and an order of another customer does not change the result
 - **AND** the discount also applies to a 409 that records nothing
 
@@ -84,7 +84,7 @@ The API SHALL derive all quantities from the stored draft and recompute the tota
 
 ### Requirement: Reasoned blocks and audited handoff
 
-The API SHALL return a distinct blocked 409 with all applicable reasons selected from `CREDIT_LIMIT`, `OVERDUE_RECEIVABLES`, `CUSTOMER_INACTIVE` and `CUSTOMER_BLOCKED`, plus `credit` with `availableCents`, `totalCents` and `exceedsCents`; a customer missing in the ERP returns only `CUSTOMER_NOT_FOUND` with `credit: null`. Excess equals the greater of zero and total minus available credit. Only a block whose single reason is `CREDIT_LIMIT` SHALL transition to CREDIT_BLOCKED. Any other set of reasons, with or without `CREDIT_LIMIT`, SHALL retain DRAFT and record nothing. A block that records nothing SHALL be returned before a price preview; a price preview SHALL be returned before a CREDIT_BLOCKED transition. Status notes never carry credit figures: system transitions store no note. Eligible submissions SHALL transition to SENDING and return 202 with `{ "status": "SENDING" }` after the sender acknowledges the committed snapshot. Each transition SHALL be atomic with any repricing and an audit entry that records the previous and new state, actor and time.
+The API SHALL return a distinct blocked 409 with all applicable reasons selected from `CREDIT_LIMIT`, `OVERDUE_RECEIVABLES`, `CUSTOMER_INACTIVE` and `CUSTOMER_BLOCKED`, plus `credit` with `availableCents`, `totalCents` and `exceedsCents`; a customer missing in the ERP returns only `CUSTOMER_NOT_FOUND` with `credit: null`. Excess equals the greater of zero and total minus available credit. Only a block whose single reason is `CREDIT_LIMIT` SHALL transition to CREDIT_BLOCKED. Any other set of reasons, with or without `CREDIT_LIMIT`, SHALL retain DRAFT and record nothing. A block that records nothing SHALL be returned before a price preview; a price preview SHALL be returned before a CREDIT_BLOCKED transition. Status notes never carry credit figures: system transitions store no note. Eligible submissions SHALL transition to SENDING, deliver the committed snapshot under the order-delivery rules and answer with the final outcome: 200 `{ "status": "SENT", "erpOrderNumber": n }`, 422 `order-refused-by-erp` or 503 `order-send-failed`. Each transition SHALL be atomic with any repricing and an audit entry that records the previous and new state, actor and time.
 
 #### Scenario: Check the exact credit boundary and retain all reasons
 
@@ -111,25 +111,26 @@ The API SHALL return a distinct blocked 409 with all applicable reasons selected
 - **WHEN** a draft or its pricing changes during the live ERP checks while the order stays in DRAFT
 - **THEN** the API returns an `order-submission-stale` 409 and leaves the resulting draft available for a new submission and any required price preview
 - **AND** this response leaves history unchanged, calls no sender and starts no additional ERP reads
-- **AND** when the order already left DRAFT, the API returns the existing `order-not-draft` 409
+- **AND** when the order is already SENDING, including when another submission won the race, the API returns the `order-being-sent` 409
+- **AND** when the order left DRAFT for any other state, the API returns the existing `order-not-draft` 409
 - **AND** the check also applies before returning a price preview or an eligibility block without a transition
 
 #### Scenario: Distinguish an unavailable sender from a post-commit failure
 
 - **WHEN** the sender is unavailable before the transition
 - **THEN** the API returns 503 and preserves DRAFT
-- **AND** a sender failure after commit stores SEND_ERROR with a SENDING to SEND_ERROR history entry by the submitting user and a null note, returns the 503 `order-send-failed` problem and does not retry delivery
+- **AND** a delivery failure after commit stores SEND_ERROR with a SENDING to SEND_ERROR history entry by the submitting user and a null note, returns the 503 `order-send-failed` problem and posts no second order in that request
 - **AND** the history entry is written only if the update changed the order, so a sender that changed the status before failing leaves no false entry
-- **AND** if SEND_ERROR cannot be stored, the failure is logged and the order stays SENDING for the S2-05 recovery
+- **AND** if SEND_ERROR cannot be stored, the failure is logged and the order stays SENDING until a retry takes it over
 
 ### Requirement: Published submission contract
 
-The generated OpenAPI contract SHALL describe the authenticated submission route, UUID, optional body, quote headers, 202, distinct RFC 9457 problems and error extensions. The response quote header SHALL be readable by an allowed browser origin. The API SHALL validate the success and error payloads before serialization.
+The generated OpenAPI contract SHALL describe the authenticated submission and retry routes, UUID, optional body, quote headers, the 200 SENT body, distinct RFC 9457 problems and error extensions, and no 202. The response quote header SHALL be readable by an allowed browser origin. The API SHALL validate the success and error payloads before serialization.
 
 #### Scenario: Browser and API client observe the same contract
 
 - **WHEN** an allowed browser origin receives a price conflict and reads the published API contract
-- **THEN** it can read and return `Order-Price-Quote`, distinguish price, blocked, stale snapshot and non-DRAFT conflicts, read the 429 and the `order-send-failed` 503, and submit without providing monetary values
+- **THEN** it can read and return `Order-Price-Quote`, distinguish price, blocked, stale snapshot, non-DRAFT, being-sent and not-retryable conflicts, read the 429, the `order-refused-by-erp` 422 and the `order-send-failed` 503, and submit without providing monetary values
 - **AND** the contract describes the CUSTOMER_NOT_FOUND block with `credit: null` as its own member of the 409 union
 
 #### Scenario: Document unreadable bodies

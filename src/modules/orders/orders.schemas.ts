@@ -67,6 +67,12 @@ export const orderPricesChangedType =
   "https://node-boilerplate.dev/problems/order-prices-changed";
 export const orderSendFailedType =
   "https://node-boilerplate.dev/problems/order-send-failed";
+export const orderBeingSentType =
+  "https://node-boilerplate.dev/problems/order-being-sent";
+export const orderNotRetryableType =
+  "https://node-boilerplate.dev/problems/order-not-retryable";
+export const orderRefusedByErpType =
+  "https://node-boilerplate.dev/problems/order-refused-by-erp";
 
 export const submitOrderBodySchema = z
   .strictObject({
@@ -76,9 +82,19 @@ export const submitOrderBodySchema = z
   })
   .openapi("SubmitOrderRequest");
 
-export const submitOrderAcceptedSchema = z
-  .object({ status: z.literal("SENDING") })
-  .openapi("SubmitOrderAccepted");
+export const submitOrderSentSchema = z
+  .object({ status: z.literal("SENT"), erpOrderNumber: z.int().positive() })
+  .openapi("SubmitOrderSent");
+
+// A retry takes no field; an empty object is the same as no body.
+export const retryOrderBodySchema = z
+  .strictObject({})
+  .openapi("RetryOrderRequest");
+
+export const orderSentResultSchema = z.object({
+  kind: z.literal("sent"),
+  erpOrderNumber: z.int().positive(),
+});
 
 // Two members, not a refinement: each one is a closed shape the OpenAPI
 // union can tell apart (D48).
@@ -118,7 +134,7 @@ const orderPriceChangesSchema = z.object({
 });
 
 export const submitOrderResultSchema = z.union([
-  z.object({ kind: z.literal("accepted") }),
+  orderSentResultSchema,
   orderBlockedDetailsSchema.extend({ kind: z.literal("blocked") }),
   customerNotFoundDetailsSchema.extend({ kind: z.literal("blocked") }),
   orderPriceChangesSchema.extend({
@@ -128,6 +144,31 @@ export const submitOrderResultSchema = z.union([
 ]);
 
 export type SubmitOrderResult = z.infer<typeof submitOrderResultSchema>;
+
+const orderBeingSentProblemSchema = problemSchema
+  .extend({ type: z.literal(orderBeingSentType), status: z.literal(409) })
+  .openapi("OrderBeingSentProblem");
+
+export const retryOrderConflictSchema = z
+  .union([
+    orderBeingSentProblemSchema,
+    problemSchema
+      .extend({
+        type: z.literal(orderNotRetryableType),
+        status: z.literal(409),
+      })
+      .openapi("OrderNotRetryableProblem"),
+  ])
+  .openapi({}, { unionPreferredType: "oneOf" });
+
+export const orderRefusedByErpProblemSchema = problemSchema
+  .extend({
+    type: z.literal(orderRefusedByErpType),
+    status: z.literal(422),
+    // The refused products among those the portal sent; empty when unknown.
+    productCodes: z.array(z.string()),
+  })
+  .openapi("OrderRefusedByErpProblem");
 
 // The members exclude each other, so the published union is a oneOf.
 export const submitOrderConflictSchema = z
@@ -165,6 +206,7 @@ export const submitOrderConflictSchema = z
         status: z.literal(409),
       })
       .openapi("OrderSubmissionStaleProblem"),
+    orderBeingSentProblemSchema,
   ])
   .openapi({}, { unionPreferredType: "oneOf" });
 

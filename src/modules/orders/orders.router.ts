@@ -1,5 +1,5 @@
 import { Router } from "express";
-import type { RequestHandler, Response } from "express";
+import type { Request, RequestHandler, Response } from "express";
 
 import { HttpProblem } from "../../shared/http/problem.js";
 import { requireRole } from "../../shared/http/require-role.js";
@@ -15,16 +15,20 @@ import {
   orderResponseSchema,
   orderSessionSchema,
   orderSubmitBlockedType,
+  orderSentResultSchema,
   replaceItemsBodySchema,
-  submitOrderAcceptedSchema,
+  retryOrderBodySchema,
   submitOrderBodySchema,
   submitOrderResultSchema,
+  submitOrderSentSchema,
 } from "./orders.schemas.js";
 import type { createOrdersService } from "./orders.service.js";
 
 type Service = ReturnType<typeof createOrdersService>;
-type OrdersService = Omit<Service, "submitOrder"> &
-  Partial<Pick<Service, "submitOrder">>;
+type Delivery = "submitOrder" | "retryOrder";
+// The approved send has no route here: the financial approval calls it.
+type OrdersService = Omit<Service, Delivery | "sendApprovedOrder"> &
+  Partial<Pick<Service, Delivery>>;
 
 // Only the id and the role reach the service; the e-mail is dropped. The
 // session was set by the server, so a mismatch is a server fault (500, logged
@@ -42,6 +46,35 @@ function sessionOf(response: Response) {
 export interface OrdersRouterOptions {
   /** Per-user submission limit (D34), mounted after the role check. */
   submitLimiter?: RequestHandler;
+}
+
+// A body is optional on the delivery routes, but never of another media type.
+function assertJsonIfPresent(request: Request) {
+  const carriesBody =
+    Number(request.get("Content-Length") ?? 0) > 0 ||
+    request.get("Transfer-Encoding") !== undefined;
+  if (carriesBody && !request.is("application/json")) {
+    throw new HttpProblem(
+      415,
+      "Unsupported Media Type",
+      "The order submission body must use application/json.",
+    );
+  }
+}
+
+function deliveryUnavailable() {
+  return new HttpProblem(
+    503,
+    "Service Unavailable",
+    "Order submission is temporarily unavailable.",
+  );
+}
+
+function sendSent(response: Response, erpOrderNumber: number) {
+  sendValidated(response, submitOrderSentSchema, {
+    status: "SENT",
+    erpOrderNumber,
+  });
 }
 
 const noLimit: RequestHandler = (_request, _response, next) => {
@@ -103,27 +136,12 @@ export function createOrdersRouter(
     submitLimiter,
     async (request, response) => {
       const { id } = orderIdParamSchema.parse(request.params);
-      const carriesBody =
-        Number(request.get("Content-Length") ?? 0) > 0 ||
-        request.get("Transfer-Encoding") !== undefined;
-      if (carriesBody && !request.is("application/json")) {
-        throw new HttpProblem(
-          415,
-          "Unsupported Media Type",
-          "The order submission body must use application/json.",
-        );
-      }
+      assertJsonIfPresent(request);
       const { confirmPrices } = submitOrderBodySchema.parse(
         request.body === undefined ? {} : request.body,
       );
       const user = sessionOf(response);
-      if (service.submitOrder === undefined) {
-        throw new HttpProblem(
-          503,
-          "Service Unavailable",
-          "Order submission is temporarily unavailable.",
-        );
-      }
+      if (service.submitOrder === undefined) throw deliveryUnavailable();
 
       const priceQuote = request.get(orderPriceQuoteHeader);
       const result = submitOrderResultSchema.safeParse(
@@ -137,11 +155,8 @@ export function createOrdersRouter(
       }
 
       switch (result.data.kind) {
-        case "accepted":
-          response.status(202);
-          sendValidated(response, submitOrderAcceptedSchema, {
-            status: "SENDING",
-          });
+        case "sent":
+          sendSent(response, result.data.erpOrderNumber);
           return;
         case "blocked": {
           const { reasons, credit } = result.data;
@@ -165,6 +180,30 @@ export function createOrdersRouter(
           );
         }
       }
+    },
+  );
+
+  // The same limiter instance: a seller has one budget for both routes.
+  router.post(
+    "/:id/retry",
+    sellersOnly,
+    submitLimiter,
+    async (request, response) => {
+      const { id } = orderIdParamSchema.parse(request.params);
+      assertJsonIfPresent(request);
+      retryOrderBodySchema.parse(
+        request.body === undefined ? {} : request.body,
+      );
+      const user = sessionOf(response);
+      if (service.retryOrder === undefined) throw deliveryUnavailable();
+
+      const result = orderSentResultSchema.safeParse(
+        await service.retryOrder(id, user),
+      );
+      if (!result.success) {
+        throw new Error("An order retry result did not match its schema.");
+      }
+      sendSent(response, result.data.erpOrderNumber);
     },
   );
 

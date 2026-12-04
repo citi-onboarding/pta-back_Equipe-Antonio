@@ -1,0 +1,481 @@
+import { inspect } from "node:util";
+
+import { assert, expect, it } from "vitest";
+
+import { createErpClient } from "./erp-client.js";
+import { ErpRequestError } from "./erp-request-error.js";
+
+function createTestClient(
+  transport: typeof fetch,
+  wait?: (ms: number) => Promise<void>,
+) {
+  return createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "test-team-key",
+    fetch: transport,
+    ...(wait === undefined ? {} : { wait }),
+  });
+}
+
+function recordingWait(waits: number[]) {
+  return (ms: number) => {
+    waits.push(ms);
+    return Promise.resolve();
+  };
+}
+
+function captureRejection(promise: Promise<unknown>): Promise<unknown> {
+  return promise.then(
+    () => undefined,
+    (reason: unknown) => reason,
+  );
+}
+
+const orderRequest = {
+  idempotencyKey: "0b6f3f0e-3c57-4a52-9d2e-7a2b9f1c6d10",
+  customerCode: "C0010",
+  items: [
+    { productCode: "P00012", quantity: 2 },
+    { productCode: "P00099", quantity: 1 },
+  ],
+  portalReference: "0b6f3f0e-3c57-4a52-9d2e-7a2b9f1c6d10",
+};
+
+const acceptedOrder = {
+  numero: 70001,
+  cliente: "C0010",
+  itens: [
+    { produto: "P00012", quantidade: 2, precoUnitarioCentavos: 1890 },
+    { produto: "P00099", quantidade: 1, precoUnitarioCentavos: 500 },
+  ],
+  valorTotalCentavos: 4280,
+  referenciaPortal: orderRequest.portalReference,
+};
+
+function problem(status: number, body: object = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/problem+json",
+      "Retry-After": "1",
+    },
+  });
+}
+
+function orderClient(answer: () => Response | Promise<Response>) {
+  const requests: Request[] = [];
+  const waits: number[] = [];
+  const client = createTestClient((input, init) => {
+    requests.push(new Request(input, init));
+    return Promise.resolve(answer());
+  }, recordingWait(waits));
+  return { client, requests, waits };
+}
+
+async function orderFailure(
+  answer: () => Response | Promise<Response>,
+  deadlineMs = Date.now() + 20_000,
+) {
+  const { client, requests, waits } = orderClient(answer);
+  const error = await captureRejection(
+    client.createOrder(orderRequest, { deadlineMs }),
+  );
+  assert.instanceOf(error, ErpRequestError);
+  return { error, requests, waits };
+}
+
+it("creates an order with the idempotency key and without prices", async () => {
+  const { client, requests } = orderClient(() =>
+    Response.json(acceptedOrder, { status: 201 }),
+  );
+
+  const order = await client.createOrder(orderRequest, {
+    deadlineMs: Date.now() + 20_000,
+  });
+
+  expect(requests).toHaveLength(1);
+  const [request] = requests;
+  assert.isDefined(request);
+  expect(request.method).toBe("POST");
+  expect(request.url).toBe("https://erp.example.test/v1/pedidos");
+  expect(request.redirect).toBe("error");
+  expect(request.headers.get("X-Api-Key")).toBe("test-team-key");
+  expect(request.headers.get("Idempotency-Key")).toBe(
+    orderRequest.idempotencyKey,
+  );
+  expect(request.headers.get("Content-Type")).toBe("application/json");
+  expect(await request.text()).toBe(
+    JSON.stringify({
+      cliente: "C0010",
+      itens: [
+        { produto: "P00012", quantidade: 2 },
+        { produto: "P00099", quantidade: 1 },
+      ],
+      referenciaPortal: orderRequest.portalReference,
+    }),
+  );
+  expect(order).toEqual(acceptedOrder);
+});
+
+it("sends all 50 lines of the largest order", async () => {
+  const items = Array.from({ length: 50 }, (_, index) => ({
+    productCode: `P${String(index + 1).padStart(5, "0")}`,
+    quantity: index === 0 ? 9999 : 1,
+  }));
+  const lines = items.map(({ productCode, quantity }) => ({
+    produto: productCode,
+    quantidade: quantity,
+  }));
+  const { client, requests } = orderClient(() =>
+    Response.json(
+      {
+        ...acceptedOrder,
+        itens: lines.map((line) => ({ ...line, precoUnitarioCentavos: 1 })),
+      },
+      { status: 201 },
+    ),
+  );
+
+  await client.createOrder(
+    { ...orderRequest, items },
+    { deadlineMs: Date.now() + 20_000 },
+  );
+
+  const sent = (await requests[0]?.json()) as { itens: unknown };
+  expect(sent.itens).toEqual(lines);
+});
+
+it("accepts any successful status with a matching order", async () => {
+  const { client } = orderClient(() => Response.json(acceptedOrder));
+
+  await expect(
+    client.createOrder(orderRequest, { deadlineMs: Date.now() + 20_000 }),
+  ).resolves.toEqual(acceptedOrder);
+});
+
+it.each([
+  [429, "rate_limited"],
+  [401, "rejected_credentials"],
+  [400, "invalid_request"],
+  [409, "key_conflict"],
+  [503, "uncertain"],
+  [502, "uncertain"],
+  [504, "uncertain"],
+  [500, "uncertain"],
+  [404, "uncertain"],
+])(
+  "classifies an order answered %i as %s without repeating it",
+  async (status, kind) => {
+    const { error, requests, waits } = await orderFailure(() =>
+      problem(status),
+    );
+
+    expect(error).toMatchObject({ kind, status });
+    expect(error.refusal).toBeUndefined();
+    expect(requests).toHaveLength(1);
+    expect(waits).toEqual([]);
+  },
+);
+
+it.each([
+  ["a dropped connection", () => Promise.reject(new TypeError("reset"))],
+  [
+    "a body that is not JSON",
+    () => new Response("<html></html>", { status: 201 }),
+  ],
+  [
+    "an order number that is not positive",
+    () => Response.json({ ...acceptedOrder, numero: 0 }, { status: 201 }),
+  ],
+  [
+    "another customer",
+    () => Response.json({ ...acceptedOrder, cliente: "C0011" }),
+  ],
+  [
+    "another reference",
+    () => Response.json({ ...acceptedOrder, referenciaPortal: "other" }),
+  ],
+  [
+    "a missing line",
+    () =>
+      Response.json({
+        ...acceptedOrder,
+        itens: acceptedOrder.itens.slice(1),
+      }),
+  ],
+  [
+    "another quantity",
+    () =>
+      Response.json({
+        ...acceptedOrder,
+        itens: acceptedOrder.itens.map((item) => ({ ...item, quantidade: 3 })),
+      }),
+  ],
+  [
+    "a repeated product",
+    () =>
+      Response.json({
+        ...acceptedOrder,
+        itens: [acceptedOrder.itens[0], acceptedOrder.itens[0]],
+      }),
+  ],
+  [
+    "a negative total",
+    () => Response.json({ ...acceptedOrder, valorTotalCentavos: -1 }),
+  ],
+])("treats %s as an uncertain order", async (_case, answer) => {
+  const { error, requests } = await orderFailure(answer);
+
+  expect(error.kind).toBe("uncertain");
+  expect(requests).toHaveLength(1);
+});
+
+it("aborts an order request at its deadline", async () => {
+  const client = createTestClient(
+    (_input, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("aborted", "AbortError"));
+        });
+      }),
+  );
+
+  const error = await captureRejection(
+    client.createOrder(orderRequest, { deadlineMs: Date.now() + 20 }),
+  );
+
+  assert.instanceOf(error, ErpRequestError);
+  expect(error.kind).toBe("uncertain");
+});
+
+it.each([
+  [
+    "the item position",
+    { erros: [{ campo: "itens.1.produto", mensagem: "produto não existe" }] },
+    { productCodes: ["P00099"], customer: false },
+  ],
+  [
+    "the messages and the detail",
+    {
+      detail: "Produto P00099 inativo; produto P77777 também.",
+      erros: [{ campo: "itens", mensagem: "P00012 indisponível" }],
+    },
+    { productCodes: ["P00012", "P00099"], customer: false },
+  ],
+  [
+    "the customer field",
+    { erros: [{ campo: "cliente", mensagem: "cliente bloqueado" }] },
+    { productCodes: [], customer: true },
+  ],
+  [
+    "nothing the portal sent",
+    {
+      detail: "A requisição contém campos inválidos.",
+      erros: [{ campo: "itens.7.produto", mensagem: "upstream-secret" }],
+    },
+    { productCodes: [], customer: false },
+  ],
+  [
+    "an unrecognized body",
+    { erros: "upstream-secret" },
+    { productCodes: [], customer: false },
+  ],
+])(
+  "reads from a refused order only what was sent: %s",
+  async (_case, body, refusal) => {
+    const { error, requests } = await orderFailure(() => problem(422, body));
+
+    expect(error).toMatchObject({ kind: "invalid_request", status: 422 });
+    expect(error.refusal).toEqual(refusal);
+    expect(inspect(error, { depth: 5 })).not.toMatch(
+      /upstream-secret|test-team-key|P77777|inválidos/,
+    );
+    expect(requests).toHaveLength(1);
+  },
+);
+
+const searchedReference = orderRequest.portalReference;
+
+function listedOrder(numero: number, referenciaPortal: string | null = null) {
+  return {
+    ...acceptedOrder,
+    numero,
+    status: "RECEBIDO",
+    referenciaPortal,
+  };
+}
+
+function orderPage(page: number, total: number, dados?: object[]) {
+  const first = 70_000 + (page - 1) * 50;
+  const size = Math.max(0, Math.min(50, total - (page - 1) * 50));
+  return {
+    dados:
+      dados ??
+      Array.from({ length: size }, (_, index) => listedOrder(first + index)),
+    pagina: page,
+    tamanho: 50,
+    total,
+    totalPaginas: Math.ceil(total / 50),
+  };
+}
+
+function search(
+  answers: (() => Response | Promise<Response>)[],
+  deadlineMs = Date.now() + 15_000,
+) {
+  const requests: Request[] = [];
+  const waits: number[] = [];
+  const client = createTestClient((input, init) => {
+    requests.push(new Request(input, init));
+    const answer = answers[requests.length - 1];
+    assert.isDefined(answer);
+    return Promise.resolve(answer());
+  }, recordingWait(waits));
+  return {
+    result: client.findOrdersByReference(searchedReference, { deadlineMs }),
+    requests,
+    waits,
+  };
+}
+
+const pages =
+  (...bodies: object[]) =>
+  () =>
+    bodies.map((body) => () => Response.json(body));
+
+async function searchFailure(
+  answers: (() => Response | Promise<Response>)[],
+  deadlineMs?: number,
+) {
+  const attempt = search(answers, deadlineMs);
+  const error = await captureRejection(attempt.result);
+  assert.instanceOf(error, ErpRequestError);
+  return { ...attempt, error };
+}
+
+it("reads every page of orders and returns all with the reference", async () => {
+  const first = orderPage(1, 52);
+  first.dados[3] = listedOrder(70_003, searchedReference);
+  const second = orderPage(2, 52, [
+    { ...listedOrder(70_050, "another"), status: "A_NEW_STATUS" },
+    listedOrder(70_051, searchedReference),
+  ]);
+  const { result, requests } = search(pages(first, second)());
+
+  const found = await result;
+
+  expect(found.map((order) => order.numero)).toEqual([70_003, 70_051]);
+  expect(found[0]).toMatchObject({
+    cliente: "C0010",
+    itens: acceptedOrder.itens,
+    valorTotalCentavos: 4280,
+    referenciaPortal: searchedReference,
+  });
+  expect(
+    requests.map((request) => {
+      const url = new URL(request.url);
+      return [request.method, url.pathname, url.search];
+    }),
+  ).toEqual([
+    ["GET", "/v1/pedidos", "?pagina=1&tamanho=50"],
+    ["GET", "/v1/pedidos", "?pagina=2&tamanho=50"],
+  ]);
+  expect(requests[0]?.headers.get("X-Api-Key")).toBe("test-team-key");
+});
+
+it.each([0, 1])(
+  "concludes that nothing exists in an empty listing with %i pages",
+  async (totalPaginas) => {
+    const { result, requests } = search(
+      pages({ ...orderPage(1, 0), totalPaginas })(),
+    );
+
+    await expect(result).resolves.toEqual([]);
+    expect(requests).toHaveLength(1);
+  },
+);
+
+it.each([
+  ["a changing total", [orderPage(1, 52), orderPage(2, 53)]],
+  [
+    "a changing page count",
+    [orderPage(1, 52), { ...orderPage(2, 52), totalPaginas: 3 }],
+  ],
+  [
+    "a page count that does not fit",
+    [{ ...orderPage(1, 52), totalPaginas: 1 }],
+  ],
+  ["a wrong page number", [{ ...orderPage(1, 2), pagina: 2 }]],
+  ["a wrong page size", [{ ...orderPage(1, 2), tamanho: 20 }]],
+  [
+    "a short page before the last one",
+    [orderPage(1, 52, orderPage(1, 49).dados), orderPage(2, 52)],
+  ],
+  [
+    "a short last page",
+    [orderPage(1, 52), orderPage(2, 52, [listedOrder(70_050)])],
+  ],
+  [
+    "an order repeated across pages",
+    [
+      orderPage(1, 52),
+      orderPage(2, 52, [listedOrder(70_000), listedOrder(70_051)]),
+    ],
+  ],
+  ["an invalid order", [orderPage(1, 1, [{ numero: "70001" }])]],
+])("does not conclude anything from %s", async (_case, bodies) => {
+  const { error } = await searchFailure(pages(...bodies)());
+
+  expect(error.kind).toBe("invalid_payload");
+});
+
+it.each([429, 503])(
+  "repeats an order page answered %i only once",
+  async (status) => {
+    const { result, requests, waits } = search([
+      () => problem(status),
+      () => Response.json(orderPage(1, 0)),
+    ]);
+
+    await expect(result).resolves.toEqual([]);
+    expect(requests).toHaveLength(2);
+    expect(waits).toEqual([1000]);
+  },
+);
+
+it.each([
+  ["a persistent outage", () => problem(503), "unavailable"],
+  ["a gateway failure", () => problem(502), "unavailable"],
+  [
+    "a dropped connection",
+    () => Promise.reject(new TypeError("reset")),
+    "unavailable",
+  ],
+])("fails the order search on %s", async (_case, answer, kind) => {
+  const { error } = await searchFailure([answer, answer]);
+
+  expect(error.kind).toBe(kind);
+});
+
+it("shares one deadline across the order pages", async () => {
+  let nowMs = 0;
+  let calls = 0;
+  const client = createErpClient({
+    baseUrl: "https://erp.example.test",
+    apiKey: "test-team-key",
+    now: () => nowMs,
+    fetch: () => {
+      calls += 1;
+      nowMs += 15_000;
+      return Promise.resolve(Response.json(orderPage(calls, 52)));
+    },
+  });
+
+  const error = await captureRejection(
+    client.findOrdersByReference(searchedReference, { deadlineMs: 15_000 }),
+  );
+
+  assert.instanceOf(error, ErpRequestError);
+  expect(error.kind).toBe("timeout");
+  expect(calls).toBe(1);
+});

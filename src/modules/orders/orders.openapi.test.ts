@@ -45,6 +45,7 @@ function generate() {
     read: paths?.["/api/v1/orders/{id}"]?.get,
     replace: paths?.["/api/v1/orders/{id}/items"]?.put,
     submit: paths?.["/api/v1/orders/{id}/submit"]?.post,
+    retry: paths?.["/api/v1/orders/{id}/retry"]?.post,
     schemas: document.components?.schemas as Schemas | undefined,
   };
 }
@@ -346,11 +347,11 @@ describe("registerOrdersOpenApi order submission", () => {
     });
   });
 
-  it("publishes 202 and distinguishes submittal conflicts and the response quote", () => {
+  it("publishes the SENT answer and distinguishes submittal conflicts and the response quote", () => {
     const { submit, schemas } = generate();
 
     expect(statuses(submit)).toEqual([
-      "202",
+      "200",
       "400",
       "401",
       "403",
@@ -365,13 +366,17 @@ describe("registerOrdersOpenApi order submission", () => {
       "503",
     ]);
     expect(
-      submit?.responses["202"]?.content?.["application/json"]?.schema,
-    ).toEqual({
-      $ref: "#/components/schemas/SubmitOrderAccepted",
-    });
-    expect(JSON.stringify(schemas?.SubmitOrderAccepted?.properties)).toContain(
-      "SENDING",
+      submit?.responses["200"]?.content?.["application/json"]?.schema,
+    ).toEqual({ $ref: "#/components/schemas/SubmitOrderSent" });
+    expect(JSON.stringify(schemas?.SubmitOrderSent?.properties)).toContain(
+      "erpOrderNumber",
     );
+    expect(schemas?.SubmitOrderAccepted).toBeUndefined();
+    expect(
+      JSON.stringify(
+        submit?.responses["422"]?.content?.["application/problem+json"],
+      ),
+    ).toMatch(/Refused/);
     const conflict = submit?.responses["409"];
     expect(conflict?.headers).toHaveProperty("Order-Price-Quote");
     const problem = conflict?.content?.["application/problem+json"]?.schema;
@@ -383,7 +388,7 @@ describe("registerOrdersOpenApi order submission", () => {
         ? variant
         : schemas?.[variant.$ref.replace("#/components/schemas/", "")],
     );
-    expect(variants).toHaveLength(5);
+    expect(variants).toHaveLength(6);
     const variantFor = (type: string) =>
       variants?.find((variant) => JSON.stringify(variant)?.includes(type));
     expect(variantFor("/order-submit-blocked")).toMatchObject({
@@ -406,6 +411,7 @@ describe("registerOrdersOpenApi order submission", () => {
       required: expect.arrayContaining(["items", "newTotalCents"]),
     });
     expect(variantFor("/order-not-draft")).toBeDefined();
+    expect(variantFor("/order-being-sent")).toBeDefined();
     expect(variantFor("/order-submission-stale")).toBeDefined();
   });
 
@@ -431,5 +437,38 @@ describe("registerOrdersOpenApi order submission", () => {
           ?.schema,
       ).toBeDefined();
     }
+  });
+});
+
+describe("registerOrdersOpenApi order retry", () => {
+  it("publishes the retry route without a body field", () => {
+    const { retry, schemas } = generate();
+
+    expect(retry?.security).toEqual([{ sessionScheme: [] }]);
+    expect(statuses(retry)).toEqual([
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "409",
+      "413",
+      "415",
+      "422",
+      "429",
+      "500",
+      "503",
+    ]);
+    expect(
+      retry?.responses["200"]?.content?.["application/json"]?.schema,
+    ).toEqual({ $ref: "#/components/schemas/SubmitOrderSent" });
+    const conflict = JSON.stringify({
+      response: retry?.responses["409"],
+      schemas,
+    });
+    expect(conflict).toContain("/order-being-sent");
+    expect(conflict).toContain("/order-not-retryable");
+    expect(conflict).toContain("/order-refused-by-erp");
+    expect(retry?.requestBody?.required).not.toBe(true);
   });
 });

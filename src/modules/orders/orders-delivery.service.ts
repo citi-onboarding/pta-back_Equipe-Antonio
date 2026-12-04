@@ -1,0 +1,176 @@
+import { HttpProblem } from "../../shared/http/problem.js";
+import { staleSendingAfterMs } from "./orders-delivery.js";
+import {
+  orderBeingSentType,
+  orderNotRetryableType,
+  orderRefusedByErpType,
+  orderSendFailedType,
+} from "./orders.schemas.js";
+import type {
+  OrderSession,
+  OrdersRepository,
+  OrderSubmissionDependencies,
+  SendOutcome,
+  StoredOrder,
+} from "./orders.service.js";
+
+/** Submit, retry and the approved send share one delivery to the ERP. */
+export function createDeliveryUseCases({
+  repository,
+  now,
+  submission,
+  loadOwnOrder,
+}: {
+  repository: Pick<OrdersRepository, "claimForSending" | "markSendError">;
+  now: () => Date;
+  submission: OrderSubmissionDependencies | undefined;
+  /** The order, only when the seller may change it (RN-08). */
+  loadOwnOrder: (
+    session: OrderSession,
+    id: string,
+  ) => Promise<{ order: StoredOrder }>;
+}) {
+  // The single handoff of submit, retry and the approved send. The sender
+  // already stored the state of every outcome it returns.
+  async function deliver(
+    { sender, logger }: OrderSubmissionDependencies,
+    orderId: string,
+    userId: string,
+  ) {
+    let outcome: SendOutcome;
+    try {
+      outcome = await sender.send(orderId, userId);
+    } catch (error) {
+      logger.error(
+        {
+          code: "ORDER_SEND_FAILED",
+          orderId,
+          error: error instanceof Error ? error.name : typeof error,
+        },
+        "The order sender failed after the commit.",
+      );
+      // D31: SEND_ERROR is where a retry sends again from. If even this
+      // write fails, the order stays SENDING until a retry takes it over.
+      try {
+        await repository.markSendError({
+          orderId,
+          changedByUserId: userId,
+          changedAt: now(),
+        });
+      } catch {
+        logger.error(
+          { code: "ORDER_SEND_ERROR_NOT_STORED", orderId },
+          "SEND_ERROR could not be stored; the order stays SENDING.",
+        );
+      }
+      throw sendFailed();
+    }
+    if (outcome.kind === "sent") return outcome;
+    if (outcome.kind === "refused") {
+      throw new HttpProblem(
+        422,
+        "Unprocessable Entity",
+        outcome.reason,
+        orderRefusedByErpType,
+        { productCodes: outcome.productCodes },
+      );
+    }
+    throw sendFailed();
+  }
+
+  async function claimAndDeliver(
+    dependencies: OrderSubmissionDependencies,
+    orderId: string,
+    source: "retry" | "approved",
+    userId: string,
+    lostClaim: () => HttpProblem,
+  ) {
+    const claimed = await repository.claimForSending({
+      orderId,
+      source,
+      changedByUserId: userId,
+      changedAt: now(),
+    });
+    if (!claimed) throw lostClaim();
+    return deliver(dependencies, orderId, userId);
+  }
+
+  return {
+    deliver,
+
+    // D3: a retry resends the approved content, already discounted from the
+    // limit, so credit, eligibility and prices are not checked again.
+    async retryOrder(id: string, session: OrderSession) {
+      const { order } = await loadOwnOrder(session, id);
+      if (order.status === "SENDING") {
+        const since = order.updatedAt?.getTime() ?? now().getTime();
+        if (now().getTime() - since <= staleSendingAfterMs) throw beingSent();
+      } else if (order.status !== "SEND_ERROR") {
+        throw notRetryable();
+      }
+      if (!submission) throw submitUnavailable();
+      return claimAndDeliver(
+        submission,
+        order.id,
+        "retry",
+        session.id,
+        beingSent,
+      );
+    },
+
+    // For the financial approval, which authorizes the caller itself.
+    async sendApprovedOrder(id: string, initiatingUserId: string) {
+      if (!submission) throw submitUnavailable();
+      return claimAndDeliver(
+        submission,
+        id,
+        "approved",
+        initiatingUserId,
+        notApproved,
+      );
+    },
+  };
+}
+
+export function submitUnavailable(): HttpProblem {
+  return new HttpProblem(
+    503,
+    "Service Unavailable",
+    "Order submission is temporarily unavailable.",
+  );
+}
+
+export function beingSent(): HttpProblem {
+  return new HttpProblem(
+    409,
+    "Conflict",
+    "Este pedido já está sendo enviado.",
+    orderBeingSentType,
+  );
+}
+
+function notRetryable(): HttpProblem {
+  return new HttpProblem(
+    409,
+    "Conflict",
+    "Only an order in SEND_ERROR, or stuck in SENDING, can be sent again.",
+    orderNotRetryableType,
+  );
+}
+
+function notApproved(): HttpProblem {
+  return new HttpProblem(
+    409,
+    "Conflict",
+    "Only an APPROVED order can be sent after an approval.",
+  );
+}
+
+function sendFailed(): HttpProblem {
+  return new HttpProblem(
+    503,
+    "Service Unavailable",
+    "The order sender did not acknowledge the handoff.",
+    orderSendFailedType,
+  );
+}

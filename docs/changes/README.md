@@ -30,6 +30,7 @@ to date as the change evolves.
 
 | Change ID                      | Title                                                                                       | Status      | Related ADRs                                                                                                  |
 | ------------------------------ | ------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------- |
+| send-orders-to-erp             | [S2-05 send orders to the ERP](send-orders-to-erp.md)                                       | in-progress | [ADR-0021](../adr/0021-erp-order-write-boundary.md), [ADR-0003](../adr/0003-erp-integration-boundaries.md)    |
 | validate-order-submission      | [S2-04 order submission checks](validate-order-submission.md)                               | done        | [ADR-0019](../adr/0019-confirm-prices-before-order-handoff.md)                                                |
 | tighten-order-tracking         | [S2-08 review follow-up](tighten-order-tracking.md)                                         | in-progress | [ADR-0017](../adr/0017-order-read-visibility.md)                                                              |
 | add-order-tracking             | [S2-08 order list and order detail by role](add-order-tracking.md)                          | in-progress | [ADR-0017](../adr/0017-order-read-visibility.md)                                                              |

@@ -7,25 +7,8 @@ import type {
   OrdersRepository,
   ReadScope,
 } from "./orders.service.js";
-
-class OrdersStorageError extends Error {
-  override readonly name = "OrdersStorageError";
-
-  constructor() {
-    super("Order data could not be read or saved.");
-  }
-}
-
-// A database error message can carry the values of the query (a company name,
-// a code), and the shared error handler logs it. Rethrow a generic error with
-// no message of the original and no cause, for reads and for writes.
-async function failSafely<T>(run: () => Promise<T>): Promise<T> {
-  try {
-    return await run();
-  } catch {
-    throw new OrdersStorageError();
-  }
-}
+import { createOrdersDeliveryRepository } from "./orders-delivery.repository.js";
+import { failSafely } from "./orders-storage.js";
 
 function samePriceAndReview(
   current: ItemToStore | undefined,
@@ -106,7 +89,10 @@ function toItem(
 }
 
 export function createOrdersRepository(database: Database): OrdersRepository {
+  const delivery = createOrdersDeliveryRepository(database);
   return {
+    claimForSending: (claim) => delivery.claimForSending(claim),
+
     findSellerCode: (userId) =>
       failSafely(async () => {
         const user = await database.user.findUnique({
@@ -355,6 +341,8 @@ export function createOrdersRepository(database: Database): OrdersRepository {
                    updated_at AS "updatedAt"
             FROM orders WHERE id = ${order.id}::uuid FOR NO KEY UPDATE
           `;
+          // The loser of two submissions finds the winner's SENDING here.
+          if (current?.status === "SENDING") return "being_sent";
           if (current?.status !== "DRAFT") return "not_draft";
           if (
             current.ownerId !== order.createdByUserId ||
