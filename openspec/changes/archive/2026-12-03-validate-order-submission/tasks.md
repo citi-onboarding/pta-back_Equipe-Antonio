@@ -1,7 +1,7 @@
 ## 1. SDD
 
 - [x] 1.1 Record S2-04 scope, the provisional S2-02 head and the observable submission scenarios.
-- [x] 1.2 Verify the sender, quote and credit-block audit contracts with S2-05, S2-06 and S2-07 before wiring. Closed by the review decisions (D47, D48): the block audit stores no note and the sender stays the `OrderSender` port until S2-05 wires it.
+- [x] 1.2 Verify the sender, quote and credit-block audit contracts with S2-05, S2-06 and S2-07 before wiring. Contracts recorded in this design and in ADR-0019 after Antonio's review (D47, D48): the block audit stores no note and the sender stays the `OrderSender` port until S2-05 wires it. Antonio records them in the S2-05, S2-06 and S2-07 cards in the closing phase.
 
 ## 2. Red
 

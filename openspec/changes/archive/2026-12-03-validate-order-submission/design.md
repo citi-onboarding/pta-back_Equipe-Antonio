@@ -1,6 +1,6 @@
 ## Context
 
-S2-02 introduced draft ownership, integer-cent line snapshots and audited order states. Its provisional branch head is `df80dba`, approved for local development while its PR awaits integration. ADR-0012 assigns repricing to S2-05. This design refines that boundary so consent and credit validation apply to the same prices before delivery. Existing draft reads and replacements retain their original behavior.
+S2-02 introduced draft ownership, integer-cent line snapshots and audited order states. ADR-0012 assigns repricing to S2-05. This design refines that boundary so consent and credit validation apply to the same prices before delivery. Existing draft reads and replacements retain their original behavior.
 
 ## Goals / Non-Goals
 
@@ -33,4 +33,4 @@ S2-02 introduced draft ownership, integer-cent line snapshots and audited order 
 
 ## Migration Plan
 
-No schema change. Review S2-04 on the team's S2-02 branch while S2-02 awaits integration. Recheck the diff and validation results against `develop` when S2-02 lands, before retargeting S2-04. Deploy the submit workflow with ERP credentials, the quote signing configuration and the S2-05 adapter. An installation without those dependencies declines submission without changing the order. Disable the composition on rollback and retain committed states and history for reconciliation.
+No schema change. S2-04 merged `develop` with S2-02 and S2-08 (read visibility) inside and was validated there. Deploy the submit workflow with ERP credentials, the quote signing configuration and the S2-05 adapter. An installation without those dependencies declines submission without changing the order. Disable the composition on rollback and retain committed states and history for reconciliation.
