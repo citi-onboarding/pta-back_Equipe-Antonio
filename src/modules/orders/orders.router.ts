@@ -1,11 +1,15 @@
 import { Router } from "express";
 import type { Response } from "express";
 
+import { HttpProblem } from "../../shared/http/problem.js";
 import { requireRole } from "../../shared/http/require-role.js";
 import { sendValidated } from "../../shared/http/send-validated.js";
 import {
   createOrderBodySchema,
+  listOrdersQuerySchema,
+  orderDetailResponseSchema,
   orderIdParamSchema,
+  orderListResponseSchema,
   orderResponseSchema,
   orderSessionSchema,
   replaceItemsBodySchema,
@@ -30,6 +34,23 @@ function sessionOf(response: Response) {
 export function createOrdersRouter(service: OrdersService): Router {
   const router = Router();
   const sellersOnly = requireRole("SELLER");
+  const readers = requireRole("SELLER", "MANAGER", "FINANCE");
+
+  router.get("/", readers, async (request, response) => {
+    const query = listOrdersQuerySchema.parse(request.query);
+    const session = sessionOf(response);
+    // The seller never chooses whose portfolio is read.
+    if (session.role === "SELLER" && query.seller !== undefined) {
+      throw new HttpProblem(
+        400,
+        "Bad Request",
+        "A seller cannot filter by seller.",
+      );
+    }
+    const list = await service.listOrders(session, query);
+
+    sendValidated(response, orderListResponseSchema, list);
+  });
 
   // The role check is a middleware, so it runs before the body is parsed:
   // another role gets 403 and never learns anything from a 400.
@@ -41,11 +62,11 @@ export function createOrdersRouter(service: OrdersService): Router {
     sendValidated(response, orderResponseSchema, order);
   });
 
-  router.get("/:id", sellersOnly, async (request, response) => {
+  router.get("/:id", readers, async (request, response) => {
     const { id } = orderIdParamSchema.parse(request.params);
     const order = await service.getOrder(sessionOf(response), id);
 
-    sendValidated(response, orderResponseSchema, order);
+    sendValidated(response, orderDetailResponseSchema, order);
   });
 
   router.put("/:id/items", sellersOnly, async (request, response) => {
