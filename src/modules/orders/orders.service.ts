@@ -214,7 +214,9 @@ export interface OrdersRepository {
   ): Promise<"committed" | "revalidated" | "not_draft" | "stale" | "forbidden">;
 }
 
-const submitErpBudgetMs = 270_000;
+// D34 and ADR-0019: every submission read (customer and up to 3 title pages)
+// shares this deadline; a Retry-After that does not fit fails at once.
+const submitErpBudgetMs = 15_000;
 const maxQuantity = 9999;
 const maxLines = 50;
 const pageSize = 20;
