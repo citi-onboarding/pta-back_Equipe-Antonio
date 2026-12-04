@@ -2,9 +2,12 @@ export type ErpFailureKind =
   | "rate_limited"
   | "unavailable"
   | "rejected_credentials"
+  | "not_found"
   | "invalid_request"
   | "invalid_payload"
-  | "timeout";
+  | "timeout"
+  // The submission reads at most three title pages (S2-04).
+  | "too_many_receivables";
 
 const failureKindByStatus: Partial<Record<number, ErpFailureKind>> = {
   401: "rejected_credentials",
@@ -42,6 +45,10 @@ export class ErpRequestError extends Error {
   readonly kind: ErpFailureKind;
   readonly status: number | undefined;
   readonly retryAfterMs: number | undefined;
+  /** The page being read when a paged read failed. */
+  readonly page: number | undefined;
+  /** The page count the ERP reported, when it is the reason for the failure. */
+  readonly totalPages: number | undefined;
 
   constructor(
     message: string,
@@ -49,11 +56,15 @@ export class ErpRequestError extends Error {
       kind: ErpFailureKind;
       status: number | undefined;
       retryAfterMs: number | undefined;
+      page?: number;
+      totalPages?: number;
     },
   ) {
     super(message);
     this.kind = details.kind;
     this.status = details.status;
     this.retryAfterMs = details.retryAfterMs;
+    this.page = details.page;
+    this.totalPages = details.totalPages;
   }
 }

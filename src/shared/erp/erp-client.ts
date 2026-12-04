@@ -83,6 +83,11 @@ export type ErpReceivable = z.output<typeof receivableSchema>;
 
 const unadvertisedOutageDelayMs = 1000;
 const maxClientRetryDelayMs = 5 * 60 * 1000;
+// D28: the Swagger maximum page size, and at most 3 pages, so a submission
+// makes at most 4 reads (the customer and the title pages).
+const submissionReceivablesPageSize = 50;
+const submissionReceivablesMaxPages = 3;
+export const receivablesCoverageStart = "2026-10-01";
 
 const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const fullWeekdays = [
@@ -207,14 +212,17 @@ function retryDelayMs(response: Response, nowMs: number): number | undefined {
     : undefined;
 }
 
-interface ListQuery {
-  page: number;
-  pageSize: number;
-  updatedSince?: string;
+interface ReadOptions {
   /** Absolute round deadline in milliseconds since the Unix epoch. */
   deadlineMs?: number;
   /** Told just before the client waits to repeat a 429 or 503 request. */
   onRetry?: (kind: ErpRetryKind) => void;
+}
+
+interface ListQuery extends ReadOptions {
+  page: number;
+  pageSize: number;
+  updatedSince?: string;
 }
 
 export function createErpClient(options: {
@@ -232,25 +240,26 @@ export function createErpClient(options: {
         setTimeout(resolve, ms);
       }));
 
-  async function listPage<PageSchema extends z.ZodType>(
-    path: string,
-    resourceLabel: string,
-    pageSchema: PageSchema,
-    query: ListQuery,
-  ): Promise<z.output<PageSchema>> {
-    const url = new URL(path, options.baseUrl);
-    url.searchParams.set("pagina", String(query.page));
-    url.searchParams.set("tamanho", String(query.pageSize));
-    if (query.updatedSince !== undefined) {
-      url.searchParams.set("atualizadoDesde", query.updatedSince);
-    }
-
+  async function readJson<Schema extends z.ZodType>(
+    url: URL,
+    operation: string,
+    schema: Schema,
+    query: ReadOptions,
+    {
+      expectsNotFound = false,
+      submissionRead = false,
+    }: {
+      expectsNotFound?: boolean;
+      submissionRead?: boolean;
+    } = {},
+  ): Promise<z.output<Schema>> {
     const controller = new AbortController();
     const timeoutError = () =>
-      new ErpRequestError(
-        `ERP ${resourceLabel} listing exceeded the round deadline.`,
-        { kind: "timeout", status: undefined, retryAfterMs: undefined },
-      );
+      new ErpRequestError(`ERP ${operation} exceeded the round deadline.`, {
+        kind: "timeout",
+        status: undefined,
+        retryAfterMs: undefined,
+      });
     let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
     if (query.deadlineMs !== undefined) {
       const remainingMs = query.deadlineMs - now();
@@ -260,15 +269,41 @@ export function createErpClient(options: {
       }, remainingMs);
     }
     try {
-      const requestPage = () => {
+      const checkDeadline = () => {
         controller.signal.throwIfAborted();
-        return options.fetch(url, {
-          headers: { "X-Api-Key": options.apiKey },
-          redirect: "error",
-          signal: controller.signal,
-        });
+        if (
+          submissionRead &&
+          query.deadlineMs !== undefined &&
+          now() >= query.deadlineMs
+        ) {
+          throw timeoutError();
+        }
       };
-      let response = await requestPage();
+      const request = async () => {
+        checkDeadline();
+        let response: Response;
+        try {
+          response = await options.fetch(url, {
+            headers: { "X-Api-Key": options.apiKey },
+            redirect: "error",
+            signal: controller.signal,
+          });
+        } catch (error) {
+          if (!submissionRead) throw error;
+          checkDeadline();
+          if (error instanceof Error && error.name === "TimeoutError") {
+            throw timeoutError();
+          }
+          throw new ErpRequestError(`ERP ${operation} transport failed.`, {
+            kind: "unavailable",
+            status: undefined,
+            retryAfterMs: undefined,
+          });
+        }
+        if (submissionRead) checkDeadline();
+        return response;
+      };
+      let response = await request();
       const delayMs = retryDelayMs(response, now());
       if (
         delayMs !== undefined &&
@@ -279,11 +314,14 @@ export function createErpClient(options: {
           response.status === 429 ? "rate_limited" : "unavailable",
         );
         await wait(delayMs);
-        response = await requestPage();
+        response = await request();
       }
       if (!response.ok) {
-        const message = `ERP ${resourceLabel} listing failed with HTTP ${String(response.status)}.`;
-        const kind = failureKindForStatus(response.status);
+        const message = `ERP ${operation} failed with HTTP ${String(response.status)}.`;
+        const kind =
+          expectsNotFound && response.status === 404
+            ? "not_found"
+            : failureKindForStatus(response.status);
         if (kind !== undefined) {
           throw new ErpRequestError(message, {
             kind,
@@ -294,24 +332,22 @@ export function createErpClient(options: {
         throw new ErpUnexpectedStatusError(message, response.status);
       }
       const invalidPayload = () =>
-        new ErpRequestError(
-          `ERP ${resourceLabel} listing returned an invalid payload.`,
-          {
-            kind: "invalid_payload",
-            status: response.status,
-            retryAfterMs: undefined,
-          },
-        );
+        new ErpRequestError(`ERP ${operation} returned an invalid payload.`, {
+          kind: "invalid_payload",
+          status: response.status,
+          retryAfterMs: undefined,
+        });
       let body: unknown;
       try {
         body = await response.json();
       } catch {
-        controller.signal.throwIfAborted();
+        checkDeadline();
         throw invalidPayload();
       }
-      const page = pageSchema.safeParse(body);
-      if (!page.success) throw invalidPayload();
-      return page.data;
+      if (submissionRead) checkDeadline();
+      const result = schema.safeParse(body);
+      if (!result.success) throw invalidPayload();
+      return result.data;
     } catch (error) {
       if (controller.signal.aborted) throw timeoutError();
       throw error;
@@ -320,12 +356,123 @@ export function createErpClient(options: {
     }
   }
 
+  function listPage<PageSchema extends z.ZodType>(
+    path: string,
+    operation: string,
+    pageSchema: PageSchema,
+    query: ListQuery,
+    filters?: Record<string, string>,
+    submissionRead = false,
+  ): Promise<z.output<PageSchema>> {
+    const url = new URL(path, options.baseUrl);
+    url.search = new URLSearchParams(filters).toString();
+    url.searchParams.set("pagina", String(query.page));
+    url.searchParams.set("tamanho", String(query.pageSize));
+    if (query.updatedSince !== undefined) {
+      url.searchParams.set("atualizadoDesde", query.updatedSince);
+    }
+    return readJson(url, operation, pageSchema, query, { submissionRead });
+  }
+
   return {
     listCustomers: (query: ListQuery) =>
-      listPage("/v1/clientes", "customer", customerPageSchema, query),
+      listPage("/v1/clientes", "customer listing", customerPageSchema, query),
     listProducts: (query: ListQuery) =>
-      listPage("/v1/produtos", "product", productPageSchema, query),
+      listPage("/v1/produtos", "product listing", productPageSchema, query),
     listReceivables: (query: ListQuery) =>
-      listPage("/v1/titulos", "receivable", receivablePageSchema, query),
+      listPage(
+        "/v1/titulos",
+        "receivable listing",
+        receivablePageSchema,
+        query,
+      ),
+    getCustomer: (code: string, query: ReadOptions = {}) =>
+      readJson(
+        new URL(`/v1/clientes/${encodeURIComponent(code)}`, options.baseUrl),
+        "customer detail",
+        customerSchema.refine((customer) => customer.codigo === code),
+        query,
+        { expectsNotFound: true, submissionRead: true },
+      ),
+    // Every title since the coverage start, or a failure: credit is never
+    // decided with a cut list.
+    async listCustomerReceivables(code: string, query: ReadOptions = {}) {
+      const operation = "customer receivable listing";
+      const invalid = (page: number) =>
+        new ErpRequestError(`ERP ${operation} returned an invalid payload.`, {
+          kind: "invalid_payload",
+          status: 200,
+          retryAfterMs: undefined,
+          page,
+        });
+      const readPage = async (page: number) => {
+        try {
+          return await listPage(
+            "/v1/titulos",
+            operation,
+            receivablePageSchema.refine(
+              ({ dados, pagina, tamanho }) =>
+                pagina === page &&
+                tamanho > 0 &&
+                dados.every((title) => title.cliente === code),
+            ),
+            { ...query, page, pageSize: submissionReceivablesPageSize },
+            { cliente: code, emissaoDesde: receivablesCoverageStart },
+            true,
+          );
+        } catch (error) {
+          if (!(error instanceof ErpRequestError)) throw error;
+          throw new ErpRequestError(error.message, {
+            kind: error.kind,
+            status: error.status,
+            retryAfterMs: error.retryAfterMs,
+            page,
+          });
+        }
+      };
+
+      const first = await readPage(1);
+      const { total, totalPaginas } = first;
+      if (totalPaginas > submissionReceivablesMaxPages) {
+        throw new ErpRequestError(
+          `ERP ${operation} has more than ${String(submissionReceivablesMaxPages)} pages.`,
+          {
+            kind: "too_many_receivables",
+            status: undefined,
+            retryAfterMs: undefined,
+            page: 1,
+            totalPages: totalPaginas,
+          },
+        );
+      }
+      const pageCount = Math.ceil(total / submissionReceivablesPageSize);
+      if (total === 0 ? totalPaginas > 1 : totalPaginas !== pageCount) {
+        throw invalid(1);
+      }
+
+      const titles: ErpReceivable[] = [];
+      for (let page = 1; page <= Math.max(pageCount, 1); page += 1) {
+        const current = page === 1 ? first : await readPage(page);
+        // Every page but the last is full; together they hold the total.
+        const expected =
+          page < pageCount
+            ? submissionReceivablesPageSize
+            : total - submissionReceivablesPageSize * (page - 1);
+        if (
+          current.total !== total ||
+          current.totalPaginas !== totalPaginas ||
+          current.dados.length !== expected
+        ) {
+          throw invalid(page);
+        }
+        titles.push(...current.dados);
+        if (
+          new Set(titles.map((title) => title.numero)).size !== titles.length
+        ) {
+          throw invalid(page);
+        }
+      }
+      return titles;
+    },
   };
 }

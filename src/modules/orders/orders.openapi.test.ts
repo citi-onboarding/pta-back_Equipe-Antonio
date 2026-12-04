@@ -4,6 +4,12 @@ import { describe, expect, it } from "vitest";
 import { createOpenApiDocument } from "../../shared/http/openapi.js";
 import { registerOrdersOpenApi } from "./orders.openapi.js";
 
+interface ResponseSchema {
+  $ref?: string;
+  anyOf?: ResponseSchema[];
+  oneOf?: ResponseSchema[];
+}
+
 interface Operation {
   security?: unknown;
   parameters?: {
@@ -14,9 +20,15 @@ interface Operation {
   }[];
   responses: Record<
     string,
-    { content?: Record<string, { schema?: { $ref?: string } }> }
+    {
+      content?: Record<string, { schema?: ResponseSchema }>;
+      headers?: Record<string, unknown>;
+    }
   >;
-  requestBody?: { content: Record<string, { schema?: unknown }> };
+  requestBody?: {
+    required?: boolean;
+    content: Record<string, { schema?: unknown }>;
+  };
 }
 
 type Schemas = Record<string, Record<string, unknown> | undefined>;
@@ -32,6 +44,7 @@ function generate() {
     create: paths?.["/api/v1/orders"]?.post,
     read: paths?.["/api/v1/orders/{id}"]?.get,
     replace: paths?.["/api/v1/orders/{id}/items"]?.put,
+    submit: paths?.["/api/v1/orders/{id}/submit"]?.post,
     schemas: document.components?.schemas as Schemas | undefined,
   };
 }
@@ -299,5 +312,124 @@ describe("registerOrdersOpenApi", () => {
     expect(keys(order)).not.toContain("history");
     expect(order?.required).toContain("credit");
     expect(allowsNull(order?.properties?.credit)).toBe(false);
+  });
+});
+
+describe("registerOrdersOpenApi order submission", () => {
+  it("publishes session security, UUID and quote parameters, and an optional strict body", () => {
+    const { submit, schemas } = generate();
+
+    expect(submit?.security).toEqual([{ sessionScheme: [] }]);
+    expect(submit?.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: "id",
+          in: "path",
+          required: true,
+          schema: expect.objectContaining({ format: "uuid" }),
+        }),
+        expect.objectContaining({
+          name: "Order-Price-Quote",
+          in: "header",
+          schema: expect.objectContaining({ type: "string" }),
+        }),
+      ]),
+    );
+    expect(submit?.requestBody?.required).not.toBe(true);
+    expect(submit?.requestBody?.content["application/json"]?.schema).toEqual({
+      $ref: "#/components/schemas/SubmitOrderRequest",
+    });
+    expect(schemas?.SubmitOrderRequest?.additionalProperties).toBe(false);
+    expect(schemas?.SubmitOrderRequest?.required ?? []).toEqual([]);
+    expect(schemas?.SubmitOrderRequest?.properties).toEqual({
+      confirmPrices: expect.objectContaining({ type: "boolean" }),
+    });
+  });
+
+  it("publishes 202 and distinguishes submittal conflicts and the response quote", () => {
+    const { submit, schemas } = generate();
+
+    expect(statuses(submit)).toEqual([
+      "202",
+      "400",
+      "401",
+      "403",
+      "404",
+      "409",
+      "413",
+      "415",
+      "422",
+      // 27.9 (D34): the per-user submission limit.
+      "429",
+      "500",
+      "503",
+    ]);
+    expect(
+      submit?.responses["202"]?.content?.["application/json"]?.schema,
+    ).toEqual({
+      $ref: "#/components/schemas/SubmitOrderAccepted",
+    });
+    expect(JSON.stringify(schemas?.SubmitOrderAccepted?.properties)).toContain(
+      "SENDING",
+    );
+    const conflict = submit?.responses["409"];
+    expect(conflict?.headers).toHaveProperty("Order-Price-Quote");
+    const problem = conflict?.content?.["application/problem+json"]?.schema;
+    // 27.8 (D48): the members exclude each other, so the union is a oneOf;
+    // the CUSTOMER_NOT_FOUND block is its own member, with a null credit.
+    expect(problem?.anyOf).toBeUndefined();
+    const variants = problem?.oneOf?.map((variant) =>
+      variant.$ref === undefined
+        ? variant
+        : schemas?.[variant.$ref.replace("#/components/schemas/", "")],
+    );
+    expect(variants).toHaveLength(5);
+    const variantFor = (type: string) =>
+      variants?.find((variant) => JSON.stringify(variant)?.includes(type));
+    expect(variantFor("/order-submit-blocked")).toMatchObject({
+      required: expect.arrayContaining(["reasons", "credit"]),
+    });
+    const notFound = component(schemas, "OrderSubmitCustomerNotFoundProblem");
+    expect(notFound?.required).toEqual(
+      expect.arrayContaining(["reasons", "credit"]),
+    );
+    expect(notFound?.properties?.reasons?.items?.enum).toEqual([
+      "CUSTOMER_NOT_FOUND",
+    ]);
+    expect(allowsNull(notFound?.properties?.credit)).toBe(true);
+    expect(
+      JSON.stringify(
+        component(schemas, "OrderSubmitBlockedProblem")?.properties?.reasons,
+      ),
+    ).not.toContain("CUSTOMER_NOT_FOUND");
+    expect(variantFor("/order-prices-changed")).toMatchObject({
+      required: expect.arrayContaining(["items", "newTotalCents"]),
+    });
+    expect(variantFor("/order-not-draft")).toBeDefined();
+    expect(variantFor("/order-submission-stale")).toBeDefined();
+  });
+
+  it("documents validation and parser 400 responses and the oversized or unsupported body responses", () => {
+    const { submit, schemas } = generate();
+    const body =
+      submit?.responses["400"]?.content?.["application/problem+json"]?.schema;
+    const variants = (body?.oneOf ?? body?.anyOf)?.map((variant) =>
+      variant.$ref === undefined
+        ? variant
+        : schemas?.[variant.$ref.replace("#/components/schemas/", "")],
+    );
+    expect(variants).toHaveLength(2);
+    const requiresErrors = variants?.map((variant) => {
+      const required: unknown =
+        variant && "required" in variant ? variant.required : undefined;
+      return Array.isArray(required) && required.includes("errors");
+    });
+    expect(requiresErrors).toEqual(expect.arrayContaining([true, false]));
+    for (const status of ["413", "415"]) {
+      expect(
+        submit?.responses[status]?.content?.["application/problem+json"]
+          ?.schema,
+      ).toBeDefined();
+    }
   });
 });

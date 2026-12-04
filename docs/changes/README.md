@@ -30,6 +30,7 @@ to date as the change evolves.
 
 | Change ID                      | Title                                                                                       | Status      | Related ADRs                                                                                                  |
 | ------------------------------ | ------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------- |
+| validate-order-submission      | [S2-04 order submission checks](validate-order-submission.md)                               | done        | [ADR-0019](../adr/0019-confirm-prices-before-order-handoff.md)                                                |
 | tighten-order-tracking         | [S2-08 review follow-up](tighten-order-tracking.md)                                         | in-progress | [ADR-0017](../adr/0017-order-read-visibility.md)                                                              |
 | add-order-tracking             | [S2-08 order list and order detail by role](add-order-tracking.md)                          | in-progress | [ADR-0017](../adr/0017-order-read-visibility.md)                                                              |
 | load-legacy-history            | [Load the legacy order and receivable history](load-legacy-history.md)                      | in-progress | [ADR-0018](../adr/0018-legacy-history-generation-and-transaction.md)                                          |
