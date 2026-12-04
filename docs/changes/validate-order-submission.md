@@ -5,7 +5,7 @@ status: in-progress
 owners: [Alam Guilherme Tavares Menezes]
 tags: [orders, credit, erp, security]
 openspec_change: openspec/changes/validate-order-submission/
-related_adrs: [ADR-0017, ADR-0012]
+related_adrs: [ADR-0019, ADR-0012]
 ---
 
 # S2-04 order submission checks
@@ -89,7 +89,7 @@ repeated against the integrated S2-02 base.
 - [Design](../../openspec/changes/validate-order-submission/design.md)
 - [Implementation tasks](../../openspec/changes/validate-order-submission/tasks.md)
 - [TDD evidence](../../openspec/changes/validate-order-submission/tdd-evidence.md)
-- [ADR-0017 — Confirm prices before order handoff](../adr/0017-confirm-prices-before-order-handoff.md)
+- [ADR-0019 — Confirm prices before order handoff](../adr/0019-confirm-prices-before-order-handoff.md)
 - [ADR-0012 — order draft ownership and price snapshot](../adr/0012-order-draft-ownership-and-price-snapshot.md)
 
 ## Usage
@@ -108,5 +108,5 @@ instances must use the same signing secret. Supply the S2-05 adapter through
 The sender identifies a frozen order by order UUID and receives the initiating
 user UUID. An adapter must recognize that the order is already SENDING.
 
-ADR-0017 records the transfer of submit-time repricing and seller consent to
+ADR-0019 records the transfer of submit-time repricing and seller consent to
 S2-04, along with the quote and audit contracts shared with dependent tasks.

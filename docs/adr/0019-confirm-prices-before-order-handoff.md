@@ -1,16 +1,18 @@
 ---
-title: ADR-0017
+title: ADR-0019
 status: proposed
 date: 2026-12-01
 owners: [Alam Guilherme Tavares Menezes]
 tags: [orders, credit, erp, security]
-supersedes: ADR-0012
+supersedes: null
 superseded_by: null
 ---
 
-# 0017: Confirm prices before order handoff
+# 0019: Confirm prices before order handoff
 
 ## Context
+
+Complements ADR-0012 (draft rules stay valid).
 
 ADR-0012 defines server-owned draft prices, DRAFT-only editing and auditable
 order states. It assigns submit-time repricing to S2-05. S2-04 owns the credit
