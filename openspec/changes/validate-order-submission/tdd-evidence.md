@@ -386,3 +386,28 @@ node node_modules/vitest/vitest.mjs run src/modules/orders/orders.openapi.test.t
  Test Files  2 passed (2)
       Tests  24 passed (24)
 ```
+
+## Review corrections (Antonio's session, 03/12)
+
+Base: `59ada14` with `develop` `7e14015` merged in `dddb7da`. Each item had
+its failing test committed before the change. Narrow commands:
+`pnpm exec vitest run <file>` for unit tests and
+`pnpm exec vitest run --config vitest.integration.config.ts <file>` for
+PostgreSQL tests.
+
+| Item                                               | Red commit | Failing before the change                                                                                           | Green commit |
+| -------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------- | ------------ |
+| 27.2 limit alone becomes CREDIT_BLOCKED (D30)      | `7b04544`  | service 3 of 89; integration 5 of 83 (`-t submit`)                                                                  | `bb18921`    |
+| 27.3 block that records nothing before the preview | `2db00d0`  | service 1 of 90; integration 1 (`-t 27.3`)                                                                          | `5542723`    |
+| 27.4 up to 3 pages of 50 titles (D28)              | `f17c40b`  | ERP client 14 of 108                                                                                                | `e53a267`    |
+| 27.5 15-second deadline (D34)                      | `0619c39`  | service 1 of 90; composition 1 (timed out after 5 s waiting for a 120 s `Retry-After`)                              | `02958d4`    |
+| 27.6 orders in transit and customer lock (D29)     | `b250b7c`  | service 18 of 94 (new commit shape); integration 7 of 12 (`-t 27.6`), including both concurrent submissions passing | `160e30d`    |
+| 27.7 SEND_ERROR and 503 (D31)                      | `1a2741d`  | service 2 of 95; integration 3                                                                                      | `a2826e9`    |
+| 27.8 logs and CUSTOMER_NOT_FOUND (D48)             | `d4f1b02`  | unit 8 of 308; composition 10 of 34                                                                                 | `5be43ae`    |
+| 27.9 10 submissions per minute (D34)               | `08e202d`  | unit 2 of 309; composition 1                                                                                        | `22ae7a5`    |
+| 27.13 no note on system transitions (D47)          | `598aa37`  | integration 4 of 135                                                                                                | `97f68e1`    |
+
+`f0b20b6` typed a test of 27.4 that the typecheck refused. 27.10
+(`8e1eb74`, example environment) and 27.11 (`dfa4b13`, required port) change
+no behavior. The blank seller code case of 27.15 was already green from
+`develop`.

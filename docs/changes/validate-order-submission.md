@@ -18,35 +18,45 @@ of the current price quote when prices changed.
 
 ## Change made
 
-- Extended the shared ERP client with customer detail and a filtered receivable
-  page that must prove complete. Both reads use the established retry policy and
-  share one deadline.
+- Extended the shared ERP client with customer detail and the filtered
+  receivables of the customer, read with `tamanho=50` in up to 3 pages that
+  must prove complete together. Every read uses the established retry policy
+  and all share one 15-second deadline.
 - Added a seller-only submit route and an opaque quote bound to the seller,
   draft revision, items and displayed total.
 - Added an atomic order transition with the accepted prices and audit entry.
-  The submit service waits for the injected sender to acknowledge the committed
-  SENDING order.
+  The credit decision runs inside that transaction, after the customer row is
+  locked and the orders in transit are summed. The submit service waits for the
+  injected sender to acknowledge the committed SENDING order.
+- Added a per-user limit of 10 submissions per minute and warning logs for ERP
+  and sender failures.
 
 ## Resulting behavior
 
 - A seller can submit an owned draft in the current portfolio. The service
   checks the live ERP portfolio as well.
-- The ERP customer limit less covered unpaid titles determines available credit
-  in cents. A title is overdue when it is unpaid and due before today in
-  Recife. Inactive and blocked customers and orders with overdue titles are
-  refused.
+- The ERP customer limit less covered unpaid titles and less the orders in
+  transit determines available credit in cents. An order in transit is another
+  order of the customer in SENDING, SENT, APPROVED or SEND_ERROR whose ERP
+  order number no title read carries. Two submissions of the same customer run
+  one after the other. A title is overdue when it is unpaid and due before
+  today in Recife. Inactive and blocked customers and orders with overdue
+  titles are refused. A customer the ERP no longer has is refused with
+  `CUSTOMER_NOT_FOUND` and a null credit.
 - The route returns a 409 price preview and quote header when acknowledgement
   is needed. Matching confirmation triggers new ERP and price checks.
-- A credit-limit block records CREDIT_BLOCKED with the applicable reasons and
-  exact credit figures. Other eligibility blocks leave the order in DRAFT.
+- Only a block whose single reason is the credit limit records
+  CREDIT_BLOCKED, with no note. Any other set of reasons leaves the order in
+  DRAFT and is returned before a price preview.
 - The transaction rechecks the draft, portfolio and active product pricing
   before it commits. A failed history write rolls back the order update. If
   the prices or snapshot changed while the order remains in DRAFT, the route
   returns `order-submission-stale` so the seller can submit the current draft.
 - Missing dependencies or unreliable ERP data return 503 before a transition.
-  A titles page with repeated identifiers is considered unreliable. An
-  unexpected sender failure after the commit returns a safe 500 and retains
-  SENDING for the sender's recovery flow.
+  Title pages with repeated identifiers, inconsistent metadata or more than 3
+  pages are considered unreliable. A sender failure after the commit stores
+  SEND_ERROR and returns the 503 `order-send-failed`; if even that write fails,
+  the order stays SENDING for the sender's recovery flow.
 
 ## Impact
 
@@ -55,8 +65,11 @@ of the current price quote when prices changed.
   OpenAPI describes malformed, oversized and unsupported JSON bodies.
 - Browser clients on an allowed origin can read `Order-Price-Quote` and return
   it with their confirmation.
-- S2-05 supplies the sender adapter. S2-06 consumes the submit and quote
-  contract. S2-07 can identify a limit-only block from the history note.
+- S2-05 supplies the sender adapter and receives the order already in
+  SENDING. S2-06 consumes the submit and quote contract, including the 429,
+  the `order-send-failed` 503 and the `CUSTOMER_NOT_FOUND` block with a null
+  credit. Every CREDIT_BLOCKED order is a limit-only block for S2-07; status
+  notes never carry credit figures.
 - The database uses the S2-02 order states and history tables. No migration is
   required.
 
