@@ -337,8 +337,8 @@ export function createOrdersRepository(database: Database): OrdersRepository {
             products,
             items,
             changedAt,
-            status,
             totalCents,
+            erpOrderNumbers,
           } = submission;
           // Draft replacement locks this same row before touching its items.
           const [current] = await transaction.$queryRaw<
@@ -369,10 +369,15 @@ export function createOrdersRepository(database: Database): OrdersRepository {
               AND seller_code = ${sellerCode}
             FOR SHARE
           `;
+          // D29: submissions of the same customer queue here. NO KEY UPDATE
+          // still lets order inserts and title upserts take their KEY SHARE.
+          // The lock is its own statement: the sum of the orders in transit
+          // below must start after the wait, or in READ COMMITTED it would
+          // miss the order the other submission just committed.
           const [customer] = await transaction.$queryRaw<{ code: string }[]>`
             SELECT erp_code AS code FROM customers
             WHERE erp_code = ${current.customerCode} AND seller_code = ${sellerCode}
-            FOR SHARE
+            FOR NO KEY UPDATE
           `;
           if (!seller || !customer) return "forbidden";
 
@@ -421,8 +426,20 @@ export function createOrdersRepository(database: Database): OrdersRepository {
             return "stale";
           }
 
+          // Orders already handed off that the ERP has not billed yet: no
+          // title read carries their ERP order number (D29).
+          const [inTransit] = await transaction.$queryRaw<{ cents: bigint }[]>`
+            SELECT COALESCE(SUM(total_cents), 0)::bigint AS cents FROM orders
+            WHERE customer_code = ${current.customerCode}
+              AND id <> ${order.id}::uuid
+              AND status IN ('SENDING', 'SENT', 'APPROVED', 'SEND_ERROR')
+              AND (erp_order_number IS NULL
+                OR erp_order_number <> ALL(${erpOrderNumbers}::int[]))
+          `;
+          const decision = submission.decide(Number(inTransit?.cents ?? 0));
           // A read-only decision still needs the same locks and rechecks.
-          if (status === "REVALIDATE") return "revalidated";
+          if (decision.status === "REVALIDATE") return decision;
+          const { status } = decision;
 
           const locked = await transaction.order.updateMany({
             where: { id: order.id, status: "DRAFT" },
@@ -455,15 +472,15 @@ export function createOrdersRepository(database: Database): OrdersRepository {
               changedByUserId: current.ownerId,
               changedAt,
               note:
-                submission.status === "CREDIT_BLOCKED"
+                decision.status === "CREDIT_BLOCKED"
                   ? JSON.stringify({
-                      reasons: submission.reasons,
-                      credit: submission.credit,
+                      reasons: decision.result.reasons,
+                      credit: decision.result.credit,
                     })
                   : null,
             },
           });
-          return "committed";
+          return decision;
         }),
       ),
 

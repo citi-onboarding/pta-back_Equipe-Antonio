@@ -163,22 +163,30 @@ export interface SubmitOrderOptions {
   priceQuote?: string;
 }
 
-export type SubmissionCommit = {
+/**
+ * What a submission does. REVALIDATE writes nothing: the locks and rechecks
+ * still run, then the result goes back to the seller.
+ */
+export type SubmissionDecision =
+  | { status: "REVALIDATE"; result: CreditBlock | PricePreview }
+  | { status: "CREDIT_BLOCKED"; result: CreditBlock }
+  | { status: "SENDING" };
+
+export interface SubmissionCommit {
   order: StoredOrder;
   sellerCode: string;
   products: ProductForOrder[];
   items: ItemToStore[];
   totalCents: number;
   changedAt: Date;
-} & (
-  | { status: "REVALIDATE" }
-  | { status: "SENDING" }
-  | {
-      status: "CREDIT_BLOCKED";
-      reasons: CreditBlock["reasons"];
-      credit: CreditBlock["credit"];
-    }
-);
+  /** The `pedidoErp` of every title read, paid or not (D29). */
+  erpOrderNumbers: number[];
+  /**
+   * Pure. Called inside the transaction, after the customer row is locked
+   * and the orders in transit are summed by a separate statement.
+   */
+  decide(inTransitCents: number): SubmissionDecision;
+}
 
 export interface OrderSender {
   send(orderId: string, initiatingUserId: string): Promise<void>;
@@ -211,7 +219,7 @@ export interface OrdersRepository {
   ): Promise<{ orders: OrderSummary[]; count: number }>;
   commitSubmission?(
     submission: SubmissionCommit,
-  ): Promise<"committed" | "revalidated" | "not_draft" | "stale" | "forbidden">;
+  ): Promise<SubmissionDecision | "not_draft" | "stale" | "forbidden">;
 }
 
 // D34 and ADR-0019: every submission read (customer and up to 3 title pages)
@@ -326,6 +334,7 @@ export function createOrdersService(
         erp.listCustomerReceivables(order.customerCode, readOptions),
       );
       const changedAt = now();
+      // Without the orders in transit, which only the transaction can sum.
       const liveCredit = calculateCredit(
         liveCustomer.limiteCreditoCentavos,
         titles
@@ -350,23 +359,32 @@ export function createOrdersService(
         quoteSecret,
       );
 
-      const credit = {
-        ...creditPosition(liveCredit.availableCents, priced.totalCents),
-        totalCents: priced.totalCents,
-      };
       const eligibility = decideNewOrder(
         liveCustomer.status,
         liveCredit.overdueReceivables.length > 0,
       );
-      const reasons: CreditBlock["reasons"] = [...eligibility.reasons];
-      if (credit.exceedsCents > 0) reasons.push("CREDIT_LIMIT");
-      // Only the limit alone goes to financial approval (D30); any other
-      // reason keeps the draft and records nothing.
-      const overLimit = reasons.length === 1 && reasons[0] === "CREDIT_LIMIT";
-      const block: CreditBlock = { kind: "blocked", reasons, credit };
-      // A block that records nothing comes before the price preview; the
-      // preview comes before a CREDIT_BLOCKED transition.
-      const draftResponse = reasons.length > 0 && !overLimit ? block : preview;
+      const decide = (inTransitCents: number): SubmissionDecision => {
+        const credit = {
+          ...creditPosition(
+            liveCredit.availableCents - inTransitCents,
+            priced.totalCents,
+          ),
+          totalCents: priced.totalCents,
+        };
+        const reasons: CreditBlock["reasons"] = [...eligibility.reasons];
+        if (credit.exceedsCents > 0) reasons.push("CREDIT_LIMIT");
+        const block: CreditBlock = { kind: "blocked", reasons, credit };
+        // Only the limit alone goes to financial approval (D30); any other
+        // reason keeps the draft and records nothing. Such a block comes
+        // before the price preview, and the preview before CREDIT_BLOCKED.
+        const limitOnly = reasons.length === 1 && reasons[0] === "CREDIT_LIMIT";
+        if (reasons.length > 0 && !limitOnly) {
+          return { status: "REVALIDATE", result: block };
+        }
+        if (preview) return { status: "REVALIDATE", result: preview };
+        if (limitOnly) return { status: "CREDIT_BLOCKED", result: block };
+        return { status: "SENDING" };
+      };
 
       const saved = await repository.commitSubmission({
         order,
@@ -375,11 +393,8 @@ export function createOrdersService(
         items,
         totalCents: priced.totalCents,
         changedAt,
-        ...(draftResponse
-          ? { status: "REVALIDATE" }
-          : overLimit
-            ? { status: "CREDIT_BLOCKED", reasons, credit }
-            : { status: "SENDING" }),
+        erpOrderNumbers: titles.map((title) => title.pedidoErp),
+        decide,
       });
       if (saved === "forbidden") throw forbidden();
       if (saved === "not_draft") throw notDraft();
@@ -391,8 +406,7 @@ export function createOrdersService(
           orderSubmissionStaleType,
         );
       }
-      if (draftResponse) return draftResponse;
-      if (overLimit) return block;
+      if (saved.status !== "SENDING") return saved.result;
 
       try {
         await sender.send(order.id, session.id);
