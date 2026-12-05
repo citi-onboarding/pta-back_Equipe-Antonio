@@ -16,12 +16,13 @@ function problemAction(action: string): ProblemAction {
 export function createHistoryLoadRepository(
   database: Database,
 ): HistoryLoadReader {
-  // The newest completed load (ADR-0018); its count rows carry the generation
-  // whose decisions are current.
+  // The completed load with the highest id, as the production guide selects it
+  // (startedAt comes from the operator's clock); its count rows carry the
+  // generation whose decisions are current (ADR-0018).
   async function latestRun() {
     const run = await database.syncRun.findFirst({
       where: { kind: "history_load", result: "completed" },
-      orderBy: [{ startedAt: "desc" }, { id: "desc" }],
+      orderBy: [{ id: "desc" }],
       select: {
         id: true,
         startedAt: true,
