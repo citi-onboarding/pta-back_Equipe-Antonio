@@ -471,3 +471,27 @@ Only the ADMIN role SHALL read the history, and the server SHALL check the role 
 
 - **WHEN** a caller presents only the valid scheduler secret
 - **THEN** the service answers 401 and reads no record, and the published API contract lists only the session scheme for this route
+
+### Requirement: Invalid server-generated synchronization responses
+
+The API SHALL treat a server-generated synchronization response that violates its response contract as an internal error. It SHALL answer with generic 500 Problem Details and record a request-correlated error without a response body, credential, or validation detail.
+
+#### Scenario: Malformed round result
+
+- **WHEN** an authorized synchronization trigger produces a response with an invalid result field
+- **THEN** the API returns generic 500 Problem Details and logs a fixed response-schema error with request context, without logging the scheduler secret
+
+#### Scenario: Malformed status result
+
+- **WHEN** an authenticated freshness request produces a response with an invalid status field
+- **THEN** the API returns generic 500 Problem Details and logs a fixed response-schema error with request context
+
+#### Scenario: Malformed run history
+
+- **WHEN** an administrator requests run history and a stored run produces an invalid response field
+- **THEN** the API returns generic 500 Problem Details and logs a fixed response-schema error with request context, without logging the stored record
+
+#### Scenario: Invalid history paging remains a client error
+
+- **WHEN** an administrator requests run history with `page=abc`
+- **THEN** the API returns 400 Problem Details without reading runs
