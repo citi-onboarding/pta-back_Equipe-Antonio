@@ -152,14 +152,43 @@ class EarlyWarningTests(unittest.TestCase):
         )
 
 class ChurnReasonTests(unittest.TestCase):
-    def test_reason_describes_largest_positive_contribution_in_portuguese(self):
-        explain = runpy.run_path(str(SCORE))["explain_top_reason"]
-        row = {"days_since_last_order": 20, "tenure_days": 400, "spend_drop_90d": -0.60}
-        self.assertEqual(explain(row, {"days_since_last_order": 0.1, "tenure_days": 0.7}), "compra há 400 dias")
-        self.assertEqual(
-            explain(row, {"spend_drop_90d": 0.8, "tenure_days": 0.2}),
-            "comprou 60% mais nos últimos 90 dias",
+    def setUp(self):
+        self.explain = runpy.run_path(str(SCORE))["explain_top_reason"]
+
+    def test_reason_describes_a_risk_fact_from_the_largest_positive_contribution(self):
+        row = {
+            "days_since_last_order": 20, "spend_drop_90d": 0.60, "order_count_drop_90d": 0.5,
+            "order_count_30d": 0, "overdue_receivable_count": 2, "max_days_past_due": 35,
+        }
+        cases = (
+            ("spend_drop_90d", "comprou 60% menos nos últimos 90 dias"),
+            ("order_count_drop_90d", "fez 50% menos pedidos nos últimos 90 dias"),
+            ("order_count_30d", "nenhum pedido faturado nos últimos 30 dias"),
+            ("overdue_receivable_count", "tem 2 títulos vencidos, o mais antigo há 35 dias"),
+            ("max_days_past_due", "tem 2 títulos vencidos, o mais antigo há 35 dias"),
+            ("days_since_last_order", "está há 20 dias sem pedido faturado"),
         )
+        for column, expected in cases:
+            with self.subTest(column=column):
+                self.assertEqual(self.explain(row, {column: 0.9, "tenure_days": 0.1}), expected)
+
+    def test_facts_that_do_not_point_to_risk_fall_back_to_recency(self):
+        recency = "está há 20 dias sem pedido faturado"
+        row = {
+            "days_since_last_order": 20, "tenure_days": 400, "spend_drop_90d": -0.60,
+            "order_count_drop_90d": 0.0, "order_count_30d": 3, "revenue_90d_cents": 123456,
+            "average_order_value_90d_cents": 50000, "overdue_receivable_count": 0,
+            "overdue_ratio": 0, "max_days_past_due": 0, "open_receivable_count": 4,
+        }
+        for column in (
+            "spend_drop_90d", "order_count_drop_90d", "order_count_30d", "revenue_90d_cents",
+            "average_order_value_90d_cents", "overdue_receivable_count", "overdue_ratio",
+            "max_days_past_due", "open_receivable_count", "tenure_days",
+        ):
+            with self.subTest(column=column):
+                reason = self.explain(row, {column: 0.9, "days_since_last_order": -0.2})
+                self.assertEqual(reason, recency)
+                self.assertNotIn("não tem títulos vencidos", reason)
 
 
 class ChurnCommandTests(unittest.TestCase):
