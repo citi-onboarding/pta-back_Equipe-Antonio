@@ -110,15 +110,16 @@ class EarlyWarningTests(unittest.TestCase):
             "churn_event_date": [last + pd.Timedelta(days=90)] * 2 + [day("2026-05-30")],
         })
         # C0001 and C0002 churn after the alert; C0003 bought again (false alarm);
-        # C0004 is already lost; C0005's 90-day outcome is not observed yet.
+        # C0004 is already lost; C0005's 90-day outcome is not observed yet; the
+        # model does not flag C0006, a recent buyer.
         snapshots = pd.DataFrame({
-            "customer_code": ["C0001", "C0002", "C0003", "C0004", "C0005"],
+            "customer_code": ["C0001", "C0002", "C0003", "C0004", "C0005", "C0006"],
             "snapshot_date": [day("2026-07-01"), day("2026-07-31"), day("2026-07-01"),
-                              day("2026-06-04"), day("2026-12-01")],
-            "days_since_last_order": [30, 60, 30, 95, 10],
+                              day("2026-06-04"), day("2026-12-01"), day("2026-07-01")],
+            "days_since_last_order": [30, 60, 30, 95, 10, 10],
         })
         result = self.train["compare_alert_volume"](
-            events, snapshots, [0.9] * 5, high_threshold=0.8, observed=day("2026-12-31"),
+            events, snapshots, [0.9] * 5 + [0.1], high_threshold=0.8, observed=day("2026-12-31"),
         )
         self.assertEqual(result["precision_through"].isoformat(), "2026-10-02")
         self.assertEqual(
@@ -127,7 +128,8 @@ class EarlyWarningTests(unittest.TestCase):
         self.assertEqual(result["strict_rule"]["flagged"], 0)
         self.assertIsNone(result["strict_rule"]["precision"])
         self.assertIsNone(result["strict_rule"]["median_lead_days"])
-        self.assertEqual(result["matched_threshold"], 30)
+        # 11 to 30 days flag the same three customers; the earliest-warning threshold wins.
+        self.assertEqual(result["matched_threshold"], 11)
         self.assertEqual(result["matched_rule"]["flagged"], 3)
         self.assertEqual(result["matched_rule"]["hits"], 2)
 

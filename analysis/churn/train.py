@@ -115,7 +115,74 @@ def compute_early_warning_metrics(events_df, val_df, probs, baseline_flags, high
         "baseline_at_30d_lead": counts["baseline_early"] / total if total else None,
         "baseline_window_recall": counts["baseline_window"] / total if total else None,
         "meets_target_70pct": model_hits * 100 >= 70 * total if total else None,
-        "beats_early_baseline": model_hits > counts["baseline_early"] if total else None,
+    }
+
+
+def flagged_customer_metrics(rows, flags):
+    """Customers flagged at least once, how many churned after an alert, and the lead."""
+    flagged = rows.loc[np.asarray(flags, dtype=bool)]
+    customers = flagged["customer_code"].nunique()
+    correct = flagged.loc[flagged["churn_event_date"].notna()]
+    hits = correct["customer_code"].nunique()
+    # Lead of a correct alert: from the first alert of that spell to the event.
+    first_alert = correct.groupby(["customer_code", "churn_event_date"])["snapshot_date"].min().reset_index()
+    leads = (first_alert["churn_event_date"] - first_alert["snapshot_date"]).dt.days
+    return {
+        "flagged": customers, "hits": hits,
+        "precision": hits / customers if customers else None,
+        "median_lead_days": float(leads.median()) if len(leads) else None,
+    }
+
+
+def compare_alert_volume(events_df, val_df, probs, high_threshold, observed, strict_days=60):
+    """Compare alert volume, per-customer precision, and lead for the model and the rule.
+
+    Alerts count only on snapshots with fewer than 90 days since the last order (a
+    customer at 90 days is already lost). Precision counts only snapshots whose
+    90-day outcome is observed. The matched rule flags as many customers as the
+    high band: the threshold whose customer count is closest. On a tie the lower
+    threshold wins: it warns earlier, which favors the rule.
+    """
+    horizon = FEATURES_MODULE["HORIZON"]
+    observed = pd.Timestamp(observed)
+    if len(probs) != len(val_df):
+        raise ValueError("Every warning snapshot requires a model score")
+    rows = val_df[["customer_code", "snapshot_date", "days_since_last_order"]].copy()
+    rows["snapshot_date"] = pd.to_datetime(rows["snapshot_date"])
+    rows["model"] = np.asarray(probs) >= high_threshold
+    precision_through = observed - pd.Timedelta(days=horizon)
+    rows = rows.loc[
+        rows["days_since_last_order"].lt(horizon) & rows["snapshot_date"].le(precision_through)
+    ].copy()
+    # The spell of a snapshot starts at its last order; the event, if any, ends it.
+    rows["last_billed_on"] = rows["snapshot_date"] - pd.to_timedelta(
+        rows["days_since_last_order"].astype("int64"), unit="D",
+    )
+    events = events_df[["customer_code", "churn_event_date"]].copy()
+    events["churn_event_date"] = pd.to_datetime(events["churn_event_date"])
+    events["last_billed_on"] = (
+        pd.to_datetime(events_df["last_billed_on"]) if "last_billed_on" in events_df
+        else events["churn_event_date"] - pd.Timedelta(days=horizon)
+    )
+    rows = rows.merge(
+        events.drop_duplicates(["customer_code", "last_billed_on"]),
+        on=["customer_code", "last_billed_on"], how="left",
+    )
+    days = rows["days_since_last_order"]
+    model = flagged_customer_metrics(rows, rows["model"])
+
+    def rule_customers(threshold):
+        return rows.loc[days.ge(threshold), "customer_code"].nunique()
+
+    matched = min(
+        range(horizon), key=lambda threshold: (abs(rule_customers(threshold) - model["flagged"]), threshold),
+    )
+    return {
+        "precision_through": precision_through.date(),
+        "matched_threshold": matched,
+        "model": model,
+        "strict_rule": flagged_customer_metrics(rows, days.gt(strict_days)),
+        "matched_rule": flagged_customer_metrics(rows, days.ge(matched)),
     }
 
 
@@ -154,6 +221,66 @@ def evaluate_construtoras_sensitivity(orders, customers, observed):
         f"120 days. {returned} {'spell' if returned == 1 else 'spells'} ended with a new billed order "
         "between day 91 and day 120."
     )
+
+
+def percent(hits, total):
+    return f"{hits}/{total} ({hits / total:.3%})" if total else "0/0 (no alerts)"
+
+
+def lead_text(days):
+    return "none" if days is None else f"{days:g} days"
+
+
+def matched_recall_rows(metrics, total):
+    alerts = metrics.get("alerts")
+    if not alerts:
+        return []
+    label = f"Rule at the model's alert volume ({alerts['matched_threshold']} days or more)"
+    counts = metrics["hits"]
+    return [
+        f"| {label} | At least 30 days | {counts['matched_rule_early']}/{total} | "
+        f"{counts['matched_rule_early'] / total:.3%} |",
+        f"| {label} | Any warning before the event | {counts['matched_rule_window']}/{total} | "
+        f"{counts['matched_rule_window'] / total:.3%} |",
+    ]
+
+
+def render_alert_volume(alerts):
+    if not alerts:
+        return []
+    model, strict, matched = alerts["model"], alerts["strict_rule"], alerts["matched_rule"]
+    threshold = alerts["matched_threshold"]
+    rows = (
+        ("Model, high band", model),
+        ("Strict 60-day rule (more than 60 days)", strict),
+        (f"Rule at the model's alert volume ({threshold} days or more)", matched),
+    )
+    return [
+        "## Alert volume and precision",
+        "",
+        "Alerts count only on weekly held-out snapshots with fewer than 90 days since",
+        "the last billed order; a customer at 90 days is already lost. Precision counts",
+        f"only snapshots on or before {alerts['precision_through'].isoformat()}, whose 90-day outcome is",
+        "observed. A customer counts once. A flagged customer is correct when an alert",
+        "was followed by 90 days without a billed order. The lead of a correct alert",
+        "runs from the first alert of that spell to the event. The matched rule uses",
+        "the day threshold whose flagged-customer count is closest to the model's; on a",
+        "tie, the lowest such threshold, which warns earliest and favors the rule.",
+        "",
+        "| Method | Customers flagged | Correct (precision) | Median lead of correct alerts |",
+        "| --- | ---: | ---: | ---: |",
+        *(
+            f"| {label} | {values['flagged']} | {percent(values['hits'], values['flagged'])} | "
+            f"{lead_text(values['median_lead_days'])} |"
+            for label, values in rows
+        ),
+        "",
+        f"At the matched alert volume the model flagged {model['flagged']} customers and the rule "
+        f"{matched['flagged']}. Of those, {model['hits']} and {matched['hits']} went 90 days without a "
+        f"billed order. The median lead of the correct alerts was {lead_text(model['median_lead_days'])} "
+        f"for the model and {lead_text(matched['median_lead_days'])} for the rule.",
+        "",
+    ]
 
 
 def render_churn_report(metrics, sensitivity, cutoffs, split_info):
@@ -221,11 +348,13 @@ def render_churn_report(metrics, sensitivity, cutoffs, split_info):
             f"{metrics['baseline_at_30d_lead']:.3%} |",
             f"| Strict 60-day rule | Any warning before the event | {counts['baseline_window']}/{total} | "
             f"{metrics['baseline_window_recall']:.3%} |",
+            *matched_recall_rows(metrics, total),
             "",
             f"**{'Formal' if verified else 'Exploratory'} 70% recall verdict: {verdict}.** "
             "The verdict uses the exact event counts.",
-            f"The candidate {'exceeded' if metrics['beats_early_baseline'] else 'did not exceed'} "
-            "the baseline at the matched 30-day lead.",
+            "Recall alone does not show that the model is better than the rule: a lower",
+            "cutoff flags more customers and raises recall. The alert volume and",
+            "precision below compare both methods at the same number of flagged customers.",
         ])
     else:
         lines.append("Non-evaluable. No usable held-out model and event counts are available "
@@ -233,9 +362,12 @@ def render_churn_report(metrics, sensitivity, cutoffs, split_info):
     lines.extend([
         "",
         "The strict 60-day rule requires more than 60 days since the last order. With",
-        "whole-day dates it cannot meet a lead of 30 days for a 90-day event. The",
+        "whole-day dates it cannot meet a lead of 30 days for a 90-day event: it warns",
+        "29 days before the event at most. The task card's example of 55% for that rule",
+        "at a 30-day lead is therefore impossible with events on day 90. The",
         "shorter-lead row describes a separate operating condition.",
         "",
+        *render_alert_volume(metrics and metrics.get("alerts")),
         "## Model selection",
         "",
     ])
@@ -274,7 +406,16 @@ def render_churn_report(metrics, sensitivity, cutoffs, split_info):
         "- Order lines with unresolved buyers or inconsistent billing dates can reduce",
         "  cohort coverage. Revenue is unavailable for windows containing an order",
         "  with invalid line amounts.",
+        "- Optional customer-mapping.csv, outside the delivered spreadsheets: "
+        f"{'used' if split_info.get('customer_mapping_used') else 'not present'} in this run.",
+        "  The mapped name-only line count below shows its effect.",
     ])
+    if title_based:
+        lines.extend([
+            "- The ambiguous billing orders below include orders whose titles were reversed",
+            "  or conflicting anywhere in the extract. Excluding them uses information that",
+            "  may postdate a warning snapshot, so those exclusions are not point-in-time.",
+        ])
     if cutoff := split_info.get("exploratory_cutoff"):
         lines.extend([
             "",
@@ -396,10 +537,18 @@ def evaluate(orders, titles, customers, observed, split_info):
         orders, event_start=val_start, event_end=observed, orders_observed_through=observed,
     )
     probabilities = model["pipeline"].predict_proba(warnings[feature_cols])[:, 1] if len(warnings) else []
+    high = model["thresholds"]["high"]
     metrics = compute_early_warning_metrics(
-        events, warnings, probabilities, FEATURES_MODULE["evaluate_sixty_day_baseline"](warnings),
-        model["thresholds"]["high"],
+        events, warnings, probabilities, FEATURES_MODULE["evaluate_sixty_day_baseline"](warnings), high,
     )
+    alerts = compare_alert_volume(events, warnings, probabilities, high, observed)
+    matched = compute_early_warning_metrics(
+        events, warnings, probabilities,
+        warnings["days_since_last_order"].ge(alerts["matched_threshold"]), high,
+    )
+    metrics["alerts"] = alerts
+    metrics["hits"]["matched_rule_early"] = matched["hits"]["baseline_early"]
+    metrics["hits"]["matched_rule_window"] = matched["hits"]["baseline_window"]
     return model, metrics
 
 
@@ -458,6 +607,7 @@ def main(argv=None):
             "verified": args.billing_dates_verified and not known_billing_gaps,
             "billing_date_source": date_source,
             "titles_observed_through": titles.attrs["observed_through"],
+            "customer_mapping_used": "customer-mapping.csv" in fingerprint,
             "known_billing_gaps": known_billing_gaps,
             "exploratory_cutoff": args.explore_through,
             "sources": {
