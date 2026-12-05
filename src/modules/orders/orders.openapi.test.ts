@@ -267,6 +267,7 @@ describe("registerOrdersOpenApi", () => {
       "erpOrderNumber",
       "history",
       "id",
+      "isOwner",
       "items",
       "status",
       "totalCents",
@@ -299,6 +300,18 @@ describe("registerOrdersOpenApi", () => {
       "FINANCE",
       "ADMIN",
     ]);
+  });
+
+  it("documents isOwner as a required boolean of the detail only", () => {
+    const { schemas } = generate();
+
+    const detail = component(schemas, "OrderDetail");
+    expect(detail?.properties?.isOwner?.type).toBe("boolean");
+    expect(detail?.required).toContain("isOwner");
+    expect(keys(component(schemas, "Order"))).not.toContain("isOwner");
+    expect(
+      keys(component(schemas, "OrderList")?.properties?.orders?.items),
+    ).not.toContain("isOwner");
   });
 
   it("keeps the body of creating and replacing without history and with a credit", () => {

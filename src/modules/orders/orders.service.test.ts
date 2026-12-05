@@ -50,6 +50,7 @@ function visibleOrder(
   return {
     id: "order-1",
     status: "DRAFT",
+    createdByUserId: "user-patricia",
     totalCents: 0,
     erpOrderNumber: null,
     items: [],
@@ -1406,6 +1407,7 @@ describe("orders service getOrder", () => {
           note: "Em análise",
         },
       ],
+      isOwner: true,
     });
     expect(repository.findVisibleOrder).toHaveBeenCalledWith("order-1", {
       userId: "user-patricia",
@@ -1516,6 +1518,47 @@ describe("orders service getOrder", () => {
 
     expect(order.credit).toBeNull();
     expect(repository.listUnpaidReceivables).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: "a SENT order", order: { status: "SENT" } },
+    { name: "an order in SEND_ERROR", order: { status: "SEND_ERROR" } },
+    {
+      name: "a draft of a blocked customer",
+      order: { customer: customer({ status: "BLOQUEADO" }) },
+    },
+  ] as const)("says that the seller owns $name", async ({ order }) => {
+    const detail = await createOrdersService(reading(order), now).getOrder(
+      seller,
+      "order-1",
+    );
+
+    expect(detail.isOwner).toBe(true);
+  });
+
+  it.each([
+    {
+      name: "the creator now reading as a MANAGER",
+      session: { id: "user-patricia", role: "MANAGER" },
+      order: {},
+    },
+    {
+      name: "a seller reading a colleague's order",
+      session: seller,
+      order: { createdByUserId: "user-juliana" },
+    },
+    {
+      name: "the creator whose portfolio lost the customer",
+      session: seller,
+      order: { customer: customer({ sellerCode: "Juliana Freitas" }) },
+    },
+  ] as const)("denies ownership to $name", async ({ session, order }) => {
+    const detail = await createOrdersService(reading(order), now).getOrder(
+      session,
+      "order-1",
+    );
+
+    expect(detail.isOwner).toBe(false);
   });
 
   it("answers 404 for an order that is not visible, without reading receivables", async () => {
