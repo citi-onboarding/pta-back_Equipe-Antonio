@@ -23,6 +23,7 @@ Measured on 2026-12-05. Logs are kept with the task evidence outside the reposit
 
 - **What runs before the connection.** On its first query, Prisma 7 decodes and compiles its query compiler WebAssembly module (`src/shared/database/generated/internal/class.ts`, `getQueryCompilerWasmModule`). Measured alone, that step took 38–59 ms idle and 585–639 ms under CPU load.
 - **Conclusion.** The configured 250 ms limit only starts when `pg` opens the connection. The test's 750 ms window also counts this one-time, load-dependent preparation. Under coverage instrumentation and parallel workers the preparation can pass 500 ms, and the window closes before the connection limit fires. The code under test behaves correctly in every run: the query is always rejected.
+- **Second failure mode, same cause.** On the branch, under the same load kept alive through every run, the unchanged test failed 12 of 12: twice with `expected 'late' to be 'rejected'` and 10 times with `Test timed out in 10000ms.` Instrumented runs show the order: the window closes first (1574–2251 ms), then the cleanup destroys the sockets it knows, then the late connection arrives. That socket is never destroyed, so `server.close()` never completes and the test hangs until the Vitest timeout. The fix therefore also closes any connection that arrives once cleanup has started.
 
 ## Decisions
 
