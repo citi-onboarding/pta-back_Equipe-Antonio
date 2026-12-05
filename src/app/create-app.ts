@@ -21,6 +21,9 @@ import {
   createSessionRouter,
 } from "../modules/auth/auth.router.js";
 import { createAuthService } from "../modules/auth/auth.service.js";
+import { createContractsRepository } from "../modules/contracts/contracts.repository.js";
+import { createContractsRouter } from "../modules/contracts/contracts.router.js";
+import { createContractsService } from "../modules/contracts/contracts.service.js";
 import { createCustomersRepository } from "../modules/customers/customers.repository.js";
 import { createCustomersRouter } from "../modules/customers/customers.router.js";
 import { createCustomersService } from "../modules/customers/customers.service.js";
@@ -33,6 +36,8 @@ import {
   createErpSyncStatusRouter,
   type ErpSyncHttpDependencies,
 } from "../modules/erp-sync/erp-sync.router.js";
+import { createHistoryLoadRepository } from "../modules/history-load/history-load.repository.js";
+import { createHistoryLoadRouter } from "../modules/history-load/history-load.router.js";
 import { createOrdersRepository } from "../modules/orders/orders.repository.js";
 import { createOrdersRouter } from "../modules/orders/orders.router.js";
 import { orderPriceQuoteHeader } from "../modules/orders/orders.schemas.js";
@@ -189,11 +194,21 @@ export function createApp({
     ),
   );
   app.use("/api/v1/erp-sync", createErpSyncStatusRouter(erpSyncDependencies));
+  app.use(
+    "/api/v1/history-load",
+    createHistoryLoadRouter(createHistoryLoadRepository(database)),
+  );
   const customersService = createCustomersService(
     createCustomersRepository(database),
     () => new Date(),
   );
   app.use("/api/v1/customers", createCustomersRouter(customersService));
+  const contractsService = createContractsService(
+    createContractsRepository(database),
+    () => new Date(),
+    environment.CONTRACT_NOTICE_WARNING_DAYS,
+  );
+  app.use("/api/v1/contracts", createContractsRouter(contractsService));
   const aiModel = environment.AI_MODEL ?? "claude-opus-5-5";
   const aiPrices = resolveModelPrices(aiModel, {
     inputPerMtokMicros: environment.AI_PRICE_INPUT_PER_MTOK_MICROS,
