@@ -2,6 +2,11 @@ import express from "express";
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 
+import {
+  captureLog,
+  expectOneSafeResponseFault,
+  type CapturedLog,
+} from "../../../tests/support/captured-log.js";
 import { problemHandler } from "../../shared/http/problem.js";
 import { SYNC_SECRET_HEADER } from "./erp-sync.schemas.js";
 import {
@@ -14,7 +19,7 @@ const privateRecord = "private-run-record";
 const secret = "private-scheduler-secret";
 
 function routeApp(overrides: Partial<ErpSyncHttpDependencies>) {
-  const logError = vi.fn();
+  const log = captureLog();
   const readRuns = vi.fn().mockResolvedValue({ items: [], total: 0 });
   const dependencies: ErpSyncHttpDependencies = {
     runRound: vi.fn().mockResolvedValue({ status: "completed" }),
@@ -32,19 +37,20 @@ function routeApp(overrides: Partial<ErpSyncHttpDependencies>) {
   const app = express();
   app.use((req, _res, next) => {
     req.id = "sync-request-id";
-    Object.assign(req, { log: { error: logError } });
+    Object.assign(req, { log: log.logger });
     next();
   });
   app.use("/api/v1/erp-sync", createErpSyncRunRouter(dependencies));
   app.use("/api/v1/erp-sync", createErpSyncStatusRouter(dependencies));
   app.use(problemHandler);
-  return { app, logError, readRuns };
+  return { app, log, readRuns };
 }
 
 function expectSafeFault(
   response: request.Response,
-  logError: ReturnType<typeof vi.fn>,
+  log: CapturedLog,
   path: string,
+  fields: readonly string[],
 ) {
   expect(response.status).toBe(500);
   expect(response.type).toBe("application/problem+json");
@@ -56,19 +62,12 @@ function expectSafeFault(
     instance: path,
     requestId: "sync-request-id",
   });
-  expect(logError).toHaveBeenCalledOnce();
-  expect((logError.mock.calls[0]?.[0] as { err: Error }).err.message).toBe(
-    "A response did not match its schema.",
-  );
-  const logged = JSON.stringify(logError.mock.calls);
-  expect(logged).not.toContain(secret);
-  expect(logged).not.toContain(privateRecord);
-  expect(logged).not.toContain("issues");
+  expectOneSafeResponseFault(log, [secret, privateRecord, ...fields]);
 }
 
 describe("ERP synchronization response validation", () => {
   it("answers 500 with a safe log when a round result is invalid", async () => {
-    const { app, logError } = routeApp({
+    const { app, log } = routeApp({
       runRound: vi.fn().mockResolvedValue({ status: "failed", kind: 123 }),
     });
 
@@ -76,11 +75,11 @@ describe("ERP synchronization response validation", () => {
       .post("/api/v1/erp-sync/run")
       .set(SYNC_SECRET_HEADER, secret);
 
-    expectSafeFault(response, logError, "/api/v1/erp-sync/run");
+    expectSafeFault(response, log, "/api/v1/erp-sync/run", ["kind"]);
   });
 
   it("answers 500 with a safe log when status is invalid", async () => {
-    const { app, logError } = routeApp({
+    const { app, log } = routeApp({
       readStatus: vi.fn().mockResolvedValue({
         lastSucceededAt: null,
         lastAttemptAt: new Date("2026-12-03T12:00:00.000Z"),
@@ -92,11 +91,11 @@ describe("ERP synchronization response validation", () => {
 
     const response = await request(app).get("/api/v1/erp-sync/status");
 
-    expectSafeFault(response, logError, "/api/v1/erp-sync/status");
+    expectSafeFault(response, log, "/api/v1/erp-sync/status", ["lastOutcome"]);
   });
 
   it("answers 500 with a safe log when run history is invalid", async () => {
-    const { app, logError } = routeApp({
+    const { app, log } = routeApp({
       readRuns: vi.fn().mockResolvedValue({
         total: 1,
         items: [
@@ -120,7 +119,7 @@ describe("ERP synchronization response validation", () => {
 
     const response = await request(app).get("/api/v1/erp-sync/runs");
 
-    expectSafeFault(response, logError, "/api/v1/erp-sync/runs");
+    expectSafeFault(response, log, "/api/v1/erp-sync/runs", ["recordsSaved"]);
   });
 
   it("keeps invalid paging at 400 without reading runs", async () => {

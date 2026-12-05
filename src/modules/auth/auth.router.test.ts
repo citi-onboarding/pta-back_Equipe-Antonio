@@ -1,6 +1,10 @@
 import express from "express";
 import request from "supertest";
 import { expect, it, vi } from "vitest";
+import {
+  captureLog,
+  expectOneSafeResponseFault,
+} from "../../../tests/support/captured-log.js";
 import { problemHandler } from "../../shared/http/problem.js";
 import { createLoginRouter, createSessionRouter } from "./auth.router.js";
 const body = { email: "seller@example.com", password: "test password" };
@@ -50,13 +54,13 @@ it("passes the client address and preserves the invalid credentials detail", asy
 });
 
 it("answers a generic 500 and logs no credentials when login builds an invalid user", async () => {
-  const logError = vi.fn();
+  const log = captureLog();
   const token = "private-login-token";
   const email = "private@example.com";
   const app = express();
   app.use(express.json(), (req, _res, next) => {
     req.id = "login-request-id";
-    Object.assign(req, { log: { error: logError } });
+    Object.assign(req, { log: log.logger });
     next();
   });
   app.use(
@@ -82,24 +86,16 @@ it("answers a generic 500 and logs no credentials when login builds an invalid u
     instance: "/login",
     requestId: "login-request-id",
   });
-  expect(logError).toHaveBeenCalledOnce();
-  expect((logError.mock.calls[0]?.[0] as { err: Error }).err.message).toBe(
-    "A response did not match its schema.",
-  );
-  const logged = JSON.stringify(logError.mock.calls);
-  expect(logged).not.toContain(token);
-  expect(logged).not.toContain(email);
-  expect(logged).not.toContain(body.password);
-  expect(logged).not.toContain("role");
+  expectOneSafeResponseFault(log, [token, email, body.password, "role"]);
 });
 
 it("answers a generic 500 and logs no email when current user response is invalid", async () => {
-  const logError = vi.fn();
+  const log = captureLog();
   const email = "private@example.com";
   const app = express();
   app.use((req, res, next) => {
     req.id = "me-request-id";
-    Object.assign(req, { log: { error: logError } });
+    Object.assign(req, { log: log.logger });
     Object.assign(res.locals, {
       authenticatedUser: {
         id: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
@@ -119,12 +115,7 @@ it("answers a generic 500 and logs no email when current user response is invali
     detail: "An unexpected error occurred.",
     requestId: "me-request-id",
   });
-  expect(logError).toHaveBeenCalledOnce();
-  expect((logError.mock.calls[0]?.[0] as { err: Error }).err.message).toBe(
-    "A response did not match its schema.",
-  );
-  expect(JSON.stringify(logError.mock.calls)).not.toContain(email);
-  expect(JSON.stringify(logError.mock.calls)).not.toContain("role");
+  expectOneSafeResponseFault(log, [email, "role"]);
 });
 
 it("keeps an invalid login request at 400 without calling the service", async () => {
