@@ -1,7 +1,7 @@
 import express from "express";
 import type { Response } from "express";
 import request from "supertest";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { ZodError } from "zod";
 import type { output } from "zod";
 
@@ -47,12 +47,15 @@ function errorThrownBy(action: () => void): unknown {
 }
 
 describe("sendValidated", () => {
-  it("ties the body type to the schema", () => {
-    const verifyTypes = () => {
-      // @ts-expect-error A response body without amountCents is not valid for this schema.
-      sendValidated({} as Response, answerSchema, { code: "C0001" });
-    };
-    expect(typeof verifyTypes).toBe("function");
+  // Type assertions: they do nothing at run time and are proved by
+  // `pnpm typecheck`, which includes the test files.
+  it("ties the body type to the schema output", () => {
+    expectTypeOf(sendValidated<typeof answerSchema>)
+      .parameter(2)
+      .toEqualTypeOf<{ code: string; amountCents: number }>();
+    expectTypeOf<{ code: string }>().not.toExtend<
+      output<typeof answerSchema>
+    >();
   });
   it("sends only the schema keys of a body that matches the schema", async () => {
     const response = await request(
