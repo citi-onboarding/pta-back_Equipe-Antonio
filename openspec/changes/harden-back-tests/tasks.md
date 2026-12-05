@@ -26,4 +26,4 @@
 - [x] 5.1 Run `pnpm test:coverage` 20 times in a row and record that line 37's failure does not appear. At `9bef827`: 20 of 20 exit 0, each `Tests 1402 passed (1402)` and 95.65 % lines.
 - [x] 5.2 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, `pnpm build`, `pnpm test:integration` and `pnpm test:container`, and record each result. All exit 0: verify `Tests 1402 passed (1402)` and `Totals: 19 passed`; integration `Tests 639 passed (639)`; container `Production container smoke test passed.`
 - [x] 5.3 Write `docs/changes/harden-back-tests.md` from `docs/templates/change.md`.
-- [ ] 5.4 Pass Gate 2 (independent review of the diff) and prepare the pull request with the research plan.
+- [x] 5.4 Pass Gate 2 (independent review of the diff) and prepare the pull request with the research plan. Gate 2: PASS in round 1, no blockers, independent reviewer. The pull request body carries the research plan.
