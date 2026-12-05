@@ -378,7 +378,7 @@ it("reports exactly what the S2-10 writer stored for the generation", async () =
   // Two correction reasons on one title line count once in "corrected" and
   // once in each reason.
   expect(report.files[2]?.corrected).toBe(1);
-  expect(JSON.stringify(report)).not.toMatch(/accepted|"loaded"/);
+  expect(JSON.stringify(report)).not.toMatch(/accepted|"action":"loaded"/);
 
   expect(issues).toEqual({
     run: { id: 1, generation: generation.generationDigest },

@@ -1987,6 +1987,11 @@
                   "type": "integer",
                   "minimum": 0
                 },
+                "loaded": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Lines loaded into the history, with or without a correction."
+                },
                 "corrected": {
                   "type": "integer",
                   "minimum": 0,
@@ -2035,6 +2040,7 @@
               "required": [
                 "sourceFile",
                 "read",
+                "loaded",
                 "corrected",
                 "discarded",
                 "pending",

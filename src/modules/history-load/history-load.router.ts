@@ -22,6 +22,7 @@ export interface HistoryLoadReportView {
   files: {
     sourceFile: string;
     read: number;
+    loaded: number;
     corrected: number;
     discarded: number;
     pending: number;

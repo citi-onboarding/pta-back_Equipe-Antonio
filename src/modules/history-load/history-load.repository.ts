@@ -73,6 +73,7 @@ export function createHistoryLoadRepository(
         files: run.historyCounts.map((counts) => ({
           sourceFile: counts.sourceFile,
           read: counts.read,
+          loaded: counts.loaded,
           corrected: counts.corrected,
           discarded: counts.discarded,
           pending: counts.pending,

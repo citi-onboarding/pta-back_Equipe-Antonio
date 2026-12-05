@@ -59,6 +59,10 @@ export const historyLoadReportSchema = z
       z.object({
         sourceFile,
         read: count,
+        loaded: count.openapi({
+          description:
+            "Lines loaded into the history, with or without a correction.",
+        }),
         corrected: count.openapi({
           description: "Loaded lines with at least one correction.",
         }),
