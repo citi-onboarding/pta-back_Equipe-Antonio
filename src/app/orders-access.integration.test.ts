@@ -188,6 +188,8 @@ describe("order submission composition", () => {
     /** `none` passes no override at all, as the server does. */
     override?: "test" | "none";
     configured?: boolean;
+    /** The ERP order writes switch; `unset` leaves the variable out. */
+    writes?: "on" | "off" | "unset";
     now?: () => Date;
   }
 
@@ -196,6 +198,7 @@ describe("order submission composition", () => {
     sender = "fake",
     override = "test",
     configured = true,
+    writes = configured ? "on" : "unset",
     now,
   }: FixtureOptions = {}) {
     if (!postgres) throw new Error("Database was not started.");
@@ -242,6 +245,7 @@ describe("order submission composition", () => {
                 "synthetic-test-secret-for-order-quotes",
             }
           : {}),
+        ...(writes === "unset" ? {} : { ERP_ORDER_WRITES: writes }),
       }),
       ...(override === "none"
         ? {}
@@ -617,6 +621,41 @@ describe("order submission composition", () => {
       global.mockRestore();
     }
   });
+
+  // D64: the three variables alone never write to the ERP.
+  it.each(["unset", "off"] as const)(
+    "keeps DRAFT and calls no ERP with the three variables and the writes switch %s",
+    async (writes) => {
+      const global = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(acceptingErp);
+      try {
+        const { read, server, path } = await fixture({
+          override: "none",
+          writes,
+        });
+        const before = await read();
+
+        await request(server)
+          .post(path)
+          .set(auth(sessions.patricia))
+          .expect(503);
+        await db().order.update({
+          where: { id: orderId },
+          data: { status: "SEND_ERROR" },
+        });
+        await request(server)
+          .post(retryPath)
+          .set(auth(sessions.patricia))
+          .expect(503);
+
+        expect(global).not.toHaveBeenCalled();
+        expect((await read()).statusChanges).toEqual(before.statusChanges);
+      } finally {
+        global.mockRestore();
+      }
+    },
+  );
 
   it("takes over a stuck delivery according to the injected clock", async () => {
     const { fetch, read, server } = await fixture({
