@@ -1,8 +1,9 @@
 import express from "express";
 import type { Response } from "express";
 import request from "supertest";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { ZodError } from "zod";
+import type { output } from "zod";
 
 import { z } from "./openapi-zod.js";
 import { problemHandler } from "./problem.js";
@@ -30,7 +31,7 @@ function appSending(body: unknown, logError = vi.fn<LogError>()) {
     },
   );
   app.get("/answer", (_request, response) => {
-    sendValidated(response, answerSchema, body);
+    sendValidated(response, answerSchema, body as output<typeof answerSchema>);
   });
   app.use(problemHandler);
   return app;
@@ -46,6 +47,16 @@ function errorThrownBy(action: () => void): unknown {
 }
 
 describe("sendValidated", () => {
+  // Type assertions: they do nothing at run time and are proved by
+  // `pnpm typecheck`, which includes the test files.
+  it("ties the body type to the schema output", () => {
+    expectTypeOf(sendValidated<typeof answerSchema>)
+      .parameter(2)
+      .toEqualTypeOf<{ code: string; amountCents: number }>();
+    expectTypeOf<{ code: string }>().not.toExtend<
+      output<typeof answerSchema>
+    >();
+  });
   it("sends only the schema keys of a body that matches the schema", async () => {
     const response = await request(
       appSending({
