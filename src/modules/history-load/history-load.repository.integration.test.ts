@@ -217,6 +217,7 @@ describe("latest completed history load", () => {
         {
           sourceFile: CUSTOMERS,
           read: 129,
+          loaded: 120,
           corrected: 0,
           discarded: 6,
           pending: 3,
@@ -228,6 +229,7 @@ describe("latest completed history load", () => {
         {
           sourceFile: ORDERS,
           read: 15_359,
+          loaded: 15_311,
           corrected: 412,
           discarded: 30,
           pending: 18,
@@ -240,6 +242,7 @@ describe("latest completed history load", () => {
         {
           sourceFile: TITLES,
           read: 4,
+          loaded: 3,
           corrected: 1,
           discarded: 0,
           pending: 1,
@@ -251,6 +254,8 @@ describe("latest completed history load", () => {
         },
       ],
     });
+    for (const file of report?.files ?? [])
+      expect(file.read).toBe(file.loaded + file.discarded + file.pending);
   });
 
   it("chooses the higher run id when two completed loads start together", async () => {

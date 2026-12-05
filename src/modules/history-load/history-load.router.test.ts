@@ -19,6 +19,7 @@ const report = {
     {
       sourceFile: ordersFile,
       read: 15_359,
+      loaded: 15_311,
       corrected: 412,
       discarded: 30,
       pending: 18,
@@ -162,6 +163,7 @@ describe("history load summary route", () => {
     expect(Object.keys(response.body.files[0]).sort()).toEqual([
       "corrected",
       "discarded",
+      "loaded",
       "pending",
       "problems",
       "read",

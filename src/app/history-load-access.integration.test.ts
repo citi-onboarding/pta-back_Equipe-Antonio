@@ -117,6 +117,7 @@ describe("mounted history load routes", () => {
       {
         sourceFile: ORDERS,
         read: 15_359,
+        loaded: 15_311,
         corrected: 412,
         discarded: 30,
         pending: 18,
