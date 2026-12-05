@@ -2,6 +2,10 @@
 
 ## Result
 
+At the same number of flagged customers a 12-day rule matched the
+model on every measure; the model adds no value over that rule in this window.
+The hypothesis that the model beats the simple rule is not confirmed.
+
 Billing dates come from eligible title issues matched by order number
 and customer code. Matched installments must agree on an issue date zero
 to 3 days after the order date. Unmatched and ambiguous orders are
@@ -23,18 +27,18 @@ An event is one observed inactivity spell reaching 90 days after a billed
 order. Both methods use the same event cohort, including spells with no
 eligible warning snapshot. A single event moves the measured recall by 7.7 percentage points in this cohort.
 
-| Method                                             | Lead time                    | Events detected |   Recall |
-| -------------------------------------------------- | ---------------------------- | --------------: | -------: |
-| Model, high band                                   | At least 30 days             |           10/13 |  76.923% |
-| Strict 60-day rule                                 | At least 30 days             |            0/13 |   0.000% |
-| Strict 60-day rule                                 | Any warning before the event |           13/13 | 100.000% |
-| Rule at the model's alert volume (12 days or more) | At least 30 days             |           10/13 |  76.923% |
-| Rule at the model's alert volume (12 days or more) | Any warning before the event |           13/13 | 100.000% |
+| Method                                                           | Lead time                    | Events detected |   Recall |
+| ---------------------------------------------------------------- | ---------------------------- | --------------: | -------: |
+| Model, high band                                                 | At least 30 days             |           10/13 |  76.923% |
+| Strict 60-day rule                                               | At least 30 days             |            0/13 |   0.000% |
+| Strict 60-day rule                                               | Any warning before the event |           13/13 | 100.000% |
+| Rule with the same number of flagged customers (12 days or more) | At least 30 days             |           10/13 |  76.923% |
+| Rule with the same number of flagged customers (12 days or more) | Any warning before the event |           13/13 | 100.000% |
 
-**Exploratory 70% recall verdict: PASS.** The verdict uses the exact event counts.
+Exploratory 70% recall check: reached, but only by flagging almost every eligible customer (112 of 113). The check uses the exact event counts.
 Recall alone does not show that the model is better than the rule: a lower
-cutoff flags more customers and raises recall. The alert volume and
-precision below compare both methods at the same number of flagged customers.
+cutoff flags more customers and raises recall. The table below compares
+both methods at the same number of flagged customers.
 
 The strict 60-day rule requires more than 60 days since the last order. With
 whole-day dates it cannot meet a lead of 30 days for a 90-day event: it warns
@@ -42,26 +46,26 @@ whole-day dates it cannot meet a lead of 30 days for a 90-day event: it warns
 at a 30-day lead is therefore impossible with events on day 90. The
 shorter-lead row describes a separate operating condition.
 
-## Alert volume and precision
+## Flagged customers, alerts, and precision
 
 Alerts count only on weekly held-out snapshots with fewer than 90 days since
 the last billed order; a customer at 90 days is already lost. Precision counts
 only snapshots on or before 2026-07-02, whose 90-day outcome is
 observed. A customer counts once. A flagged customer is correct when an alert
 was followed by 90 days without a billed order. The lead of a correct alert
-runs from the first alert of that spell to the event. The matched rule uses
+runs from the first alert of that spell to the event. The paired rule uses
 the day threshold whose flagged-customer count is closest to the model's; on a
 tie, the lowest such threshold, which warns earliest and favors the rule.
 
 Customers with an eligible snapshot: 113, over 15 weekly snapshots. Alerts are customer-weeks on the list.
 
-| Method                                             | Customers flagged | Alerts | Correct (precision) | Median lead of correct alerts |
-| -------------------------------------------------- | ----------------: | -----: | ------------------: | ----------------------------: |
-| Model, high band                                   |               112 |   1407 |    13/112 (11.607%) |                       71 days |
-| Strict 60-day rule (more than 60 days)             |                25 |     59 |      9/25 (36.000%) |                       24 days |
-| Rule at the model's alert volume (12 days or more) |               112 |    820 |    13/112 (11.607%) |                       71 days |
+| Method                                                           | Customers flagged | Alerts | Correct (precision) | Median lead of correct alerts |
+| ---------------------------------------------------------------- | ----------------: | -----: | ------------------: | ----------------------------: |
+| Model, high band                                                 |               112 |   1407 |    13/112 (11.607%) |                       71 days |
+| Strict 60-day rule (more than 60 days)                           |                25 |     59 |      9/25 (36.000%) |                       24 days |
+| Rule with the same number of flagged customers (12 days or more) |               112 |    820 |    13/112 (11.607%) |                       71 days |
 
-At the matched alert volume the model flagged 112 customers and the rule 112. Of those, 13 and 13 went 90 days without a billed order, so the model's precision was equal to the rule's. The median lead of the correct alerts was 71 days for the model and 71 days for the rule.
+At the same number of flagged customers the model flagged 112 customers and the 12-day rule 112. Of those, 13 and 13 went 90 days without a billed order, so the model's precision was equal to the rule's. The median lead of the correct alerts was 71 days for the model and 71 days for the rule. The rule reached this result with about 42% fewer weekly alerts (820 against 1,407).
 
 ## Model selection
 
