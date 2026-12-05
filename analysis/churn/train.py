@@ -406,6 +406,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.explore_through and (args.billing_dates_verified or args.orders_observed_through):
         parser.error("--explore-through cannot be combined with billing attestation or a verified cutoff")
+    if args.billing_dates_verified and args.billing_date_source != TITLE_ISSUE:
+        # The order date does not establish the billing date, and the gap checks
+        # only exist for title-based billing dates.
+        parser.error("--billing-dates-verified requires --billing-date-source title-issue")
     if args.billing_dates_verified and not args.orders_observed_through:
         parser.error("--billing-dates-verified requires --orders-observed-through")
 
