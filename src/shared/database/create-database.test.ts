@@ -40,19 +40,25 @@ it("stops waiting for a PostgreSQL connection after the configured time", async 
   }
   const query = database.$queryRaw`SELECT 1`;
   try {
+    const queryOutcome = query.then(
+      () => "resolved" as const,
+      () => "rejected" as const,
+    );
     // Before its first connection, Prisma compiles a WebAssembly module, which
     // blocks for more than a second on a loaded machine. The configured limit
     // starts with the connection, so the window does too. The ceiling only
     // bounds a connection that never arrives.
-    const settled = await Promise.race([
-      query.then(
-        () => "resolved" as const,
-        () => "rejected" as const,
-      ),
-      connection.then(() => after(750, "late" as const)),
+    const connectionOutcome = await Promise.race([
+      connection.then(() => "connected" as const),
       after(5_000, "never connected" as const),
     ]);
-    expect(settled).toBe("rejected");
+    expect(connectionOutcome).toBe("connected");
+
+    const queryResult = await Promise.race([
+      queryOutcome,
+      after(750, "late" as const),
+    ]);
+    expect(queryResult).toBe("rejected");
   } finally {
     closing = true;
     for (const timer of timers) clearTimeout(timer);
