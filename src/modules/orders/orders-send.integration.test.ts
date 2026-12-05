@@ -91,6 +91,7 @@ function fakeErp() {
   const orders = new Map<string, Record<string, unknown>>();
   let price = 1_890;
   let next = 70_001;
+  let customerStatus = "ATIVO";
 
   function create(key: string, body: SentBody) {
     const existing = orders.get(key);
@@ -142,7 +143,7 @@ function fakeErp() {
         limiteCreditoCentavos: 1_000_000,
         vendedor: "Patrícia Lins",
         dataCadastro: "2026-10-01",
-        status: "ATIVO",
+        status: customerStatus,
         atualizadoEm: "2026-12-01T00:00:00Z",
       });
     }
@@ -192,6 +193,9 @@ function fakeErp() {
     },
     setPrice: (cents: number) => {
       price = cents;
+    },
+    setCustomerStatus: (status: string) => {
+      customerStatus = status;
     },
   };
 }
@@ -471,7 +475,7 @@ describe("submitting to the ERP", () => {
     expect(erp.postCount()).toBe(1);
   });
 
-  it("retries after an outage with the same key and body, without new checks", async () => {
+  it("retries after an outage with the same key and body, checking only the customer again", async () => {
     const id = await insertOrder();
     erp.posts.push(() => upstreamProblem(503));
 
@@ -501,9 +505,13 @@ describe("submitting to the ERP", () => {
     expect(again.status).toBe(200);
     expect(erp.calls.slice(before).map((call) => call.method)).toEqual([
       "GET",
+      "GET",
+      "GET",
       "POST",
     ]);
     expect(erp.calls.slice(before).map((call) => call.path)).toEqual([
+      "/v1/clientes/C0010",
+      "/v1/titulos",
       "/v1/pedidos",
       "/v1/pedidos",
     ]);
@@ -720,6 +728,36 @@ describe("repeating a delivery", () => {
     expect((await retry(id)).status).toBe(200);
   });
 
+  // D68: RN-02 also holds for a retry.
+  it.each(["BLOQUEADO", "INATIVO"])(
+    "keeps SEND_ERROR and posts nothing when the ERP now has the customer as %s",
+    async (status) => {
+      const id = await insertOrder();
+      erp.posts.push(() => upstreamProblem(503));
+      expect((await submit(id)).status).toBe(503);
+      const failed = await read(id);
+      erp.setCustomerStatus(status);
+      advance(30_000);
+      const before = erp.calls.length;
+
+      const response = await retry(id);
+
+      expect(response.status).toBe(409);
+      expect(response.body).toMatchObject({
+        type: problemType("customer-not-eligible"),
+        reasons: [
+          status === "BLOQUEADO" ? "CUSTOMER_BLOCKED" : "CUSTOMER_INACTIVE",
+        ],
+      });
+      expect(erp.calls.slice(before).map((call) => call.path)).toEqual([
+        "/v1/clientes/C0010",
+        "/v1/titulos",
+      ]);
+      expect(erp.postCount()).toBe(1);
+      expect(await read(id)).toEqual(failed);
+    },
+  );
+
   it("leaves a delivery of less than 2 minutes alone", async () => {
     const id = await insertOrder("SENDING");
     advance(119_000);
@@ -749,7 +787,18 @@ describe("repeating a delivery", () => {
 
     expect((await retry(id)).status).toBe(200);
 
-    expect(erp.calls.map((call) => call.method)).toEqual(["GET", "POST"]);
+    expect(erp.calls.map((call) => call.path)).toEqual([
+      "/v1/clientes/C0010",
+      "/v1/titulos",
+      "/v1/pedidos",
+      "/v1/pedidos",
+    ]);
+    expect(erp.calls.map((call) => call.method)).toEqual([
+      "GET",
+      "GET",
+      "GET",
+      "POST",
+    ]);
     expect((await read(id)).path).toEqual([
       "DRAFT>SENDING",
       "SENDING>SEND_ERROR",

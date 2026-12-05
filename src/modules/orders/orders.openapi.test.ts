@@ -471,4 +471,29 @@ describe("registerOrdersOpenApi order retry", () => {
     expect(conflict).toContain("/order-refused-by-erp");
     expect(retry?.requestBody?.required).not.toBe(true);
   });
+
+  // D68: the customer is checked again, and a refusal names the reasons.
+  it("documents the retry refused for the customer", () => {
+    const { retry, schemas } = generate();
+
+    const members = retry?.responses["409"]?.content?.[
+      "application/problem+json"
+    ]?.schema?.oneOf?.map((member) => member.$ref);
+    expect(members).toContain(
+      "#/components/schemas/OrderRetryCustomerNotEligibleProblem",
+    );
+    const refused = component(schemas, "OrderRetryCustomerNotEligibleProblem");
+    expect(refused?.required).toEqual(
+      expect.arrayContaining(["type", "reasons"]),
+    );
+    expect(JSON.stringify(refused?.properties?.type)).toContain(
+      "/customer-not-eligible",
+    );
+    expect(refused?.properties?.reasons?.items?.enum).toEqual([
+      "OVERDUE_RECEIVABLES",
+      "CUSTOMER_BLOCKED",
+      "CUSTOMER_INACTIVE",
+      "CUSTOMER_NOT_FOUND",
+    ]);
+  });
 });
