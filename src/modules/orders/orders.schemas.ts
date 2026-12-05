@@ -73,6 +73,8 @@ export const orderNotRetryableType =
   "https://node-boilerplate.dev/problems/order-not-retryable";
 export const orderRefusedByErpType =
   "https://node-boilerplate.dev/problems/order-refused-by-erp";
+export const customerNotEligibleType =
+  "https://node-boilerplate.dev/problems/customer-not-eligible";
 
 export const submitOrderBodySchema = z
   .strictObject({
@@ -158,6 +160,24 @@ export const retryOrderConflictSchema = z
         status: z.literal(409),
       })
       .openapi("OrderNotRetryableProblem"),
+    // D68: the retry checks the customer in the ERP again; the order stays
+    // in SEND_ERROR.
+    problemSchema
+      .extend({
+        type: z.literal(customerNotEligibleType),
+        status: z.literal(409),
+        reasons: z
+          .array(
+            z.enum([
+              "OVERDUE_RECEIVABLES",
+              "CUSTOMER_BLOCKED",
+              "CUSTOMER_INACTIVE",
+              "CUSTOMER_NOT_FOUND",
+            ]),
+          )
+          .min(1),
+      })
+      .openapi("OrderRetryCustomerNotEligibleProblem"),
   ])
   .openapi({}, { unionPreferredType: "oneOf" });
 

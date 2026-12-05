@@ -300,7 +300,7 @@ export function registerOrdersOpenApi(
     path: "/api/v1/orders/{id}/retry",
     summary: "Send a failed order again",
     description:
-      "Resends an order of the signed-in seller that is in SEND_ERROR, or stuck in SENDING for more than 2 minutes, with the same idempotency key and content. The ERP is searched before any new request. Credit, eligibility and prices are not checked again. Shares the submission limit.",
+      "Resends an order of the signed-in seller that is in SEND_ERROR for at least 30 seconds, or stuck in SENDING for more than 2 minutes, with the same idempotency key and content. The customer is read from the ERP again (status and overdue titles); the credit limit and the prices are not checked again. The ERP is searched before any new request. Can take up to about 65 seconds. Shares the submission limit.",
     security: [session],
     request: {
       params: orderIdParamSchema,
@@ -322,11 +322,13 @@ export function registerOrdersOpenApi(
         },
       },
       401: problem("A valid session is required."),
-      403: problem("The current seller cannot send this order."),
+      403: problem(
+        "The current seller cannot send this order, also when the ERP now assigns the customer to another seller.",
+      ),
       404: problem("No order has this id."),
       409: {
         description:
-          "The order is already being sent (type order-being-sent), or is in a state that cannot be sent again (type order-not-retryable).",
+          "The order is already being sent, or failed less than 30 seconds ago (type order-being-sent); it is in a state that cannot be sent again (type order-not-retryable); or the ERP now has the customer blocked, inactive, overdue or missing (type customer-not-eligible, with reasons). The order keeps its status.",
         content: {
           "application/problem+json": { schema: retryOrderConflictSchema },
         },
@@ -349,7 +351,7 @@ export function registerOrdersOpenApi(
       ),
       500: problem("An unexpected error occurred."),
       503: problem(
-        "Delivery is not configured, and the order is unchanged; or the delivery failed (type order-send-failed), and the order is SEND_ERROR (or still SENDING when even that could not be stored).",
+        "Delivery is not configured (ERP_ORDER_WRITES is off) or the customer could not be read from the ERP, without a type, and the order is unchanged; or the delivery failed (type order-send-failed), and the order is SEND_ERROR (or still SENDING when even that could not be stored).",
       ),
     },
   });

@@ -10,6 +10,7 @@ import {
   orderSendFailedType,
 } from "./orders.schemas.js";
 import type {
+  OrderCustomer,
   OrderSession,
   OrdersRepository,
   OrderSubmissionDependencies,
@@ -23,6 +24,7 @@ export function createDeliveryUseCases({
   now,
   submission,
   loadOwnOrder,
+  recheckCustomer,
 }: {
   repository: Pick<OrdersRepository, "claimForSending" | "markSendFailed">;
   now: () => Date;
@@ -31,7 +33,13 @@ export function createDeliveryUseCases({
   loadOwnOrder: (
     session: OrderSession,
     id: string,
-  ) => Promise<{ order: StoredOrder }>;
+  ) => Promise<{ order: StoredOrder; customer: OrderCustomer }>;
+  /** D68: throws when the ERP no longer lets the customer get the order. */
+  recheckCustomer: (
+    order: StoredOrder,
+    customer: OrderCustomer,
+    submission: OrderSubmissionDependencies,
+  ) => Promise<void>;
 }) {
   // The single handoff of submit, retry and the approved send. The sender
   // already stored the state of every outcome it returns.
@@ -106,9 +114,10 @@ export function createDeliveryUseCases({
     deliver,
 
     // D3: a retry resends the approved content, already discounted from the
-    // limit, so credit, eligibility and prices are not checked again.
+    // limit, so neither the limit nor the prices are checked again. D68: the
+    // customer is (status and overdue titles, read from the ERP).
     async retryOrder(id: string, session: OrderSession) {
-      const { order } = await loadOwnOrder(session, id);
+      const { order, customer } = await loadOwnOrder(session, id);
       const at = now();
       if (order.status === "SENDING") {
         if ((order.updatedAt ?? at) >= staleSendingBefore(at)) {
@@ -123,6 +132,7 @@ export function createDeliveryUseCases({
         throw notRetryable();
       }
       if (!submission) throw submitUnavailable();
+      await recheckCustomer(order, customer, submission);
       return claimAndDeliver(
         submission,
         order.id,
