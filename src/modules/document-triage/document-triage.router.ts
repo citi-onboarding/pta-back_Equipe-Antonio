@@ -175,6 +175,8 @@ export function createDocumentTriageRouter({
       id,
     );
     if (result === null) throw notFound();
+    // The stored result is read back as unknown, so only the runtime check in
+    // sendValidated can vouch for it; a mismatch answers a 500.
     sendValidated(
       response,
       triageResultSchema,
