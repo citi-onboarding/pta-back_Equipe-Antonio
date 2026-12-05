@@ -16,7 +16,7 @@ S2-05 makes the portal write to the ERP for the first time. A duplicated order m
 
 A probe of the team ERP on 2026-12-04 showed that a repeated key with the same content answers 201 with the same order, a repeated key with other content answers 409, a 422 does not use up the key, and **a 503 can be answered after the order was created**. The listing of orders has no filter by `referenciaPortal` and no documented order. A second probe on 2026-12-05 sent two posts with the same new key and content at the same time: both answered 201 with the same order (70031) and the listing held one order with that reference.
 
-The review of the change (decisions D64 to D68 of the reviewer, 2026-12-05) added the items marked below.
+The review of the change (decisions D64 to D68 of Antonio, the manager, 2026-12-05) added the items marked below.
 
 ## Decision
 
