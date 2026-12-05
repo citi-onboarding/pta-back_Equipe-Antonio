@@ -21,6 +21,9 @@ import {
   createSessionRouter,
 } from "../modules/auth/auth.router.js";
 import { createAuthService } from "../modules/auth/auth.service.js";
+import { createContractsRepository } from "../modules/contracts/contracts.repository.js";
+import { createContractsRouter } from "../modules/contracts/contracts.router.js";
+import { createContractsService } from "../modules/contracts/contracts.service.js";
 import { createCustomersRepository } from "../modules/customers/customers.repository.js";
 import { createCustomersRouter } from "../modules/customers/customers.router.js";
 import { createCustomersService } from "../modules/customers/customers.service.js";
@@ -37,13 +40,18 @@ import { createHistoryLoadRepository } from "../modules/history-load/history-loa
 import { createHistoryLoadRouter } from "../modules/history-load/history-load.router.js";
 import { createOrdersRepository } from "../modules/orders/orders.repository.js";
 import { createOrdersRouter } from "../modules/orders/orders.router.js";
-import { createOrdersService } from "../modules/orders/orders.service.js";
+import { orderPriceQuoteHeader } from "../modules/orders/orders.schemas.js";
+import {
+  createOrdersService,
+  type OrderSender,
+} from "../modules/orders/orders.service.js";
 import { createProductsRepository } from "../modules/products/products.repository.js";
 import { createProductsRouter } from "../modules/products/products.router.js";
 import { createProductsService } from "../modules/products/products.service.js";
 import { createSalesDashboardRouter } from "../modules/sales-dashboard/sales-dashboard.router.js";
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
+import { createErpClient } from "../shared/erp/erp-client.js";
 import {
   HttpProblem,
   notFoundHandler,
@@ -72,6 +80,7 @@ interface CreateAppOptions {
   database: Database;
   environment: Environment;
   erpSync?: Partial<ErpSyncHttpDependencies>;
+  orderSubmission?: { sender: OrderSender; fetch?: typeof fetch };
   salesDashboard?: SalesDashboardOptions;
   documentTriage?: DocumentTriageOptions;
   logger?: ReturnType<typeof createLogger>;
@@ -81,6 +90,7 @@ export function createApp({
   database,
   environment,
   erpSync = {},
+  orderSubmission,
   salesDashboard = {},
   documentTriage,
   logger: suppliedLogger,
@@ -119,6 +129,7 @@ export function createApp({
   app.use(
     cors({
       credentials: true,
+      exposedHeaders: [orderPriceQuoteHeader],
       origin(origin, callback) {
         callback(null, !origin || environment.corsOrigins.includes(origin));
       },
@@ -192,6 +203,12 @@ export function createApp({
     () => new Date(),
   );
   app.use("/api/v1/customers", createCustomersRouter(customersService));
+  const contractsService = createContractsService(
+    createContractsRepository(database),
+    () => new Date(),
+    environment.CONTRACT_NOTICE_WARNING_DAYS,
+  );
+  app.use("/api/v1/contracts", createContractsRouter(contractsService));
   const aiModel = environment.AI_MODEL ?? "claude-opus-5-5";
   const aiPrices = resolveModelPrices(aiModel, {
     inputPerMtokMicros: environment.AI_PRICE_INPUT_PER_MTOK_MICROS,
@@ -279,10 +296,51 @@ export function createApp({
       createProductsService(createProductsRepository(database)),
     ),
   );
+  const { ERP_API_URL, ERP_API_KEY, ORDER_PRICE_QUOTE_SECRET } = environment;
+  const orderDependencies =
+    orderSubmission && ERP_API_URL && ERP_API_KEY && ORDER_PRICE_QUOTE_SECRET
+      ? {
+          erp: createErpClient({
+            baseUrl: ERP_API_URL,
+            apiKey: ERP_API_KEY,
+            fetch: orderSubmission.fetch ?? globalThis.fetch,
+          }),
+          sender: orderSubmission.sender,
+          quoteSecret: ORDER_PRICE_QUOTE_SECRET,
+          logger: logger.child({ module: "orders" }),
+        }
+      : undefined;
+  // D34: 10 submissions per minute per user, also in tests. Like the upload
+  // limiter, the count lives in the process memory.
+  const submitLimiter = rateLimit({
+    windowMs: 60_000,
+    limit: 10,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    keyGenerator: (_request, response) => {
+      const user = response.locals.authenticatedUser;
+      if (!user) throw invalidSession();
+      return user.id;
+    },
+    handler: (_request, _response, next) => {
+      next(
+        new HttpProblem(
+          429,
+          "Too Many Requests",
+          "Muitos envios em pouco tempo. Tente de novo em 1 minuto.",
+        ),
+      );
+    },
+  });
   app.use(
     "/api/v1/orders",
     createOrdersRouter(
-      createOrdersService(createOrdersRepository(database), () => new Date()),
+      createOrdersService(
+        createOrdersRepository(database),
+        () => new Date(),
+        orderDependencies,
+      ),
+      { submitLimiter },
     ),
   );
   app.use(

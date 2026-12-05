@@ -1,6 +1,6 @@
 # Production database operations
 
-This guide takes the operator from an empty Supabase project to a production database with the released schema, the first ERP synchronization and the real portal accounts. Follow the steps in order. Steps 1 to 9 are the rollout, step 10 is the local restoration rehearsal, step 11 is the table to read when something fails and step 12 closes the work. Each step has a **Goal**, the commands to **Run**, a **Check** and what to do **If it fails**.
+This guide takes the operator from an empty Supabase project to a production database with the released schema, the first ERP synchronization, the real supply contracts and the real portal accounts. Follow the steps in order. Steps 1 to 10 are the rollout, step 11 is the local restoration rehearsal, step 12 is the table to read when something fails and step 13 closes the work. Each step has a **Goal**, the commands to **Run**, a **Check** and what to do **If it fails**.
 
 Run it from the released `main` commit, with Antonio present: Antonio types the secrets, and the operator reads the guide and keeps the checklist. The commands are for Windows PowerShell 5.1 or later and use no newer syntax. Never put a connection string, a key or a password in terminal output, a screenshot, a chat message or the pull request. Placeholders such as `<session pooler>` stand for values that stay in the password manager.
 
@@ -84,7 +84,7 @@ When in doubt, stop and record only counts.
 
 ## 3. Load the private configuration
 
-**Goal.** Load the secrets into this PowerShell session only. Nothing is echoed. The only secret kept in a file is the PostgreSQL password file, which stays in `secrets\` and is deleted in step 12.
+**Goal.** Load the secrets into this PowerShell session only. Nothing is echoed. The only secret kept in a file is the PostgreSQL password file, which stays in `secrets\` and is deleted in step 13.
 
 **Run.** Antonio pastes each value from the password manager. Use the session pooler details of the approved project.
 
@@ -184,7 +184,7 @@ function Assert-ProductionTarget {
 function Invoke-ProductionDatabaseStep {
   param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('migrate', 'provision', 'provision-allow', 'sync', 'history-load', 'restore')][string]$Step,
+    [ValidateSet('migrate', 'provision', 'provision-allow', 'sync', 'history-load', 'contracts', 'restore')][string]$Step,
     [string]$Confirmation,
     [string]$DumpPath,
     [string]$RestoreConfirmation
@@ -241,6 +241,7 @@ function Invoke-ProductionDatabaseStep {
       'provision-allow' { pnpm users:provision secrets/users.csv --confirm-production --allow-seller-without-customers }
       'sync' { pnpm sync:erp }
       'history-load' { pnpm history:load --confirm-production }
+      'contracts' { pnpm import:contracts secrets/contracts.json --confirm-production }
       'restore' { pg_restore --clean --if-exists --single-transaction --exit-on-error --no-owner --no-privileges --dbname=$env:PGDATABASE $dump }
     }
     if ($LASTEXITCODE -ne 0) { throw 'Database step failed. Review the safe diagnostic before retrying.' }
@@ -316,7 +317,7 @@ Compare-Object $expected $applied
 
 **Check.** `Compare-Object` prints nothing and the two counts are equal. At the 30/11 release there were 14; the release contents are the source of truth.
 
-**If it fails.** Do not try again blindly. See step 11: read `_prisma_migrations`, then restore the dump taken at the start of this step.
+**If it fails.** Do not try again blindly. See step 12: read `_prisma_migrations`, then restore the dump taken at the start of this step.
 
 ## 6. Check for test accounts
 
@@ -362,9 +363,30 @@ SELECT
 
 **Check.** The latest `erp_sync` run is `completed` and was started during this rollout. If the ERP listing changed during the run, reconcile the totals in the quiet window or against the ERP owner's baseline. Report the observed completion and the aggregate counts only; keep the keys, connection strings and personal data out of the evidence.
 
-**If it fails.** See step 11: `interrupted` and `cooling_down` are normal, `failed` needs its cause resolved first.
+**If it fails.** See step 12: `interrupted` and `cooling_down` are normal, `failed` needs its cause resolved first.
 
-## 8. Provision the accounts
+## 8. Import the contracts
+
+**Goal.** Load the real supply contracts once, all or nothing, after a backup. It comes right after the synchronization because every contract must point at a customer that step 7 created.
+
+**Run.**
+
+1. Antonio prepares `secrets/contracts.json` privately from the approved contract documents: a JSON array of objects with `number`, `customerCode`, `startsOn`, `endsOn`, `noticeDays`, `autoRenewal`, `paymentTermsDays`, `minimumMonthlyCents` and `hasAmendment`. The path is fixed; keep the file out of chats and the pull request. Step 13 deletes it. If the file is not approved yet, skip this step and run it later from the same released commit, with the same guard.
+2. Import it:
+
+   ```powershell
+   Invoke-ProductionDatabaseStep contracts '--confirm-production'
+   ```
+
+   The guard function checks the target and takes a verified `pg_dump` first. The command refuses to write to production without `--confirm-production` (`Production requires --confirm-production.`), validates the whole file before writing and prints one line: `Imported N contracts.`, or `Contract import failed: <reason>. Nothing was written.` The reason names a kind of problem, a count or a field path such as `3.endsOn`, never a value from the file.
+
+Run it only once, while the contracts screen (F20) has not written any contract: the import updates each contract by number and would overwrite a change made on the screen.
+
+**Check.** The output is `Imported N contracts.`, with `N` equal to the number of contracts Antonio approved. Record only the count.
+
+**If it fails.** Nothing was written. `invalid file (fields: ...)` names the rows and fields to fix; fix the file and run the step again. `N customer code(s) are not in the database` means the file names customers that step 7 did not synchronize: check the codes privately against the ERP data and never create a customer by hand. `the database could not be read or written`: check the connection settings of step 3.
+
+## 9. Provision the accounts
 
 **Goal.** Create the real portal accounts, each with its own generated password, in a private file that is delivered and then deleted.
 
@@ -375,7 +397,7 @@ SELECT
    - The header is exactly `email,role,seller_code`.
    - The role is `SELLER`, `MANAGER`, `FINANCE` or `ADMIN`. Only `SELLER` rows have a `seller_code`.
    - Use verified email addresses, never the test emails from the seed.
-   - **Copy** each `seller_code` from the ERP data synchronized in step 7; never type it. Export the list to a UTF-8 file, because the terminal of a Portuguese Windows shows accents wrongly and a code copied from it no longer matches. Open `secrets\sellers.csv` in the text editor and copy from there; keep it out of chats and the pull request. Step 12 deletes it:
+   - **Copy** each `seller_code` from the ERP data synchronized in step 7; never type it. Export the list to a UTF-8 file, because the terminal of a Portuguese Windows shows accents wrongly and a code copied from it no longer matches. Open `secrets\sellers.csv` in the text editor and copy from there; keep it out of chats and the pull request. Step 13 deletes it:
 
      ```powershell
      psql --no-psqlrc --command "\copy (SELECT DISTINCT seller_code FROM public.customers ORDER BY seller_code) TO 'secrets/sellers.csv' WITH (FORMAT csv, HEADER, ENCODING 'UTF8')"
@@ -422,9 +444,9 @@ The command prints only fixed messages with line numbers and column names. Fix t
 
 **Check.** The number of accounts equals the approved CSV, roles and seller codes match, no test account exists, and no `.pending` file is left.
 
-**If it fails.** See the table above and step 11.
+**If it fails.** See the table above and step 12.
 
-## 9. Final check
+## 10. Final check
 
 **Goal.** Confirm that the database is complete and that a real seller sees only their own portfolio.
 
@@ -436,7 +458,9 @@ SELECT
   (SELECT count(*) FROM public.users) AS users,
   (SELECT count(*) FROM public.customers) AS customers,
   (SELECT count(*) FROM public.products) AS products,
-  (SELECT count(*) FROM public.receivables) AS receivables;
+  (SELECT count(*) FROM public.receivables) AS receivables,
+  (SELECT count(*) FROM public.contracts) AS contracts,
+  (SELECT count(*) FROM public.contracts WHERE number LIKE 'DEMO-%') AS demo_contracts;
 ```
 
 Then sign in with one real seller account, using the application on this machine. It runs against the verified production target and listens only on `127.0.0.1`. The API on Railway is not involved and this guide does not switch it. The application starts without the ERP key, so this check cannot call the ERP. Signing in writes one row in `sessions`, the only write of this step, and the logout at the end removes it.
@@ -483,7 +507,7 @@ try {
 }
 ```
 
-**Check.** The counts match what steps 5, 7 and 8 reported. The line printed by the block says `SELLER`, then `own customer 200` and `customer of another seller 403`: the seller sees only the customers of their own `seller_code`.
+**Check.** The counts match what steps 5, 7, 8 and 9 reported, and `demo_contracts` is `0`: no fictional `DEMO-` contract of the seed reached production. The line printed by the block says `SELLER`, then `own customer 200` and `customer of another seller 403`: the seller sees only the customers of their own `seller_code`.
 
 **If it fails.** Stop and record only counts. A seller with an empty portfolio usually has a `seller_code` that differs from the ERP; compare it privately. Correct it with a single `UPDATE`, recorded in the pull request, only with Antonio's approval, and only after a backup that you verify first:
 
@@ -495,7 +519,7 @@ pg_restore --list $backup | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Archive verification failed.' }
 ```
 
-## 10. Rehearse restoration (local)
+## 11. Rehearse restoration (local)
 
 **Goal.** Prove that a backup restores into a clean database, before it is ever needed.
 
@@ -522,7 +546,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Restoring the synthetic archive failed.' }
 
 **If it fails.** Do not go on to the production steps until the rehearsal restores cleanly.
 
-## 11. If something fails
+## 12. If something fails
 
 **Goal.** Know, for each step, what to do, whether production must be restored, and whom to call.
 
@@ -542,9 +566,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Restoring the synthetic archive failed.' }
 | 7 Synchronization | `already_running`                                       | Wait for the lease to end: after a crash it expires within 300 s. Then run again                                          | No                                                                              | -       |
 | 7 Synchronization | `rejected_credentials`                                  | The ERP key is not accepted. Ask Lucas through the PM to confirm or rotate it, then update `ERP_API_KEY`                  | No                                                                              | Antonio |
 | 7 Synchronization | `failed`                                                | Resolve the cause first (see the failure kind in `sync_runs`). Run again afterwards                                       | Only if the data was left inconsistent                                          | Antonio |
-| 8 Accounts        | A validation message                                    | Fix the CSV and run again; nothing was written                                                                            | No                                                                              | -       |
-| 8 Accounts        | `Reconciliation required` or a `.pending` file          | Follow the reconciliation in step 8. Never replace a password automatically                                               | Only if Antonio decides the accounts must not exist, with the dump of this step | Antonio |
-| 9 Final check     | The counts or the seller portfolio are wrong            | Stop and record only counts                                                                                               | Antonio decides                                                                 | Antonio |
+| 8 Contracts       | `Contract import failed: ...`                           | Nothing was written. Fix the file at the named field path and run again                                                   | No                                                                              | -       |
+| 9 Accounts        | A validation message                                    | Fix the CSV and run again; nothing was written                                                                            | No                                                                              | -       |
+| 9 Accounts        | `Reconciliation required` or a `.pending` file          | Follow the reconciliation in step 9. Never replace a password automatically                                               | Only if Antonio decides the accounts must not exist, with the dump of this step | Antonio |
+| 10 Final check    | The counts or the seller portfolio are wrong            | Stop and record only counts                                                                                               | Antonio decides                                                                 | Antonio |
 | Any               | Any doubt                                               | Stop without trying again and record only counts                                                                          | Antonio decides                                                                 | Antonio |
 
 **Restore production.** Only with Antonio's approval, and only with the dump taken by the guard just before the failed step (its name starts with the step, for example `migrate-<id>.dump`). The guard takes a fresh backup of the current state first, then restores:
@@ -574,7 +599,7 @@ The restore also brings back `_prisma_migrations`, so `pnpm exec prisma migrate 
 
 **If it fails.** Stop, do not restore a second time, and record only counts. Call Antonio.
 
-## 12. Close out
+## 13. Close out
 
 **Goal.** Leave no secret and no personal data on the machine, and record the evidence.
 
@@ -586,10 +611,10 @@ The restore also brings back `_prisma_migrations`, so `pnpm exec prisma migrate 
    Get-ChildItem secrets -Force | Select-Object Name, Length
    ```
 
-2. Delete the files that must not stay: the delivered credential files, the account list, the seller list, the application logs and the password file.
+2. Delete the files that must not stay: the delivered credential files, the account list, the seller list, the contracts file, the application logs and the password file.
 
    ```powershell
-   Remove-Item secrets\provisioned-*.csv, secrets\users.csv, secrets\sellers.csv, secrets\api.out.log, secrets\api.err.log, secrets\pgpass.conf -ErrorAction SilentlyContinue
+   Remove-Item secrets\provisioned-*.csv, secrets\users.csv, secrets\sellers.csv, secrets\contracts.json, secrets\api.out.log, secrets\api.err.log, secrets\pgpass.conf -ErrorAction SilentlyContinue
    ```
 
 3. The `.dump` archives hold every table of the project, including password hashes and the ERP personal data. Antonio decides, for each one, between deleting it and moving it to the private storage he approves for backups of personal data. The next write the project receives (the history load) takes its own backup first.
@@ -604,6 +629,6 @@ The restore also brings back `_prisma_migrations`, so `pnpm exec prisma migrate 
    Remove-Item Env:DATABASE_URL_APP, Env:DATABASE_URL_MIGRATE, Env:ERP_API_KEY, Env:PGPASSFILE -ErrorAction SilentlyContinue
    ```
 
-**Check.** `Get-ChildItem secrets -Force` lists nothing, or only the archives that Antonio approved moving. Record in the pull request only the counts of steps 5, 7, 8 and 9, the completion of the ERP run and the date.
+**Check.** `Get-ChildItem secrets -Force` lists nothing, or only the archives that Antonio approved moving. Record in the pull request only the counts of steps 5, 7, 8, 9 and 10, the completion of the ERP run and the date.
 
 **If it fails.** A file that cannot be deleted usually has another program holding it: close it and delete it again. Never leave a credential file, a password file or an archive in a synchronized folder.

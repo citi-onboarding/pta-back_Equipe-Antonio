@@ -1,6 +1,7 @@
 import { Router } from "express";
 import type { Request, RequestHandler, Response } from "express";
 import type { Logger } from "pino";
+import type { output } from "zod";
 
 import { HttpProblem } from "../../shared/http/problem.js";
 import { requireRole } from "../../shared/http/require-role.js";
@@ -174,7 +175,13 @@ export function createDocumentTriageRouter({
       id,
     );
     if (result === null) throw notFound();
-    sendValidated(response, triageResultSchema, result);
+    // The stored result is read back as unknown, so only the runtime check in
+    // sendValidated can vouch for it; a mismatch answers a 500.
+    sendValidated(
+      response,
+      triageResultSchema,
+      result as output<typeof triageResultSchema>,
+    );
   });
 
   return router;

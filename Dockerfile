@@ -25,6 +25,7 @@ COPY tsconfig.json tsconfig.build.json prisma.config.ts ./
 COPY prisma ./prisma
 COPY src ./src
 COPY tests/integration ./tests/integration
+COPY tests/support ./tests/support
 RUN pnpm rebuild && pnpm db:generate && pnpm build
 
 FROM build AS migration
