@@ -97,7 +97,11 @@ export function createOrderSender({
     ): Promise<SendOutcome> {
       const snapshot = await repository.readSendSnapshot(orderId);
       if (snapshot?.status === "SENT" && snapshot.erpOrderNumber !== null) {
-        return { kind: "sent", erpOrderNumber: snapshot.erpOrderNumber };
+        return {
+          kind: "sent",
+          erpOrderNumber: snapshot.erpOrderNumber,
+          valuesChanged: false,
+        };
       }
       if (snapshot?.status !== "SENDING") {
         throw new Error("Only an order in SENDING can be sent.");
@@ -139,10 +143,12 @@ export function createOrderSender({
           totalCents: order.valorTotalCentavos,
         });
         if (stored.kind === "stale") return superseded();
+        // Another attempt stored it and already answered about the values.
         if (stored.kind === "already_sent") {
           return {
             kind: "sent" as const,
             erpOrderNumber: stored.erpOrderNumber,
+            valuesChanged: false,
           };
         }
         if (stored.valuesDiffer) {
@@ -151,7 +157,11 @@ export function createOrderSender({
             "The ERP applied other values to an order.",
           );
         }
-        return { kind: "sent" as const, erpOrderNumber: order.numero };
+        return {
+          kind: "sent" as const,
+          erpOrderNumber: order.numero,
+          valuesChanged: stored.valuesDiffer,
+        };
       }
 
       async function fail(): Promise<SendOutcome> {

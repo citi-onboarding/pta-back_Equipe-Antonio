@@ -187,6 +187,7 @@ export function createOrdersRepository(database: Database): OrdersRepository {
             id: true,
             status: true,
             totalCents: true,
+            erpOrderNumber: true,
             items: itemsSelect,
             customer: {
               select: {
@@ -217,6 +218,7 @@ export function createOrdersRepository(database: Database): OrdersRepository {
           id: order.id,
           status: order.status,
           totalCents: order.totalCents,
+          erpOrderNumber: order.erpOrderNumber,
           items: order.items.map(toItem),
           customer: { code: erpCode, ...customer },
           history: order.statusChanges,

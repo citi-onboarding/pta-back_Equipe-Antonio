@@ -1027,6 +1027,7 @@ describe("POST /orders/:id/submit persistence", () => {
           await submit().expect(200, {
             status: "SENT",
             erpOrderNumber: 70_001,
+            valuesChanged: false,
           });
           expect(send).toHaveBeenCalledOnce();
           return;
@@ -1486,8 +1487,13 @@ describe("PUT /orders/:id/items replacing the items", () => {
       },
     ]);
     expect(first.body.totalCents).toBe(108_000);
-    // Reading adds only the history, empty for an order inserted by the test.
-    expect(await read(id)).toEqual({ ...first.body, history: [] });
+    // Reading adds the history, empty for an order inserted by the test, and
+    // the ERP number, null until the order is sent.
+    expect(await read(id)).toEqual({
+      ...first.body,
+      erpOrderNumber: null,
+      history: [],
+    });
 
     const second = await put(id, {
       items: [{ productCode: "P00031", quantity: 2 }],

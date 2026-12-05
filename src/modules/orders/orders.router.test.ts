@@ -28,7 +28,7 @@ const order = {
   credit: { availableCents: 2_000_000, exceedsCents: 0 },
 } as const;
 
-const detail = { ...order, items: [], history: [] };
+const detail = { ...order, items: [], erpOrderNumber: null, history: [] };
 
 function fakeService(overrides: Partial<Service> = {}): Service {
   const service = {

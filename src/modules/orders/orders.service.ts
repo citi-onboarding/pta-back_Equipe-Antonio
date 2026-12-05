@@ -118,6 +118,8 @@ export interface StoredOrderDetail {
   id: string;
   status: OrderStatus;
   totalCents: number;
+  /** Set when the ERP accepted the order (8.2). */
+  erpOrderNumber: number | null;
   items: OrderItemToView[];
   customer: Pick<
     OrderCustomer,
@@ -128,6 +130,7 @@ export interface StoredOrderDetail {
 
 export interface OrderDetailView extends Omit<OrderView, "credit"> {
   credit: OrderView["credit"] | null;
+  erpOrderNumber: number | null;
   history: {
     fromStatus: OrderStatus | null;
     toStatus: OrderStatus;
@@ -213,7 +216,8 @@ export interface SubmissionCommit {
 
 /** How a delivery to the ERP ended, as already stored. */
 export type SendOutcome =
-  | { kind: "sent"; erpOrderNumber: number }
+  // D67: whether the ERP applied other values than the confirmed ones.
+  | { kind: "sent"; erpOrderNumber: number; valuesChanged: boolean }
   | { kind: "refused"; reason: string; productCodes: string[] }
   | { kind: "failed" };
 
@@ -579,6 +583,7 @@ export function createOrdersService(
         : null;
       return {
         ...orderBody(order, customer),
+        erpOrderNumber: order.erpOrderNumber,
         credit,
         history: order.history.map(toHistoryEntry),
       };

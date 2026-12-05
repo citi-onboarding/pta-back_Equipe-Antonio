@@ -85,7 +85,14 @@ export const submitOrderBodySchema = z
   .openapi("SubmitOrderRequest");
 
 export const submitOrderSentSchema = z
-  .object({ status: z.literal("SENT"), erpOrderNumber: z.int().positive() })
+  .object({
+    status: z.literal("SENT"),
+    erpOrderNumber: z.int().positive(),
+    valuesChanged: z.boolean().openapi({
+      description:
+        "True when the ERP applied other prices than the confirmed ones; the order now holds the ERP values, and the seller should be told (D67).",
+    }),
+  })
   .openapi("SubmitOrderSent");
 
 // A retry takes no field; an empty object is the same as no body.
@@ -96,7 +103,10 @@ export const retryOrderBodySchema = z
 export const orderSentResultSchema = z.object({
   kind: z.literal("sent"),
   erpOrderNumber: z.int().positive(),
+  valuesChanged: z.boolean(),
 });
+
+export type OrderSentResult = z.infer<typeof orderSentResultSchema>;
 
 // Two members, not a refinement: each one is a closed shape the OpenAPI
 // union can tell apart (D48).
@@ -307,6 +317,8 @@ export const orderDetailResponseSchema = z
   .object({
     ...orderResponseSchema.shape,
     credit: orderResponseSchema.shape.credit.nullable(),
+    // 8.2: "Enviado ao ERP" with the number, also after a reload.
+    erpOrderNumber: z.int().positive().nullable(),
     history: z.array(statusChangeSchema),
   })
   .openapi("OrderDetail");

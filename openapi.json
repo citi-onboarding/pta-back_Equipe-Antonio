@@ -1249,6 +1249,13 @@
               "exceedsCents"
             ]
           },
+          "erpOrderNumber": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "exclusiveMinimum": 0
+          },
           "history": {
             "type": "array",
             "items": {
@@ -1322,6 +1329,7 @@
           "items",
           "totalCents",
           "credit",
+          "erpOrderNumber",
           "history"
         ]
       },
@@ -1451,11 +1459,16 @@
           "erpOrderNumber": {
             "type": "integer",
             "exclusiveMinimum": 0
+          },
+          "valuesChanged": {
+            "type": "boolean",
+            "description": "True when the ERP applied other prices than the confirmed ones; the order now holds the ERP values, and the seller should be told (D67)."
           }
         },
         "required": [
           "status",
-          "erpOrderNumber"
+          "erpOrderNumber",
+          "valuesChanged"
         ]
       },
       "OrderSubmitBlockedProblem": {

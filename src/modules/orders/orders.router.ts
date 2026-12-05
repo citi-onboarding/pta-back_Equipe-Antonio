@@ -14,6 +14,7 @@ import {
   orderPricesChangedType,
   orderResponseSchema,
   orderSessionSchema,
+  type OrderSentResult,
   orderSubmitBlockedType,
   orderSentResultSchema,
   replaceItemsBodySchema,
@@ -70,10 +71,14 @@ function deliveryUnavailable() {
   );
 }
 
-function sendSent(response: Response, erpOrderNumber: number) {
+function sendSent(
+  response: Response,
+  { erpOrderNumber, valuesChanged }: OrderSentResult,
+) {
   sendValidated(response, submitOrderSentSchema, {
     status: "SENT",
     erpOrderNumber,
+    valuesChanged,
   });
 }
 
@@ -156,7 +161,7 @@ export function createOrdersRouter(
 
       switch (result.data.kind) {
         case "sent":
-          sendSent(response, result.data.erpOrderNumber);
+          sendSent(response, result.data);
           return;
         case "blocked": {
           const { reasons, credit } = result.data;
@@ -203,7 +208,7 @@ export function createOrdersRouter(
       if (!result.success) {
         throw new Error("An order retry result did not match its schema.");
       }
-      sendSent(response, result.data.erpOrderNumber);
+      sendSent(response, result.data);
     },
   );
 
