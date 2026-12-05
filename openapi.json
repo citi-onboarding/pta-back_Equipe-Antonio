@@ -1981,8 +1981,7 @@
               "properties": {
                 "sourceFile": {
                   "type": "string",
-                  "minLength": 1,
-                  "maxLength": 200
+                  "minLength": 1
                 },
                 "read": {
                   "type": "integer",
@@ -2016,7 +2015,6 @@
                       },
                       "reason": {
                         "type": "string",
-                        "maxLength": 64,
                         "pattern": "^[a-z][a-z0-9_]*$",
                         "description": "Fixed reason code from the history preparation, such as customer_unmatched or duplicate_item."
                       },
@@ -2083,8 +2081,7 @@
               "properties": {
                 "sourceFile": {
                   "type": "string",
-                  "minLength": 1,
-                  "maxLength": 200
+                  "minLength": 1
                 },
                 "sourceLine": {
                   "type": "integer",
@@ -2100,7 +2097,6 @@
                 },
                 "reason": {
                   "type": "string",
-                  "maxLength": 64,
                   "pattern": "^[a-z][a-z0-9_]*$",
                   "description": "Fixed reason code from the history preparation, such as customer_unmatched or duplicate_item."
                 }
@@ -6984,11 +6980,12 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
+              "maximum": 100000,
               "default": 1,
-              "description": "Page number, from 1."
+              "description": "Page number, from 1 to 100000."
             },
             "required": false,
-            "description": "Page number, from 1.",
+            "description": "Page number, from 1 to 100000.",
             "name": "page",
             "in": "query"
           },

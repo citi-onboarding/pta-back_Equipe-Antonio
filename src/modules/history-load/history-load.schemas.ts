@@ -1,6 +1,7 @@
 import { z } from "../../shared/http/openapi-zod.js";
 
 const MAX_ISSUES_PAGE_SIZE = 100;
+const MAX_ISSUES_PAGE = 100_000;
 const count = z.int().min(0);
 const generation = z
   .string()
@@ -8,28 +9,32 @@ const generation = z
   .openapi({
     description: "Digest of the prepared generation the run loaded.",
   });
-const reason = z
-  .string()
-  .regex(/^[a-z][a-z0-9_]*$/)
-  .max(64)
-  .openapi({
-    description:
-      "Fixed reason code from the history preparation, such as customer_unmatched or duplicate_item.",
-  });
+// Length limits bound only what a caller may ask for. The responses carry
+// whatever reason code and file name the preparation stored.
+const reasonCode = z.string().regex(/^[a-z][a-z0-9_]*$/);
+const reason = reasonCode.openapi({
+  description:
+    "Fixed reason code from the history preparation, such as customer_unmatched or duplicate_item.",
+});
 const problemAction = z.enum(["corrected", "discarded", "pending"]);
-const sourceFile = z.string().min(1).max(200);
+const sourceFile = z.string().min(1);
 
 export const historyLoadIssuesQuerySchema = z.object({
   file: sourceFile
+    .max(200)
     .optional()
     .openapi({ description: "Exact source file name, as in the summary." }),
-  type: reason.optional().openapi({ description: "Exact reason code." }),
+  type: reasonCode
+    .max(64)
+    .optional()
+    .openapi({ description: "Exact reason code." }),
   page: z.coerce
     .number()
     .int()
     .min(1)
+    .max(MAX_ISSUES_PAGE)
     .default(1)
-    .openapi({ description: "Page number, from 1." }),
+    .openapi({ description: "Page number, from 1 to 100000." }),
   pageSize: z.coerce
     .number()
     .int()
