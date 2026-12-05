@@ -6753,7 +6753,7 @@
     "/api/v1/orders/{id}/retry": {
       "post": {
         "summary": "Send a failed order again",
-        "description": "Resends an order of the signed-in seller that is in SEND_ERROR for at least 30 seconds, or stuck in SENDING for more than 2 minutes, with the same idempotency key and content. The customer is read from the ERP again (status and overdue titles); the credit limit and the prices are not checked again. The ERP is searched before any new request. Can take up to about 65 seconds. Shares the submission limit.",
+        "description": "Resends an order of the signed-in seller that is in SEND_ERROR for at least 30 seconds, or stuck in SENDING for more than 2 minutes, with the same idempotency key and content. The ERP is searched by the order reference first: an order it already holds is recorded as sent; only when it holds none is the customer read again (status, overdue titles and seller). The credit limit and the prices are not checked again. Can take up to about 65 seconds. Shares the submission limit.",
         "security": [
           {
             "bearerAuth": []

@@ -128,12 +128,12 @@ A delivery SHALL be uncertain after a 503, 502, 504, 500, any other unexpected s
 
 ### Requirement: Retry of a failed or stuck delivery
 
-`POST /api/v1/orders/{id}/retry` SHALL accept a UUID and no body field. Only the authenticated SELLER who owns the order, with the customer still in the seller's portfolio, SHALL use it. It SHALL accept an order in SEND_ERROR for at least 30 seconds since the failure, or in SENDING for more than 2 minutes, recording a take-over as SENDING to SEND_ERROR to SENDING, the first entry with the note `Registrado pelo sistema: o envio anterior ficou sem resposta e foi retomado.` and the second with a null note. A SEND_ERROR of less than 30 seconds SHALL answer 409 `order-being-sent` without calling the ERP. Before claiming the order, it SHALL read the customer and its titles from the ERP as a submission does: a customer the ERP has blocked, inactive, with an overdue title or no longer has SHALL answer 409 `customer-not-eligible` with `reasons` (`CUSTOMER_BLOCKED`, `CUSTOMER_INACTIVE`, `OVERDUE_RECEIVABLES`, `CUSTOMER_NOT_FOUND`); a customer the ERP assigns to another seller SHALL answer 403; a failed read SHALL answer 503 without a type; in each case the order SHALL not change. It SHALL not check the credit limit or the prices again. It SHALL then resend the stored content with the same key after searching the ERP and answer like a submission. It SHALL share the submission limit of 10 calls per minute per user.
+`POST /api/v1/orders/{id}/retry` SHALL accept a UUID and no body field. Only the authenticated SELLER who owns the order, with the customer still in the seller's portfolio, SHALL use it. It SHALL accept an order in SEND_ERROR for at least 30 seconds since the failure, or in SENDING for more than 2 minutes, recording a take-over as SENDING to SEND_ERROR to SENDING, the first entry with the note `Registrado pelo sistema: o envio anterior ficou sem resposta e foi retomado.` and the second with a null note. A SEND_ERROR of less than 30 seconds SHALL answer 409 `order-being-sent` without calling the ERP. Before claiming the order, it SHALL search the ERP orders by the reference. Only when that search succeeds and lists no order with the reference SHALL it read the customer and its titles from the ERP as a submission does: a customer the ERP has blocked, inactive, with an overdue title or no longer has SHALL answer 409 `customer-not-eligible` with `reasons` (`CUSTOMER_BLOCKED`, `CUSTOMER_INACTIVE`, `OVERDUE_RECEIVABLES`, `CUSTOMER_NOT_FOUND`); a customer the ERP assigns to another seller SHALL answer 403; a failed read SHALL answer 503 without a type; in each case the order SHALL not change. When the search finds the order or fails, it SHALL not read the customer: it SHALL adopt the order found under the same rule as an uncertain answer, or record the failed search as SEND_ERROR. It SHALL not check the credit limit or the prices again. It SHALL then resend the stored content with the same key, without searching the ERP a second time, and answer like a submission. It SHALL share the submission limit of 10 calls per minute per user.
 
 #### Scenario: Retry after an outage
 
 - **WHEN** the owner retries, 30 seconds after the failure, a SEND_ERROR order that the ERP does not list, even though the local price or customer status changed meanwhile
-- **THEN** the ERP customer and titles are read, the ERP orders are searched before one order request with the same key and a byte-identical body, and the order becomes SENT
+- **THEN** the ERP orders are searched once, the ERP customer and titles are read, one order request is made with the same key and a byte-identical body, and the order becomes SENT
 
 #### Scenario: Wait after a failure
 
@@ -144,7 +144,12 @@ A delivery SHALL be uncertain after a 503, 502, 504, 500, any other unexpected s
 #### Scenario: Customer no longer eligible in the ERP
 
 - **WHEN** the owner retries a SEND_ERROR order whose customer the ERP now has as blocked, inactive, overdue or missing
-- **THEN** the API returns 409 `customer-not-eligible` with the reasons, no order is searched or posted and the order stays SEND_ERROR
+- **THEN** the API returns 409 `customer-not-eligible` with the reasons, no order is posted and the order stays SEND_ERROR
+
+#### Scenario: Order already in the ERP while the customer changed
+
+- **WHEN** the owner retries a SEND_ERROR order that the ERP already holds with the same content, and the ERP now has the customer blocked, overdue or with another seller
+- **THEN** the customer is not read, nothing is posted, the API returns 200 with the ERP number and the order becomes SENT
 
 #### Scenario: Refuse a retry that is not allowed
 
