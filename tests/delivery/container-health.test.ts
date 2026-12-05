@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { fetchPath } from "../../scripts/container-health.mjs";
 
@@ -21,6 +21,7 @@ async function listen(handler: RequestListener): Promise<string> {
 }
 
 afterEach(async () => {
+  vi.unstubAllGlobals();
   if (!server) return;
   server.closeAllConnections();
   server.close();
@@ -77,5 +78,58 @@ describe("container smoke test requests", () => {
     expect(child.stderr).toContain(
       "/health/ready did not respond within 200 ms.",
     );
+  });
+
+  // A deadline timer left armed after the request settles is referenced, so
+  // it would hold the smoke test's process until the deadline. The child runs
+  // with a 60-second deadline and must exit by itself well before it; the
+  // error is caught so that only a live handle can keep the child running.
+  it.each([
+    {
+      settles: "with a response",
+      fakeFetch: "() => Promise.resolve(new Response(null, { status: 204 }))",
+      expected: "settled 204",
+    },
+    {
+      settles: "with another error",
+      fakeFetch: '() => Promise.reject(new Error("connection refused"))',
+      expected: "settled connection refused",
+    },
+  ])(
+    "clears the deadline timer when the request settles $settles",
+    ({ fakeFetch, expected }) => {
+      const script = `
+        globalThis.fetch = ${fakeFetch};
+        const { fetchPath } = await import(${JSON.stringify(moduleUrl)});
+        try {
+          const response = await fetchPath("http://127.0.0.1:1", "/health/ready", {
+            timeoutMs: 60_000,
+          });
+          console.log("settled " + response.status);
+        } catch (error) {
+          console.log("settled " + error.message);
+        }
+      `;
+
+      const child = spawnSync(
+        process.execPath,
+        ["--input-type=module", "--eval", script],
+        { encoding: "utf8", timeout: 10_000 },
+      );
+
+      expect(child.signal).toBeNull();
+      expect(child.status).toBe(0);
+      expect(child.stdout.trim()).toBe(expected);
+    },
+    15_000,
+  );
+
+  it("rethrows an error other than the deadline as the same error", async () => {
+    const failure = new TypeError("fetch failed");
+    vi.stubGlobal("fetch", () => Promise.reject(failure));
+
+    await expect(
+      fetchPath("http://127.0.0.1:1", "/health/ready", { timeoutMs: 1_000 }),
+    ).rejects.toBe(failure);
   });
 });
