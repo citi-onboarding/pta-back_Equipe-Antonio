@@ -28,4 +28,14 @@ Each Red run must fail on an assertion, not on an import or the environment. Whe
 - [x] 5.1 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, `pnpm test:integration` and `pnpm build`; record the result lines.
 - [x] 5.2 Run `openspec validate add-history-load-report --strict`.
 - [x] 5.3 Write `docs/changes/add-history-load-report.md` from `docs/templates/change.md` and record the ADR evaluation.
-- [ ] 5.4 Pass gate 2 (independent diff review) before the pull request.
+- [x] 5.4 Pass gate 2 (independent diff review) before the pull request.
+
+## 6. Session review corrections (Antonio, 2026-12-05)
+
+- [x] 6.1 Merge `origin/develop` (with #25, #27 and #33) into the branch and rerun the gates.
+- [x] 6.2 Choose the latest completed load by `id desc`, as the production guide does; test a later load with an earlier start time.
+- [x] 6.3 Keep the length limits on the query only and cap `page` at 100000; tests for a 65-character reason and a 205-character file name (200) and `page=100001` (400).
+- [x] 6.4 Add `loaded` to each file of the summary; regenerate `openapi.json`.
+- [x] 6.5 Write through the S2-10 `writePreparedHistory` with the real reasons and a title line with two correction reasons, check the summary and the list, and write the same generation again without duplicates (`src/app/history-load-report.integration.test.ts`; D73: the S2-11 acceptance of the table contract).
+- [x] 6.6 Derive `ProblemAction` and `HistoryLoadIssueQuery` from the schemas.
+- [x] 6.7 Archive this change and add it to `docs/changes/README.md`.

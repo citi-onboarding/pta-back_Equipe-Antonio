@@ -1,23 +1,35 @@
+# history-load-report Specification
+
 ## Purpose
 
 Let the administrator read, without database access, what the latest completed legacy history load read, corrected, discarded and left pending, per source file and per problem, so the load can be checked during acceptance (RN-16).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Latest completed load summary
 
-The API SHALL expose to an administrator a summary of the latest completed `history_load` run, chosen by the newest start time and, on a tie, the highest run id. The summary SHALL identify the run (id, start, end and generation digest) and list, in source-file name order, each source file counted by that run with its read, corrected, discarded and pending line counts exactly as recorded for that run. For each source file it SHALL also list the problems of that run's generation, one entry per action (`corrected`, `discarded` or `pending`) and fixed reason code, with the number of recorded decisions for that pair. A loaded line without a correction (reason `accepted`) MUST NOT appear as a problem. Runs that are running, interrupted or failed MUST NOT replace the latest completed run, and decisions recorded for any other generation MUST NOT be counted.
+The API SHALL expose to an administrator a summary of the latest completed `history_load` run, chosen by the highest run id, as the production guide selects it. The summary SHALL identify the run (id, start, end and generation digest) and list, in source-file name order, each source file counted by that run with its read, loaded, corrected, discarded and pending line counts exactly as recorded for that run. For each source file it SHALL also list the problems of that run's generation, one entry per action (`corrected`, `discarded` or `pending`) and fixed reason code, with the number of recorded decisions for that pair. A loaded line without a correction (reason `accepted`) MUST NOT appear as a problem. Runs that are running, interrupted or failed MUST NOT replace the latest completed run, and decisions recorded for any other generation MUST NOT be counted.
 
 #### Scenario: Summary of the latest completed load
 
-- **WHEN** an administrator requests the summary after a completed load whose counts for the orders file are 15,359 read, 412 corrected, 30 discarded and 18 pending
-- **THEN** the response identifies that run and its generation and lists the orders file with exactly those four counts
+- **WHEN** an administrator requests the summary after a completed load whose counts for the orders file are 15,359 read, 15,311 loaded, 412 corrected, 30 discarded and 18 pending
+- **THEN** the response identifies that run and its generation and lists the orders file with exactly those five counts
 - **AND** the file's problems list each action and reason pair with its number of decisions, ordered by action and reason
 
 #### Scenario: Accepted lines are not problems
 
 - **WHEN** the generation records loaded lines with the reason `accepted` and other lines with correction, discard or pending reasons
 - **THEN** no problem entry has the action `loaded` or the reason `accepted`
+
+#### Scenario: Latest load chosen by run id
+
+- **WHEN** two completed loads exist and the one with the higher run id has an earlier start time
+- **THEN** the summary and the list report the load with the higher run id
+
+#### Scenario: Counts written by the history loader
+
+- **WHEN** the S2-10 writer stores a generation with pending, discarded and corrected lines, including a title line with two correction reasons, and later stores the same generation again
+- **THEN** each file's counts equal the prepared counts, each problem count equals the prepared decisions with that file, action and reason, and the second load answers with its own run id and the same summary and list
 
 #### Scenario: Newer failed or running attempt
 
@@ -46,7 +58,7 @@ The API SHALL expose to an administrator a summary of the latest completed `hist
 
 ### Requirement: Paginated list of corrected, discarded and pending lines
 
-The API SHALL expose to an administrator one page of the decisions of the latest completed load's generation whose action is `corrected`, `discarded` or `pending`. Each entry SHALL carry only the source file, the source line number, the action and the fixed reason code. Entries SHALL be ordered by source file, then line number, then action, then reason. The list SHALL accept an optional exact source-file filter, an optional exact reason-code filter, a page number starting at 1 (default 1) and a page size from 1 to 100 (default 50), and SHALL report the page, the page size and the total number of matching entries. Filters that match nothing SHALL produce an empty page, not an error. Without a completed load the list SHALL be empty with a total of zero.
+The API SHALL expose to an administrator one page of the decisions of the latest completed load's generation whose action is `corrected`, `discarded` or `pending`. Each entry SHALL carry only the source file, the source line number, the action and the fixed reason code. Entries SHALL be ordered by source file, then line number, then action, then reason. The list SHALL accept an optional exact source-file filter, an optional exact reason-code filter, a page number from 1 to 100,000 (default 1) and a page size from 1 to 100 (default 50), and SHALL report the page, the page size and the total number of matching entries. Filters that match nothing SHALL produce an empty page, not an error. Without a completed load the list SHALL be empty with a total of zero.
 
 #### Scenario: Filter by file and reason
 
@@ -70,8 +82,13 @@ The API SHALL expose to an administrator one page of the decisions of the latest
 
 #### Scenario: Invalid query
 
-- **WHEN** the page is zero, negative or not an integer, the page size is outside 1 to 100, the file filter is empty or longer than 200 characters, or the reason filter is not a lowercase code of at most 64 characters
+- **WHEN** the page is zero, negative, above 100,000 or not an integer, the page size is outside 1 to 100, the file filter is empty or longer than 200 characters, or the reason filter is not a lowercase code of at most 64 characters
 - **THEN** the API responds with a 400 validation problem and reads no decision
+
+#### Scenario: Stored values beyond the query limits
+
+- **WHEN** a stored decision has a reason code longer than 64 characters or a source file name longer than 200 characters
+- **THEN** the summary and the list still respond with success and carry that value
 
 #### Scenario: No completed load
 

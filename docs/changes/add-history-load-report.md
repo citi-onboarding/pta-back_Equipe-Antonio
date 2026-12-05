@@ -5,7 +5,7 @@ status: in-progress
 owners: [Kaio]
 tags: [history, admin, report, security]
 related_adrs: [ADR-0018]
-openspec_change: openspec/changes/add-history-load-report/
+openspec_change: openspec/changes/archive/2026-12-04-add-history-load-report/
 ---
 
 # Administrator report of the latest history load
@@ -17,10 +17,10 @@ Let the administrator read, without database access, what the latest completed l
 ## Change made
 
 - New module `src/modules/history-load/` with two ADMIN read routes:
-  - `GET /api/v1/history-load/report`: the latest completed `history_load` run (id, start, end, generation) with, per source file, the read, corrected, discarded and pending counts and the lines per action and reason.
+  - `GET /api/v1/history-load/report`: the latest completed `history_load` run (id, start, end, generation) with, per source file, the read, loaded, corrected, discarded and pending counts and the lines per action and reason.
   - `GET /api/v1/history-load/issues?file=&type=&page=&pageSize=`: one page of the corrected, discarded and pending lines (file, line, action, reason).
-- The repository selects the run by `started_at desc, id desc` among completed `history_load` runs and filters `history_load_issues` by the generation digest of that run's counts (ADR-0018). Loaded `accepted` decisions are never listed.
-- The router uses `requireRole("ADMIN")` and `sendValidated`. Query validation is in Zod (`file` 1–200 characters, `type` a lowercase code of at most 64, `page` ≥ 1, `pageSize` 1–100 with default 50).
+- The repository selects the completed `history_load` run with the highest id (the `max(id)` of the production guide; `started_at` comes from the operator's clock) and filters `history_load_issues` by the generation digest of that run's counts (ADR-0018). Loaded `accepted` decisions are never listed.
+- The router uses `requireRole("ADMIN")` and `sendValidated`. Query validation is in Zod (`file` 1–200 characters, `type` a lowercase code of at most 64, `page` 1–100000, `pageSize` 1–100 with default 50). The length limits apply to the query only: the responses serve any stored file name and reason code.
 - `create-app.ts` mounts the router after the session middleware, `create-api-contract.ts` registers the paths, and `openapi.json` is regenerated.
 
 ## Resulting behavior
@@ -35,7 +35,8 @@ Let the administrator read, without database access, what the latest completed l
 ## Impact
 
 - Additive API change: two new routes and two schemas in `openapi.json`. No migration, no change to the S2-10 command, writer or tables. The web page (sibling S2-11 pull request) consumes these routes.
-- Decision D1 (Kaio, 2026-12-04): the list does not return the original field values of a line. S2-10 stores only file, line, action and reason; the administrator opens the source file at the reported line.
+- Decision D1 (Kaio, 2026-12-04), accepted by Antonio as D72 (2026-12-05): the list does not return the original field values of a line. S2-10 stores only file, line, action and reason; the administrator opens the source file at the reported line. Changing the preparation would change the generation and force a new dry run; showing the codes of corrected lines is left for a Sprint 3 task.
+- D73 (Antonio, 2026-12-05): this change enters the release before the production history load. `src/app/history-load-report.integration.test.ts` writes through the S2-10 writer and checks the report, and counts as the S2-11 acceptance of the table contract (step 1 of the production guide). Nothing in `analysis/`, `scripts/`, `prisma/` or the S2-10 writer changed, so the generation and the dry run counts stay the same; the guide asks for the dry run to be repeated on the new `main` SHA.
 
 ## Validations executed
 
@@ -55,7 +56,7 @@ On 2026-12-04, Node 22.23.2, pnpm 12.5.1:
 
 ## Related artifacts
 
-- [Proposal](../../openspec/changes/add-history-load-report/proposal.md), [design](../../openspec/changes/add-history-load-report/design.md), [tasks](../../openspec/changes/add-history-load-report/tasks.md), [spec](../../openspec/changes/add-history-load-report/specs/history-load-report/spec.md).
+- [Proposal](../../openspec/changes/archive/2026-12-04-add-history-load-report/proposal.md), [design](../../openspec/changes/archive/2026-12-04-add-history-load-report/design.md), [tasks](../../openspec/changes/archive/2026-12-04-add-history-load-report/tasks.md), [spec](../../openspec/changes/archive/2026-12-04-add-history-load-report/specs/history-load-report/spec.md); living spec [history-load-report](../../openspec/specs/history-load-report/spec.md).
 - [ADR-0018](../adr/0018-legacy-history-generation-and-transaction.md): readers select the latest completed run's generation.
 - ADR evaluation: no new ADR. It is a local, reversible read route that follows the existing ADMIN read pattern (`agent-runs`), and ADR-0018 already records the selection rule.
 

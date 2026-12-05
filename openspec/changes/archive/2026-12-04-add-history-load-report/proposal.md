@@ -4,7 +4,7 @@ S2-10 loads the legacy spreadsheets and records, per source file and line, what 
 
 ## What Changes
 
-- Add `GET /api/v1/history-load/report`: the latest completed history load (run id, start, end, generation) with, per source file, the read, corrected, discarded and pending line counts, and the lines per problem (action and fixed reason code) of that load's generation.
+- Add `GET /api/v1/history-load/report`: the latest completed history load (run id, start, end, generation) with, per source file, the read, loaded, corrected, discarded and pending line counts, and the lines per problem (action and fixed reason code) of that load's generation.
 - Add `GET /api/v1/history-load/issues?file=&type=&page=&pageSize=`: one page of the corrected, discarded and pending lines of that generation (file, line number, action and reason code), ordered by file and line, filterable by file and reason code.
 - Both routes are ADMIN-only, checked on the server after the session; every other role receives 403 and an anonymous caller 401.
 - Responses are validated against their schemas before sending and carry only the declared fields: no contact name, phone or e-mail, and no source values from the spreadsheets.
