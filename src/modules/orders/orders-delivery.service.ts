@@ -5,6 +5,7 @@ import {
 } from "./orders-delivery.js";
 import {
   orderBeingSentType,
+  orderNotApprovedType,
   orderNotRetryableType,
   orderRefusedByErpType,
   orderSendFailedType,
@@ -187,6 +188,7 @@ function notApproved(): HttpProblem {
     409,
     "Conflict",
     "Only an APPROVED order can be sent after an approval.",
+    orderNotApprovedType,
   );
 }
 

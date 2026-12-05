@@ -4,6 +4,7 @@ import {
   erpValuesAppliedNote,
   retryableFailureBefore,
   staleSendingBefore,
+  takeoverNote,
   type FailedDelivery,
   type OrderDeliveryRepository,
   type StatusWrite,
@@ -138,7 +139,10 @@ export function createOrdersDeliveryRepository(
           if (takenOver.count !== 1) return false;
           await transaction.orderStatusChange.createMany({
             data: [
-              historyEntry(claim, "SENDING", "SEND_ERROR"),
+              {
+                ...historyEntry(claim, "SENDING", "SEND_ERROR"),
+                note: takeoverNote,
+              },
               historyEntry(claim, "SEND_ERROR", "SENDING"),
             ],
           });

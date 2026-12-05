@@ -142,7 +142,18 @@ export function createOrderSender({
           })),
           totalCents: order.valorTotalCentavos,
         });
-        if (stored.kind === "stale") return superseded();
+        if (stored.kind === "stale") {
+          // The ERP holds an order the portal already returned or closed.
+          logger.error(
+            {
+              code: "ORDER_ERP_ACCEPTED_UNTRACKED",
+              orderId,
+              erpOrderNumber: order.numero,
+            },
+            "The ERP accepted an order the portal no longer tracks as being sent.",
+          );
+          return { kind: "failed" as const };
+        }
         // Another attempt stored it and already answered about the values.
         if (stored.kind === "already_sent") {
           return {

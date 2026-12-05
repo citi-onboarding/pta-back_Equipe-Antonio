@@ -10,6 +10,7 @@ import {
 import { int4 } from "./erp-int4.js";
 import {
   listedOrderSchema,
+  listingRowSchema,
   matchesRequest,
   orderFailureKinds,
   orderRequestBody,
@@ -91,7 +92,7 @@ const receivablePageSchema = pageOf(receivableSchema);
 
 export type ErpReceivable = z.output<typeof receivableSchema>;
 
-const orderPageSchema = pageOf(listedOrderSchema);
+const orderPageSchema = pageOf(listingRowSchema);
 // The Swagger maximum page size.
 const orderSearchPageSize = 50;
 
@@ -400,7 +401,6 @@ export function createErpClient(options: {
   }
 
   return {
-    listOrders,
     // The ERP has no filter by reference and no documented order, so every
     // page is read. An empty result is returned only when that proves the
     // order does not exist; anything doubtful is a failure.
@@ -409,6 +409,7 @@ export function createErpClient(options: {
       { deadlineMs }: { deadlineMs: number },
     ): Promise<ErpListedOrder[]> {
       const operation = "order listing";
+      const found: ErpListedOrder[] = [];
       const readPage = async (page: number) => {
         const result = await listOrders({
           page,
@@ -418,15 +419,22 @@ export function createErpClient(options: {
         if (result.pagina !== page || result.tamanho !== orderSearchPageSize) {
           throw invalidPageError(operation, page);
         }
+        // Only an order with the reference must describe its content (8.7).
+        for (const row of result.dados) {
+          if (row.referenciaPortal !== reference) continue;
+          const order = listedOrderSchema.safeParse(row);
+          if (!order.success) throw invalidPageError(operation, page);
+          found.push(order.data);
+        }
         return result;
       };
-      const orders = await readAllPages({
+      await readAllPages({
         operation,
         pageSize: orderSearchPageSize,
         first: await readPage(1),
         readPage,
       });
-      return orders.filter((order) => order.referenciaPortal === reference);
+      return found;
     },
     // One request per call, never repeated here: a repetition is only safe
     // after the caller checked the ERP (ADR-0003).

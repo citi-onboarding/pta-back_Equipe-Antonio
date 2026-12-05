@@ -20,6 +20,11 @@ export function retryableFailureBefore(at: Date): Date {
   return new Date(at.getTime() - failedRetryAfterMs);
 }
 
+// 8.4: the synthetic SEND_ERROR of a takeover is the system's, not the
+// seller's who clicked.
+export const takeoverNote =
+  "Registrado pelo sistema: o envio anterior ficou sem resposta e foi retomado.";
+
 // D4: the history says the values changed, never by how much.
 export const erpValuesAppliedNote =
   "O ERP aplicou preços diferentes dos do portal; os valores do pedido foram atualizados.";

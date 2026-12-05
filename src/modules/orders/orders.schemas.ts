@@ -73,6 +73,8 @@ export const orderNotRetryableType =
   "https://node-boilerplate.dev/problems/order-not-retryable";
 export const orderRefusedByErpType =
   "https://node-boilerplate.dev/problems/order-refused-by-erp";
+export const orderNotApprovedType =
+  "https://node-boilerplate.dev/problems/order-not-approved";
 export const customerNotEligibleType =
   "https://node-boilerplate.dev/problems/customer-not-eligible";
 

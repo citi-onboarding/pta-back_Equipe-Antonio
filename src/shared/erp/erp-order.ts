@@ -23,7 +23,17 @@ export type ErpOrder = z.output<typeof orderSchema>;
 // Orders created outside the portal have no reference.
 export const listedOrderSchema = orderSchema.extend({
   status: z.string(),
-  referenciaPortal: z.string().nullable(),
+  referenciaPortal: z.string().nullish(),
+});
+
+/**
+ * 8.7: a listing row is first read only for its number and reference, so an
+ * order of others without the reference, the items or the totals cannot fail
+ * the search; only a row with the searched reference must be complete.
+ */
+export const listingRowSchema = z.looseObject({
+  numero: int4.positive(),
+  referenciaPortal: z.string().nullish(),
 });
 
 export type ErpListedOrder = z.output<typeof listedOrderSchema>;
