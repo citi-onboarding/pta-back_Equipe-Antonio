@@ -63,24 +63,24 @@ Close the PR #25 review findings on the contracts change (S2-15):
 
 ## Validations executed
 
-Run on branch `feat/s2-15-contratos` after merging `develop` (`7e14015`), with Node 22.23.2 and pnpm 12.5.1, on 2026-12-04. The gates ran one at a time.
+Run on branch `feat/s2-15-contratos` at `37b87ef`, the final code of the review corrections, after the merge of `develop` `d35f31f` (#27), with Node 24.12.0 and pnpm 12.5.1, on 2026-12-04. The gates ran one at a time. The commit that records them changes only this file and passed `pnpm format:check` again.
 
-- At `a6c3901`:
-  - `pnpm format:check`: `All matched files use Prettier code style!`
-  - `pnpm verify` exited 0:
-    - typecheck and lint;
-    - `Test Files 60 passed (60)`, `Tests 1092 passed (1092)`;
-    - architecture `Tests 3 passed (3)`;
-    - `openspec validate --all --strict`: `Totals: 16 passed, 0 failed (16 items)`;
-    - `openapi:check` and `skills:check`.
-  - `pnpm test:coverage`: `Tests 1092 passed (1092)`. All files: 93.58% statements, 91.03% branches, 91.45% functions, 94.5% lines.
-  - `pnpm build`: exit 0.
-  - `pnpm test:container`: `All migrations have been successfully applied.` and `Production container smoke test passed.`
-- `pnpm test:integration`:
-  - At `a6c3901`, it found that the user seed tests run the whole seed without the ERP customers, so they exited 1 under D24. Their database now holds the six fictional customers (`adbd79d`).
-  - At `adbd79d`: `Test Files 27 passed (27)`, `Tests 459 passed (459)`.
-  - One earlier run at `adbd79d` failed two `provision-users` tests with `EBUSY` on Windows; that file alone passed `Tests 56 passed (56)`.
-- `pnpm exec openspec validate guard-contract-dates --strict`: `Change 'guard-contract-dates' is valid`.
+- `pnpm format:check`: `All matched files use Prettier code style!`
+- `pnpm verify` exited 0:
+  - typecheck and lint;
+  - `Test Files 60 passed (60)`, `Tests 1196 passed (1196)`;
+  - architecture `Tests 3 passed (3)`;
+  - `openspec validate --all --strict`: `Totals: 16 passed, 0 failed (16 items)`;
+  - `openapi:check` and `skills:check`.
+- `pnpm test:coverage`: `Tests 1196 passed (1196)`. All files: 93.82% statements, 91.4% branches, 91.84% functions, 94.84% lines.
+- `pnpm build`: exit 0.
+- `pnpm test:integration`: `Test Files 27 passed (27)`, `Tests 532 passed (532)`.
+- `pnpm test:container`: `All migrations have been successfully applied.` and `Production container smoke test passed.`
+- `analysis/test-history-backup-guard.ps1` (reads the guard function of the production guide): `History backup guard refusal tests passed.`
+
+TDD evidence of the last corrections: at `26c5711`, before the fix `1b4ecca`, `src/app/run-import-contracts-command.test.ts` gave `Tests 6 failed | 15 passed (21)` (a remote host read the file without the flag, the default was still `analysis/data/contracts.json`, invalid arguments exited 1). After the fix it gives `21 passed (21)`, and `src/app/import-contracts-command.integration.test.ts` gives `19 passed (19)`.
+
+Earlier runs, before the merge of `d35f31f`, are kept in the pull request history (`a6c3901`, `adbd79d`).
 
 ## Related artifacts
 
