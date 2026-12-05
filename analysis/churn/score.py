@@ -19,48 +19,36 @@ SCORE_COLUMNS = ["customerCode", "band", "mainReason", "scoredOn"]
 
 
 def explain_top_reason(feature_row, contributions):
-    recency = int(feature_row["days_since_last_order"])
-    reasons = {"days_since_last_order": f"está há {recency} dias sem pedido faturado"}
-    tenure = feature_row.get("tenure_days")
-    if pd.notna(tenure):
-        reasons["tenure_days"] = f"compra há {int(tenure)} dias"
+    """Describe the largest positive contribution only when its value points to risk.
+
+    A positive contribution can come from a value that is not a risk by itself, such
+    as a larger spend or no overdue titles. Those fall back to the recency.
+    """
+    recency = f"está há {int(feature_row['days_since_last_order'])} dias sem pedido faturado"
+    reasons = {"days_since_last_order": recency}
     for window in (30, 90, 180):
-        count_column = f"order_count_{window}d"
-        revenue_column = f"revenue_{window}d_cents"
-        if count_column in feature_row and pd.notna(feature_row[count_column]):
-            count = int(feature_row[count_column])
-            order_word = "pedido faturado" if count == 1 else "pedidos faturados"
-            reasons[count_column] = f"teve {count} {order_word} nos últimos {window} dias"
-        if revenue_column in feature_row and pd.notna(feature_row[revenue_column]):
-            amount = float(feature_row[revenue_column]) / 100
-            brl = f"{amount:.2f}".replace(".", ",")
-            reasons[revenue_column] = f"comprou R$ {brl} nos últimos {window} dias"
-    average = feature_row.get("average_order_value_90d_cents")
-    if pd.notna(average):
-        brl = f"{float(average) / 100:.2f}".replace(".", ",")
-        reasons["average_order_value_90d_cents"] = f"teve pedidos de R$ {brl} em média nos últimos 90 dias"
-    for column, verb in (("spend_drop_90d", "comprou"), ("order_count_drop_90d", "fez")):
+        if feature_row.get(f"order_count_{window}d") == 0:
+            reasons[f"order_count_{window}d"] = f"nenhum pedido faturado nos últimos {window} dias"
+    for column, text in (
+        ("spend_drop_90d", "comprou {:.0%} menos nos últimos 90 dias"),
+        ("order_count_drop_90d", "fez {:.0%} menos pedidos nos últimos 90 dias"),
+    ):
         change = feature_row.get(column)
-        if pd.notna(change):
-            direction = "menos" if change > 0 else "mais"
-            object_ = " pedidos" if column == "order_count_drop_90d" else ""
-            reasons[column] = (
-                f"{verb} {abs(change):.0%} {direction}{object_} nos últimos 90 dias"
-                if change else f"manteve o {'número de pedidos' if object_ else 'valor de compras'} nos últimos 90 dias"
-            )
+        if pd.notna(change) and change > 0:
+            reasons[column] = text.format(change)
     overdue = feature_row.get("overdue_receivable_count")
-    if pd.notna(overdue):
+    if pd.notna(overdue) and overdue > 0:
+        count = int(overdue)
+        oldest = feature_row.get("max_days_past_due")
+        text = "tem 1 título vencido" if count == 1 else f"tem {count} títulos vencidos"
+        if pd.notna(oldest):
+            text += f", há {int(oldest)} dias" if count == 1 else f", o mais antigo há {int(oldest)} dias"
         for column in ("overdue_receivable_count", "overdue_ratio", "max_days_past_due", "mean_days_past_due"):
-            reasons[column] = (
-                "acumula títulos vencidos em aberto" if overdue else "não tem títulos vencidos em aberto"
-            )
-    open_count = feature_row.get("open_receivable_count")
-    if pd.notna(open_count):
-        reasons["open_receivable_count"] = "tem títulos em aberto" if open_count else "não tem títulos em aberto"
+            reasons[column] = text
     for column, impact in sorted(contributions.items(), key=lambda item: item[1], reverse=True):
-        if impact > 0 and column in reasons and pd.notna(feature_row[column]):
+        if impact > 0 and column in reasons:
             return reasons[column]
-    return f"o último pedido faturado foi há {recency} dias"
+    return recency
 
 
 def score_active_customers(model_artifact, orders, receivables, customers, scored_on):
