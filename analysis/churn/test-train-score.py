@@ -448,8 +448,10 @@ class ChurnCommandTests(unittest.TestCase):
         )
         if inside_git.returncode:
             self.skipTest("The source tree is not a Git checkout")
-        for name in (MODEL_NAME, SCORES_NAME):
-            path = f"analysis/data/churn/{name}"
+        paths = [f"analysis/data/churn/{name}" for name in (MODEL_NAME, SCORES_NAME)]
+        stage_prefix = runpy.run_path(str(TRAIN))["REPORT_STAGE_PREFIX"]
+        paths.append(f"analysis/reports/{stage_prefix}x/{REPORT_NAME}")
+        for path in paths:
             with self.subTest(path=path):
                 ignored = subprocess.run(
                     ["git", "check-ignore", "-q", "--no-index", path], cwd=root, check=False,
