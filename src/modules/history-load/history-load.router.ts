@@ -1,4 +1,5 @@
 import { Router } from "express";
+import type { output } from "zod";
 
 import { requireRole } from "../../shared/http/require-role.js";
 import { sendValidated } from "../../shared/http/send-validated.js";
@@ -6,9 +7,10 @@ import {
   historyLoadIssueListSchema,
   historyLoadIssuesQuerySchema,
   historyLoadReportSchema,
+  type problemActionSchema,
 } from "./history-load.schemas.js";
 
-export type ProblemAction = "corrected" | "discarded" | "pending";
+export type ProblemAction = output<typeof problemActionSchema>;
 
 export interface HistoryLoadRunView {
   id: number;
@@ -30,12 +32,7 @@ export interface HistoryLoadReportView {
   }[];
 }
 
-export interface HistoryLoadIssueQuery {
-  file?: string | undefined;
-  type?: string | undefined;
-  page: number;
-  pageSize: number;
-}
+export type HistoryLoadIssueQuery = output<typeof historyLoadIssuesQuerySchema>;
 
 export interface HistoryLoadIssuePage {
   run: { id: number; generation: string | null } | null;

@@ -16,7 +16,11 @@ const reason = reasonCode.openapi({
   description:
     "Fixed reason code from the history preparation, such as customer_unmatched or duplicate_item.",
 });
-const problemAction = z.enum(["corrected", "discarded", "pending"]);
+export const problemActionSchema = z.enum([
+  "corrected",
+  "discarded",
+  "pending",
+]);
 const sourceFile = z.string().min(1);
 
 export const historyLoadIssuesQuerySchema = z.object({
@@ -70,7 +74,7 @@ export const historyLoadReportSchema = z
         pending: count,
         problems: z.array(
           z.object({
-            action: problemAction,
+            action: problemActionSchema,
             reason,
             count: count.openapi({
               description: "Lines of this file with this action and reason.",
@@ -91,7 +95,7 @@ export const historyLoadIssueListSchema = z
       z.object({
         sourceFile,
         sourceLine: z.int().min(1),
-        action: problemAction,
+        action: problemActionSchema,
         reason,
       }),
     ),

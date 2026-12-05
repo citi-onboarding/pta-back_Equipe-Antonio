@@ -4,8 +4,9 @@ import type {
   HistoryLoadReader,
   ProblemAction,
 } from "./history-load.router.js";
+import { problemActionSchema } from "./history-load.schemas.js";
 
-const PROBLEM_ACTIONS: ProblemAction[] = ["corrected", "discarded", "pending"];
+const PROBLEM_ACTIONS: ProblemAction[] = [...problemActionSchema.options];
 
 function problemAction(action: string): ProblemAction {
   const known = PROBLEM_ACTIONS.find((candidate) => candidate === action);
