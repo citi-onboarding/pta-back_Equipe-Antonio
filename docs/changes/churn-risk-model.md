@@ -105,6 +105,17 @@ also produce a private model and enable the four-field score handoff.
 - `pnpm verify` passed 870 backend tests, three architecture tests, and 13 strict OpenSpec checks. `pnpm test:coverage` passed 870 tests with 94.15% line coverage. Both ran with one Vitest worker after the initial authentication timeout.
 - `pnpm test:integration` passed 22 files and 393 tests against local PostgreSQL in Docker.
 
+### Review follow-up (2026-12-05)
+
+#### Cutoff rule, written before the rerun
+
+The versioned report uses the full title-based window, with no
+`--explore-through`. Neither earlier date was fixed before results were seen,
+and with about 14 events one event moves recall by about seven points, so
+choosing the window after the result could favor the model. The runs through
+2026-09-30 and 2026-09-28 are sensitivity checks only. All three results are
+recorded below, whatever they show.
+
 ## Related artifacts
 
 - [Proposal](../../openspec/changes/churn-risk-model/proposal.md)
