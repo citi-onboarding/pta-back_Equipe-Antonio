@@ -118,6 +118,34 @@ it("answers a generic 500 and logs no email when current user response is invali
   expectOneSafeResponseFault(log, [email, "role"]);
 });
 
+it("answers a generic 500 when the current-user route runs without a session user", async () => {
+  const log = captureLog();
+  const app = express();
+  app.use((req, _res, next) => {
+    req.id = "me-without-user-request-id";
+    Object.assign(req, { log: log.logger });
+    next();
+  });
+  app.use(createSessionRouter({ logout: vi.fn() }));
+  app.use(problemHandler);
+
+  const response = await request(app).get("/me");
+
+  expect(response.status).toBe(500);
+  expect(response.type).toBe("application/problem+json");
+  expect(response.body).toEqual({
+    type: "about:blank",
+    title: "Internal Server Error",
+    status: 500,
+    detail: "An unexpected error occurred.",
+    instance: "/me",
+    requestId: "me-without-user-request-id",
+  });
+  expect(log.error).toHaveBeenCalledOnce();
+  const { err } = log.error.mock.calls[0]?.[0] as { err: Error };
+  expect(err.message).toBe("The current user is missing.");
+});
+
 it("keeps an invalid login request at 400 without calling the service", async () => {
   const login = vi.fn();
   const app = express();

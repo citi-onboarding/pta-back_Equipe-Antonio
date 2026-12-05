@@ -22,6 +22,7 @@ The login, current-user, synchronization trigger, synchronization status, and ru
 
 - Malformed login or current-user output returns generic 500 Problem Details and logs a fixed error without token, email, password, or schema issues.
 - Malformed synchronization trigger, status, or history output returns the same generic 500 and fixed safe error log.
+- A `/me` request without a session user, which only happens if the route is mounted without `authenticate`, now returns a generic 500 instead of 400 and logs the fixed error "The current user is missing."
 - Invalid login input and invalid run-history paging still return 400 without invoking the service or reading runs.
 - Valid responses and existing authorization remain unchanged.
 
