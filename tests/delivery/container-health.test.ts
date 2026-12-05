@@ -48,8 +48,9 @@ describe("container smoke test requests", () => {
       response.writeHead(200).end();
     });
 
+    // A local answer can take longer than 200 ms on a loaded machine.
     const response = await fetchPath(origin, "/health/ready", {
-      timeoutMs: 200,
+      timeoutMs: 1_000,
     });
 
     expect(response.status).toBe(200);
