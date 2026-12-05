@@ -59,6 +59,12 @@ const envSchema = z.object({
     emptyAsUndefined,
     z.string().min(32).optional(),
   ),
+  // D64: "on" makes every submitted order a real order in the ERP at
+  // ERP_API_URL. The three variables alone never write to the ERP.
+  ERP_ORDER_WRITES: z.preprocess(
+    emptyAsUndefined,
+    z.enum(["off", "on"]).default("off"),
+  ),
   AI_PRICE_INPUT_PER_MTOK_MICROS: optionalAiPrice,
   AI_PRICE_OUTPUT_PER_MTOK_MICROS: optionalAiPrice,
   AI_PRICE_CACHE_WRITE_PER_MTOK_MICROS: optionalAiPrice,
@@ -125,6 +131,17 @@ export function parseEnvironment(input: NodeJS.ProcessEnv): Environment {
     throw new Error(
       "AI_RUN_RESERVE_MICROS must be lower than AI_SPEND_LIMIT_MICROS, or no analysis could ever start.",
     );
+  }
+  if (parsed.ERP_ORDER_WRITES === "on") {
+    // Only the names: the values may be secrets.
+    const missing = (
+      ["ERP_API_URL", "ERP_API_KEY", "ORDER_PRICE_QUOTE_SECRET"] as const
+    ).filter((name) => parsed[name] === undefined);
+    if (missing.length > 0) {
+      throw new Error(
+        `ERP_ORDER_WRITES=on requires ${missing.join(", ")}. Set them, or set ERP_ORDER_WRITES=off.`,
+      );
+    }
   }
   const corsOrigins = parsed.CORS_ORIGINS.split(",")
     .map((origin) => origin.trim())

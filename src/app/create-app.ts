@@ -296,6 +296,18 @@ export function createApp({
       createProductsService(createProductsRepository(database)),
     ),
   );
+  // D64: whoever starts the server sees whether it creates real ERP orders.
+  if (environment.ERP_ORDER_WRITES === "on") {
+    logger.info(
+      { code: "ERP_ORDER_WRITES", erpOrderWrites: "on" },
+      "ERP order writes are ON: every submitted order becomes a real order in the configured ERP.",
+    );
+  } else {
+    logger.info(
+      { code: "ERP_ORDER_WRITES", erpOrderWrites: "off" },
+      "ERP order writes are off: order submission answers 503.",
+    );
+  }
   const ordersNow = orderSubmission?.now ?? (() => new Date());
   const orderDependencies = createOrderSubmission(
     database,

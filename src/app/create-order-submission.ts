@@ -18,8 +18,9 @@ export interface OrderSubmissionOverrides {
 }
 
 /**
- * The order delivery, on whenever the ERP address, the key and the quote
- * secret are configured. One ERP client serves the reads and the writes.
+ * The order delivery, on only when ERP_ORDER_WRITES is "on" (D64), which the
+ * environment accepts only with the ERP address, the key and the quote
+ * secret. One ERP client serves the reads and the writes.
  */
 export function createOrderSubmission(
   database: Database,
@@ -28,8 +29,18 @@ export function createOrderSubmission(
   now: () => Date,
   overrides: OrderSubmissionOverrides = {},
 ): OrderSubmissionDependencies | undefined {
-  const { ERP_API_URL, ERP_API_KEY, ORDER_PRICE_QUOTE_SECRET } = environment;
-  if (!ERP_API_URL || !ERP_API_KEY || !ORDER_PRICE_QUOTE_SECRET) {
+  const {
+    ERP_ORDER_WRITES,
+    ERP_API_URL,
+    ERP_API_KEY,
+    ORDER_PRICE_QUOTE_SECRET,
+  } = environment;
+  if (
+    ERP_ORDER_WRITES !== "on" ||
+    !ERP_API_URL ||
+    !ERP_API_KEY ||
+    !ORDER_PRICE_QUOTE_SECRET
+  ) {
     return undefined;
   }
   const erp = createErpClient({

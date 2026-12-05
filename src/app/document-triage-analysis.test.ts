@@ -35,6 +35,7 @@ const environment = {
   AI_RUN_RESERVE_MICROS: 1_000_000,
   AI_TRIAGE_USER_LIMIT_PER_HOUR: 10,
   AI_TRIAGE_ENABLED: true,
+  ERP_ORDER_WRITES: "off",
   corsOrigins: ["http://localhost:5173"],
 } satisfies Environment;
 

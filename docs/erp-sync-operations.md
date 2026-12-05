@@ -21,6 +21,14 @@ Generate a scheduler secret with
 `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`.
 A server with a shorter secret or a plain `http` ERP address does not start.
 
+Order submission (S2-05) uses the same ERP address and key and creates real
+orders in that ERP only with `ERP_ORDER_WRITES=on` (default `off`, ADR-0021). The
+server refuses to start with `on` and any of `ERP_API_URL`, `ERP_API_KEY` or
+`ORDER_PRICE_QUOTE_SECRET` missing, and logs at startup, at `info` with
+`code: "ERP_ORDER_WRITES"`, whether the writes are on. With `off`, submit and
+retry answer `503` and nothing reaches the ERP. Each retry also reads every page
+of `GET /v1/pedidos` from the same quota as the synchronization.
+
 With `ERP_API_URL` or `ERP_API_KEY` missing, the run route answers `503` and the
 local command exits with code 1 without contacting the ERP. With
 `SYNC_CRON_SECRET` unset, no scheduler call is accepted.
