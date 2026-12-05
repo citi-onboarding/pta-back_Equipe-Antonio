@@ -32,7 +32,7 @@ The pipeline SHALL define churn as reaching 90 days without a billed order after
 
 - **WHEN** records contain supported mixed date and amount formats, unpadded codes, a later payment, duplicate titles, status contradictions, conflicting copies, or reversals
 - **THEN** supported values normalize to canonical codes, dates, and integer cents, payment dates determine historical open status, identical copies count once, and conflicts and reversals are quarantined independently of their input order
-- **AND** receivable features are unavailable after the verified source cutoff
+- **AND** receivable features are unavailable after the title coverage end, the latest issue or payment date in the title file, which exists even when no title is paid
 
 ### Requirement: Held-out model evaluation
 
@@ -51,6 +51,13 @@ The pipeline SHALL reserve a strictly later validation period with a gap beyond 
 - **AND** events outside the validation event window are excluded and the shorter-lead baseline is reported separately
 - **AND** exactly 60 days does not trigger the strict rule and recall below 70% misses the target without rounding
 
+#### Scenario: Same alert volume (T15)
+
+- **WHEN** the held-out window contains warning snapshots
+- **THEN** alerts count only on snapshots with fewer than 90 days since the last billed order, and per-customer precision counts only snapshots whose 90-day outcome is observed by the cutoff
+- **AND** the report shows customers flagged, alerts, per-customer precision, and the median lead of correct alerts for the model, the strict 60-day rule, and a day-threshold rule that flags the number of customers closest to the high band, choosing the lowest threshold on a tie
+- **AND** the report states what the numbers show without claiming that the model exceeded the rule from recall alone
+
 #### Scenario: Evidence cannot establish final performance (T07, T08)
 
 - **WHEN** the cohort is empty, billing dates or historical billing status are unverified, or source coverage cannot establish an outcome
@@ -61,6 +68,7 @@ The pipeline SHALL reserve a strictly later validation period with a gap beyond 
 - **WHEN** an analyst chooses an earlier exploratory end date within the loaded billing history
 - **THEN** the exploratory result uses only billed orders through that date, displays the chosen date in the report, and withholds model and score publication
 - **AND** an exploratory cutoff cannot be combined with formal attestation or override an explicit verified-history cutoff
+- **AND** formal attestation requires the title-issue billing source and exits with a usage error in order-date mode
 
 ### Requirement: Private score handoff and aggregate report
 
@@ -71,6 +79,8 @@ The pipeline SHALL publish scores for confirmed active buyers only when the mode
 - **WHEN** a valid model scores the same confirmed active buyers from identical inputs at the same snapshot date
 - **THEN** the UTF-8 CSV has one row per eligible buyer with the header `customerCode,band,mainReason,scoredOn`, a band of high, medium, or low, a nonempty Brazilian Portuguese reason, and an ISO date
 - **AND** the rows are reproducible on rerun and unresolved active statuses and buyers with no eligible order are excluded
+- **AND** active buyers already 90 or more days without a billed order are excluded from the rows and counted in the report
+- **AND** the reason states a fact that points to risk (a drop in spend or orders, no order in a window, or overdue titles) or the days since the last billed order
 
 #### Scenario: Confirmed active customer aliases (T12)
 
@@ -87,4 +97,4 @@ The pipeline SHALL publish scores for confirmed active buyers only when the mode
 
 - **WHEN** the pipeline writes a report and any eligible scored or trained artifacts
 - **THEN** customer-level artifacts and sensitive temporary files stay in ignored storage and the report excludes names and identifiable raw data
-- **AND** the report compares the standard 90-day target with 120 days for verified construction customers or explains why the comparison is non-evaluable
+- **AND** the report compares the standard 90-day target with 120 days for construction customers over the whole history, on the same spells, using the current segment as a stated approximation, or explains why the comparison is non-evaluable

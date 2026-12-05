@@ -24,9 +24,14 @@ header is `customerCode,band,mainReason,scoredOn`, in that order.
 
 - `customerCode` is the canonical buyer identifier. The spreadsheet adapter
   recognizes a capital C followed by four digits. Each confirmed active buyer
-  with a prior billed order appears once.
+  with a prior billed order appears once, except buyers already 90 or more days
+  without a billed order: RN-18 counts them as lost, so they leave the risk list
+  and the training report counts them. Whether F27 shows them as lost is part
+  of the handoff confirmation.
 - `band` uses `high`, `medium`, or `low` and the cutoffs frozen before final validation.
-- `mainReason` is a nonempty explanation in Brazilian Portuguese.
+- `mainReason` is a nonempty explanation in Brazilian Portuguese. It states a
+  fact that points to risk (a drop in spend or orders, no order in a window,
+  overdue titles) or the days since the last billed order.
 - `scoredOn` is the ISO date of the scoring snapshot, drawn from the verified
   observation cutoff for that calculation.
 
@@ -49,8 +54,27 @@ with the F27 owner.
 
 - Scoring requires verified billing semantics and a coverage cutoff. The current
   workbook supports an exploratory result.
+- With the frozen legacy spreadsheets, the real list never becomes current.
+  Scoring requires the scoring date to equal the model's observation cutoff,
+  and the cutoff cannot pass the title file coverage (2026-11-05). The RN-20
+  calculation date would always lag by more than a month.
 - F27 needs an explicit ingestion decision for the private file. The initial
   handoff is a local batch operation.
+
+## Follow-up in Sprint 3
+
+S2-12 closes as an exploratory study. The verified run and the real list for
+F27 move to a Sprint 3 task:
+
+- Read the history from the S2-10 tables and the ERP sync instead of the
+  spreadsheets, so the model and the portal share one cleaned history.
+- Gate the run on no pending S2-10 order for the evaluated customers. S2-10
+  leaves orders pending for reasons unrelated to churn (seller, product, or
+  invalid item), and a missing order would make a customer look inactive.
+- Read the production database from a local machine only with a read-only
+  user, and check that new flow against ADR-0010.
+- Count only exclusions dated up to the observation cutoff when deciding
+  whether the history has gaps.
 
 ## Alternatives considered
 
@@ -70,3 +94,4 @@ configuration. The CSV gives F27 the fields its view consumes.
 - [Customer churn risk specification](../../openspec/changes/churn-risk-model/specs/customer-churn-risk/spec.md)
 - [S2-12 change summary](../changes/churn-risk-model.md)
 - [Exploratory validation report](../../analysis/reports/churn-model.md)
+- [ADR-0010](0010-international-data-transfer-record.md)

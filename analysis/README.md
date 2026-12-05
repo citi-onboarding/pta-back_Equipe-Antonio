@@ -126,7 +126,8 @@ report to `analysis/reports/churn-model.md`. In `title-issue` mode the billing
 date is the common issue date of eligible installments with the same order
 number and customer code, from zero to three days after the order date. Orders
 with missing or ambiguous dates are reported and excluded. The default
-`order-date` mode can be used for comparison with the order workbook date.
+`order-date` mode can be used for comparison with the order workbook date; it
+cannot be combined with `--billing-dates-verified`.
 For mixed rows without an exact CNPJ-verified mapping, a unique full legal name in the
 customer workbook must agree with the direct code on another line of the same
 order. The matching eligible titles must also agree on the issue date and sum
@@ -143,7 +144,15 @@ This option writes an exploratory report and withholds private model and score
 artifacts. The report displays the selected window and the full-file source counts.
 
 The baseline and model use a shared event cohort and a 30-day warning lead.
-The report also gives the strict 60-day rule's shorter-lead comparison.
+The report also gives the strict 60-day rule's shorter-lead comparison and
+compares the model with a rule that flags as many customers as the high band:
+customers flagged, per-customer precision on snapshots whose 90-day outcome is
+observed, and the median lead of correct alerts. It counts active customers
+already 90 or more days without a billed order, which scoring leaves out, and
+compares 90 and 120 days for construction companies using the current segment
+as an approximation. The title coverage ends at the latest issue or payment
+date in `titulos.csv`. The pinned `numpy` also serves `clean-history.py`; run
+its tests if the environment is rebuilt.
 
 Once the source owner confirms historical billing coverage and the observation
 cutoff and the reported gaps in billed-order history are resolved, run verified
