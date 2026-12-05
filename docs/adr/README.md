@@ -24,6 +24,7 @@ Skip it for routine implementation details, formatting choices, or a local and r
 | Number | Title                                                                                                                                                | Status   | Superseded by |
 | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------- |
 | 0021   | [One portal order creates at most one ERP order](0021-erp-order-write-boundary.md)                                                                   | Accepted | —             |
+| 0020   | [Private churn scores handoff to F27](0020-private-churn-scores-handoff-to-f27.md)                                                                   | Proposed | —             |
 | 0019   | [Confirm prices before order handoff](0019-confirm-prices-before-order-handoff.md)                                                                   | Proposed | —             |
 | 0018   | [Version historical decisions by generation and commit each load atomically](0018-legacy-history-generation-and-transaction.md)                      | Accepted | —             |
 | 0017   | [Orders are readable by the creator or the current portfolio, and hidden as unknown](0017-order-read-visibility.md)                                  | Accepted | —             |
