@@ -36,6 +36,8 @@ import {
   createErpSyncStatusRouter,
   type ErpSyncHttpDependencies,
 } from "../modules/erp-sync/erp-sync.router.js";
+import { createHistoryLoadRepository } from "../modules/history-load/history-load.repository.js";
+import { createHistoryLoadRouter } from "../modules/history-load/history-load.router.js";
 import { createOrdersRepository } from "../modules/orders/orders.repository.js";
 import { createOrdersRouter } from "../modules/orders/orders.router.js";
 import { orderPriceQuoteHeader } from "../modules/orders/orders.schemas.js";
@@ -192,6 +194,10 @@ export function createApp({
     ),
   );
   app.use("/api/v1/erp-sync", createErpSyncStatusRouter(erpSyncDependencies));
+  app.use(
+    "/api/v1/history-load",
+    createHistoryLoadRouter(createHistoryLoadRepository(database)),
+  );
   const customersService = createCustomersService(
     createCustomersRepository(database),
     () => new Date(),
