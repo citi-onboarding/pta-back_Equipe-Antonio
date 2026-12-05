@@ -39,10 +39,18 @@ function fakeService(overrides: Partial<Service> = {}): Service {
       Promise.resolve({ orders: [], page: 1, totalPages: 0 }),
     ),
     submitOrder: vi.fn(() =>
-      Promise.resolve({ kind: "sent" as const, erpOrderNumber: 70_001 }),
+      Promise.resolve({
+        kind: "sent" as const,
+        erpOrderNumber: 70_001,
+        valuesChanged: false,
+      }),
     ),
     retryOrder: vi.fn(() =>
-      Promise.resolve({ kind: "sent" as const, erpOrderNumber: 70_001 }),
+      Promise.resolve({
+        kind: "sent" as const,
+        erpOrderNumber: 70_001,
+        valuesChanged: false,
+      }),
     ),
     ...overrides,
   };
@@ -445,10 +453,33 @@ describe("orders router POST /:id/submit", () => {
   function setup(role: Role | undefined) {
     const submitOrder = vi
       .fn<NonNullable<Service["submitOrder"]>>()
-      .mockResolvedValue({ kind: "sent", erpOrderNumber: 70_001 });
+      .mockResolvedValue({
+        kind: "sent",
+        erpOrderNumber: 70_001,
+        valuesChanged: false,
+      });
     const service = { ...fakeService(), submitOrder };
     return { app: appWith(service, role), submitOrder };
   }
+
+  it("tells that the ERP applied other values (D67)", async () => {
+    const { app, submitOrder } = setup("SELLER");
+    submitOrder.mockResolvedValue({
+      kind: "sent",
+      erpOrderNumber: 70_001,
+      valuesChanged: true,
+    });
+
+    const response = await request(app)
+      .post(`/orders/${orderId}/submit`)
+      .expect(200);
+
+    expect(response.body).toEqual({
+      status: "SENT",
+      erpOrderNumber: 70_001,
+      valuesChanged: true,
+    });
+  });
 
   it("answers 200 with the ERP number and accepts a request without a body", async () => {
     const { app, submitOrder } = setup("SELLER");
@@ -456,7 +487,11 @@ describe("orders router POST /:id/submit", () => {
     const response = await request(app).post(url);
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ status: "SENT", erpOrderNumber: 70_001 });
+    expect(response.body).toEqual({
+      status: "SENT",
+      erpOrderNumber: 70_001,
+      valuesChanged: false,
+    });
     expect(submitOrder).toHaveBeenCalledExactlyOnceWith(orderId, seller, {});
   });
 
@@ -827,7 +862,11 @@ describe("orders router POST /:id/retry", () => {
     const response = await request(appWith(service, "SELLER")).post(url);
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ status: "SENT", erpOrderNumber: 70_001 });
+    expect(response.body).toEqual({
+      status: "SENT",
+      erpOrderNumber: 70_001,
+      valuesChanged: false,
+    });
     expect(service.retryOrder).toHaveBeenCalledExactlyOnceWith(orderId, seller);
   });
 

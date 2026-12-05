@@ -134,6 +134,7 @@ describe("first attempt", () => {
     await expect(send()).resolves.toEqual({
       kind: "sent",
       erpOrderNumber: 70_001,
+      valuesChanged: false,
     });
 
     expect(findOrdersByReference).not.toHaveBeenCalled();
@@ -165,6 +166,7 @@ describe("first attempt", () => {
     await expect(send()).resolves.toEqual({
       kind: "sent",
       erpOrderNumber: 70_005,
+      valuesChanged: false,
     });
     expect(createOrder).not.toHaveBeenCalled();
     expect(findOrdersByReference).not.toHaveBeenCalled();
@@ -205,6 +207,7 @@ describe("a new attempt checks the ERP first", () => {
     await expect(send()).resolves.toEqual({
       kind: "sent",
       erpOrderNumber: 70_002,
+      valuesChanged: false,
     });
 
     expect(findOrdersByReference).toHaveBeenCalledExactlyOnceWith(orderId, {
@@ -347,6 +350,7 @@ describe("outcome of the post", () => {
       await expect(send()).resolves.toEqual({
         kind: "sent",
         erpOrderNumber: 70_002,
+        valuesChanged: false,
       });
 
       expect(createOrder).toHaveBeenCalledOnce();
@@ -393,14 +397,19 @@ describe("outcome of the post", () => {
 });
 
 describe("storing the outcome", () => {
-  it("warns without figures when the ERP values differ", async () => {
+  // D67: the seller is told that the ERP applied other values.
+  it("says the ERP values differ and warns without figures", async () => {
     const { send, repository, logger } = setup();
     repository.markSent.mockResolvedValue({
       kind: "stored",
       valuesDiffer: true,
     });
 
-    await expect(send()).resolves.toMatchObject({ kind: "sent" });
+    await expect(send()).resolves.toEqual({
+      kind: "sent",
+      erpOrderNumber: 70_001,
+      valuesChanged: true,
+    });
 
     expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
       { code: "ORDER_ERP_TOTAL_DIFFERS", orderId },
@@ -418,6 +427,7 @@ describe("storing the outcome", () => {
     await expect(send()).resolves.toEqual({
       kind: "sent",
       erpOrderNumber: 70_009,
+      valuesChanged: false,
     });
   });
 

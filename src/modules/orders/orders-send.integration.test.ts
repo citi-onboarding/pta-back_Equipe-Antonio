@@ -404,7 +404,11 @@ describe("submitting to the ERP", () => {
     const response = await submit(id);
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ status: "SENT", erpOrderNumber: 70_001 });
+    expect(response.body).toEqual({
+      status: "SENT",
+      erpOrderNumber: 70_001,
+      valuesChanged: false,
+    });
     expect(erp.postCalls()).toEqual([
       {
         method: "POST",
@@ -471,7 +475,11 @@ describe("submitting to the ERP", () => {
     const response = await submit(id);
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ status: "SENT", erpOrderNumber: 70_001 });
+    expect(response.body).toEqual({
+      status: "SENT",
+      erpOrderNumber: 70_001,
+      valuesChanged: false,
+    });
     expect(erp.postCount()).toBe(1);
   });
 
@@ -535,7 +543,11 @@ describe("submitting to the ERP", () => {
 
     const response = await retry(id);
 
-    expect(response.body).toEqual({ status: "SENT", erpOrderNumber: 70_001 });
+    expect(response.body).toEqual({
+      status: "SENT",
+      erpOrderNumber: 70_001,
+      valuesChanged: false,
+    });
     expect(erp.postCount()).toBe(1);
   });
 
@@ -611,7 +623,15 @@ describe("submitting to the ERP", () => {
     const id = await insertOrder();
     erp.setPrice(1_940);
 
-    expect((await submit(id)).status).toBe(200);
+    const response = await submit(id);
+
+    // D67: the answer tells the seller that the ERP values apply.
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      status: "SENT",
+      erpOrderNumber: 70_001,
+      valuesChanged: true,
+    });
 
     const stored = await read(id);
     expect(stored).toMatchObject({
@@ -650,10 +670,34 @@ describe("submitting to the ERP", () => {
 
       const response = await retry(id);
 
-      expect(response.body).toEqual({ status: "SENT", erpOrderNumber: 70_001 });
+      expect(response.body).toEqual({
+        status: "SENT",
+        erpOrderNumber: 70_001,
+        valuesChanged: false,
+      });
       expect(erp.postCount()).toBe(1);
     },
   );
+});
+
+describe("reading a delivered order", () => {
+  it("shows the ERP number in the order detail, and null before the delivery", async () => {
+    const id = await insertOrder();
+    const detail = () =>
+      request(server())
+        .get(`/orders/${id}`)
+        .then((response) => response);
+
+    const draft = await detail();
+    expect(draft.status).toBe(200);
+    expect(draft.body).toMatchObject({ status: "DRAFT", erpOrderNumber: null });
+
+    expect((await submit(id)).status).toBe(200);
+
+    const sent = await detail();
+    expect(sent.status).toBe(200);
+    expect(sent.body).toMatchObject({ status: "SENT", erpOrderNumber: 70_001 });
+  });
 });
 
 describe("repeating a delivery", () => {

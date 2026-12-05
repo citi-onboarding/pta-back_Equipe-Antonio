@@ -51,6 +51,7 @@ function visibleOrder(
     id: "order-1",
     status: "DRAFT",
     totalCents: 0,
+    erpOrderNumber: null,
     items: [],
     customer: customer(),
     history: [],
@@ -105,7 +106,11 @@ async function rejection(promise: Promise<unknown>): Promise<HttpProblem> {
   throw new Error("Expected the call to be rejected.");
 }
 
-const sent = { kind: "sent", erpOrderNumber: 70_001 } as const;
+const sent = {
+  kind: "sent",
+  erpOrderNumber: 70_001,
+  valuesChanged: false,
+} as const;
 
 describe("orders service submitOrder", () => {
   const productCode = "P00012";
@@ -362,7 +367,7 @@ describe("orders service submitOrder", () => {
       name: "a handoff",
       status: "ATIVO",
       limit: 5_090,
-      result: { kind: "sent", erpOrderNumber: 70_001 },
+      result: { kind: "sent", erpOrderNumber: 70_001, valuesChanged: false },
       decision: "SENDING",
     },
   ] as const)(
@@ -1313,6 +1318,7 @@ describe("orders service getOrder", () => {
         { ...item("P00031", 3, 4500), subtotalCents: 13_500 },
       ],
       totalCents: 108_000,
+      erpOrderNumber: null,
       credit: { availableCents: 2_000_000, exceedsCents: 0 },
       history: [
         {
@@ -1335,6 +1341,17 @@ describe("orders service getOrder", () => {
       userId: "user-patricia",
       sellerCode: "Patrícia Lins",
     });
+  });
+
+  it("returns the ERP number of a sent order (8.2)", async () => {
+    const repository = reading({ status: "SENT", erpOrderNumber: 70_001 });
+
+    const order = await createOrdersService(repository, now).getOrder(
+      seller,
+      "order-1",
+    );
+
+    expect(order).toMatchObject({ status: "SENT", erpOrderNumber: 70_001 });
   });
 
   it.each(["MANAGER", "FINANCE"] as const)(

@@ -228,9 +228,11 @@ describe("order submission composition", () => {
       },
     });
     const fetch = vi.fn<typeof globalThis.fetch>();
-    const send = vi
-      .fn<OrderSender["send"]>()
-      .mockResolvedValue({ kind: "sent", erpOrderNumber: 70_001 });
+    const send = vi.fn<OrderSender["send"]>().mockResolvedValue({
+      kind: "sent",
+      erpOrderNumber: 70_001,
+      valuesChanged: false,
+    });
     const server = createApp({
       database: db(),
       environment: parseEnvironment({
@@ -273,10 +275,11 @@ describe("order submission composition", () => {
       .mockImplementationOnce(() => Promise.resolve(Response.json(erpCustomer)))
       .mockImplementationOnce(() => Promise.resolve(Response.json(emptyPage)));
 
-    await request(server)
-      .post(path)
-      .set(auth(seller))
-      .expect(200, { status: "SENT", erpOrderNumber: 70_001 });
+    await request(server).post(path).set(auth(seller)).expect(200, {
+      status: "SENT",
+      erpOrderNumber: 70_001,
+      valuesChanged: false,
+    });
     const calls = fetch.mock.calls.map((args) => new Request(...args));
     expect(calls.map((call) => new URL(call.url).pathname)).toEqual([
       "/v1/clientes/C0007",
@@ -588,10 +591,11 @@ describe("order submission composition", () => {
     const { fetch, read, server, path } = await fixture({ sender: "real" });
     fetch.mockImplementation(acceptingErp);
 
-    await request(server)
-      .post(path)
-      .set(auth(sessions.patricia))
-      .expect(200, { status: "SENT", erpOrderNumber: 70_001 });
+    await request(server).post(path).set(auth(sessions.patricia)).expect(200, {
+      status: "SENT",
+      erpOrderNumber: 70_001,
+      valuesChanged: false,
+    });
 
     expect(await read()).toMatchObject({
       status: "SENT",
@@ -615,7 +619,11 @@ describe("order submission composition", () => {
       await request(server)
         .post(path)
         .set(auth(sessions.patricia))
-        .expect(200, { status: "SENT", erpOrderNumber: 70_001 });
+        .expect(200, {
+          status: "SENT",
+          erpOrderNumber: 70_001,
+          valuesChanged: false,
+        });
       expect(global).toHaveBeenCalledTimes(3);
     } finally {
       global.mockRestore();
@@ -674,7 +682,11 @@ describe("order submission composition", () => {
     await request(server)
       .post(retryPath)
       .set(auth(sessions.patricia))
-      .expect(200, { status: "SENT", erpOrderNumber: 70_001 });
+      .expect(200, {
+        status: "SENT",
+        erpOrderNumber: 70_001,
+        valuesChanged: false,
+      });
     expect((await read()).status).toBe("SENT");
   });
 

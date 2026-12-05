@@ -382,7 +382,11 @@ async function insertOrder(
 
 const unknownId = "99999999-9999-4999-8999-999999999999";
 
-const sent = { kind: "sent", erpOrderNumber: 70_001 } as const;
+const sent = {
+  kind: "sent",
+  erpOrderNumber: 70_001,
+  valuesChanged: false,
+} as const;
 
 describe("POST /orders/:id/submit persistence", () => {
   const productCode = "P00012";
@@ -494,7 +498,11 @@ describe("POST /orders/:id/submit persistence", () => {
       return sent;
     });
 
-    await submit().expect(200, { status: "SENT", erpOrderNumber: 70_001 });
+    await submit().expect(200, {
+      status: "SENT",
+      erpOrderNumber: 70_001,
+      valuesChanged: false,
+    });
     expect(getCustomer).toHaveBeenCalledOnce();
     expect(listCustomerReceivables).toHaveBeenCalledOnce();
     expect(send).toHaveBeenCalledExactlyOnceWith(id, users.patricia);
@@ -512,7 +520,11 @@ describe("POST /orders/:id/submit persistence", () => {
         totalCents: total,
       });
       if (excess === 0) {
-        await submit().expect(200, { status: "SENT", erpOrderNumber: 70_001 });
+        await submit().expect(200, {
+          status: "SENT",
+          erpOrderNumber: 70_001,
+          valuesChanged: false,
+        });
         expect(send).toHaveBeenCalledOnce();
         return;
       }
@@ -641,7 +653,11 @@ describe("POST /orders/:id/submit persistence", () => {
     });
     const quote = preview.get("Order-Price-Quote");
     expect(quote).toEqual(expect.any(String));
-    await submit(quote).expect(200, { status: "SENT", erpOrderNumber: 70_001 });
+    await submit(quote).expect(200, {
+      status: "SENT",
+      erpOrderNumber: 70_001,
+      valuesChanged: false,
+    });
     expect(handedOff).toMatchObject({
       status: "SENDING",
       totalCents: 1_940,
@@ -904,7 +920,11 @@ describe("POST /orders/:id/submit persistence", () => {
       });
       const second = await secondDraft(fifteenThousand);
 
-      await submit().expect(200, { status: "SENT", erpOrderNumber: 70_001 });
+      await submit().expect(200, {
+        status: "SENT",
+        erpOrderNumber: 70_001,
+        valuesChanged: false,
+      });
       const blocked = await submit(undefined, second).expect(409);
       expect(blocked.body).toMatchObject({
         reasons: ["CREDIT_LIMIT"],
@@ -973,7 +993,11 @@ describe("POST /orders/:id/submit persistence", () => {
         },
       ]);
 
-      await submit().expect(200, { status: "SENT", erpOrderNumber: 70_001 });
+      await submit().expect(200, {
+        status: "SENT",
+        erpOrderNumber: 70_001,
+        valuesChanged: false,
+      });
       expect(send).toHaveBeenCalledOnce();
     });
 
@@ -1274,7 +1298,11 @@ describe("POST /orders/:id/submit persistence", () => {
     expect(preview.body).toMatchObject({ newTotalCents: ceiling });
     const quote = preview.get("Order-Price-Quote");
     expect(quote).toEqual(expect.any(String));
-    await submit(quote).expect(200, { status: "SENT", erpOrderNumber: 70_001 });
+    await submit(quote).expect(200, {
+      status: "SENT",
+      erpOrderNumber: 70_001,
+      valuesChanged: false,
+    });
     expect((await read()).totalCents).toBe(ceiling);
     expect(send).toHaveBeenCalledOnce();
   });

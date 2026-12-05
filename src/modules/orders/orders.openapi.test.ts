@@ -264,12 +264,16 @@ describe("registerOrdersOpenApi", () => {
     expect(keys(detail)).toEqual([
       "credit",
       "customer",
+      "erpOrderNumber",
       "history",
       "id",
       "items",
       "status",
       "totalCents",
     ]);
+    // 8.2: the screen shows "Enviado ao ERP" with the number after a reload.
+    expect(detail?.required).toContain("erpOrderNumber");
+    expect(allowsNull(detail?.properties?.erpOrderNumber)).toBe(true);
     expect(detail?.required).toContain("credit");
     expect(detail?.required).toContain("history");
     expect(allowsNull(detail?.properties?.credit)).toBe(true);
@@ -371,6 +375,15 @@ describe("registerOrdersOpenApi order submission", () => {
     expect(JSON.stringify(schemas?.SubmitOrderSent?.properties)).toContain(
       "erpOrderNumber",
     );
+    // D67: whether the ERP applied other prices than the confirmed ones.
+    const sentBody = component(schemas, "SubmitOrderSent");
+    expect(keys(sentBody)).toEqual([
+      "erpOrderNumber",
+      "status",
+      "valuesChanged",
+    ]);
+    expect(sentBody?.required).toContain("valuesChanged");
+    expect(sentBody?.properties?.valuesChanged?.type).toBe("boolean");
     expect(schemas?.SubmitOrderAccepted).toBeUndefined();
     expect(
       JSON.stringify(
