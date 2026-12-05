@@ -261,6 +261,7 @@ describe("history load issue route", () => {
     ["page", "-1"],
     ["page", "1.5"],
     ["page", "abc"],
+    ["page", "100001"],
     ["pageSize", "0"],
     ["pageSize", "101"],
     ["file", ""],
@@ -286,12 +287,67 @@ describe("history load issue route", () => {
   );
 
   it.each([
+    { page: "100000" },
     { pageSize: "1" },
     { pageSize: "100" },
     { file: "f".repeat(200) },
     { type: "a".repeat(64) },
   ])("accepts the limit %o", async (query) => {
     await admin("/api/v1/history-load/issues").query(query).expect(200);
+  });
+});
+
+describe("stored values beyond the query limits", () => {
+  // The query limits bound what a caller may ask for; the writer stores any
+  // reason code and file name the preparation produced, so the responses must
+  // not refuse a longer one.
+  const longReason = `a${"b".repeat(64)}`;
+  const longFile = `${"f".repeat(201)}.csv`;
+
+  it("serves a summary with a 65-character reason and a 205-character file name", async () => {
+    const { app, reader } = setup();
+    reader.latestReport.mockResolvedValue({
+      run,
+      files: [
+        {
+          ...report.files[0],
+          sourceFile: longFile,
+          problems: [{ action: "pending", reason: longReason, count: 1 }],
+        },
+      ],
+    });
+
+    const response = await request(app)
+      .get("/api/v1/history-load/report")
+      .set("x-test-role", "ADMIN")
+      .expect(200);
+
+    expect(response.body.files[0].sourceFile).toBe(longFile);
+    expect(response.body.files[0].problems).toEqual([
+      { action: "pending", reason: longReason, count: 1 },
+    ]);
+  });
+
+  it("lists a line with a 65-character reason and a 205-character file name", async () => {
+    const { app, reader } = setup();
+    const item = {
+      sourceFile: longFile,
+      sourceLine: 2,
+      action: "pending" as const,
+      reason: longReason,
+    };
+    reader.listIssues.mockResolvedValue({
+      run: { id: 7, generation },
+      items: [item],
+      total: 1,
+    });
+
+    const response = await request(app)
+      .get("/api/v1/history-load/issues")
+      .set("x-test-role", "ADMIN")
+      .expect(200);
+
+    expect(response.body.items).toEqual([item]);
   });
 });
 
