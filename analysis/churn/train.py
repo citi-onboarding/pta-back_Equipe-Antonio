@@ -135,11 +135,11 @@ def flagged_customer_metrics(rows, flags):
 
 
 def compare_alert_volume(events_df, val_df, probs, high_threshold, observed, strict_days=60):
-    """Compare alert volume, per-customer precision, and lead for the model and the rule.
+    """Compare flagged customers, alerts, per-customer precision, and lead for the model and the rule.
 
     Alerts count only on snapshots with fewer than 90 days since the last order (a
     customer at 90 days is already lost). Precision counts only snapshots whose
-    90-day outcome is observed. The matched rule flags as many customers as the
+    90-day outcome is observed. The paired rule flags as many customers as the
     high band: the threshold whose customer count is closest. On a tie the lower
     threshold wins: it warns earlier, which favors the rule.
     """
@@ -237,7 +237,7 @@ def matched_recall_rows(metrics, total):
     alerts = metrics.get("alerts")
     if not alerts:
         return []
-    label = f"Rule at the model's alert volume ({alerts['matched_threshold']} days or more)"
+    label = paired_rule_label(alerts)
     counts = metrics["hits"]
     return [
         f"| {label} | At least 30 days | {counts['matched_rule_early']}/{total} | "
@@ -245,6 +245,26 @@ def matched_recall_rows(metrics, total):
         f"| {label} | Any warning before the event | {counts['matched_rule_window']}/{total} | "
         f"{counts['matched_rule_window'] / total:.3%} |",
     ]
+
+
+def paired_rule_label(alerts):
+    return f"Rule with the same number of flagged customers ({alerts['matched_threshold']} days or more)"
+
+
+def rule_matches_model(alerts):
+    """True when the paired rule has at least the model's correct customers and lead."""
+    model, rule = alerts["model"], alerts["matched_rule"]
+    if model["median_lead_days"] is None or rule["median_lead_days"] is None:
+        return False
+    return rule["hits"] >= model["hits"] and rule["median_lead_days"] >= model["median_lead_days"]
+
+
+def alert_difference(model_alerts, rule_alerts):
+    if not model_alerts or model_alerts == rule_alerts:
+        return f"the same number of weekly alerts ({rule_alerts:,})"
+    change = abs(1 - rule_alerts / model_alerts)
+    direction = "fewer" if rule_alerts < model_alerts else "more"
+    return f"about {change:.0%} {direction} weekly alerts ({rule_alerts:,} against {model_alerts:,})"
 
 
 def compare(first, second):
@@ -261,17 +281,17 @@ def render_alert_volume(alerts):
     rows = (
         ("Model, high band", model),
         ("Strict 60-day rule (more than 60 days)", strict),
-        (f"Rule at the model's alert volume ({threshold} days or more)", matched),
+        (paired_rule_label(alerts), matched),
     )
     return [
-        "## Alert volume and precision",
+        "## Flagged customers, alerts, and precision",
         "",
         "Alerts count only on weekly held-out snapshots with fewer than 90 days since",
         "the last billed order; a customer at 90 days is already lost. Precision counts",
         f"only snapshots on or before {alerts['precision_through'].isoformat()}, whose 90-day outcome is",
         "observed. A customer counts once. A flagged customer is correct when an alert",
         "was followed by 90 days without a billed order. The lead of a correct alert",
-        "runs from the first alert of that spell to the event. The matched rule uses",
+        "runs from the first alert of that spell to the event. The paired rule uses",
         "the day threshold whose flagged-customer count is closest to the model's; on a",
         "tie, the lowest such threshold, which warns earliest and favors the rule.",
         "",
@@ -286,11 +306,13 @@ def render_alert_volume(alerts):
             for label, values in rows
         ),
         "",
-        f"At the matched alert volume the model flagged {model['flagged']} customers and the rule "
-        f"{matched['flagged']}. Of those, {model['hits']} and {matched['hits']} went 90 days without a "
-        f"billed order, so the model's precision was {compare(model['precision'], matched['precision'])} "
-        f"the rule's. The median lead of the correct alerts was {lead_text(model['median_lead_days'])} "
-        f"for the model and {lead_text(matched['median_lead_days'])} for the rule.",
+        f"At the same number of flagged customers the model flagged {model['flagged']} customers and "
+        f"the {threshold}-day rule {matched['flagged']}. Of those, {model['hits']} and {matched['hits']} "
+        f"went 90 days without a billed order, so the model's precision was "
+        f"{compare(model['precision'], matched['precision'])} the rule's. The median lead of the correct "
+        f"alerts was {lead_text(model['median_lead_days'])} for the model and "
+        f"{lead_text(matched['median_lead_days'])} for the rule. The rule reached this result with "
+        f"{alert_difference(model['alerts'], matched['alerts'])}.",
         "",
     ]
 
@@ -299,16 +321,29 @@ def render_churn_report(metrics, sensitivity, cutoffs, split_info):
     verified = split_info["verified"]
     title_based = split_info.get("billing_date_source") == TITLE_ISSUE
     total = metrics["events"] if metrics else 0
-    verdict = (
-        "PASS" if metrics and metrics["meets_target_70pct"] is True else
-        "FAIL" if metrics and metrics["meets_target_70pct"] is False else "Non-evaluable"
+    alerts = metrics and metrics.get("alerts")
+    check = (
+        "reached" if metrics and metrics["meets_target_70pct"] is True else
+        "not reached" if metrics and metrics["meets_target_70pct"] is False else "non-evaluable"
     )
+    if check == "reached" and alerts and alerts["model"]["flagged"] * 10 >= alerts["eligible_customers"] * 9:
+        check += (
+            ", but only by flagging almost every eligible customer "
+            f"({alerts['model']['flagged']} of {alerts['eligible_customers']})"
+        )
     lines = [
         "# Customer churn risk model",
         "",
         "## Result",
         "",
     ]
+    if alerts and rule_matches_model(alerts):
+        lines.extend([
+            f"At the same number of flagged customers a {alerts['matched_threshold']}-day rule matched the",
+            "model on every measure; the model adds no value over that rule in this window.",
+            "The hypothesis that the model beats the simple rule is not confirmed.",
+            "",
+        ])
     if title_based:
         lines.extend([
             "Billing dates come from eligible title issues matched by order number",
@@ -362,11 +397,11 @@ def render_churn_report(metrics, sensitivity, cutoffs, split_info):
             f"{metrics['baseline_window_recall']:.3%} |",
             *matched_recall_rows(metrics, total),
             "",
-            f"**{'Formal' if verified else 'Exploratory'} 70% recall verdict: {verdict}.** "
-            "The verdict uses the exact event counts.",
+            f"{'Formal' if verified else 'Exploratory'} 70% recall check: {check}. "
+            "The check uses the exact event counts.",
             "Recall alone does not show that the model is better than the rule: a lower",
-            "cutoff flags more customers and raises recall. The alert volume and",
-            "precision below compare both methods at the same number of flagged customers.",
+            "cutoff flags more customers and raises recall. The table below compares",
+            "both methods at the same number of flagged customers.",
         ])
     else:
         lines.append("Non-evaluable. No usable held-out model and event counts are available "

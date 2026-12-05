@@ -542,7 +542,7 @@ class ChurnCommandTests(unittest.TestCase):
         self.assertEqual(trained.returncode, 0, trained.stdout + trained.stderr)
         report = self.report.read_text(encoding="utf-8")
         self.assertRegex(report, rf"Held-out warning and event window: .* through {cutoff}\.")
-        self.assertIn("Exploratory 70% recall verdict", report)
+        self.assertIn("Exploratory 70% recall check", report)
         self.assertFalse((self.output / MODEL_NAME).exists())
         self.assertFalse((self.output / SCORES_NAME).exists())
 
