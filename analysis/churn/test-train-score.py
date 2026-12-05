@@ -122,8 +122,10 @@ class EarlyWarningTests(unittest.TestCase):
             events, snapshots, [0.9] * 5 + [0.1], high_threshold=0.8, observed=day("2026-12-31"),
         )
         self.assertEqual(result["precision_through"].isoformat(), "2026-10-02")
+        self.assertEqual(result["eligible_customers"], 4)
         self.assertEqual(
-            result["model"], {"flagged": 3, "hits": 2, "precision": 2 / 3, "median_lead_days": 45.0},
+            result["model"],
+            {"flagged": 3, "alerts": 3, "hits": 2, "precision": 2 / 3, "median_lead_days": 45.0},
         )
         self.assertEqual(result["strict_rule"]["flagged"], 0)
         self.assertIsNone(result["strict_rule"]["precision"])
@@ -379,6 +381,7 @@ class ChurnCommandTests(unittest.TestCase):
         for pattern in (
             r"60[ -]day", r"70\s*%", r"120[ -]day", r"construction", r"Customers flagged",
             r"Rule at the model's alert volume \(\d+ days or more\)", r"55%",
+            r"Customers with an eligible snapshot: \d+", r"precision was (higher than|equal to|lower than)",
         ):
             self.assertRegex(report, re.compile(pattern, re.IGNORECASE))
         self.assertNotRegex(report, r"(?i)\bexceeded\b")
