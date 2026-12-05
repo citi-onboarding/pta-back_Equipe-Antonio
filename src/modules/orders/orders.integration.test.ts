@@ -447,7 +447,11 @@ describe("POST /orders/:id/submit persistence", () => {
     const server = app(
       {
         quoteSecret: "synthetic-test-secret-for-order-quotes",
-        erp: { getCustomer, listCustomerReceivables },
+        erp: {
+          getCustomer,
+          listCustomerReceivables,
+          findOrdersByReference: vi.fn(() => Promise.resolve([])),
+        },
         sender: { send },
         logger: { warn: vi.fn(), error: vi.fn() },
       },

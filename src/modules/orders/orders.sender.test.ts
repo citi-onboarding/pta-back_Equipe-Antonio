@@ -9,6 +9,7 @@ import {
 } from "../../shared/erp/erp-request-error.js";
 import type {
   AcceptedResult,
+  ErpSearch,
   OrderDeliveryRepository,
   SendSnapshot,
 } from "./orders-delivery.js";
@@ -98,7 +99,7 @@ function setup(stored: Partial<SendSnapshot> = {}) {
   const codes = (level: "warn" | "error") =>
     logger[level].mock.calls.map(([entry]) => (entry as { code: string }).code);
   return {
-    send: () => sender.send(orderId, userId),
+    send: (searched?: ErpSearch) => sender.send(orderId, userId, searched),
     createOrder,
     findOrdersByReference,
     repository,
@@ -198,6 +199,52 @@ describe("first attempt", () => {
 
 describe("a new attempt checks the ERP first", () => {
   const retried = { sendingCount: 2 };
+
+  // D68: the retry searched before checking the customer; the sender uses
+  // that search instead of reading the ERP orders again.
+  it("adopts the order of a search made before the claim, without searching again", async () => {
+    const { send, createOrder, findOrdersByReference, repository } =
+      setup(retried);
+
+    await expect(send({ kind: "listed", orders: [listed()] })).resolves.toEqual(
+      {
+        kind: "sent",
+        erpOrderNumber: 70_002,
+        valuesChanged: false,
+      },
+    );
+
+    expect(findOrdersByReference).not.toHaveBeenCalled();
+    expect(createOrder).not.toHaveBeenCalled();
+    expect(repository.markSent).toHaveBeenCalledExactlyOnceWith(
+      writtenSent(70_002),
+    );
+  });
+
+  it("posts once after a search made before the claim found nothing", async () => {
+    const { send, createOrder, findOrdersByReference } = setup(retried);
+
+    await expect(send({ kind: "listed", orders: [] })).resolves.toMatchObject({
+      kind: "sent",
+      erpOrderNumber: 70_001,
+    });
+
+    expect(findOrdersByReference).not.toHaveBeenCalled();
+    expect(createOrder).toHaveBeenCalledOnce();
+  });
+
+  it("stores the failure of a search made before the claim, without posting", async () => {
+    const { send, createOrder, findOrdersByReference, repository } =
+      setup(retried);
+
+    await expect(send({ kind: "failed" })).resolves.toEqual({
+      kind: "failed",
+    });
+
+    expect(findOrdersByReference).not.toHaveBeenCalled();
+    expect(createOrder).not.toHaveBeenCalled();
+    expect(repository.markSendFailed).toHaveBeenCalledOnce();
+  });
 
   it("adopts a matching order without posting", async () => {
     const { send, createOrder, findOrdersByReference, repository } =

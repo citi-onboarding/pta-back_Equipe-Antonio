@@ -514,6 +514,7 @@ describe("submitting to the ERP", () => {
     const again = await retry(id);
 
     expect(again.status).toBe(200);
+    // One search of the ERP orders, before the customer reads (D68).
     expect(erp.calls.slice(before).map((call) => call.method)).toEqual([
       "GET",
       "GET",
@@ -521,9 +522,9 @@ describe("submitting to the ERP", () => {
       "POST",
     ]);
     expect(erp.calls.slice(before).map((call) => call.path)).toEqual([
+      "/v1/pedidos",
       "/v1/clientes/C0010",
       "/v1/titulos",
-      "/v1/pedidos",
       "/v1/pedidos",
     ]);
     const [first, second] = erp.postCalls();
@@ -797,6 +798,7 @@ describe("repeating a delivery", () => {
         ],
       });
       expect(erp.calls.slice(before).map((call) => call.path)).toEqual([
+        "/v1/pedidos",
         "/v1/clientes/C0010",
         "/v1/titulos",
       ]);
@@ -804,6 +806,35 @@ describe("repeating a delivery", () => {
       expect(await read(id)).toEqual(failed);
     },
   );
+
+  // D68 only bars an order the ERP does not hold: one it already created is
+  // recorded, whatever happened to the customer since.
+  it("records the order the ERP already holds even when the customer is now blocked", async () => {
+    const id = await insertOrder();
+    erp.posts.push(() => Promise.reject(new TypeError("synthetic timeout")));
+    expect((await submit(id)).status).toBe(503);
+    expect((await read(id)).status).toBe("SEND_ERROR");
+    const [post] = erp.postCalls();
+    assert.isDefined(post);
+    erp.create(id, JSON.parse(post.body) as SentBody);
+    erp.setCustomerStatus("BLOQUEADO");
+    advance(30_000);
+    const before = erp.calls.length;
+
+    const response = await retry(id);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      status: "SENT",
+      erpOrderNumber: 70_001,
+      valuesChanged: false,
+    });
+    expect(erp.calls.slice(before).map((call) => call.path)).toEqual([
+      "/v1/pedidos",
+    ]);
+    expect(erp.postCount()).toBe(1);
+    expect((await read(id)).status).toBe("SENT");
+  });
 
   it("leaves a delivery of less than 2 minutes alone", async () => {
     const id = await insertOrder("SENDING");
@@ -835,9 +866,9 @@ describe("repeating a delivery", () => {
     expect((await retry(id)).status).toBe(200);
 
     expect(erp.calls.map((call) => call.path)).toEqual([
+      "/v1/pedidos",
       "/v1/clientes/C0010",
       "/v1/titulos",
-      "/v1/pedidos",
       "/v1/pedidos",
     ]);
     expect(erp.calls.map((call) => call.method)).toEqual([

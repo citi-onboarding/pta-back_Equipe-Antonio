@@ -192,6 +192,9 @@ describe("orders service submitOrder", () => {
       listCustomerReceivables: vi
         .fn<OrderSubmissionDependencies["erp"]["listCustomerReceivables"]>()
         .mockResolvedValue([]),
+      findOrdersByReference: vi
+        .fn<OrderSubmissionDependencies["erp"]["findOrdersByReference"]>()
+        .mockResolvedValue([]),
     };
     const sender = {
       send: vi
@@ -718,6 +721,16 @@ describe("orders service submitOrder", () => {
     status: "SENDING" as const,
     updatedAt: new Date(now().getTime() - ms),
   });
+  const listedInErp = {
+    numero: 70_002,
+    status: "RECEBIDO",
+    cliente: "C0007",
+    itens: [
+      { produto: productCode, quantidade: 1, precoUnitarioCentavos: 1_890 },
+    ],
+    valorTotalCentavos: 1_890,
+    referenciaPortal: orderId,
+  };
   // D65: a retry from SEND_ERROR waits 30 seconds after the failure.
   const failedSince = (ms: number) => ({
     ...draft,
@@ -880,9 +893,62 @@ describe("orders service submitOrder", () => {
         changedByUserId: seller.id,
         changedAt: now(),
       });
-      expect(sender.send).toHaveBeenCalledExactlyOnceWith(orderId, seller.id);
+      // The search before the customer check is handed to the sender, so
+      // the ERP orders are read once.
+      expect(erp.findOrdersByReference).toHaveBeenCalledExactlyOnceWith(
+        orderId,
+        { deadlineMs: now().getTime() + 15_000 },
+      );
+      expect(sender.send).toHaveBeenCalledExactlyOnceWith(orderId, seller.id, {
+        kind: "listed",
+        orders: [],
+      });
       expect(repository.findProducts).not.toHaveBeenCalled();
       expect(repository.commitSubmission).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [
+      "the ERP holds the order",
+      (erp: ReturnType<typeof setupDelivery>["erp"]) => {
+        erp.findOrdersByReference.mockResolvedValue([listedInErp]);
+      },
+      { kind: "listed", orders: [listedInErp] },
+    ],
+    [
+      "the ERP orders cannot be searched",
+      (erp: ReturnType<typeof setupDelivery>["erp"]) => {
+        erp.findOrdersByReference.mockRejectedValue(
+          new ErpRequestError("synthetic", {
+            kind: "timeout",
+            retryAfterMs: undefined,
+          }),
+        );
+      },
+      { kind: "failed" },
+    ],
+  ])(
+    "does not check the customer again when %s",
+    async (_case, arrange, searched) => {
+      const { repository, erp, sender, deliveries } = setupDelivery();
+      repository.findOrder.mockResolvedValue(failedOrder);
+      erp.getCustomer.mockResolvedValue({
+        ...liveCustomer,
+        status: "BLOQUEADO",
+      });
+      arrange(erp);
+
+      await expect(deliveries.retry()).resolves.toEqual(sent);
+
+      expect(erp.getCustomer).not.toHaveBeenCalled();
+      expect(erp.listCustomerReceivables).not.toHaveBeenCalled();
+      expect(repository.claimForSending).toHaveBeenCalledOnce();
+      expect(sender.send).toHaveBeenCalledExactlyOnceWith(
+        orderId,
+        seller.id,
+        searched,
+      );
     },
   );
 
