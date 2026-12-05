@@ -128,7 +128,7 @@ def flagged_customer_metrics(rows, flags):
     first_alert = correct.groupby(["customer_code", "churn_event_date"])["snapshot_date"].min().reset_index()
     leads = (first_alert["churn_event_date"] - first_alert["snapshot_date"]).dt.days
     return {
-        "flagged": customers, "hits": hits,
+        "flagged": customers, "alerts": len(flagged), "hits": hits,
         "precision": hits / customers if customers else None,
         "median_lead_days": float(leads.median()) if len(leads) else None,
     }
@@ -179,6 +179,8 @@ def compare_alert_volume(events_df, val_df, probs, high_threshold, observed, str
     )
     return {
         "precision_through": precision_through.date(),
+        "eligible_customers": rows["customer_code"].nunique(),
+        "weeks": rows["snapshot_date"].nunique(),
         "matched_threshold": matched,
         "model": model,
         "strict_rule": flagged_customer_metrics(rows, days.gt(strict_days)),
@@ -245,6 +247,12 @@ def matched_recall_rows(metrics, total):
     ]
 
 
+def compare(first, second):
+    if first is None or second is None:
+        return "not comparable with"
+    return "higher than" if first > second else "lower than" if first < second else "equal to"
+
+
 def render_alert_volume(alerts):
     if not alerts:
         return []
@@ -267,17 +275,21 @@ def render_alert_volume(alerts):
         "the day threshold whose flagged-customer count is closest to the model's; on a",
         "tie, the lowest such threshold, which warns earliest and favors the rule.",
         "",
-        "| Method | Customers flagged | Correct (precision) | Median lead of correct alerts |",
-        "| --- | ---: | ---: | ---: |",
+        f"Customers with an eligible snapshot: {alerts['eligible_customers']}, over "
+        f"{alerts['weeks']} weekly snapshots. Alerts are customer-weeks on the list.",
+        "",
+        "| Method | Customers flagged | Alerts | Correct (precision) | Median lead of correct alerts |",
+        "| --- | ---: | ---: | ---: | ---: |",
         *(
-            f"| {label} | {values['flagged']} | {percent(values['hits'], values['flagged'])} | "
-            f"{lead_text(values['median_lead_days'])} |"
+            f"| {label} | {values['flagged']} | {values['alerts']} | "
+            f"{percent(values['hits'], values['flagged'])} | {lead_text(values['median_lead_days'])} |"
             for label, values in rows
         ),
         "",
         f"At the matched alert volume the model flagged {model['flagged']} customers and the rule "
         f"{matched['flagged']}. Of those, {model['hits']} and {matched['hits']} went 90 days without a "
-        f"billed order. The median lead of the correct alerts was {lead_text(model['median_lead_days'])} "
+        f"billed order, so the model's precision was {compare(model['precision'], matched['precision'])} "
+        f"the rule's. The median lead of the correct alerts was {lead_text(model['median_lead_days'])} "
         f"for the model and {lead_text(matched['median_lead_days'])} for the rule.",
         "",
     ]
