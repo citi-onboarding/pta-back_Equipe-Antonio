@@ -6,6 +6,25 @@ Deliver a portal order to the ERP at most once, record how the delivery ended, a
 
 ## Requirements
 
+### Requirement: ERP order writes are off unless switched on
+
+The order delivery SHALL be composed only when `ERP_ORDER_WRITES` is `on`. The variable SHALL accept only `off` and `on`, SHALL default to `off`, and the server SHALL refuse to start with any other value or with `on` and any of `ERP_API_URL`, `ERP_API_KEY` or `ORDER_PRICE_QUOTE_SECRET` missing, naming only the missing variables. At startup the server SHALL write one `info` log with code `ERP_ORDER_WRITES` and `erpOrderWrites` saying whether the writes are on. With `off`, submissions and retries SHALL answer 503 without a type and without any ERP call, whatever else is configured.
+
+#### Scenario: The three variables alone do not write
+
+- **WHEN** the ERP address, key and quote secret are set and `ERP_ORDER_WRITES` is unset or `off`
+- **THEN** a submission returns 503 and keeps DRAFT, a retry returns 503 and keeps SEND_ERROR, and the ERP is never called
+
+#### Scenario: Writes on without their variables
+
+- **WHEN** `ERP_ORDER_WRITES` is `on` and one of the three variables is missing, or the switch has another value
+- **THEN** the server does not start and the message names the variable without any value
+
+#### Scenario: Startup says whether the writes are on
+
+- **WHEN** the application starts
+- **THEN** one `info` log with code `ERP_ORDER_WRITES` says `on` or `off`, with neither the key nor the ERP address
+
 ### Requirement: One stable ERP order request per portal order
 
 Every delivery attempt of an order SHALL send `POST /v1/pedidos` with `Idempotency-Key` equal to the order id and a body with only `cliente`, `itens` (each with only `produto` and `quantidade`, sorted by product code) and `referenciaPortal` equal to the order id. The content SHALL come only from the items stored when the order entered SENDING, so every attempt of that content is identical. The portal SHALL never send a price. Each attempt SHALL make at most one such request, with a 20-second deadline and no automatic repetition, even when the ERP advertises `Retry-After`.
@@ -43,7 +62,7 @@ An order SHALL enter SENDING only from DRAFT, SEND_ERROR, APPROVED or a stale SE
 
 ### Requirement: Classified delivery outcome
 
-A success answer SHALL be accepted only when it is valid and names the same customer, the same reference and the same product and quantity pairs; the order SHALL then be SENT with the ERP number and the API SHALL return 200. A 429, 401, 400 or 409 answer SHALL leave the order in SEND_ERROR and return 503 `order-send-failed`. A 409 answer SHALL also write an error log with only a fixed code, the order id and the status. A 422 answer SHALL return the order to DRAFT, with editable items, and return 422 of type `order-refused-by-erp` whose `detail` is a Portuguese reason built by the portal and whose `productCodes` lists the refused products sent by the portal, possibly empty. The reason SHALL be recorded as the history note and SHALL not contain ERP text.
+A success answer SHALL be accepted only when it is valid and names the same customer, the same reference and the same product and quantity pairs; the order SHALL then be SENT with the ERP number and the API SHALL return 200 with `status` `SENT`, `erpOrderNumber` and `valuesChanged`. A 429, 401, 400 or 409 answer SHALL leave the order in SEND_ERROR and return 503 `order-send-failed`. A 409 answer SHALL also write an error log with only a fixed code, the order id and the status. A 422 answer SHALL return the order to DRAFT, with editable items, and return 422 of type `order-refused-by-erp` whose `detail` is a Portuguese reason built by the portal and whose `productCodes` lists the refused products sent by the portal, possibly empty. The reason SHALL be recorded as the history note and SHALL not contain ERP text.
 
 #### Scenario: ERP rejects the attempt without creating the order
 
@@ -79,7 +98,7 @@ A success answer SHALL be accepted only when it is valid and names the same cust
 
 ### Requirement: Uncertain outcomes are checked in the ERP
 
-A delivery SHALL be uncertain after a 503, 502, 504, 500, any other unexpected status, a deadline, a transport failure or abort, or a success answer that is invalid or does not match the request. The portal SHALL then search the ERP orders by the reference once and SHALL not post again in that request. Exactly one order with the reference and the same content SHALL make the order SENT with its number; anything else SHALL leave it in SEND_ERROR. When an order has entered SENDING more than once, the search SHALL run before the order request: one matching order SHALL be adopted without posting; a conclusive absence SHALL allow the post; a failed or inconclusive search, a different content or more than one match SHALL leave SEND_ERROR without posting, and the last two SHALL write an error log. The search SHALL read every page of 50 within a 15-second deadline; absence is conclusive only when every page was read with consistent page data and an unchanged total.
+A delivery SHALL be uncertain after a 503, 502, 504, 500, any other unexpected status, a deadline, a transport failure or abort, or a success answer that is invalid or does not match the request. The portal SHALL then search the ERP orders by the reference once and SHALL not post again in that request. Exactly one order with the reference and the same content SHALL make the order SENT with its number; anything else SHALL leave it in SEND_ERROR. When an order has entered SENDING more than once, the search SHALL run before the order request: one matching order SHALL be adopted without posting; a conclusive absence SHALL allow the post; a failed or inconclusive search, a different content or more than one match SHALL leave SEND_ERROR without posting, and the last two SHALL write an error log. The search SHALL read every page of 50 within a 15-second deadline; absence is conclusive only when every page was read with consistent page data and an unchanged total. A listed order of others SHALL be read only for its number and reference, so one without the reference, the items or the totals SHALL not fail the search; an order with the searched reference SHALL be complete, or the search fails.
 
 #### Scenario: Timed-out order found in the ERP
 
@@ -109,12 +128,23 @@ A delivery SHALL be uncertain after a 503, 502, 504, 500, any other unexpected s
 
 ### Requirement: Retry of a failed or stuck delivery
 
-`POST /api/v1/orders/{id}/retry` SHALL accept a UUID and no body field. Only the authenticated SELLER who owns the order, with the customer still in the seller's portfolio, SHALL use it. It SHALL accept an order in SEND_ERROR, or in SENDING for more than 2 minutes, recording a take-over as SENDING to SEND_ERROR to SENDING. It SHALL resend the stored content with the same key after searching the ERP, without a new credit, eligibility or price check and without reading the ERP customer or titles. It SHALL answer like a submission. It SHALL share the submission limit of 10 calls per minute per user.
+`POST /api/v1/orders/{id}/retry` SHALL accept a UUID and no body field. Only the authenticated SELLER who owns the order, with the customer still in the seller's portfolio, SHALL use it. It SHALL accept an order in SEND_ERROR for at least 30 seconds since the failure, or in SENDING for more than 2 minutes, recording a take-over as SENDING to SEND_ERROR to SENDING, the first entry with the note `Registrado pelo sistema: o envio anterior ficou sem resposta e foi retomado.` and the second with a null note. A SEND_ERROR of less than 30 seconds SHALL answer 409 `order-being-sent` without calling the ERP. Before claiming the order, it SHALL read the customer and its titles from the ERP as a submission does: a customer the ERP has blocked, inactive, with an overdue title or no longer has SHALL answer 409 `customer-not-eligible` with `reasons` (`CUSTOMER_BLOCKED`, `CUSTOMER_INACTIVE`, `OVERDUE_RECEIVABLES`, `CUSTOMER_NOT_FOUND`); a customer the ERP assigns to another seller SHALL answer 403; a failed read SHALL answer 503 without a type; in each case the order SHALL not change. It SHALL not check the credit limit or the prices again. It SHALL then resend the stored content with the same key after searching the ERP and answer like a submission. It SHALL share the submission limit of 10 calls per minute per user.
 
 #### Scenario: Retry after an outage
 
-- **WHEN** the owner retries a SEND_ERROR order that the ERP does not list, even though the local price or customer status changed meanwhile
-- **THEN** the ERP orders are searched before one order request with the same key and a byte-identical body, no customer or title read happens and the order becomes SENT
+- **WHEN** the owner retries, 30 seconds after the failure, a SEND_ERROR order that the ERP does not list, even though the local price or customer status changed meanwhile
+- **THEN** the ERP customer and titles are read, the ERP orders are searched before one order request with the same key and a byte-identical body, and the order becomes SENT
+
+#### Scenario: Wait after a failure
+
+- **WHEN** the owner retries a SEND_ERROR order 0 or 29.999 seconds after the failure
+- **THEN** the API returns 409 `order-being-sent`, the ERP is not called and the order is unchanged
+- **AND** the same retry 30 seconds after the failure is accepted
+
+#### Scenario: Customer no longer eligible in the ERP
+
+- **WHEN** the owner retries a SEND_ERROR order whose customer the ERP now has as blocked, inactive, overdue or missing
+- **THEN** the API returns 409 `customer-not-eligible` with the reasons, no order is searched or posted and the order stays SEND_ERROR
 
 #### Scenario: Refuse a retry that is not allowed
 
@@ -134,7 +164,7 @@ A delivery SHALL be uncertain after a 503, 502, 504, 500, any other unexpected s
 #### Scenario: Take over a stuck delivery
 
 - **WHEN** a retry arrives for an order SENDING for more than 2 minutes
-- **THEN** history records SENDING to SEND_ERROR to SENDING, the ERP is searched before any post, and two concurrent take-overs make at most one order request
+- **THEN** history records SENDING to SEND_ERROR, with the system note, then SEND_ERROR to SENDING, the ERP is searched before any post, and two concurrent take-overs make at most one order request
 
 #### Scenario: Limit retries
 
@@ -143,12 +173,12 @@ A delivery SHALL be uncertain after a 503, 502, 504, 500, any other unexpected s
 
 #### Scenario: Delivery not configured
 
-- **WHEN** the ERP delivery is not configured
+- **WHEN** the ERP delivery is not configured or `ERP_ORDER_WRITES` is off
 - **THEN** a submission returns 503 and keeps DRAFT, and a retry returns 503 and keeps SEND_ERROR
 
 ### Requirement: A superseded attempt does not overwrite a newer one
 
-A refusal or failure from an attempt whose claim was taken over SHALL write nothing and SHALL be reported as a failed send. A proven acceptance SHALL still mark the order SENT, with a single SENT history entry.
+A refusal or failure from an attempt whose claim was taken over SHALL write nothing and SHALL be reported as a failed send. A proven acceptance SHALL still mark the order SENT, with a single SENT history entry. An acceptance of an order that is no longer SENDING or SEND_ERROR (for example returned to DRAFT by a newer attempt) SHALL write nothing, SHALL be reported as a failed send and SHALL write one error log with code `ORDER_ERP_ACCEPTED_UNTRACKED`, the order id and the ERP number only.
 
 #### Scenario: Slow attempt ends after a take-over
 
@@ -162,16 +192,16 @@ A refusal or failure from an attempt whose claim was taken over SHALL write noth
 
 ### Requirement: The ERP values prevail
 
-When the ERP unit prices or total differ from the portal's, the order SHALL be SENT and SHALL hold the ERP unit prices and total, with products and quantities unchanged, the history note `O ERP aplicou preços diferentes dos do portal; os valores do pedido foram atualizados.` and a warning log without figures. Equal values SHALL leave a null note and no warning.
+When the ERP unit prices or total differ from the portal's, the order SHALL be SENT and SHALL hold the ERP unit prices and total, with products and quantities unchanged, the history note `O ERP aplicou preços diferentes dos do portal; os valores do pedido foram atualizados.` and a warning log without figures, and the 200 answer SHALL carry `valuesChanged` true so that the seller is told. Equal values, and an answer about an order another attempt already stored, SHALL carry `valuesChanged` false; equal values SHALL leave a null note and no warning.
 
 #### Scenario: ERP applies another price
 
 - **WHEN** the ERP accepts the order with a different unit price and total in cents
-- **THEN** the order is SENT with the ERP values, the Portuguese note and one warning log
+- **THEN** the order is SENT with the ERP values, the Portuguese note and one warning log, and the answer has `valuesChanged` true
 
 ### Requirement: Approved orders use the same delivery
 
-The system SHALL offer an internal operation that delivers an APPROVED order on behalf of an initiating user under the same single-delivery and outcome rules, for the financial approval. It SHALL change nothing for an order in another state.
+The system SHALL offer an internal operation that delivers an APPROVED order on behalf of an initiating user under the same single-delivery and outcome rules, for the financial approval. It SHALL change nothing for an order in another state and SHALL then fail with 409 of type `order-not-approved`.
 
 #### Scenario: Deliver an approved order once
 

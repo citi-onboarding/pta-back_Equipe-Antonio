@@ -1,7 +1,7 @@
 ---
 title: ADR-0021
-status: proposed
-date: 2026-12-04
+status: accepted
+date: 2026-12-05
 owners: [Bruno Rodrigues]
 tags: [erp, orders, idempotency, security]
 supersedes: null
@@ -14,17 +14,21 @@ superseded_by: null
 
 S2-05 makes the portal write to the ERP for the first time. A duplicated order means goods shipped twice and a wrong charge (RN-07). ADR-0003 keeps `POST /v1/pedidos` outside the client retry and requires a stable `Idempotency-Key` and reconciliation of uncertain outcomes; ADR-0019 gives S2-05 the ERP creation, idempotency and recovery.
 
-A probe of the team ERP on 2026-12-04 showed that a repeated key with the same content answers 201 with the same order, a repeated key with other content answers 409, a 422 does not use up the key, and **a 503 can be answered after the order was created**. The listing of orders has no filter by `referenciaPortal` and no documented order.
+A probe of the team ERP on 2026-12-04 showed that a repeated key with the same content answers 201 with the same order, a repeated key with other content answers 409, a 422 does not use up the key, and **a 503 can be answered after the order was created**. The listing of orders has no filter by `referenciaPortal` and no documented order. A second probe on 2026-12-05 sent two posts with the same new key and content at the same time: both answered 201 with the same order (70031) and the listing held one order with that reference.
+
+The review of the change (decisions D64 to D68 of the reviewer, 2026-12-05) added the items marked below.
 
 ## Decision
 
+- **Writes need an explicit switch (D64).** The delivery exists only with `ERP_ORDER_WRITES=on` (default `off`). With `on`, the server refuses to start without `ERP_API_URL`, `ERP_API_KEY` and `ORDER_PRICE_QUOTE_SECRET`, and every start logs whether the writes are on. With `off`, submit and retry answer 503 and nothing reaches the ERP. There is no ERP for testing: `on` creates real orders, which the ERP API cannot delete.
 - The `Idempotency-Key` and the `referenciaPortal` are the order id. The content comes only from the stored order, whose items cannot change while it is being sent. It carries no price.
-- An order enters `SENDING` only through a conditional update with its history row. A `SENDING` older than 120 seconds can be taken over by a retry.
+- An order enters `SENDING` only through a conditional update with its history row. A `SENDING` older than 120 seconds can be taken over by a retry; the synthetic `SENDING → SEND_ERROR` line of the takeover carries a fixed system note. A `SEND_ERROR` can be retried only 30 seconds after the failure (D65), in the use case and in the conditional update.
 - Each attempt posts at most once. 429, 401, 400 and 409 leave `SEND_ERROR`; 422 returns the order to `DRAFT`. Every other answer, **including 503**, a deadline and a transport failure, is uncertain: the ERP is searched by the reference and only a single order with the same content is adopted.
-- When the history shows more than one entry into `SENDING`, the ERP is searched before posting. The search reads every page; absence counts only when the pages are consistent. Otherwise nothing is posted.
-- A refusal or failure is stored only by the attempt that still holds the claim. A proven acceptance is stored even over a later `SEND_ERROR`.
-- If the ERP applies other prices or total, its values replace the stored ones and the history says so. This amends the price ownership of ADR-0012 at send time.
-- A retry does not check credit, eligibility or prices again: the order is already discounted from the limit (ADR-0019).
+- When the history shows more than one entry into `SENDING`, the ERP is searched before posting. The search reads every page; absence counts only when the pages are consistent. Otherwise nothing is posted. A row of another order is read only for its number and reference; a row with the searched reference must be complete.
+- A refusal or failure is stored only by the attempt that still holds the claim. A proven acceptance is stored even over a later `SEND_ERROR`; an acceptance of an order the portal already returned to `DRAFT` writes nothing and logs the error `ORDER_ERP_ACCEPTED_UNTRACKED` with the ERP number.
+- If the ERP applies other prices or total, its values replace the stored ones, the history says so and the answer carries `valuesChanged: true` for the seller (D67). This amends the price ownership of ADR-0012 at send time.
+- A retry reads the customer and its titles from the ERP again and refuses a blocked, inactive, overdue or missing customer, or one of another seller, keeping the order as it is (D68). It does not check the limit or the prices again: the order is already discounted from the limit (ADR-0019).
+- The submission answers synchronously (D66): the web client must wait up to 90 seconds for submit and retry.
 - After a 422, a corrected draft is sent again under the same key, because the refused attempt created nothing.
 
 ## Consequences
@@ -36,8 +40,9 @@ A probe of the team ERP on 2026-12-04 showed that a repeated key with the same c
 
 ### Negative
 
-- The search lists every ERP order. When that no longer fits in 15 seconds, retries stop posting until the ERP offers a filter.
-- A request can take about 50 seconds: 15 of ERP reads, 20 of post and 15 of search.
+- The search lists every ERP order. When that no longer fits in 15 seconds, retries stop posting until the ERP offers a filter. Each retry also spends up to 4 reads on the customer and its titles and one read per listing page from the team quota of 20 reads per minute, shared with the synchronization: a few retries can make reads wait or fail.
+- A request can take 50 to 65 seconds: 15 of ERP reads, up to 15 of search before a repeated post, 20 of post and 15 of search after it.
+- A retry right after a failure waits 30 seconds.
 - The guarantee depends on the ERP keeping the idempotency key; the search covers an order already listed.
 - An order stuck in `SENDING` waits for a person to retry; nothing resends on its own.
 - The ERP created no receivable for the probe orders, so a portal order stays discounted from the limit (ADR-0019).

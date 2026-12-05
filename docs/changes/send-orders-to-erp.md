@@ -1,8 +1,8 @@
 ---
 change_id: send-orders-to-erp
 date: 2026-12-04
-status: in-progress
-owners: [Bruno Rodrigues]
+status: done
+owners: [Bruno Rodrigues, Antonio]
 tags: [orders, erp, idempotency, security]
 related_adrs: [ADR-0021, ADR-0003, ADR-0012, ADR-0019]
 openspec_change: openspec/changes/archive/2026-12-04-send-orders-to-erp/
@@ -19,7 +19,7 @@ Create the ERP order of a submitted portal order at most once, even with double 
 - The shared ERP client creates an order with a single, never repeated request and finds orders by `referenciaPortal` by reading every page. The paging checks are shared with the receivable reads of S2-04.
 - A sender delivers a `SENDING` order: it searches the ERP before posting when the order entered `SENDING` more than once, checks the ERP after an uncertain answer and stores the outcome.
 - A delivery repository claims orders with conditional updates and fences refusals and failures to the claim that is still current.
-- Submit, retry and the approved send of S2-07 share one delivery path. The application composes the real sender whenever `ERP_API_URL`, `ERP_API_KEY` and `ORDER_PRICE_QUOTE_SECRET` are set.
+- Submit, retry and the approved send of S2-07 share one delivery path. The application composes the real sender only with `ERP_ORDER_WRITES=on` (default `off`), which requires `ERP_API_URL`, `ERP_API_KEY` and `ORDER_PRICE_QUOTE_SECRET`; every start logs whether the writes are on.
 - `503` is treated as uncertain. This departs from the task text ("429/503 → SEND_ERROR") after the ERP probe showed an order created by a request answered `503`; the decision was taken by the task owner on 2026-12-04.
 
 ## Resulting behavior
@@ -28,17 +28,20 @@ Create the ERP order of a submitted portal order at most once, even with double 
 - A `422` of the ERP returns the order to `DRAFT` with a Portuguese reason: `422 order-refused-by-erp` with `productCodes`.
 - `429`, `401`, `400`, `409`, or an uncertain answer whose order is not found, leave `SEND_ERROR`: `503 order-send-failed`.
 - A second click gets `409 order-being-sent`; only one request reaches the ERP.
-- `POST /api/v1/orders/{id}/retry` resends a `SEND_ERROR` order, or one stuck in `SENDING` for more than 2 minutes, with the same key and content and no new credit check. Other states get `409 order-not-retryable`.
-- When the ERP applies other prices or total, the order holds the ERP values and the history says so in Portuguese.
+- `POST /api/v1/orders/{id}/retry` resends a `SEND_ERROR` order 30 seconds after the failure, or one stuck in `SENDING` for more than 2 minutes, with the same key and content. Before that wait it answers `409 order-being-sent` without calling the ERP. It reads the customer and its titles from the ERP again: a blocked, inactive, overdue or missing customer gets `409 customer-not-eligible` with `reasons` and another seller's customer gets `403`, and the order stays as it was. The limit and prices are not checked again. Other states get `409 order-not-retryable`. A takeover writes its synthetic `SENDING → SEND_ERROR` line with a system note.
+- When the ERP applies other prices or total, the order holds the ERP values, the history says so in Portuguese and the 200 carries `valuesChanged: true`.
+- `GET /api/v1/orders/{id}` carries `erpOrderNumber`, null until the order is sent.
+- The approved send answers `409 order-not-approved` for an order that is not APPROVED.
+- An ERP acceptance of an order the portal already returned to `DRAFT` writes nothing and logs `ORDER_ERP_ACCEPTED_UNTRACKED` with the ERP number.
 
 ## Impact
 
-- **Breaking for S2-06:** the `202 {"status":"SENDING"}` is gone; the answer is the final outcome, with the new `409` and `422` types and the retry route. A request can take about 50 seconds.
+- **Breaking for S2-06:** the `202 {"status":"SENDING"}` is gone; the answer is the final outcome, with `valuesChanged`, the new `409` and `422` types, the retry route and its 30-second wait. A request can take 50 to 65 seconds, so the web client needs 90 seconds on these two calls.
 - **S2-07:** calls `sendApprovedOrder(id, initiatingUserId)` after authorizing the approver.
-- **Deployment:** wherever the three variables are already set, merging turns on **real ERP writes**. The server needs `ORDER_PRICE_QUOTE_SECRET`.
-- **Database:** no migration. **Environment:** no new variable.
+- **Deployment:** merging turns no ERP write on. Real writes start only where someone sets `ERP_ORDER_WRITES=on`; there is no test ERP, so every order created there is real and cannot be deleted through the API.
+- **Database:** no migration. **Environment:** new `ERP_ORDER_WRITES` (`off` or `on`, default `off`).
 - **Security:** retry is limited to the owning seller with the customer still in the portfolio and shares the 10-per-minute limit. Logs carry fixed codes, the order id, the failure kind and the HTTP status.
-- **Risks:** the search lists every ERP order, so retries stop posting if it no longer fits in 15 seconds. The ERP created no receivable for the probe orders, so portal orders stay discounted from the limit. The ERP cold start was not measured.
+- **Risks:** the search lists every ERP order, so retries stop posting if it no longer fits in 15 seconds, and each retry spends up to 4 customer and title reads plus one read per listing page from the team quota of 20 reads per minute shared with the synchronization. The ERP created no receivable for the probe orders, so portal orders stay discounted from the limit. The ERP cold start was not measured.
 
 ## Validations executed
 
@@ -67,18 +70,31 @@ The first review of `5fb1dc0` passed with non-blocking points, now addressed. Wh
 
 The table above holds the run after this correction.
 
+### Correction after the review (2026-12-05)
+
+The review of PR #35 (decisions D64 to D71) was applied after merging `develop` (`b5ecefe`, with S2-04, S2-15, S2-20 and S2-11) into the branch. Each item started with a failing `test:` commit: D64 the `ERP_ORDER_WRITES` switch; D65 the 30-second wait before a retry from `SEND_ERROR`; D68 the customer read again on a retry; D67 `valuesChanged` and 8.2 `erpOrderNumber` in the detail; 8.4 to 8.7 and the reviewer additions. A probe of two simultaneous posts with the same key in the team ERP created a single order (70031); see `docs/erp-api-contract.md`.
+
+| Command                 | Result                                                                                                                        |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check`     | `All matched files use Prettier code style!`                                                                                  |
+| `pnpm verify`           | exit 0; unit `Test Files 65 passed (65)`, `Tests 1393 passed (1393)`; architecture `Tests 3 passed (3)`; OpenSpec `18 passed` |
+| `pnpm test:coverage`    | `Tests 1393 passed (1393)`; statements 94.56%, branches 91.95%, functions 93.42%, lines 95.64%                                |
+| `pnpm build`            | exit 0                                                                                                                        |
+| `pnpm test:integration` | `Test Files 32 passed (32)`, `Tests 638 passed (638)`                                                                         |
+| `pnpm test:container`   | `Production container smoke test passed.`                                                                                     |
+
 ## Related artifacts
 
 - [Proposal](../../openspec/changes/archive/2026-12-04-send-orders-to-erp/proposal.md), [design](../../openspec/changes/archive/2026-12-04-send-orders-to-erp/design.md), [tasks](../../openspec/changes/archive/2026-12-04-send-orders-to-erp/tasks.md)
-- Specifications: [order delivery](../../openspec/changes/archive/2026-12-04-send-orders-to-erp/specs/order-delivery/spec.md), [order submission](../../openspec/changes/archive/2026-12-04-send-orders-to-erp/specs/order-submission/spec.md)
+- Specifications: [order delivery](../../openspec/changes/archive/2026-12-04-send-orders-to-erp/specs/order-delivery/spec.md), [order submission](../../openspec/changes/archive/2026-12-04-send-orders-to-erp/specs/order-submission/spec.md), [order tracking](../../openspec/changes/archive/2026-12-04-send-orders-to-erp/specs/order-tracking/spec.md)
 - [ADR-0021](../adr/0021-erp-order-write-boundary.md)
 - [ERP contract and probe results](../erp-api-contract.md)
 
 ## Usage
 
-Set `ERP_API_URL`, `ERP_API_KEY` and `ORDER_PRICE_QUOTE_SECRET`. A seller submits with `POST /api/v1/orders/{id}/submit` and resends with `POST /api/v1/orders/{id}/retry`.
+Set `ERP_API_URL`, `ERP_API_KEY`, `ORDER_PRICE_QUOTE_SECRET` and, only by a decision to create real ERP orders, `ERP_ORDER_WRITES=on`. A seller submits with `POST /api/v1/orders/{id}/submit` and resends with `POST /api/v1/orders/{id}/retry`.
 
 ## Implementation notes
 
-- The probe of 2026-12-04 left orders 70028 and 70029 (customer `C0010`) in the team ERP.
-- The branch is stacked on S2-04 (PR #27). After it merges, rebase with `git rebase --onto origin/develop 4aa7692 feat/s2-05-envio-erp` and retarget to `develop`.
+- The probe of 2026-12-04 left orders 70028 and 70029, and the probe of 2026-12-05 left order 70031 (all customer `C0010`), in the team ERP.
+- The S2-04 base merged into `develop`; the review merged `develop` into the branch instead of rebasing it.

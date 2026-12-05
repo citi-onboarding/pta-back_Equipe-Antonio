@@ -29,3 +29,11 @@
 - [x] 5.2 Run format check, verify (including typecheck), coverage, PostgreSQL integration, build and `openspec validate send-orders-to-erp --strict`.
 - [x] 5.3 Write `docs/changes/send-orders-to-erp.md`.
 - [x] 5.4 Archive only after explicit user confirmation, then run gate 2 in a new session and prepare the PR.
+
+## 6. Review corrections (2026-12-05)
+
+- [x] 6.1 D64: `ERP_ORDER_WRITES` switch, startup log, `.env.example` and operation guide.
+- [x] 6.2 D65: 30-second wait before a retry from SEND_ERROR, in the use case and in the conditional claim; probe of two simultaneous posts in the team ERP.
+- [x] 6.3 D68: the retry reads the customer and titles from the ERP again.
+- [x] 6.4 D67 and 8.2: `valuesChanged` in the 200 answer and `erpOrderNumber` in the order detail.
+- [x] 6.5 8.4 to 8.7 and the reviewer additions: take-over note, `order-not-approved`, 502/503/504 adoption end to end, tolerant listing rows with a synthetic sample, `ORDER_ERP_ACCEPTED_UNTRACKED`.

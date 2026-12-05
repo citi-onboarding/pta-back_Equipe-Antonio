@@ -18,6 +18,10 @@ Run with customer C0010 and product P00046, quantity 1, references `probe-s2-05-
 - No new title for C0010 right after the orders.
 - Response times between 130 ms and 1 s; the ERP was already warm, so the cold start was not measured.
 
+### Second probe (review, 2026-12-05)
+
+Two simultaneous posts with the same new key and the same content (customer C0010, product P00046, quantity 1, reference `probe-s2-05-concurrent-19c889a3`), authorized by the reviewer (D65): both answered 201 with order **70031** in about 250 ms, and the listing then held one order with that reference. The ERP deduplicates two requests with the same key that arrive together, at least when it is awake. The listing came back with every order carrying `numero`, `status`, `cliente`, `itens` (`produto`, `descricao`, `quantidade`, `precoUnitarioCentavos`, `subtotalCentavos`), `valorTotalCentavos`, `referenciaPortal` and `criadoEm`; an order created without a reference was not observed.
+
 ## Goals / Non-Goals
 
 **Goals:** at most one ERP order per portal order; every send ends in an explicit state; recovery from timeouts, failed writes and crashes; one delivery path for submit, retry and the S2-07 approval.
@@ -35,7 +39,10 @@ Run with customer C0010 and product P00046, quantity 1, references `probe-s2-05-
 - **503 is uncertain (user decision, 2026-12-04).** The probe showed a 503 whose order had been created. It is checked in the ERP like a 502, which costs one listing read and no extra post. Rejected: storing `SEND_ERROR` without looking, which shows a failure for an order that will be delivered. It departs from the task text ("429/503 → SEND_ERROR") and goes to the PR for review. 429 stays a plain failure.
 - **Stale take-over after 120 s (D2),** above the 20 s post plus 15 s search budget.
 - **Fenced outcome writes.** `refused` and `failed` require `SENDING` with the claim's `updated_at`; `sent` accepts `SENDING` or `SEND_ERROR`, because proof that the order exists beats a later take-over.
-- **No new check on retry (D3).** The order is already discounted while in `SEND_ERROR` (ADR-0019).
+- **A retry checks the customer again, not the limit or the prices (D3, amended by D68 in review).** It reads the customer and its titles from the ERP like a submission and refuses a blocked, inactive, overdue or missing customer (409 `customer-not-eligible`) or one the ERP gives to another seller (403), keeping the order as it is. The limit is not checked: the order is already discounted while in `SEND_ERROR` (ADR-0019).
+- **A retry from `SEND_ERROR` waits 30 s after the failure (D65, review).** It answers 409 `order-being-sent` before then, so a retry cannot post while the ERP may still be creating the order of the failed attempt. The second probe also showed that the ERP keeps one order for two simultaneous posts with the same key.
+- **Writes need an explicit switch (D64, review).** `ERP_ORDER_WRITES=on` composes the delivery; the default `off` keeps submit and retry at 503 even with the three variables, and `on` without them stops the server.
+- **The answer says when the ERP values differ (D67, review)** with `valuesChanged`, and the order detail shows `erpOrderNumber` (review 8.2).
 - **The ERP values win (D4),** updating item prices and total in the same transaction. This amends the price ownership of ADR-0012 at send time.
 - **Refusal reasons are built by the portal.** Only identifiers the portal itself sent are extracted from the ERP problem body.
 - **Module boundaries:** the ERP write and search live in `src/shared/erp`; the sender is an adapter inside the orders module behind injected ERP, repository, logger and clock ports; composition stays in `src/app`.
@@ -54,4 +61,4 @@ An ADR records the ERP write boundary (cross-feature and hard to reverse).
 
 ## Migration Plan
 
-No database migration and no new variable. Merging enables real ERP writes wherever `ERP_API_URL`, `ERP_API_KEY` and `ORDER_PRICE_QUOTE_SECRET` are set. Rollback: revert the deploy; orders left in `SENDING` or `SEND_ERROR` stay discounted and recoverable after the next deploy.
+No database migration. One new variable, `ERP_ORDER_WRITES` (default `off`): merging enables no ERP write anywhere; real writes start only where someone sets it to `on`, which requires `ERP_API_URL`, `ERP_API_KEY` and `ORDER_PRICE_QUOTE_SECRET`. Rollback: revert the deploy; orders left in `SENDING` or `SEND_ERROR` stay discounted and recoverable after the next deploy.
