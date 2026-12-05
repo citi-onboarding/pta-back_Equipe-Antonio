@@ -282,6 +282,37 @@ describe("latest completed history load", () => {
     ).toEqual({ id: second, generation: otherGeneration });
   });
 
+  it("chooses the completed load with the highest id even when its start time is earlier, as the production guide does", async () => {
+    const first = await addRun("2026-12-03T10:00:00Z", "completed");
+    await addCounts(first, generation, ORDERS, {
+      loaded: 1,
+      discarded: 0,
+      pending: 0,
+      corrected: 0,
+    });
+    // The writer takes startedAt from the operator's clock, which can lag.
+    const second = await addRun("2026-12-02T10:00:00Z", "completed");
+    await addCounts(second, otherGeneration, ORDERS, {
+      loaded: 2,
+      discarded: 0,
+      pending: 0,
+      corrected: 0,
+    });
+    const repository = createHistoryLoadRepository(connected());
+
+    const report = await repository.latestReport();
+
+    expect(second).toBeGreaterThan(first);
+    expect(report?.run).toMatchObject({
+      id: second,
+      generation: otherGeneration,
+    });
+    expect(report?.files.map((file) => file.read)).toEqual([2]);
+    expect(
+      (await repository.listIssues({ page: 1, pageSize: 50 })).run,
+    ).toEqual({ id: second, generation: otherGeneration });
+  });
+
   it("reports a completed run without counts with no generation and no line", async () => {
     await seedLoads();
     const bare = await addRun("2026-12-03T15:00:00Z", "completed");
