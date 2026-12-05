@@ -36,6 +36,21 @@ function connectedDatabase(): Database {
   return database;
 }
 
+const leaseStart = new Date("2026-11-24T12:00:00.000Z");
+
+/** Takes the synchronization lease, as a running round does before writing. */
+async function holdLease(owner = "test-round", at = leaseStart) {
+  const repository = createErpSyncRepository(connectedDatabase());
+  const until = new Date(at.getTime() + 60_000);
+  expect(await repository.acquireLease(owner, at, until)).toBe(true);
+  return { owner, at };
+}
+
+// A lease held by one test never blocks the next one.
+afterEach(async () => {
+  await connectedDatabase().erpSyncLease.deleteMany();
+});
+
 const customer = {
   codigo: "C0002",
   razaoSocial: "Synthetic Builder",
@@ -53,6 +68,7 @@ const customer = {
 it("resumes the next customer page from a durable per-resource checkpoint", async () => {
   if (!postgres) throw new Error("Database was not started.");
   const writer = createErpSyncRepository(connectedDatabase());
+  const lease = await holdLease();
   const record = { ...customer, codigo: "C0091" };
   const checkpoint = {
     updatedSince: new Date("2026-11-23T12:00:00.000Z"),
@@ -60,7 +76,7 @@ it("resumes the next customer page from a durable per-resource checkpoint", asyn
   };
   const readDatabase = createDatabase(postgres.url);
   try {
-    await writer.saveCustomers([record], checkpoint);
+    await writer.saveCustomers([record], checkpoint, lease);
 
     const reader = createErpSyncRepository(readDatabase);
     expect(await reader.findCustomers()).toContainEqual({
@@ -89,12 +105,13 @@ it("rolls back the customer page when its checkpoint cannot be saved", async () 
   if (!postgres) throw new Error("Database was not started.");
   const db = connectedDatabase();
   const writer = createErpSyncRepository(db);
+  const lease = await holdLease();
   const existing = { ...customer, codigo: "C0092" };
   const added = { ...customer, codigo: "C0093" };
   const checkpoint = { updatedSince: null, nextPage: 2 };
   const readDatabase = createDatabase(postgres.url);
   try {
-    await writer.saveCustomers([existing], checkpoint);
+    await writer.saveCustomers([existing], checkpoint, lease);
     await db.$executeRaw`
       ALTER TABLE sync_state ADD CONSTRAINT test_reject_customer_page_three
       CHECK (resource <> 'customers' OR next_page <> 3)
@@ -103,6 +120,7 @@ it("rolls back the customer page when its checkpoint cannot be saved", async () 
       writer.saveCustomers(
         [{ ...existing, limiteCreditoCentavos: 100 }, added],
         { ...checkpoint, nextPage: 3 },
+        lease,
       ),
     ).rejects.toThrow(/test_reject_customer_page_three/);
 
@@ -121,6 +139,7 @@ it("rolls back the customer page when its checkpoint cannot be saved", async () 
     await writer.saveCustomers(
       [{ ...existing, limiteCreditoCentavos: 100 }, added],
       { ...checkpoint, nextPage: 3 },
+      lease,
     );
 
     expect(await reader.findCheckpoint("customers")).toEqual({
@@ -153,16 +172,17 @@ it("rolls back the customer page when its checkpoint cannot be saved", async () 
 
 it("keeps one customer per ERP code and replaces its credit limit on replay", async () => {
   const repository = createErpSyncRepository(connectedDatabase());
+  const lease = await holdLease();
   const updated = {
     ...customer,
     limiteCreditoCentavos: 9_000_000,
     atualizadoEm: "2026-11-24T10:40:00-03:00",
   };
 
-  await repository.saveCustomers([customer]);
-  await repository.saveCustomers([customer]);
-  await repository.saveCustomers([updated]);
-  await repository.saveCustomers([updated]);
+  await repository.saveCustomers([customer], undefined, lease);
+  await repository.saveCustomers([customer], undefined, lease);
+  await repository.saveCustomers([updated], undefined, lease);
+  await repository.saveCustomers([updated], undefined, lease);
 
   const stored = await repository.findCustomers();
   expect(stored).toHaveLength(1);
@@ -176,6 +196,7 @@ it("keeps one customer per ERP code and replaces its credit limit on replay", as
 it("stores every customer field from one page and reads them in code order", async () => {
   const database = connectedDatabase();
   const repository = createErpSyncRepository(database);
+  const lease = await holdLease();
   const blocked = {
     codigo: "C0010",
     razaoSocial: "Synthetic Retailer",
@@ -203,7 +224,7 @@ it("stores every customer field from one page and reads them in code order", asy
     atualizadoEm: "2026-11-24T23:30:00-03:00",
   } as const;
 
-  await repository.saveCustomers([blocked, inactive]);
+  await repository.saveCustomers([blocked, inactive], undefined, lease);
 
   const rows = await database.customer.findMany({
     where: { erpCode: { in: ["C0003", "C0010"] } },
@@ -528,6 +549,7 @@ describe("customer seller history", () => {
 
   it("records one change with both sellers, the ERP time and the detection time", async () => {
     const repository = historyRepository();
+    const lease = await holdLease();
     const before = { ...servedByV01, codigo: "C0301" };
     const after = {
       ...before,
@@ -535,8 +557,8 @@ describe("customer seller history", () => {
       atualizadoEm: "2026-11-25T16:14:00-03:00",
     };
 
-    await repository.saveCustomers([before]);
-    await repository.saveCustomers([after]);
+    await repository.saveCustomers([before], undefined, lease);
+    await repository.saveCustomers([after], undefined, lease);
 
     expect(await repository.findSellerChanges("C0301")).toEqual([
       {
@@ -557,6 +579,7 @@ describe("customer seller history", () => {
 
   it("does not record the change again when the same page is replayed", async () => {
     const repository = historyRepository();
+    const lease = await holdLease();
     const before = { ...servedByV01, codigo: "C0302" };
     const after = {
       ...before,
@@ -564,16 +587,17 @@ describe("customer seller history", () => {
       atualizadoEm: "2026-11-25T16:14:00-03:00",
     };
 
-    await repository.saveCustomers([before]);
-    await repository.saveCustomers([after]);
-    await repository.saveCustomers([after]);
-    await repository.saveCustomers([after]);
+    await repository.saveCustomers([before], undefined, lease);
+    await repository.saveCustomers([after], undefined, lease);
+    await repository.saveCustomers([after], undefined, lease);
+    await repository.saveCustomers([after], undefined, lease);
 
     expect(await repository.findSellerChanges("C0302")).toHaveLength(1);
   });
 
   it("records both changes when a seller change is reverted with the same ERP modification time", async () => {
     const repository = historyRepository();
+    const lease = await holdLease();
     const before = { ...servedByV01, codigo: "C0306" };
     const toV02 = {
       ...before,
@@ -582,14 +606,15 @@ describe("customer seller history", () => {
     };
     const backToV01 = { ...toV02, vendedor: "V01" };
     try {
-      await repository.saveCustomers([before]);
-      await repository.saveCustomers([toV02]);
+      await repository.saveCustomers([before], undefined, lease);
+      await repository.saveCustomers([toV02], undefined, lease);
 
       await expect(
-        repository.saveCustomers([backToV01], {
-          updatedSince: null,
-          nextPage: 2,
-        }),
+        repository.saveCustomers(
+          [backToV01],
+          { updatedSince: null, nextPage: 2 },
+          lease,
+        ),
       ).resolves.toBeUndefined();
 
       expect(await repository.findCheckpoint("customers")).toEqual({
@@ -622,6 +647,7 @@ describe("customer seller history", () => {
 
   it("records no change when the page that carries it fails", async () => {
     const repository = historyRepository();
+    const lease = await holdLease();
     const before = { ...servedByV01, codigo: "C0303" };
     const after = {
       ...before,
@@ -633,11 +659,11 @@ describe("customer seller history", () => {
       codigo: "C0304",
       limiteCreditoCentavos: 3_000_000_000,
     };
-    await repository.saveCustomers([before]);
+    await repository.saveCustomers([before], undefined, lease);
 
     await expect(
-      repository.saveCustomers([after, outOfRange]),
-    ).rejects.toThrow();
+      repository.saveCustomers([after, outOfRange], undefined, lease),
+    ).rejects.toThrow(/out of range/);
 
     expect(await repository.findSellerChanges("C0303")).toEqual([]);
     expect(
@@ -650,8 +676,13 @@ describe("customer seller history", () => {
 
   it("records no change for a customer copied for the first time", async () => {
     const repository = historyRepository();
+    const lease = await holdLease();
 
-    await repository.saveCustomers([{ ...servedByV01, codigo: "C0305" }]);
+    await repository.saveCustomers(
+      [{ ...servedByV01, codigo: "C0305" }],
+      undefined,
+      lease,
+    );
 
     expect(await repository.findSellerChanges("C0305")).toEqual([]);
   });
@@ -695,13 +726,6 @@ describe("synchronization run records", () => {
       SELECT to_regclass('public.sync_runs') IS NOT NULL AS present
     `;
     return rows[0]?.present === true;
-  }
-
-  async function holdLease(owner: string, at: Date) {
-    const repository = createErpSyncRepository(connectedDatabase());
-    const until = new Date(at.getTime() + 60_000);
-    expect(await repository.acquireLease(owner, at, until)).toBe(true);
-    return { owner, at };
   }
 
   async function clean(): Promise<void> {
