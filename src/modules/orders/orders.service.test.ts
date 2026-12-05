@@ -713,7 +713,13 @@ describe("orders service submitOrder", () => {
     status: "SENDING" as const,
     updatedAt: new Date(now().getTime() - ms),
   });
-  const failedOrder = { ...draft, status: "SEND_ERROR" as const };
+  // D65: a retry from SEND_ERROR waits 30 seconds after the failure.
+  const failedSince = (ms: number) => ({
+    ...draft,
+    status: "SEND_ERROR" as const,
+    updatedAt: new Date(now().getTime() - ms),
+  });
+  const failedOrder = failedSince(30_000);
 
   function setupDelivery() {
     const context = setup();
@@ -863,6 +869,19 @@ describe("orders service submitOrder", () => {
     expect(repository.findProducts).not.toHaveBeenCalled();
     expect(repository.commitSubmission).not.toHaveBeenCalled();
   });
+
+  it.each([0, 29_999])(
+    "says a failure of %i ms ago is still being sent, without reading the ERP",
+    async (ms) => {
+      const { repository, erp, sender, deliveries } = setupDelivery();
+      repository.findOrder.mockResolvedValue(failedSince(ms));
+
+      await expect(deliveries.retry()).rejects.toMatchObject(beingSent);
+      expect(repository.claimForSending).not.toHaveBeenCalled();
+      expect(erp.getCustomer).not.toHaveBeenCalled();
+      expect(sender.send).not.toHaveBeenCalled();
+    },
+  );
 
   it("does not take over a delivery of 2 minutes or less", async () => {
     const { repository, sender, deliveries } = setupDelivery();

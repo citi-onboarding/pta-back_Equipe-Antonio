@@ -205,7 +205,7 @@ describe("send snapshot", () => {
 });
 
 describe("claiming an order for sending", () => {
-  const changedAt = later(1_000);
+  const changedAt = later(30_000);
 
   it.each([
     ["retry", "SEND_ERROR"],
@@ -250,6 +250,25 @@ describe("claiming an order for sending", () => {
     ).resolves.toBe(false);
 
     expect(await read(id)).toMatchObject({ status, history: [] });
+  });
+
+  it("leaves a failed delivery alone for 30 seconds", async () => {
+    const id = await insertOrder("SEND_ERROR");
+
+    await expect(
+      repository().claimForSending({
+        orderId: id,
+        source: "retry",
+        changedByUserId: sellerId,
+        changedAt: later(29_999),
+      }),
+    ).resolves.toBe(false);
+
+    expect(await read(id)).toMatchObject({
+      status: "SEND_ERROR",
+      updatedAt: claimedAt,
+      history: [],
+    });
   });
 
   it("leaves a delivery in progress alone for 2 minutes", async () => {

@@ -493,6 +493,7 @@ describe("submitting to the ERP", () => {
       where: { erpCode: "C0010" },
       data: { status: "BLOQUEADO", creditLimitCents: 0 },
     });
+    advance(30_000);
     const before = erp.calls.length;
 
     const again = await retry(id);
@@ -522,6 +523,7 @@ describe("submitting to the ERP", () => {
     const [post] = erp.postCalls();
     assert.isDefined(post);
     erp.create(id, JSON.parse(post.body) as SentBody);
+    advance(30_000);
 
     const response = await retry(id);
 
@@ -619,7 +621,7 @@ describe("submitting to the ERP", () => {
   });
 
   it.each([
-    { stored: ["SENT"] as OrderStatus[], left: "SEND_ERROR", waitMs: 0 },
+    { stored: ["SENT"] as OrderStatus[], left: "SEND_ERROR", waitMs: 30_000 },
     {
       stored: ["SENT", "SEND_ERROR"] as OrderStatus[],
       left: "SENDING",
@@ -665,7 +667,7 @@ describe("repeating a delivery", () => {
   });
 
   it.each([
-    { name: "a failed order", status: "SEND_ERROR" as const, waitMs: 0 },
+    { name: "a failed order", status: "SEND_ERROR" as const, waitMs: 30_000 },
     { name: "a stuck delivery", status: "SENDING" as const, waitMs: 120_001 },
   ])(
     "posts once for two retries of $name at the same time",
@@ -693,6 +695,30 @@ describe("repeating a delivery", () => {
     },
     20_000,
   );
+
+  // D65: the ERP may still be creating the order of the failed attempt.
+  it("answers a retry within 30 seconds of a failure without calling the ERP", async () => {
+    const id = await insertOrder();
+    erp.posts.push(() => upstreamProblem(503));
+    expect((await submit(id)).status).toBe(503);
+    const calls = erp.calls.length;
+    const failed = await read(id);
+
+    for (const waitMs of [0, 29_999]) {
+      advance(waitMs);
+      const response = await retry(id);
+
+      expect(response.status).toBe(409);
+      expect(response.body).toMatchObject({
+        type: problemType("order-being-sent"),
+      });
+    }
+    expect(erp.calls).toHaveLength(calls);
+    expect(await read(id)).toEqual(failed);
+
+    advance(1);
+    expect((await retry(id)).status).toBe(200);
+  });
 
   it("leaves a delivery of less than 2 minutes alone", async () => {
     const id = await insertOrder("SENDING");

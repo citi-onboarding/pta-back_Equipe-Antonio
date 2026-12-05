@@ -642,7 +642,10 @@ describe("order submission composition", () => {
           .expect(503);
         await db().order.update({
           where: { id: orderId },
-          data: { status: "SEND_ERROR" },
+          data: {
+            status: "SEND_ERROR",
+            updatedAt: new Date(Date.now() - 60_000),
+          },
         });
         await request(server)
           .post(retryPath)
@@ -693,7 +696,10 @@ describe("order submission composition", () => {
     });
     await db().order.update({
       where: { id: orderId },
-      data: { status: "SEND_ERROR" },
+      data: {
+        status: "SEND_ERROR",
+        updatedAt: new Date(Date.now() - 60_000),
+      },
     });
     const before = await read();
 
