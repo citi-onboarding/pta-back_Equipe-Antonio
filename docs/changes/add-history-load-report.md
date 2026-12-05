@@ -40,19 +40,19 @@ Let the administrator read, without database access, what the latest completed l
 
 ## Validations executed
 
-On 2026-12-04, Node 22.23.2, pnpm 12.5.1:
+After the session review corrections and the merge of `develop` (`37862a7`, with #25, #27 and #33), on 2026-12-05, Node 24.12.0, pnpm 12.5.1:
 
 - `pnpm format:check`: all files formatted.
 - `pnpm verify`:
   - typecheck, lint;
-  - `Tests 1036 passed (1036)`;
+  - `Test Files 63 passed`, `Tests 1238 passed (1238)`;
   - architecture `3 passed`;
-  - OpenSpec `15 passed, 0 failed`;
+  - OpenSpec `17 passed, 0 failed`;
   - `openapi:check`, skills.
-- `pnpm test:coverage`: `Tests 1036 passed`; all files 93.42% statements and 94.38% lines; `history-load` module 100% lines.
-- `pnpm test:integration`: `Test Files 25 passed`, `Tests 437 passed`.
+- `pnpm test:coverage`: `Tests 1238 passed`; all files 94.27% statements and 95.3% lines; `history-load` module 100% statements and lines.
 - `pnpm build`: exit 0.
-- `openspec validate add-history-load-report --strict`: valid.
+- `pnpm test:integration`: `Test Files 30 passed`, `Tests 552 passed`, including `src/app/history-load-report.integration.test.ts` (writes through the S2-10 writer).
+- `pnpm test:container`: production container smoke test passed.
 
 ## Related artifacts
 
