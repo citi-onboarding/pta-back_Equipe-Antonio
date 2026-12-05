@@ -285,9 +285,25 @@ class ChurnFeatureTests(unittest.TestCase):
                 self.assertEqual(counts["conflicting_title_groups"], 1)
                 self.assertEqual(counts["reversal_title_groups"], 1)
 
-        cutoff = date(2026, 11, 5)
-        order_start = cutoff - timedelta(days=40)
-        write_orders(self.source, [(101, order_start, "C0077", "Faturado", 1, 100)])
+    def test_title_coverage_ends_at_the_latest_issue_or_payment_date_in_the_file(self):
+        import pandas as pd
+
+        paid = "1;C77;101;1/1;100,00;01/10/2026;01/11/2026;01/12/2026;Pago"
+        unpaid = "2;C77;102;1/1;50,00;15/11/2026;15/12/2026;;Em aberto"
+        for rows, expected in (([paid, unpaid], date(2026, 12, 1)), ([unpaid], date(2026, 11, 15))):
+            with self.subTest(titles=len(rows)):
+                (self.source / "titulos.csv").write_text(
+                    RECEIVABLE_HEADER + "\n".join(rows), encoding="utf-8"
+                )
+                titles = self.features["load_receivables"](self.source)
+                self.assertEqual(pd.Timestamp(titles.attrs["observed_through"]).date(), expected)
+
+        (self.source / "titulos.csv").write_text(
+            RECEIVABLE_HEADER + "\n".join([paid, unpaid]), encoding="utf-8"
+        )
+        titles = self.features["load_receivables"](self.source)
+        cutoff = date(2026, 12, 1)
+        write_orders(self.source, [(101, cutoff - timedelta(days=40), "C0077", "Faturado", 1, 100)])
         write_customers(self.source, [("C0077", "Construtora", "Ativo")])
         snapshots = self.features["build_customer_snapshots"](
             self.features["load_orders"](self.source), titles,
@@ -297,6 +313,11 @@ class ChurnFeatureTests(unittest.TestCase):
         counts = snapshots.set_index("snapshot_date")["open_receivable_count"]
         self.assertEqual(counts.loc[pd.Timestamp(cutoff)], 1)
         self.assertTrue(pd.isna(counts.loc[pd.Timestamp(cutoff + timedelta(days=1))]))
+
+    def test_title_file_without_dates_has_no_title_coverage(self):
+        (self.source / "titulos.csv").write_text(RECEIVABLE_HEADER, encoding="utf-8")
+        titles = self.features["load_receivables"](self.source)
+        self.assertIsNone(titles.attrs["observed_through"])
 
     def test_train_cutoff_and_horizon_must_end_strictly_before_validation(self):
         import pandas as pd
