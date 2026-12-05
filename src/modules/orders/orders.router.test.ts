@@ -52,6 +52,17 @@ function fakeService(overrides: Partial<Service> = {}): Service {
         valuesChanged: false,
       }),
     ),
+    forwardOrder: vi.fn(() =>
+      Promise.resolve({ status: "AWAITING_FINANCE" as const }),
+    ),
+    rejectOrder: vi.fn(() => Promise.resolve({ status: "REJECTED" as const })),
+    approveOrder: vi.fn(() =>
+      Promise.resolve({
+        kind: "sent" as const,
+        erpOrderNumber: 70_001,
+        valuesChanged: false,
+      }),
+    ),
     ...overrides,
   };
   return service;
@@ -496,9 +507,18 @@ describe("orders router POST /:id/submit", () => {
   });
 
   it("returns a safe 503 when order submission is not configured", async () => {
-    const { createDraft, getOrder, listOrders, replaceItems } = fakeService();
+    const fake = fakeService();
+    const { createDraft, forwardOrder, getOrder, listOrders } = fake;
+    const { rejectOrder, replaceItems } = fake;
     const app = appWith(
-      { createDraft, getOrder, listOrders, replaceItems },
+      {
+        createDraft,
+        forwardOrder,
+        getOrder,
+        listOrders,
+        rejectOrder,
+        replaceItems,
+      },
       "SELLER",
     );
 
@@ -955,4 +975,222 @@ describe("orders router POST /:id/retry", () => {
       );
     },
   );
+});
+
+describe("orders router POST /:id/forward", () => {
+  const url = `/orders/${orderId}/forward`;
+  const seller = { id: "user-1", role: "SELLER" };
+  const justification = "Paga os títulos na sexta";
+
+  it("passes the session and the trimmed justification", async () => {
+    const service = fakeService();
+
+    const response = await request(appWith(service, "SELLER"))
+      .post(url)
+      .send({ justification: `  ${justification}  ` });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ status: "AWAITING_FINANCE" });
+    expect(service.forwardOrder).toHaveBeenCalledExactlyOnceWith(
+      orderId,
+      seller,
+      justification,
+    );
+  });
+
+  it.each([
+    { name: "an invalid UUID", path: "/orders/not-a-uuid/forward", body: {} },
+    { name: "a short justification", path: url, body: { justification: "a" } },
+    {
+      name: "a total",
+      path: url,
+      body: { justification, totalCents: 1 },
+    },
+  ])("refuses $name before calling the service", async ({ path, body }) => {
+    const service = fakeService();
+
+    const response = await request(appWith(service, "SELLER"))
+      .post(path)
+      .send(body);
+
+    expect(response.status).toBe(400);
+    expect(response.type).toBe("application/problem+json");
+    expect(service.forwardOrder).not.toHaveBeenCalled();
+  });
+
+  it("refuses a body that is not JSON with 415", async () => {
+    const service = fakeService();
+
+    await request(appWith(service, "SELLER"))
+      .post(url)
+      .set("Content-Type", "text/plain")
+      .send(justification)
+      .expect(415);
+    expect(service.forwardOrder).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { role: undefined, status: 401 },
+    { role: "MANAGER", status: 403 },
+    { role: "FINANCE", status: 403 },
+    { role: "ADMIN", status: 403 },
+  ] as const)("answers $status to role $role", async ({ role, status }) => {
+    const service = fakeService();
+
+    await request(appWith(service, role))
+      .post("/orders/not-a-uuid/forward")
+      .expect(status);
+    expect(service.forwardOrder).not.toHaveBeenCalled();
+  });
+});
+
+describe("orders router POST /:id/reject", () => {
+  const url = `/orders/${orderId}/reject`;
+  const reason = "Acordo vencido";
+
+  it.each(["FINANCE", "MANAGER"] as const)(
+    "passes the %s session and the trimmed reason",
+    async (role) => {
+      const service = fakeService();
+
+      const response = await request(appWith(service, role))
+        .post(url)
+        .send({ reason: `  ${reason}  ` });
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ status: "REJECTED" });
+      expect(service.rejectOrder).toHaveBeenCalledExactlyOnceWith(
+        orderId,
+        { id: "user-1", role },
+        reason,
+      );
+    },
+  );
+
+  it.each([
+    { name: "an invalid UUID", path: "/orders/not-a-uuid/reject", body: {} },
+    { name: "a short reason", path: url, body: { reason: "a" } },
+    { name: "a total", path: url, body: { reason, totalCents: 1 } },
+  ])("refuses $name before calling the service", async ({ path, body }) => {
+    const service = fakeService();
+
+    const response = await request(appWith(service, "FINANCE"))
+      .post(path)
+      .send(body);
+
+    expect(response.status).toBe(400);
+    expect(response.type).toBe("application/problem+json");
+    expect(service.rejectOrder).not.toHaveBeenCalled();
+  });
+
+  it("refuses a body that is not JSON with 415", async () => {
+    const service = fakeService();
+
+    await request(appWith(service, "FINANCE"))
+      .post(url)
+      .set("Content-Type", "text/plain")
+      .send(reason)
+      .expect(415);
+    expect(service.rejectOrder).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { role: undefined, status: 401 },
+    { role: "SELLER", status: 403 },
+    { role: "ADMIN", status: 403 },
+  ] as const)("answers $status to role $role", async ({ role, status }) => {
+    const service = fakeService();
+
+    await request(appWith(service, role))
+      .post("/orders/not-a-uuid/reject")
+      .expect(status);
+    expect(service.rejectOrder).not.toHaveBeenCalled();
+  });
+});
+
+describe("orders router POST /:id/approve", () => {
+  const url = `/orders/${orderId}/approve`;
+
+  it.each([
+    { name: "no body", body: undefined, authorizedBy: undefined },
+    { name: "an empty object", body: {}, authorizedBy: undefined },
+    {
+      name: "who authorized",
+      body: { authorizedBy: "  Diretoria  " },
+      authorizedBy: "Diretoria",
+    },
+  ])("answers 200 for $name", async ({ body, authorizedBy }) => {
+    const service = fakeService();
+    const call = request(appWith(service, "FINANCE")).post(url);
+
+    const response = await (body === undefined ? call : call.send(body));
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      status: "SENT",
+      erpOrderNumber: 70_001,
+      valuesChanged: false,
+    });
+    expect(service.approveOrder).toHaveBeenCalledExactlyOnceWith(
+      orderId,
+      { id: "user-1", role: "FINANCE" },
+      authorizedBy,
+    );
+  });
+
+  it.each([
+    { name: "an invalid UUID", path: "/orders/not-a-uuid/approve", body: {} },
+    { name: "an empty text", path: url, body: { authorizedBy: " " } },
+    { name: "a total", path: url, body: { totalCents: 1 } },
+  ])("refuses $name before calling the service", async ({ path, body }) => {
+    const service = fakeService();
+
+    const response = await request(appWith(service, "MANAGER"))
+      .post(path)
+      .send(body);
+
+    expect(response.status).toBe(400);
+    expect(response.type).toBe("application/problem+json");
+    expect(service.approveOrder).not.toHaveBeenCalled();
+  });
+
+  it("refuses a body that is not JSON with 415", async () => {
+    const service = fakeService();
+
+    await request(appWith(service, "FINANCE"))
+      .post(url)
+      .set("Content-Type", "text/plain")
+      .send("Diretoria")
+      .expect(415);
+    expect(service.approveOrder).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { role: undefined, status: 401 },
+    { role: "SELLER", status: 403 },
+    { role: "ADMIN", status: 403 },
+  ] as const)("answers $status to role $role", async ({ role, status }) => {
+    const service = fakeService();
+
+    await request(appWith(service, role))
+      .post("/orders/not-a-uuid/approve")
+      .expect(status);
+    expect(service.approveOrder).not.toHaveBeenCalled();
+  });
+
+  it("goes through the limiter of the submission, after the role", async () => {
+    const submitLimiter = vi.fn<express.RequestHandler>(
+      (_request, _response, next) => {
+        next(new HttpProblem(429, "Too Many Requests", "Limited."));
+      },
+    );
+    const service = fakeService();
+    const as = (role: Role) =>
+      appWith(service, role, undefined, vi.fn(), { submitLimiter });
+
+    await request(as("ADMIN")).post(url).expect(403);
+    await request(as("FINANCE")).post(url).expect(429);
+    expect(submitLimiter).toHaveBeenCalledOnce();
+    expect(service.approveOrder).not.toHaveBeenCalled();
+  });
 });

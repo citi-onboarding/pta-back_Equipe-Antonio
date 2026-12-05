@@ -7,8 +7,13 @@ import type {
   OrdersRepository,
   ReadScope,
 } from "./orders.service.js";
+import { createOrdersApprovalRepository } from "./orders-approval.repository.js";
 import { createOrdersDeliveryRepository } from "./orders-delivery.repository.js";
-import { failSafely } from "./orders-storage.js";
+import {
+  failSafely,
+  inTransitStatuses,
+  lockSellerAndCustomer,
+} from "./orders-storage.js";
 
 function samePriceAndReview(
   current: ItemToStore | undefined,
@@ -90,7 +95,13 @@ function toItem(
 
 export function createOrdersRepository(database: Database): OrdersRepository {
   const delivery = createOrdersDeliveryRepository(database);
+  const approval = createOrdersApprovalRepository(database);
   return {
+    readFinanceQueue: () => approval.readFinanceQueue(),
+    findSellerPortfolio: (userId) => approval.findSellerPortfolio(userId),
+    approveWaiting: (write) => approval.approveWaiting(write),
+    forwardToFinance: (forward) => approval.forwardToFinance(forward),
+    rejectWaiting: (rejection) => approval.rejectWaiting(rejection),
     claimForSending: (claim) => delivery.claimForSending(claim),
     markSendFailed: (failure) => delivery.markSendFailed(failure),
 
@@ -354,23 +365,12 @@ export function createOrdersRepository(database: Database): OrdersRepository {
             return "forbidden";
           }
 
-          const [seller] = await transaction.$queryRaw<{ id: string }[]>`
-            SELECT id FROM users
-            WHERE id = ${current.ownerId}::uuid AND role = 'SELLER'
-              AND seller_code = ${sellerCode}
-            FOR SHARE
-          `;
-          // D29: submissions of the same customer queue here. NO KEY UPDATE
-          // still lets order inserts and title upserts take their KEY SHARE.
-          // The lock is its own statement: the sum of the orders in transit
-          // below must start after the wait, or in READ COMMITTED it would
-          // miss the order the other submission just committed.
-          const [customer] = await transaction.$queryRaw<{ code: string }[]>`
-            SELECT erp_code AS code FROM customers
-            WHERE erp_code = ${current.customerCode} AND seller_code = ${sellerCode}
-            FOR NO KEY UPDATE
-          `;
-          if (!seller || !customer) return "forbidden";
+          const stillHeld = await lockSellerAndCustomer(transaction, {
+            sellerId: current.ownerId,
+            customerCode: current.customerCode,
+            sellerCode,
+          });
+          if (!stillHeld) return "forbidden";
 
           if (
             current.totalCents !== order.totalCents ||
@@ -423,7 +423,7 @@ export function createOrdersRepository(database: Database): OrdersRepository {
             SELECT COALESCE(SUM(total_cents), 0)::bigint AS cents FROM orders
             WHERE customer_code = ${current.customerCode}
               AND id <> ${order.id}::uuid
-              AND status IN ('SENDING', 'SENT', 'APPROVED', 'SEND_ERROR')
+              AND status IN ${inTransitStatuses}
               AND (erp_order_number IS NULL
                 OR erp_order_number <> ALL(${erpOrderNumbers}::int[]))
           `;

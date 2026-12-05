@@ -63,11 +63,6 @@ export interface StatusWrite {
   changedAt: Date;
 }
 
-export interface SendClaim extends StatusWrite {
-  /** `retry` takes SEND_ERROR or a stale SENDING; `approved` only APPROVED. */
-  source: "retry" | "approved";
-}
-
 export interface AcceptedDelivery extends StatusWrite {
   erpOrderNumber: number;
   unitPrices: UnitPrice[];
@@ -89,8 +84,11 @@ export type AcceptedResult =
 
 export interface OrderDeliveryRepository {
   readSendSnapshot(orderId: string): Promise<SendSnapshot | null>;
-  /** Moves the order into SENDING; false when it could not be claimed. */
-  claimForSending(claim: SendClaim): Promise<boolean>;
+  /**
+   * A retry's claim: takes SEND_ERROR or a stale SENDING into SENDING; false
+   * when it could not be claimed.
+   */
+  claimForSending(claim: StatusWrite): Promise<boolean>;
   /** Proof from the ERP: it also applies over a later SEND_ERROR (D4). */
   markSent(delivery: AcceptedDelivery): Promise<AcceptedResult>;
   /** SENDING to DRAFT; false when the claim is no longer the current one. */

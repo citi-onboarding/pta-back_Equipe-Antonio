@@ -89,6 +89,17 @@ function fakeRepository(
     replaceItems: vi.fn(() => Promise.resolve(true)),
     claimForSending: vi.fn(() => Promise.resolve(true)),
     markSendFailed: vi.fn(() => Promise.resolve(true)),
+    readFinanceQueue: vi.fn(() =>
+      Promise.resolve({
+        orders: [],
+        unpaidReceivables: [],
+        inTransitCents: new Map<string, number>(),
+      }),
+    ),
+    forwardToFinance: vi.fn(() => Promise.resolve(true)),
+    rejectWaiting: vi.fn(() => Promise.resolve(true)),
+    findSellerPortfolio: vi.fn(() => Promise.resolve("Patrícia Lins")),
+    approveWaiting: vi.fn(() => Promise.resolve("approved" as const)),
     commitSubmission: vi.fn(() => Promise.resolve("not_draft" as const)),
     listOrders: vi.fn(() => Promise.resolve({ orders: [], count: 0 })),
     findVisibleOrder: vi.fn(() => Promise.resolve(visibleOrder())),
@@ -889,7 +900,6 @@ describe("orders service submitOrder", () => {
       );
       expect(repository.claimForSending).toHaveBeenCalledExactlyOnceWith({
         orderId,
-        source: "retry",
         changedByUserId: seller.id,
         changedAt: now(),
       });
@@ -1127,37 +1137,70 @@ describe("orders service submitOrder", () => {
     expect(repository.claimForSending).not.toHaveBeenCalled();
   });
 
-  it("delivers an approved order for the approver without an ownership check", async () => {
-    const { repository, sender, service } = setupDelivery();
+  describe("approval", () => {
+    const waiting = storedOrder({ ...draft, status: "AWAITING_FINANCE" });
+    const finance = { id: "user-finance", role: "FINANCE" } as const;
 
-    await expect(
-      service.sendApprovedOrder(orderId, "user-finance"),
-    ).resolves.toEqual(sent);
+    function arrange() {
+      const context = setupDelivery();
+      context.repository.findOrder.mockResolvedValue(waiting);
+      return {
+        ...context,
+        approve: () =>
+          context.service.approveOrder(orderId, finance, "Diretoria"),
+      };
+    }
 
-    expect(repository.claimForSending).toHaveBeenCalledExactlyOnceWith({
-      orderId,
-      source: "approved",
-      changedByUserId: "user-finance",
-      changedAt: now(),
+    it("claims the order and hands it to the sender as the approver", async () => {
+      const { approve, repository, sender } = arrange();
+
+      await expect(approve()).resolves.toEqual(sent);
+
+      expect(repository.approveWaiting).toHaveBeenCalledExactlyOnceWith({
+        orderId,
+        creatorId: "user-patricia",
+        sellerCode: "Patrícia Lins",
+        changedByUserId: "user-finance",
+        changedAt: now(),
+        authorizedBy: "Diretoria",
+      });
+      expect(sender.send).toHaveBeenCalledExactlyOnceWith(
+        orderId,
+        "user-finance",
+      );
     });
-    expect(sender.send).toHaveBeenCalledExactlyOnceWith(
-      orderId,
-      "user-finance",
+
+    it.each([
+      { found: "SENDING", type: "order-being-sent" },
+      { found: "REJECTED", type: "order-not-awaiting-finance" },
+    ] as const)(
+      "sends nothing after losing the claim to $found",
+      async ({ found, type }) => {
+        const { approve, repository, sender } = arrange();
+        repository.findOrder
+          .mockResolvedValueOnce(waiting)
+          .mockResolvedValue({ ...waiting, status: found });
+        vi.mocked(repository.approveWaiting).mockResolvedValue("lost");
+
+        await expect(approve()).rejects.toMatchObject({
+          status: 409,
+          type: problemType(type),
+        });
+        expect(sender.send).not.toHaveBeenCalled();
+      },
     );
-    expect(repository.findSellerCode).not.toHaveBeenCalled();
-  });
 
-  it("does not deliver an order that cannot be claimed as approved", async () => {
-    const { repository, sender, service } = setupDelivery();
-    vi.mocked(repository.claimForSending).mockResolvedValue(false);
+    it("sends nothing when the customer moved before the commit", async () => {
+      const { approve, repository, sender } = arrange();
+      vi.mocked(repository.approveWaiting).mockResolvedValue("transferred");
 
-    await expect(
-      service.sendApprovedOrder(orderId, "user-finance"),
-    ).rejects.toMatchObject({
-      status: 409,
-      type: problemType("order-not-approved"),
+      await expect(approve()).rejects.toMatchObject({
+        status: 409,
+        type: problemType("customer-not-eligible"),
+        extensions: { reasons: ["CUSTOMER_TRANSFERRED"] },
+      });
+      expect(sender.send).not.toHaveBeenCalled();
     });
-    expect(sender.send).not.toHaveBeenCalled();
   });
 });
 
