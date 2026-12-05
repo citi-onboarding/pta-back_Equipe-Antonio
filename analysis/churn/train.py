@@ -22,6 +22,8 @@ from sklearn.preprocessing import StandardScaler
 
 FEATURES_MODULE = runpy.run_path(str(Path(__file__).with_name("build-features.py")))
 MODEL_NAME = "churn-model.joblib"
+# A killed run can leave this folder behind; .gitignore keeps it out of Git.
+REPORT_STAGE_PREFIX = ".churn-report-"
 VERSION = 2
 TARGET = 0.70
 ORDER_DATE = "order-date"
@@ -327,7 +329,7 @@ def publish_training_outputs(report, report_content, output, artifact):
     # publishing the report fails after the model has been replaced.
     report.parent.mkdir(parents=True, exist_ok=True)
     with ExitStack() as stack:
-        report_stage = Path(stack.enter_context(TemporaryDirectory(dir=report.parent)))
+        report_stage = Path(stack.enter_context(TemporaryDirectory(prefix=REPORT_STAGE_PREFIX, dir=report.parent)))
         staged_report = report_stage / report.name
         staged_report.write_text(report_content, encoding="utf-8", newline="\n")
         if artifact is None:
