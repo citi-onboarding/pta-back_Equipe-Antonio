@@ -62,3 +62,5 @@ jobs:
       - run: python analysis/test-profile-receivables-cli.py
       - run: python analysis/test-profile-orders.py -v
       - run: python analysis/test-clean-history.py -v
+      - run: python -I analysis/churn/test-build-features.py
+      - run: python -I analysis/churn/test-train-score.py
