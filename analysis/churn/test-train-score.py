@@ -237,7 +237,7 @@ class ChurnCommandTests(unittest.TestCase):
     def test_invalid_input_preserves_previous_report_model_and_scores(self):
         self.assertTrue(TRAIN.is_file(), "The train command is unavailable")
         self.assertTrue(SCORE.is_file(), "The score command is unavailable")
-        self.write_history()
+        self.write_title_history()
         self.output.mkdir()
         self.report.parent.mkdir()
         paths = (self.report, self.output / MODEL_NAME, self.output / SCORES_NAME)
@@ -245,7 +245,10 @@ class ChurnCommandTests(unittest.TestCase):
         for path, content in original.items():
             path.write_bytes(content)
 
-        result = self.train("--billing-dates-verified", "--orders-observed-through", "2021-01-01")
+        result = self.train(
+            "--billing-date-source", "title-issue", "--billing-dates-verified",
+            "--orders-observed-through", "2021-01-01",
+        )
         self.assertNotEqual(result.returncode, 0)
         result = self.score()
         self.assertNotEqual(result.returncode, 0)
@@ -256,9 +259,10 @@ class ChurnCommandTests(unittest.TestCase):
     def test_repeated_verified_runs_produce_the_same_private_scores_and_aggregate_report(self):
         self.assertTrue(TRAIN.is_file(), "The train command is unavailable")
         self.assertTrue(SCORE.is_file(), "The score command is unavailable")
-        self.write_history()
+        self.write_title_history()
         train_options = (
-            "--billing-dates-verified", "--orders-observed-through", self.observed_through.isoformat(),
+            "--billing-date-source", "title-issue", "--billing-dates-verified",
+            "--orders-observed-through", self.observed_through.isoformat(),
         )
         score_file = self.output / SCORES_NAME
         outputs = []
@@ -285,6 +289,17 @@ class ChurnCommandTests(unittest.TestCase):
             self.assertRegex(report, re.compile(pattern, re.IGNORECASE))
         self.assertNotIn("Synthetic Name Marker", report)
         self.assertNotRegex(report, r"\bC\d{4}\b|\b\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}\b")
+
+    def test_order_date_mode_rejects_the_billing_attestation(self):
+        self.write_history()
+        trained = self.train(
+            "--billing-dates-verified", "--orders-observed-through", self.observed_through.isoformat(),
+        )
+        self.assertEqual(trained.returncode, 2)
+        self.assertIn("--billing-dates-verified requires --billing-date-source title-issue", trained.stderr)
+        self.assertFalse(self.report.exists())
+        self.assertFalse((self.output / MODEL_NAME).exists())
+        self.assertFalse((self.output / SCORES_NAME).exists())
 
     def test_title_billing_mode_reports_missing_dates_without_falling_back(self):
         self.write_history()
