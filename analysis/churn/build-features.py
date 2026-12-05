@@ -401,6 +401,18 @@ def inactivity_spells(orders, inactivity_days=HORIZON, overrides=None):
     )
 
 
+def active_customers_already_lost(orders, customers, observed, inactivity_days=HORIZON):
+    """Count confirmed active buyers already 90 or more days without a billed order.
+
+    RN-18 already counts them as lost, so they are not part of the risk list.
+    """
+    observed = pd.Timestamp(observed)
+    active = customers.loc[customers["status"].eq("ativo"), "customer_code"]
+    known = orders.loc[orders["customer_code"].isin(active) & orders["order_date"].le(observed)]
+    last = known.groupby("customer_code")["order_date"].max()
+    return int((observed - last).dt.days.ge(inactivity_days).sum())
+
+
 def build_churn_events(orders, *, event_start, event_end, orders_observed_through, inactivity_days=HORIZON):
     """Build observed inactivity spells directly from billed order dates."""
     first, last, observed = map(pd.Timestamp, (event_start, event_end, orders_observed_through))

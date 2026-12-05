@@ -257,6 +257,9 @@ def render_churn_report(metrics, sensitivity, cutoffs, split_info):
         "- Current customer status and segment are excluded from historical features.",
         "- Customer statuses Ativo and ok are equivalent. Blocked, inactive, unknown,",
         "  and conflicting records are excluded from scoring.",
+        "- Active customers already lost (90 or more days without a billed order at the cutoff): "
+        f"{split_info.get('already_lost', 'not computed')}",
+        "  They meet the RN-18 churn definition already, so scoring leaves them out of the risk list.",
         "- Receivable features use payment dates and become unavailable after",
         f"  {split_info.get('titles_observed_through') or 'an unknown date'}, the latest issue or payment",
         "  date in the title file. Historical coverage depends on titles retained in the extract.",
@@ -456,6 +459,7 @@ def main(argv=None):
                 "Customers": customers.attrs["source_counts"],
             },
         }
+        split["already_lost"] = FEATURES_MODULE["active_customers_already_lost"](orders, customers, observed)
         model = metrics = artifact = None
         sensitivity = "Non-evaluable. The sources do not establish historical construction segments."
         try:

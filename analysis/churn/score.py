@@ -57,8 +57,14 @@ def score_active_customers(model_artifact, orders, receivables, customers, score
     snapshots = FEATURES["feature_rows"](
         buyer_orders, receivables, [scored_on], orders_observed_through=scored_on, include_labels=False,
     )
+    # Buyers already 90 or more days without a billed order are lost, not at risk.
+    lost = snapshots["days_since_last_order"].ge(FEATURES["HORIZON"])
+    already_lost = int(lost.sum())
+    snapshots = snapshots.loc[~lost].reset_index(drop=True)
     if snapshots.empty:
-        return pd.DataFrame(columns=SCORE_COLUMNS)
+        empty = pd.DataFrame(columns=SCORE_COLUMNS)
+        empty.attrs["already_lost"] = already_lost
+        return empty
     columns = model_artifact["feature_cols"]
     x = snapshots[columns]
     pipeline = model_artifact["pipeline"]
@@ -74,12 +80,14 @@ def score_active_customers(model_artifact, orders, receivables, customers, score
         ["high", "medium"],
         default="low",
     )
-    return pd.DataFrame({
+    scores = pd.DataFrame({
         "customerCode": snapshots["customer_code"],
         "band": bands,
         "mainReason": reasons,
         "scoredOn": pd.Timestamp(scored_on).date().isoformat(),
     }).sort_values("customerCode", ignore_index=True)
+    scores.attrs["already_lost"] = already_lost
+    return scores
 
 
 def main(argv=None):
@@ -118,7 +126,10 @@ def main(argv=None):
         # Input exceptions may contain raw source values.
         print(f"Churn scoring failed ({type(exc).__name__}). Check inputs and the local model.", file=sys.stderr)
         return 1
-    print(f"Private scores written for {len(scores)} confirmed active buyers.")
+    print(
+        f"Private scores written for {len(scores)} confirmed active buyers; "
+        f"{scores.attrs['already_lost']} active customers already lost were left out."
+    )
     return 0
 
 
