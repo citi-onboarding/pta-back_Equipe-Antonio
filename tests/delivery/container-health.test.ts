@@ -31,7 +31,7 @@ afterEach(async () => {
 
 // The container smoke test exited 13 when a readiness request stayed pending
 // with nothing keeping Node alive. See
-// openspec/changes/bound-container-smoke-requests/design.md.
+// openspec/changes/archive/2026-11-30-bound-container-smoke-requests/design.md.
 describe("container smoke test requests", () => {
   it("fails within its deadline, naming the path, when the API accepts and never answers", async () => {
     const origin = await listen(() => {
