@@ -99,6 +99,32 @@ class EarlyWarningTests(unittest.TestCase):
         self.assertEqual(selected["customer_code"].tolist(), ["C0002"])
         self.assertEqual(selected["churn_event_date"].dt.date.tolist(), [event_date])
 
+    def test_construction_sensitivity_uses_the_current_segment_over_the_whole_history(self):
+        import pandas as pd
+
+        start = pd.Timestamp("2025-01-01")
+        orders = pd.DataFrame(
+            [
+                ("C0001", "1", start, 100), ("C0001", "2", start + pd.Timedelta(days=100), 100),
+                ("C0002", "3", start, 100), ("C0002", "4", start + pd.Timedelta(days=300), 100),
+                ("C0003", "5", start, 100),
+            ],
+            columns=["customer_code", "order_id", "order_date", "revenue_cents"],
+        )
+        customers = pd.DataFrame({
+            "customer_code": ["C0001", "C0002", "C0003"],
+            "segment": ["construtora", "construtora", "revenda"],
+            "status": ["ativo"] * 3,
+        })
+        text = self.train["evaluate_construtoras_sensitivity"](
+            orders, customers, start + pd.Timedelta(days=400),
+        )
+        self.assertIn("current segment is used as an approximation", text)
+        self.assertIn("Construction buyers: 2.", text)
+        self.assertIn("3 inactivity spells (2 buyers) reached 90 days", text)
+        self.assertIn("2 spells (2 buyers) reached 120 days", text)
+        self.assertIn("1 spell ended with a new billed order between day 91 and day 120", text)
+
     def test_preprocessing_uses_earlier_training_rows_and_fixed_model_choices(self):
         import pandas as pd
 
