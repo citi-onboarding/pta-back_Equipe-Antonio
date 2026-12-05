@@ -69,6 +69,7 @@ export const ModelName = {
   User: 'User',
   Session: 'Session',
   LoginAttempt: 'LoginAttempt',
+  Contract: 'Contract',
   TriageDocument: 'TriageDocument',
   Order: 'Order',
   OrderItem: 'OrderItem',
@@ -333,6 +334,23 @@ export const LoginAttemptScalarFieldEnum = {
 } as const
 
 export type LoginAttemptScalarFieldEnum = (typeof LoginAttemptScalarFieldEnum)[keyof typeof LoginAttemptScalarFieldEnum]
+
+
+export const ContractScalarFieldEnum = {
+  id: 'id',
+  number: 'number',
+  customerCode: 'customerCode',
+  startsOn: 'startsOn',
+  endsOn: 'endsOn',
+  noticeDays: 'noticeDays',
+  autoRenewal: 'autoRenewal',
+  paymentTermsDays: 'paymentTermsDays',
+  minimumMonthlyCents: 'minimumMonthlyCents',
+  hasAmendment: 'hasAmendment',
+  createdAt: 'createdAt'
+} as const
+
+export type ContractScalarFieldEnum = (typeof ContractScalarFieldEnum)[keyof typeof ContractScalarFieldEnum]
 
 
 export const TriageDocumentScalarFieldEnum = {

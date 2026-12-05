@@ -41,6 +41,7 @@ const environment: Environment = {
   AI_TRIAGE_USER_LIMIT_PER_HOUR: 10,
   AI_TRIAGE_ENABLED: false,
   DATABASE_CONNECTION_TIMEOUT_MS: 5_000,
+  CONTRACT_NOTICE_WARNING_DAYS: 30,
   corsOrigins: ["http://localhost:5173"],
 };
 

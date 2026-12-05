@@ -638,6 +638,86 @@
           "reasons"
         ]
       },
+      "ContractList": {
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "type": "string",
+            "format": "date",
+            "description": "Today's civil date in Recife, used for every situation."
+          },
+          "contracts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContractItem"
+            },
+            "description": "Ordered by ascending notice deadline, then by number."
+          }
+        },
+        "required": [
+          "asOf",
+          "contracts"
+        ]
+      },
+      "ContractItem": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "string",
+            "example": "DEMO-001"
+          },
+          "customer": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "example": "C0001"
+              },
+              "companyName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "companyName"
+            ]
+          },
+          "endsOn": {
+            "type": "string",
+            "format": "date",
+            "description": "Last day of validity (the latest amendment's end date when there is an amendment)."
+          },
+          "noticeDeadline": {
+            "type": "string",
+            "format": "date",
+            "description": "Last day to give notice: endsOn minus the notice days."
+          },
+          "situation": {
+            "$ref": "#/components/schemas/ContractSituation"
+          },
+          "hasAmendment": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "number",
+          "customer",
+          "endsOn",
+          "noticeDeadline",
+          "situation",
+          "hasAmendment"
+        ]
+      },
+      "ContractSituation": {
+        "type": "string",
+        "enum": [
+          "on_track",
+          "notify_by",
+          "notice_overdue",
+          "expired"
+        ],
+        "description": "on_track: more than the warning window to the notice deadline. notify_by: the warning window or less. notice_overdue: the deadline passed and the contract is still in force. expired: the validity ended."
+      },
       "DocumentTriageResult": {
         "type": "object",
         "properties": {
@@ -3451,6 +3531,105 @@
           },
           "404": {
             "description": "No customer has this code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/contracts": {
+      "get": {
+        "summary": "List supply contracts with their notice deadline",
+        "description": "Every contract with the notice deadline (end of validity minus the notice days) and its situation on today's date in Recife. Ordered by ascending notice deadline, so past deadlines come first, then by number. Only a manager may read it.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The contracts, possibly none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid session is required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only a manager may read the contracts.",
             "content": {
               "application/problem+json": {
                 "schema": {
