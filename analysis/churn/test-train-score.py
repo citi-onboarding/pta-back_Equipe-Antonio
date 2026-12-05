@@ -168,10 +168,10 @@ class EarlyWarningTests(unittest.TestCase):
         )
         customers = pd.DataFrame(columns=["customer_code", "segment", "status"])
         info = {}
-        model, _, _ = self.train["evaluate"](orders, titles, customers, observed, info)
+        model, _ = self.train["evaluate"](orders, titles, customers, observed, info)
         future = orders["order_date"].ge(pd.Timestamp(info["validation_start"]))
         changed = orders.assign(revenue_cents=orders["revenue_cents"].mask(future, 1e9))
-        repeated, _, _ = self.train["evaluate"](changed, titles, customers, observed, {})
+        repeated, _ = self.train["evaluate"](changed, titles, customers, observed, {})
         self.assertEqual(model["thresholds"], repeated["thresholds"])
         self.assertEqual(
             model["pipeline"][-1].coef_.tolist(), repeated["pipeline"][-1].coef_.tolist(),

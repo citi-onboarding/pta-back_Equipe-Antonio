@@ -119,32 +119,40 @@ def compute_early_warning_metrics(events_df, val_df, probs, baseline_flags, high
     }
 
 
-def evaluate_construtoras_sensitivity(orders, customers, start, end, observed):
-    if "segment_verified_on" not in customers:
-        return "Non-evaluable. The current customer workbook does not establish historical segments."
-    start, end, observed = map(pd.Timestamp, (start, end, observed))
-    if end > observed or start + pd.Timedelta(days=120) > end:
-        return "Non-evaluable. The paired window has fewer than 120 days of observed follow-up."
-    construction = customers.loc[
-        customers["segment"].eq("construtora")
-        & pd.to_datetime(customers["segment_verified_on"]).le(start), "customer_code"
-    ]
-    eligible = orders.loc[
-        orders["customer_code"].isin(construction) & orders["order_date"].le(start), "customer_code"
-    ].unique()
-    if not len(eligible):
-        return "Non-evaluable. No verified construction buyers have prior orders in this window."
-    history = orders[orders["customer_code"].isin(eligible)]
-    counts = []
+def evaluate_construtoras_sensitivity(orders, customers, observed):
+    """Compare 90 and 120 days of inactivity for construction buyers over the whole history.
+
+    The workbook has no date for a segment, so the current segment is a proxy.
+    Both thresholds use the same spells: those whose 120-day point is observed.
+    """
+    observed = pd.Timestamp(observed)
+    proxy = (
+        "The workbook does not record when a segment was assigned, so the current segment "
+        "is used as an approximation."
+    )
+    construction = customers.loc[customers["segment"].eq("construtora"), "customer_code"]
+    history = orders.loc[orders["customer_code"].isin(construction) & orders["order_date"].le(observed)]
+    buyers = history["customer_code"].nunique()
+    if not buyers:
+        return f"{proxy} Non-evaluable. No construction buyer has a billed order."
+    if history["order_date"].min() + pd.Timedelta(days=120) > observed:
+        return f"{proxy} Non-evaluable. The history has fewer than 120 days of follow-up."
+    spells = []
     for threshold in (90, 120):
-        cohort = FEATURES_MODULE["build_churn_events"](
-            history, event_start=start, event_end=end, orders_observed_through=observed,
-            inactivity_days=threshold,
+        events = FEATURES_MODULE["build_churn_events"](
+            history, event_start=history["order_date"].min(),
+            event_end=observed - pd.Timedelta(days=120 - threshold),
+            orders_observed_through=observed, inactivity_days=threshold,
         )
-        counts.append(cohort["customer_code"].nunique())
+        spells.append((len(events), events["customer_code"].nunique()))
+    (spells_90, buyers_90), (spells_120, buyers_120) = spells
+    returned = spells_90 - spells_120
     return (
-        f"Buyers with at least one event: {counts[0]}/{len(eligible)} at 90 days "
-        f"and {counts[1]}/{len(eligible)} at 120 days, on the same verified buyer cohort."
+        f"{proxy} Construction buyers: {buyers}. Over the whole history, counting the spells "
+        f"whose 120-day point falls by {observed.date().isoformat()}, {spells_90} inactivity spells "
+        f"({buyers_90} buyers) reached 90 days and {spells_120} spells ({buyers_120} buyers) reached "
+        f"120 days. {returned} {'spell' if returned == 1 else 'spells'} ended with a new billed order "
+        "between day 91 and day 120."
     )
 
 
@@ -251,7 +259,7 @@ def render_churn_report(metrics, sensitivity, cutoffs, split_info):
     lines.extend([
         "", "## Construction-company sensitivity", "",
         "The standard target remains 90 days. The sensitivity comparison uses a",
-        "120-day inactivity threshold for verified construction companies.",
+        "120-day inactivity threshold for construction companies.",
         "", sensitivity,
         "", "## Source coverage and privacy", "",
         "- Current customer status and segment are excluded from historical features.",
@@ -392,8 +400,7 @@ def evaluate(orders, titles, customers, observed, split_info):
         events, warnings, probabilities, FEATURES_MODULE["evaluate_sixty_day_baseline"](warnings),
         model["thresholds"]["high"],
     )
-    sensitivity = evaluate_construtoras_sensitivity(orders, customers, val_start, observed, observed)
-    return model, metrics, sensitivity
+    return model, metrics
 
 
 def main(argv=None):
@@ -461,9 +468,9 @@ def main(argv=None):
         }
         split["already_lost"] = FEATURES_MODULE["active_customers_already_lost"](orders, customers, observed)
         model = metrics = artifact = None
-        sensitivity = "Non-evaluable. The sources do not establish historical construction segments."
+        sensitivity = evaluate_construtoras_sensitivity(orders, customers, observed)
         try:
-            model, metrics, sensitivity = evaluate(orders, titles, customers, observed, split)
+            model, metrics = evaluate(orders, titles, customers, observed, split)
             split["model"] = model
             if not metrics["events"]:
                 split["reason"] = "No observed 90-day churn event fell in the held-out period."

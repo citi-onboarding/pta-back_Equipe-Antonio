@@ -385,16 +385,12 @@ def load_customers(source_dir):
     return frame_from_rows(verified, ["customer_code", "segment", "status"], source_counts=counts)
 
 
-def inactivity_spells(orders, inactivity_days=HORIZON, overrides=None):
+def inactivity_spells(orders, inactivity_days=HORIZON):
     """Return each observed purchase's candidate inactivity event."""
     dates = orders[["customer_code", "order_date"]].drop_duplicates()
     dates = dates.sort_values(["customer_code", "order_date"])
     next_order = dates.groupby("customer_code")["order_date"].shift(-1)
-    if overrides:
-        durations = dates["customer_code"].map(overrides).fillna(inactivity_days)
-    else:
-        durations = inactivity_days
-    event = dates["order_date"] + pd.to_timedelta(durations, unit="D")
+    event = dates["order_date"] + pd.Timedelta(days=inactivity_days)
     spells = next_order.isna() | next_order.gt(event)
     return dates.loc[spells].rename(columns={"order_date": "last_billed_on"}).assign(
         churn_event_date=event.loc[spells]
@@ -462,7 +458,7 @@ def day_ordinal(day):
 
 
 def feature_rows(orders, receivables, snapshot_dates, *, orders_observed_through, include_labels,
-                 horizon_days=HORIZON, inactivity_days_by_code=None):
+                 horizon_days=HORIZON):
     observed = pd.Timestamp(orders_observed_through)
     # Without a title coverage end, title features are unknown, not zero.
     coverage_end = pd.Timestamp(receivables.attrs.get("observed_through"))
@@ -476,7 +472,7 @@ def feature_rows(orders, receivables, snapshot_dates, *, orders_observed_through
     snapshot_ordinals = [(snapshot, day_ordinal(snapshot)) for snapshot in snapshots]
     events_by_customer = {}
     if include_labels:
-        events = inactivity_spells(known, overrides=inactivity_days_by_code)
+        events = inactivity_spells(known)
         events = events[events["churn_event_date"].le(observed)]
         events_by_customer = {
             code: days.to_numpy(dtype="datetime64[D]").astype("int64")
@@ -484,7 +480,6 @@ def feature_rows(orders, receivables, snapshot_dates, *, orders_observed_through
         }
     empty_events = np.empty(0, dtype="int64")
     for code, buyer_orders in known.groupby("customer_code"):
-        num_days = (inactivity_days_by_code or {}).get(code, HORIZON)
         days = buyer_orders["order_date"].to_numpy(dtype="datetime64[D]").astype("int64")
         amounts = buyer_orders["revenue_cents"].to_numpy(dtype=float)
         titles = titles_by_customer.get(code)
@@ -495,7 +490,7 @@ def feature_rows(orders, receivables, snapshot_dates, *, orders_observed_through
                 continue
             row = {"customer_code": code, "snapshot_date": snapshot}
             if include_labels:
-                if ordinal - days[right - 1] >= num_days:
+                if ordinal - days[right - 1] >= HORIZON:
                     continue
                 index = buyer_events.searchsorted(ordinal, side="right")
                 event = buyer_events[index] if index < len(buyer_events) else None
@@ -514,21 +509,13 @@ def feature_rows(orders, receivables, snapshot_dates, *, orders_observed_through
 
 
 def build_customer_snapshots(orders, receivables, customers, snapshot_dates, horizon_days=HORIZON,
-                             segment_horizons=None, *, orders_observed_through=None):
-    """Use current customer attributes only when an explicit sensitivity map is supplied."""
+                             *, orders_observed_through=None):
+    """Build labeled snapshots. Current customer attributes never enter the features."""
     if orders_observed_through is None:
         raise ValueError("A vetted order observation cutoff is required")
-    special = {}
-    if segment_horizons:
-        if "segment_verified_on" not in customers:
-            raise ValueError("Segment-specific labels require historically verified segments")
-        first_snapshot = min((pd.Timestamp(day) for day in snapshot_dates), default=pd.NaT)
-        verified = customers[pd.to_datetime(customers["segment_verified_on"]).le(first_snapshot)]
-        special = {row.customer_code: segment_horizons[row.segment] for row in verified.itertuples()
-                   if row.segment in segment_horizons}
     return feature_rows(
         orders, receivables, snapshot_dates, orders_observed_through=orders_observed_through,
-        include_labels=True, horizon_days=horizon_days, inactivity_days_by_code=special,
+        include_labels=True, horizon_days=horizon_days,
     )
 
 
