@@ -20,7 +20,7 @@ Create the ERP order of a submitted portal order at most once, even with double 
 - A sender delivers a `SENDING` order: it searches the ERP before posting when the order entered `SENDING` more than once, checks the ERP after an uncertain answer and stores the outcome.
 - A delivery repository claims orders with conditional updates and fences refusals and failures to the claim that is still current.
 - Submit, retry and the approved send of S2-07 share one delivery path. The application composes the real sender only with `ERP_ORDER_WRITES=on` (default `off`), which requires `ERP_API_URL`, `ERP_API_KEY` and `ORDER_PRICE_QUOTE_SECRET`; every start logs whether the writes are on.
-- `503` is treated as uncertain. This departs from the task text ("429/503 → SEND_ERROR") after the ERP probe showed an order created by a request answered `503`; the decision was taken by the task owner on 2026-12-04.
+- `503` is treated as uncertain. This departs from the task text ("429/503 → SEND_ERROR") after the ERP probe showed an order created by a request answered `503`; the decision was taken by the task owner on 2026-12-04 and accepted by Antonio, the manager, on 2026-12-07.
 
 ## Resulting behavior
 
