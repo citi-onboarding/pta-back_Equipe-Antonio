@@ -2,7 +2,6 @@
 
 from collections import Counter, defaultdict
 import csv
-from datetime import date, timedelta
 from decimal import ROUND_HALF_UP
 from pathlib import Path
 import re
@@ -21,7 +20,6 @@ REPORT = ROOT / "reports" / "churn-model.md"
 ORDERS_FILE = "Pedidos 2025-2026 - Comercial.xlsx"
 CUSTOMERS_FILE = "Clientes - Comercial.xlsx"
 RECEIVABLES_FILE = "titulos.csv"
-RECEIVABLES_THROUGH = date(2026, 11, 5)
 HORIZON = 90
 MAX_BILLING_LAG_DAYS = 3
 ORDER_COLUMNS = ["customer_code", "order_id", "order_date", "revenue_cents"]
@@ -224,6 +222,20 @@ def title_billing_key(row):
     return row["order"].strip(), customer_code(row["client"])
 
 
+def title_coverage_end(raw_rows):
+    """Latest issue or payment date in the extract, or None when it has no dates.
+
+    The title file has no extract date. A file without paid titles still has a
+    coverage end, unlike the payment-only reference date of the S1-12 profile.
+    """
+    optional_date = TITLE_DIAGNOSIS["optional_date"]
+    days = [
+        day for row in raw_rows for day in (optional_date(row["emission"]), optional_date(row["payment"]))
+        if day is not None
+    ]
+    return max(days, default=None)
+
+
 def load_receivables(source_dir):
     counts = Counter({
         "duplicate_title_rows": 0, "conflicting_title_groups": 0, "reversal_title_groups": 0,
@@ -288,7 +300,7 @@ def load_receivables(source_dir):
         blocked_orders.update(map(title_billing_key, rows))
     counts["usable_titles"] = len(titles)
     frame = frame_from_rows(titles, TITLE_COLUMNS, ("issued_on", "due_on", "paid_on"), counts)
-    frame.attrs["observed_through"] = RECEIVABLES_THROUGH
+    frame.attrs["observed_through"] = title_coverage_end(raw_rows)
     frame.attrs["blocked_billing_keys"] = frozenset(blocked_orders)
     return frame
 
@@ -418,7 +430,7 @@ def order_features(days, amounts, snapshot, right):
 
 
 def receivable_features(titles, snapshot, coverage_end):
-    if snapshot > coverage_end:
+    if pd.isna(coverage_end) or snapshot > coverage_end:
         return dict.fromkeys(TITLE_FEATURES, np.nan)
     if titles is None:
         return dict.fromkeys(TITLE_FEATURES, 0)
@@ -440,7 +452,8 @@ def day_ordinal(day):
 def feature_rows(orders, receivables, snapshot_dates, *, orders_observed_through, include_labels,
                  horizon_days=HORIZON, inactivity_days_by_code=None):
     observed = pd.Timestamp(orders_observed_through)
-    coverage_end = pd.Timestamp(receivables.attrs.get("observed_through", RECEIVABLES_THROUGH))
+    # Without a title coverage end, title features are unknown, not zero.
+    coverage_end = pd.Timestamp(receivables.attrs.get("observed_through"))
     snapshots = sorted({pd.Timestamp(day) for day in snapshot_dates})
     if snapshots and snapshots[-1] > observed:
         raise ValueError("Snapshot exceeds the order observation cutoff")

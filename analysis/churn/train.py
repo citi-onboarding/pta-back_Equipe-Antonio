@@ -256,8 +256,8 @@ def render_churn_report(metrics, sensitivity, cutoffs, split_info):
         "- Customer statuses Ativo and ok are equivalent. Blocked, inactive, unknown,",
         "  and conflicting records are excluded from scoring.",
         "- Receivable features use payment dates and become unavailable after",
-        f"  {FEATURES_MODULE['RECEIVABLES_THROUGH'].isoformat()}. Historical coverage depends",
-        "  on titles retained in the extract.",
+        f"  {split_info.get('titles_observed_through') or 'an unknown date'}, the latest issue or payment",
+        "  date in the title file. Historical coverage depends on titles retained in the extract.",
         "- Order lines with unresolved buyers or inconsistent billing dates can reduce",
         "  cohort coverage. Revenue is unavailable for windows containing an order",
         "  with invalid line amounts.",
@@ -445,6 +445,7 @@ def main(argv=None):
         split = {
             "verified": args.billing_dates_verified and not known_billing_gaps,
             "billing_date_source": date_source,
+            "titles_observed_through": titles.attrs["observed_through"],
             "known_billing_gaps": known_billing_gaps,
             "exploratory_cutoff": args.explore_through,
             "sources": {
