@@ -1,6 +1,7 @@
 import type { OrderStatus } from "../../shared/database/generated/enums.js";
 
 const staleSendingAfterMs = 120_000;
+const failedRetryAfterMs = 30_000;
 
 /**
  * D2: a delivery that entered SENDING before this moment can be taken over,
@@ -8,6 +9,15 @@ const staleSendingAfterMs = 120_000;
  */
 export function staleSendingBefore(at: Date): Date {
   return new Date(at.getTime() - staleSendingAfterMs);
+}
+
+/**
+ * D65: a SEND_ERROR stored before this moment can be retried, that is, 30
+ * seconds after the failure, so a retry does not post while the ERP may still
+ * be creating the order of the failed attempt.
+ */
+export function retryableFailureBefore(at: Date): Date {
+  return new Date(at.getTime() - failedRetryAfterMs);
 }
 
 // D4: the history says the values changed, never by how much.

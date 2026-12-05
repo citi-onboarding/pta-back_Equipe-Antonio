@@ -2,6 +2,7 @@ import type { Database } from "../../shared/database/create-database.js";
 import type { OrderStatus } from "../../shared/database/generated/enums.js";
 import {
   erpValuesAppliedNote,
+  retryableFailureBefore,
   staleSendingBefore,
   type FailedDelivery,
   type OrderDeliveryRepository,
@@ -108,7 +109,14 @@ export function createOrdersDeliveryRepository(
           const data = { status: "SENDING" as const, updatedAt: changedAt };
           const from = source === "retry" ? "SEND_ERROR" : "APPROVED";
           const claimed = await transaction.order.updateMany({
-            where: { id: orderId, status: from },
+            where: {
+              id: orderId,
+              status: from,
+              // D65: SEND_ERROR only 30 seconds after the failure.
+              ...(source === "retry"
+                ? { updatedAt: { lte: retryableFailureBefore(changedAt) } }
+                : {}),
+            },
             data,
           });
           if (claimed.count === 1) {

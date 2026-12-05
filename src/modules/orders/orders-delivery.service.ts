@@ -1,5 +1,8 @@
 import { HttpProblem } from "../../shared/http/problem.js";
-import { staleSendingBefore } from "./orders-delivery.js";
+import {
+  retryableFailureBefore,
+  staleSendingBefore,
+} from "./orders-delivery.js";
 import {
   orderBeingSentType,
   orderNotRetryableType,
@@ -106,12 +109,17 @@ export function createDeliveryUseCases({
     // limit, so credit, eligibility and prices are not checked again.
     async retryOrder(id: string, session: OrderSession) {
       const { order } = await loadOwnOrder(session, id);
+      const at = now();
       if (order.status === "SENDING") {
-        const at = now();
         if ((order.updatedAt ?? at) >= staleSendingBefore(at)) {
           throw beingSent();
         }
-      } else if (order.status !== "SEND_ERROR") {
+      } else if (order.status === "SEND_ERROR") {
+        // D65: the ERP may still be creating the order of the failed attempt.
+        if ((order.updatedAt ?? at) > retryableFailureBefore(at)) {
+          throw beingSent();
+        }
+      } else {
         throw notRetryable();
       }
       if (!submission) throw submitUnavailable();
