@@ -58,13 +58,18 @@ with the F27 owner.
   Scoring requires the scoring date to equal the model's observation cutoff,
   and the cutoff cannot pass the title file coverage (2026-11-05). The RN-20
   calculation date would always lag by more than a month.
+- The S2-12 study did not confirm a gain over a simple rule: at the same
+  number of flagged customers, a rule of 12 days or more without a billed order
+  matched the model's high band. F27 should not assume the model before Sprint 3
+  settles the comparison.
 - F27 needs an explicit ingestion decision for the private file. The initial
   handoff is a local batch operation.
 
 ## Follow-up in Sprint 3
 
 S2-12 closes as an exploratory study. The verified run and the real list for
-F27 move to a Sprint 3 task:
+F27 move to a Sprint 3 task; F16 and F28 also stay without real data until
+then:
 
 - Read the history from the S2-10 tables and the ERP sync instead of the
   spreadsheets, so the model and the portal share one cleaned history.

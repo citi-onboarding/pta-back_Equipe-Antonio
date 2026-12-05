@@ -51,12 +51,12 @@ The pipeline SHALL reserve a strictly later validation period with a gap beyond 
 - **AND** events outside the validation event window are excluded and the shorter-lead baseline is reported separately
 - **AND** exactly 60 days does not trigger the strict rule and recall below 70% misses the target without rounding
 
-#### Scenario: Same alert volume (T15)
+#### Scenario: Same number of flagged customers (T15)
 
 - **WHEN** the held-out window contains warning snapshots
 - **THEN** alerts count only on snapshots with fewer than 90 days since the last billed order, and per-customer precision counts only snapshots whose 90-day outcome is observed by the cutoff
 - **AND** the report shows customers flagged, alerts, per-customer precision, and the median lead of correct alerts for the model, the strict 60-day rule, and a day-threshold rule that flags the number of customers closest to the high band, choosing the lowest threshold on a tie
-- **AND** the report states what the numbers show without claiming that the model exceeded the rule from recall alone
+- **AND** the report states what the numbers show without claiming that the model exceeded the rule from recall alone, and the result section says so when the paired rule has at least the model's correct customers and median lead
 
 #### Scenario: Evidence cannot establish final performance (T07, T08)
 

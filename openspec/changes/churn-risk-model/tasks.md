@@ -94,12 +94,12 @@
 
 - The independent review found a legal-suffix collision in the existing CNPJ mapping route. The regression failed before the fix. The final feature suite reported `Ran 11 tests` and `OK`; the training and scoring suite reported `Ran 18 tests` and `OK`.
 - The independent Gate 2 review passed after verifying exact legal-name handling and both exploratory cutoff scenarios.
-- The real title-based command reproduced 10/13 through September 30 and 10/14 through September 28. The saved aggregate report uses September 28 and contains full-file reconciliation counts. The run withheld private model and score outputs.
+- The real title-based command reproduced 10/13 through September 30 and 10/14 through September 28. The saved aggregate report (then) used September 28 and contains full-file reconciliation counts. The run withheld private model and score outputs.
 
 ## 8. Review follow-up (2026-12-05)
 
 - [x] 8.1 Merge `develop` and resolve the ADR and change index conflicts.
-- [x] 8.2 Record Red evidence for the verified-run source, the main reason, the title coverage end, the report staging folder, the customers already lost, the construction sensitivity, and the alert volume comparison (T15).
+- [x] 8.2 Record Red evidence for the verified-run source, the main reason, the title coverage end, the report staging folder, the customers already lost, the construction sensitivity, the comparison at the same number of flagged customers (T15), and the result sentence when the paired rule matches the model.
 - [x] 8.3 Implement each correction and rerun the affected suites.
 - [x] 8.4 Write the report cutoff rule before the rerun, then rerun the full window and the September 30 and September 28 windows with the real spreadsheets.
 - [ ] 8.5 Sprint 3: verified run and real F27 list from the S2-10 tables, with gaps counted only up to the observation cutoff.
@@ -109,9 +109,9 @@
 - `test-train-score.py` with the three attestation tests returned `Ran 3 tests` and `FAILED (failures=1)`: order-date attestation exited 0.
 - `test-train-score.py ChurnReasonTests` returned `Ran 2 tests` and `FAILED (failures=13)`, counting subtests.
 - `test-build-features.py` returned `Ran 13 tests` and `FAILED (failures=4)`: the title coverage stayed at 2026-11-05.
-- The Git ignore test, the customers already lost test, the construction sensitivity test, and the alert volume tests each failed before their fix.
+- The Git ignore test, the customers already lost test, the construction sensitivity test, the comparison tests, and the result sentence tests each failed before their fix.
 
 ### Review follow-up Green evidence
 
-- `test-build-features.py` reported `Ran 13 tests` and `OK`; `test-train-score.py` reported `Ran 23 tests` and `OK`.
-- The full window and the September 30 window detected 10 of 13 events at a 30-day lead; the September 28 window detected 10 of 14. At the same alert volume a rule of 12 days or more matched the model on customers flagged (112), correct customers (13), and median lead (71 days).
+- `test-build-features.py` reported `Ran 13 tests` and `OK`; `test-train-score.py` reported `Ran 25 tests` and `OK`.
+- The full window and the September 30 window detected 10 of 13 events at a 30-day lead; the September 28 window detected 10 of 14. At the same number of flagged customers a rule of 12 days or more matched the model on customers flagged (112), correct customers (13), and median lead (71 days), with about 42% fewer weekly alerts (820 against 1,407).

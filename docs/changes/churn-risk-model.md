@@ -41,12 +41,13 @@ also produce a private model and enable the four-field score handoff.
   (71.429%). These results are exploratory.
 - With events on day 90 the strict 60-day rule cannot warn 30 days ahead, so
   recall alone does not show that the model is better than the rule. At the
-  same alert volume it is not: the high band flagged 112 of the 113 customers
+  same number of flagged customers it is not: the high band flagged 112 of the 113 customers
   with an eligible snapshot, and 13 of them (11.607%) went 90 days without a
   billed order, with a median lead of 71 days. A rule of 12 days or more without
   a billed order flagged the same 112 customers, with the same 13 correct, the
-  same 71-day median lead, and the same 10 of 13 events at a 30-day lead, using
-  820 weekly alerts against the model's 1,407. The strict 60-day rule flagged
+  same 71-day median lead, and the same 10 of 13 events at a 30-day lead. It
+  got there with about 42% fewer weekly alerts (820 against the model's 1,407).
+  The hypothesis that the model beats the simple rule is not confirmed. The strict 60-day rule flagged
   25 customers, 9 correct (36.000%), with a median lead of 24 days. The task
   card's example of 55% for the 60-day rule at a 30-day lead is impossible with
   events on day 90. How to compare the model with today's rule goes to the
@@ -80,6 +81,8 @@ also produce a private model and enable the four-field score handoff.
   for reasons unrelated to churn, such as seller, product, or invalid item,
   which would make a customer look inactive) and a read-only database user,
   checked against ADR-0010.
+- F16 and F28, which S2-12 would feed, also stay without real data until that
+  Sprint 3 task.
 - Pending for Sprint 3 (review point C4): the gaps that block a verified run
   are counted over the whole files, not only up to the observation cutoff, so
   a later order still without a title blocks the run. Sprint 3 counts only
@@ -162,16 +165,16 @@ recorded below, whatever they show.
 
 #### Rerun results
 
-| Window                               | Events at a 30-day lead | Customers flagged (model / matched rule) | Correct |  Median lead | Matched rule    |
-| ------------------------------------ | ----------------------: | ---------------------------------------: | ------: | -----------: | --------------- |
-| Full (through 2026-09-30, versioned) |         10/13 (76.923%) |                                112 / 112 | 13 / 13 | 71 / 71 days | 12 days or more |
-| Through 2026-09-30                   |         10/13 (76.923%) |                                112 / 112 | 13 / 13 | 71 / 71 days | 12 days or more |
-| Through 2026-09-28                   |         10/14 (71.429%) |                                111 / 112 | 13 / 13 | 73 / 73 days | 10 days or more |
+| Window                               | Events at a 30-day lead | Customers flagged (model / paired rule) | Correct |  Median lead | Paired rule (same number of flagged customers) |
+| ------------------------------------ | ----------------------: | --------------------------------------: | ------: | -----------: | ---------------------------------------------- |
+| Full (through 2026-09-30, versioned) |         10/13 (76.923%) |                               112 / 112 | 13 / 13 | 71 / 71 days | 12 days or more                                |
+| Through 2026-09-30                   |         10/13 (76.923%) |                               112 / 112 | 13 / 13 | 71 / 71 days | 12 days or more                                |
+| Through 2026-09-28                   |         10/14 (71.429%) |                               111 / 112 | 13 / 13 | 73 / 73 days | 10 days or more                                |
 
 The full window and the September 30 run are the same window: the last
 reconciled billing date is September 30. The strict 60-day rule detected 0
 events at a 30-day lead in every window. The 10/14, 0/14, and 14/14 counts in
-the billing-date follow-up below come from an earlier run, before the order
+the billing-date follow-up above come from an earlier run, before the order
 recovery; with the recovery, the September 28 rerun counts 13/14 for the
 strict rule with any lead.
 
@@ -181,11 +184,12 @@ strict rule with any lead.
   failed with `Ran 13 tests` and `FAILED (failures=4)` for the title coverage
   end, and `test-train-score.py` failed for the verified-run source, the main
   reason, the report staging folder, the customers already lost, the
-  construction sensitivity, and the alert volume comparison.
+  construction sensitivity, the comparison at the same number of flagged
+  customers, and the result sentence when the paired rule matches the model.
 - `analysis/.venv/Scripts/python.exe -I analysis/churn/test-build-features.py`
   reported `Ran 13 tests` and `OK`.
 - `analysis/.venv/Scripts/python.exe -I analysis/churn/test-train-score.py`
-  reported `Ran 23 tests` and `OK`.
+  reported `Ran 25 tests` and `OK`.
 - The six other Python analysis suites reported `Ran 9`, `11`, `36`, `15`,
   `17`, and `24 tests`, each with `OK`.
 - `pnpm format:check` and `git diff --check` were clean. `pnpm verify` passed

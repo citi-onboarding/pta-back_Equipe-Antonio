@@ -145,7 +145,7 @@ artifacts. The report displays the selected window and the full-file source coun
 
 The baseline and model use a shared event cohort and a 30-day warning lead.
 The report also gives the strict 60-day rule's shorter-lead comparison and
-compares the model with a rule that flags as many customers as the high band:
+compares the model with a day rule that flags the same number of customers as the high band:
 customers flagged, per-customer precision on snapshots whose 90-day outcome is
 observed, and the median lead of correct alerts. It counts active customers
 already 90 or more days without a billed order, which scoring leaves out, and
@@ -170,7 +170,9 @@ optional customer mapping used to train the model.
 
 The CSV at `analysis/data/churn/churn-scores.csv` contains
 `customerCode,band,mainReason,scoredOn`. It emits one row per confirmed active
-customer who has a prior billed order. The status values `Ativo` and `ok`
+customer who has a prior billed order, except customers already 90 or more days
+without a billed order: RN-18 counts them as lost, so they leave the CSV and the
+training report counts them (ADR-0020). The status values `Ativo` and `ok`
 both qualify as active. The band values are `high`, `medium`, and `low`,
 and the reason is in Brazilian Portuguese.
 
