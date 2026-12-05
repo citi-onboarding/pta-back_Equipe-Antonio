@@ -186,6 +186,13 @@ strict rule with any lead.
   reported `Ran 13 tests` and `OK`.
 - `analysis/.venv/Scripts/python.exe -I analysis/churn/test-train-score.py`
   reported `Ran 23 tests` and `OK`.
+- The six other Python analysis suites reported `Ran 9`, `11`, `36`, `15`,
+  `17`, and `24 tests`, each with `OK`.
+- `pnpm format:check` and `git diff --check` were clean. `pnpm verify` passed
+  1,398 backend tests, three architecture tests, and 19 strict OpenSpec items.
+  `pnpm test:coverage` passed 1,398 tests with 95.65% line coverage, and
+  `pnpm build` passed. The diff does not touch `src/`, `prisma/`, or the
+  `Dockerfile`, so the integration and container tests were not run.
 
 ## Related artifacts
 
