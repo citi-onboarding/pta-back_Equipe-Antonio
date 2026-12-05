@@ -224,7 +224,7 @@ class ChurnCommandTests(unittest.TestCase):
     def score(self, *options):
         return self.command(SCORE, "--scored-on", self.observed_through.isoformat(), *options)
 
-    def write_history(self, *, include_unmapped_order=True):
+    def write_history(self, *, include_unmapped_order=True, lost_active_customer=False):
         fixtures = runpy.run_path(str(HERE / "test-build-features.py"))
         write_orders = fixtures["write_orders"]
         write_customers = fixtures["write_customers"]
@@ -250,6 +250,8 @@ class ChurnCommandTests(unittest.TestCase):
             ("C0004", "Varejo", "Inativo"),
             ("C0009", "Varejo", "Ativo"),
             ("C0010", "Varejo", "Ativo"),
+            # C0005 last bought 99 days before the cutoff.
+            *([("C0005", "Varejo", "Ativo")] if lost_active_customer else []),
         ])
         (self.source / "titulos.csv").write_text(fixtures["RECEIVABLE_HEADER"], encoding="utf-8")
 
@@ -340,8 +342,8 @@ class ChurnCommandTests(unittest.TestCase):
         self.assertFalse((self.output / MODEL_NAME).exists())
         self.assertFalse((self.output / SCORES_NAME).exists())
 
-    def write_title_history(self, *, omit_first_order=False):
-        self.write_history(include_unmapped_order=False)
+    def write_title_history(self, *, omit_first_order=False, lost_active_customer=False):
+        self.write_history(include_unmapped_order=False, lost_active_customer=lost_active_customer)
         features = runpy.run_path(str(HERE / "build-features.py"))
         orders = features["load_orders"](self.source)
         if omit_first_order:
@@ -380,6 +382,25 @@ class ChurnCommandTests(unittest.TestCase):
             stream.write("\n")
         self.assertNotEqual(self.score().returncode, 0)
         self.assertEqual(scores.read_bytes(), previous)
+
+    def test_active_customers_already_lost_are_counted_and_left_out_of_scores(self):
+        self.write_title_history(lost_active_customer=True)
+        trained = self.train(
+            "--billing-date-source", "title-issue", "--billing-dates-verified",
+            "--orders-observed-through", self.observed_through.isoformat(),
+        )
+        self.assertEqual(trained.returncode, 0, trained.stdout + trained.stderr)
+        self.assertRegex(
+            self.report.read_text(encoding="utf-8"),
+            r"Active customers already lost \(90 or more days without a billed order at the cutoff\): 1\n",
+        )
+        scored = self.score()
+        self.assertEqual(scored.returncode, 0, scored.stdout + scored.stderr)
+        self.assertIn("1 active customers already lost were left out", scored.stdout)
+        with (self.output / SCORES_NAME).open(encoding="utf-8", newline="") as stream:
+            self.assertCountEqual(
+                [row["customerCode"] for row in csv.DictReader(stream)], ["C0001", "C0002", "C0003"],
+            )
 
     def test_attestation_cannot_publish_scores_when_a_billed_order_is_unmatched(self):
         self.write_title_history(omit_first_order=True)
