@@ -29,8 +29,9 @@ Close the PR #25 review findings on the contracts change (S2-15):
 - `import:contracts` parses one optional file path and `--confirm-production` in any order (D25); the default file is `secrets/contracts.json`, the path of the production guide (D50). It targets production when `NODE_ENV=production` or when the host of `DATABASE_URL` is not `localhost`, `127.0.0.1` or `[::1]`, as `history:load` does; without the confirmation it stops before reading anything. A failed customer read and a failed write share one generic message.
 - `docs/operations/production-database.md` (D50):
   - a `contracts` step with the fixed path `secrets/contracts.json`;
-  - the step 6 check that no `DEMO-` contract exists;
-  - a section on loading the real contracts.
+  - a numbered step 8, "Import the contracts", right after the ERP synchronization (the foreign key needs the customers), with Run, Check and If it fails; the later steps are renumbered;
+  - the final check (step 10) counts the contracts and expects no `DEMO-` contract;
+  - the close-out deletes `secrets/contracts.json`.
 
 ## Resulting behavior
 
