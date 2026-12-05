@@ -170,7 +170,7 @@ Outside production, the seed SHALL write six fictional contracts numbered `DEMO-
 
 ### Requirement: Real contracts are imported locally, all or nothing
 
-The `import:contracts` command SHALL read a JSON file of strict rows, validate everything first, and write all rows in one transaction, updating by number so reruns do not duplicate. The file is the optional positional argument (default `analysis/data/contracts.json`, git-ignored), and `--confirm-production` may come before or after it. With `NODE_ENV=production` and without `--confirm-production`, the command MUST exit 1 with `Production requires --confirm-production.` before reading the file or the database. An unknown option, a repeated option or a second file MUST exit 1 with a usage line and read nothing. Any invalid row, duplicate number, unknown customer code, missing file or invalid JSON MUST exit 1 with nothing written. A database failure while reading or writing MUST exit 1 with `the database could not be read or written` and no detail of the error. Output MUST be one line of counts, or the kind of problem with field paths or counts, never a value from the file.
+The `import:contracts` command SHALL read a JSON file of strict rows, validate everything first, and write all rows in one transaction, updating by number so reruns do not duplicate. The file is the optional positional argument (default `secrets/contracts.json`, git-ignored, the path of the production guide), and `--confirm-production` may come before or after it. The command targets production when `NODE_ENV=production` or when the host of `DATABASE_URL` is not `localhost`, `127.0.0.1` or `[::1]` (so a remote staging database counts too); then, without `--confirm-production`, it MUST exit 1 with `Production requires --confirm-production.` before reading the file or the database. An unknown option, a repeated option or a second file MUST exit 2 with a usage line and read nothing. Any invalid row, duplicate number, unknown customer code, missing file or invalid JSON MUST exit 1 with nothing written. A database failure while reading or writing MUST exit 1 with `the database could not be read or written` and no detail of the error. Output MUST be one line of counts, or the kind of problem with field paths or counts, never a value from the file.
 
 #### Scenario: Valid file, run twice
 
@@ -194,18 +194,23 @@ The `import:contracts` command SHALL read a JSON file of strict rows, validate e
 
 #### Scenario: Production without confirmation
 
-- **WHEN** the command runs with `NODE_ENV=production` and a valid file but without `--confirm-production`
+- **WHEN** the command runs with `NODE_ENV=production`, or with `NODE_ENV=development` and a database host such as `db.example.com`, and a valid file but without `--confirm-production`
 - **THEN** the exit code is 1, the output is `Production requires --confirm-production.` and nothing is read or written
+
+#### Scenario: Local database outside production
+
+- **WHEN** the command runs outside production against `localhost`, `127.0.0.1` or `[::1]` without `--confirm-production`
+- **THEN** the file is imported
 
 #### Scenario: Confirmation in any position
 
-- **WHEN** the command runs with `--confirm-production` before or after the file path
-- **THEN** the file is imported; and with `--confirm-production` alone, the default file is used
+- **WHEN** the command runs in production with `--confirm-production` before or after the file path
+- **THEN** the file is imported and the exit code is 0; and with `--confirm-production` alone, the default file `secrets/contracts.json` is used
 
 #### Scenario: Invalid arguments
 
 - **WHEN** the command runs with an unknown option, a repeated option or two file paths
-- **THEN** the exit code is 1, the output is the usage line and nothing is read or written
+- **THEN** the exit code is 2, the output is the usage line and nothing is read or written
 
 ### Requirement: Contract dates produce a representable deadline
 

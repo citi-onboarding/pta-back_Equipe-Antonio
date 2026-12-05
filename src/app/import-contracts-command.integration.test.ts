@@ -104,7 +104,7 @@ async function runCommand(
   const code = await runImportContractsCommand({
     repository,
     args: [filePath],
-    nodeEnv: "test",
+    environment: { NODE_ENV: "test", DATABASE_URL: postgres?.url },
     write: (line) => {
       lines.push(line);
     },
@@ -113,8 +113,8 @@ async function runCommand(
 }
 
 describe("import contracts command", () => {
-  it("uses analysis/data/contracts.json by default", () => {
-    expect(defaultContractsFile).toBe("analysis/data/contracts.json");
+  it("uses secrets/contracts.json, the path of the production guide, by default", () => {
+    expect(defaultContractsFile).toBe("secrets/contracts.json");
   });
 
   it("loads a valid file, and loading it again duplicates nothing (T16)", async () => {
@@ -261,6 +261,14 @@ describe("import:contracts script", () => {
     );
   }
 
+  it("runs against a local database host, so only NODE_ENV asks for the confirmation here", () => {
+    // A remote host counts as production; the cases below without the flag
+    // would then need it.
+    expect(["localhost", "127.0.0.1", "[::1]"]).toContain(
+      new URL(postgres?.url ?? "").hostname,
+    );
+  });
+
   it("loads a file given as the first argument and exits 0 (T16)", async () => {
     const result = runScript([await writeFileOf([row(1), row(2)])]);
 
@@ -290,6 +298,27 @@ describe("import:contracts script", () => {
     expect(result.status).toBe(1);
     expect(result.stdout.trim()).toBe(
       "Production requires --confirm-production.",
+    );
+    expect(await db().contract.count()).toBe(0);
+  });
+
+  it("imports in production with --confirm-production and exits 0", async () => {
+    const result = runScript(
+      [await writeFileOf([row(1), row(2)]), "--confirm-production"],
+      { NODE_ENV: "production", TRUST_PROXY_HOPS: "0" },
+    );
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.trim()).toBe("Imported 2 contracts.");
+    expect(await db().contract.count()).toBe(2);
+  });
+
+  it("exits 2 with the usage line for an unknown option and writes nothing", async () => {
+    const result = runScript([await writeFileOf([row(1)]), "--force"]);
+
+    expect(result.status).toBe(2);
+    expect(result.stdout.trim()).toBe(
+      "Usage: pnpm import:contracts [<file>] [--confirm-production]",
     );
     expect(await db().contract.count()).toBe(0);
   });

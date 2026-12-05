@@ -51,16 +51,20 @@ function fakeRepository(
   };
 }
 
+const localUrl = "postgresql://user:password@localhost:5432/distrilux";
+const remoteUrl = "postgresql://user:password@db.example.com:5432/postgres";
+
 async function run(
   repository: ContractsImportRepository,
   args: string[] = [validFile],
   nodeEnv: string | undefined = "test",
+  databaseUrl: string | undefined = localUrl,
 ) {
   const lines: string[] = [];
   const code = await runImportContractsCommand({
     repository,
     args,
-    nodeEnv,
+    environment: { NODE_ENV: nodeEnv, DATABASE_URL: databaseUrl },
     write: (line) => {
       lines.push(line);
     },
@@ -129,7 +133,7 @@ describe("runImportContractsCommand in production", () => {
     expect(repository.upsertContracts).toHaveBeenCalledOnce();
   });
 
-  it("does not ask for the confirmation outside production", async () => {
+  it("does not ask for the confirmation outside production on a local host", async () => {
     const repository = fakeRepository();
 
     const result = await run(repository, [validFile], "development");
@@ -137,24 +141,78 @@ describe("runImportContractsCommand in production", () => {
     expect(result.code).toBe(0);
     expect(repository.upsertContracts).toHaveBeenCalledOnce();
   });
+
+  it.each(["localhost", "127.0.0.1", "[::1]"])(
+    "writes without the confirmation when the database host is %s",
+    async (host) => {
+      const repository = fakeRepository();
+
+      const result = await run(
+        repository,
+        [validFile],
+        "development",
+        `postgresql://user:password@${host}:5432/distrilux`,
+      );
+
+      expect(result.code).toBe(0);
+      expect(repository.upsertContracts).toHaveBeenCalledOnce();
+    },
+  );
+});
+
+describe("runImportContractsCommand against a remote database", () => {
+  it("exits 1 without the confirmation outside production and reads nothing", async () => {
+    const repository = fakeRepository();
+
+    // Staging is remote too: a non-local host counts as production.
+    const result = await run(
+      repository,
+      [missingFile],
+      "development",
+      remoteUrl,
+    );
+
+    expect(result.code).toBe(1);
+    expect(result.lines).toEqual(["Production requires --confirm-production."]);
+    expect(repository.findExistingCustomerCodes).not.toHaveBeenCalled();
+    expect(repository.upsertContracts).not.toHaveBeenCalled();
+  });
+
+  it("imports with the confirmation", async () => {
+    const repository = fakeRepository();
+
+    const result = await run(
+      repository,
+      [validFile, "--confirm-production"],
+      "development",
+      remoteUrl,
+    );
+
+    expect(result).toEqual({ code: 0, lines: ["Imported 1 contracts."] });
+    expect(repository.upsertContracts).toHaveBeenCalledOnce();
+  });
 });
 
 describe("parseImportContractsArguments", () => {
+  it("uses secrets/contracts.json, the path of the production guide, by default", () => {
+    expect(defaultContractsFile).toBe("secrets/contracts.json");
+  });
+
   it.each([
-    { args: [], filePath: defaultContractsFile, confirmed: false },
+    { args: [], filePath: "secrets/contracts.json", confirmed: false },
     {
       args: ["--confirm-production"],
-      filePath: defaultContractsFile,
+      filePath: "secrets/contracts.json",
       confirmed: true,
     },
     {
-      args: ["secrets/contracts.json"],
-      filePath: "secrets/contracts.json",
+      args: ["other/contracts.json"],
+      filePath: "other/contracts.json",
       confirmed: false,
     },
     {
-      args: ["--confirm-production", "secrets/contracts.json"],
-      filePath: "secrets/contracts.json",
+      args: ["--confirm-production", "other/contracts.json"],
+      filePath: "other/contracts.json",
       confirmed: true,
     },
   ])("reads $args", ({ args, filePath, confirmed }) => {
@@ -177,7 +235,7 @@ describe("parseImportContractsArguments", () => {
     expect(parseImportContractsArguments(args)).toEqual({ ok: false });
   });
 
-  it("exits 1 with the usage line before reading the file for invalid arguments", async () => {
+  it("exits 2 with the usage line before reading the file for invalid arguments", async () => {
     const repository = fakeRepository();
 
     const result = await run(
@@ -186,7 +244,7 @@ describe("parseImportContractsArguments", () => {
       "production",
     );
 
-    expect(result.code).toBe(1);
+    expect(result.code).toBe(2);
     expect(result.lines).toEqual([
       "Usage: pnpm import:contracts [<file>] [--confirm-production]",
     ]);
