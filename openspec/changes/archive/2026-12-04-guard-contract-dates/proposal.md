@@ -13,7 +13,7 @@ The PR review (S2-15, decisions D24, D25 and D26) found three more problems:
 - Reject contract terms whose calculated notice deadline cannot be represented as a four-digit civil date, in the database and at import. The import also rejects a start date before 0001-01-01. Regression tests cover the invalid and valid boundary dates. The existing calculation and response are preserved.
 - The demo contract seed links the six `DEMO-` contracts to the ERP customers C0001 to C0006 and creates no customer. When any of those customers is missing it fails with a fixed message and writes no contract (D24).
 - Every seed run rewrites the six `DEMO-` contracts with that day's terms, so the four situations stay visible during homologation. Contracts with other numbers are never touched (D26).
-- With `NODE_ENV=production`, the real contract import requires `--confirm-production` and otherwise exits without reading or writing. The file path and the flag are accepted in any order (D25). A database read failure gets the same generic message as a write failure.
+- With `NODE_ENV=production`, or against a database host that is not local, the real contract import requires `--confirm-production` and otherwise exits without reading or writing. The file path and the flag are accepted in any order (D25); invalid arguments exit 2 and the default file is `secrets/contracts.json` (D50). A database read failure gets the same generic message as a write failure.
 - The production database guide gains a `contracts` step with a fixed path and a check that no `DEMO-` contract exists in production (D50).
 - Out of scope: editing contracts (F20), alerts (F22), list order and auto-renewal display (D27, pending with the product owner).
 

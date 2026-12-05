@@ -6,10 +6,12 @@ import {
   type ContractsImportRepository,
 } from "../modules/contracts/contracts.import.js";
 
-export const defaultContractsFile = "analysis/data/contracts.json";
+// The fixed path of the production guide, so real data lives in one place.
+export const defaultContractsFile = "secrets/contracts.json";
 
 const confirmOption = "--confirm-production";
 const usage = `Usage: pnpm import:contracts [<file>] [${confirmOption}]`;
+const localHosts = ["localhost", "127.0.0.1", "[::1]"];
 
 export type ImportContractsArguments =
   { ok: true; filePath: string; confirmed: boolean } | { ok: false };
@@ -39,12 +41,34 @@ export function parseImportContractsArguments(
   return { ok: true, filePath: filePath ?? defaultContractsFile, confirmed };
 }
 
+interface ImportContractsEnvironment {
+  NODE_ENV?: string | undefined;
+  DATABASE_URL?: string | undefined;
+}
+
 interface ImportContractsCommandOptions {
   repository: ContractsImportRepository;
   /** The command line arguments after the script name. */
   args: string[];
-  nodeEnv: string | undefined;
+  environment: ImportContractsEnvironment;
   write: (line: string) => void;
+}
+
+/**
+ * Production is NODE_ENV=production or a database host that is not local,
+ * as in history:load: staging is remote too, so it also asks for the flag.
+ */
+function targetsProduction({
+  NODE_ENV,
+  DATABASE_URL,
+}: ImportContractsEnvironment): boolean {
+  const host =
+    DATABASE_URL && URL.canParse(DATABASE_URL)
+      ? new URL(DATABASE_URL).hostname
+      : "";
+  return (
+    NODE_ENV === "production" || (host !== "" && !localHosts.includes(host))
+  );
 }
 
 // The file holds real contract data: every message below names a kind of
@@ -57,17 +81,17 @@ function failure(reason: string): string {
 export async function runImportContractsCommand({
   repository,
   args,
-  nodeEnv,
+  environment,
   write,
 }: ImportContractsCommandOptions): Promise<number> {
   const parsedArguments = parseImportContractsArguments(args);
   if (!parsedArguments.ok) {
     write(usage);
-    return 1;
+    return 2;
   }
   // Production writes need the same explicit confirmation as the other
   // production commands, checked before the file or the database is read.
-  if (nodeEnv === "production" && !parsedArguments.confirmed) {
+  if (targetsProduction(environment) && !parsedArguments.confirmed) {
     write("Production requires --confirm-production.");
     return 1;
   }

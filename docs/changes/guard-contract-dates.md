@@ -26,7 +26,7 @@ Close the PR #25 review findings on the contracts change (S2-15):
   - it checks the ERP customers C0001 to C0006 before any write;
   - it upserts `DEMO-001` to `DEMO-006` by number with every term built for the day;
   - it never creates a customer.
-- `import:contracts` parses one optional file path and `--confirm-production` in any order (D25). With `NODE_ENV=production` and no confirmation, it stops before reading anything. A failed customer read and a failed write share one generic message.
+- `import:contracts` parses one optional file path and `--confirm-production` in any order (D25); the default file is `secrets/contracts.json`, the path of the production guide (D50). It targets production when `NODE_ENV=production` or when the host of `DATABASE_URL` is not `localhost`, `127.0.0.1` or `[::1]`, as `history:load` does; without the confirmation it stops before reading anything. A failed customer read and a failed write share one generic message.
 - `docs/operations/production-database.md` (D50):
   - a `contracts` step with the fixed path `secrets/contracts.json`;
   - the step 6 check that no `DEMO-` contract exists;
@@ -38,7 +38,7 @@ Close the PR #25 review findings on the contracts change (S2-15):
 - An import row starting on 0000-06-01 is rejected as `0.startsOn`. One starting on 0001-01-01 is accepted.
 - `pnpm db:seed` with the six ERP customers writes six demo contracts linked to them and adds no customer. A second run on the same day changes nothing. A run on a later day rewrites the demo terms to that day. A contract with another number is never touched.
 - `pnpm db:seed` with one of those customers missing exits 1 with `Demo contracts need ERP customers C0001 to C0006; N are missing. Run pnpm sync:erp before pnpm db:seed.` It writes no contract; the test accounts created before the check remain.
-- `pnpm import:contracts <file>` with `NODE_ENV=production` exits 1 with `Production requires --confirm-production.` and writes nothing. `--confirm-production` before or after the file imports it. An unknown or repeated option, or a second path, prints `Usage: pnpm import:contracts [<file>] [--confirm-production]`.
+- `pnpm import:contracts <file>` with `NODE_ENV=production`, or against a remote database such as staging, exits 1 with `Production requires --confirm-production.` and writes nothing. `--confirm-production` before or after the file imports it; alone, it imports `secrets/contracts.json`. Against a local database outside production no confirmation is needed. An unknown or repeated option, or a second path, prints `Usage: pnpm import:contracts [<file>] [--confirm-production]` and exits 2.
 - A database failure while reading the customers or writing the contracts prints `Contract import failed: the database could not be read or written. Nothing was written.`
 
 ## Impact
@@ -93,9 +93,11 @@ Run on branch `feat/s2-15-contratos` after merging `develop` (`7e14015`), with N
 ## Usage
 
 - Demo data: `pnpm sync:erp`, then `pnpm db:seed`.
+- Local import: `pnpm import:contracts` reads `secrets/contracts.json`, or `pnpm import:contracts <path>`.
+- Staging import: the database host is remote, so the command asks for `--confirm-production` there too: `pnpm import:contracts <path> --confirm-production`, after a backup.
 - Production import: `Invoke-ProductionDatabaseStep contracts '--confirm-production'` ([guide](../operations/production-database.md)).
 
 ## Implementation notes
 
 - The seed's upsert is keyed by the six fixed `DEMO-` numbers, so no other contract can be reached.
-- The production guard lives in `runImportContractsCommand`, which receives the arguments and `NODE_ENV`, so the check is unit-tested and also runs when the script is called directly.
+- The production guard lives in `runImportContractsCommand`, which receives the arguments, `NODE_ENV` and `DATABASE_URL`, so the check is unit-tested and also runs when the script is called directly.

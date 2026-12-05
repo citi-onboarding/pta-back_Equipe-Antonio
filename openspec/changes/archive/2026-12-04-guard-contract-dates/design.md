@@ -25,7 +25,7 @@ The database accepts any nonnegative integer for notice days. PostgreSQL dates e
   - The upsert is keyed by the six fixed numbers, so no other contract can be reached.
   - Rejected: creating dedicated demo customers, because it pollutes the ERP mirror used by search and triage. Also rejected: `createMany` with `skipDuplicates`, which freezes the dates.
   - The seed transaction gets a 30-second timeout, so a slow remote database does not abort it.
-- **Import guard (D25).** The command parses its arguments: one optional positional file and `--confirm-production`, in any order. It receives `NODE_ENV` instead of reading the process, so the guard is unit-tested. The guard runs before the file or the database is read. This follows `scripts/provision-users.ts`. Rejected: checking only in the guide, because the script could still run directly.
+- **Import guard (D25).** The command parses its arguments: one optional positional file and `--confirm-production`, in any order. It receives `NODE_ENV` and `DATABASE_URL` instead of reading the process, so the guard is unit-tested. Production is `NODE_ENV=production` or a database host other than `localhost`, `127.0.0.1` and `[::1]`, as in `scripts/load-history.ts`, so a remote staging database also asks for the flag. The guard runs before the file or the database is read. Invalid arguments print the usage and exit 2. The default file is `secrets/contracts.json`, the fixed path of the production guide (D50), so real data has one place. Rejected: checking only in the guide, because the script could still run directly.
 - **Guide step (D50).** The `contracts` step uses a fixed path in `secrets/`, so the guard function's backup and target checks always run first.
 
 ## Risks / Trade-offs

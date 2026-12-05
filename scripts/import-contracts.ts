@@ -10,7 +10,10 @@ try {
   process.exitCode = await runImportContractsCommand({
     repository: createContractsImportRepository(database),
     args: process.argv.slice(2),
-    nodeEnv: process.env.NODE_ENV,
+    environment: {
+      NODE_ENV: process.env.NODE_ENV,
+      DATABASE_URL: process.env.DATABASE_URL,
+    },
     write: (line) => {
       process.stdout.write(`${line}\n`);
     },
