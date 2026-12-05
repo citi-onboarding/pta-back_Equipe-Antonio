@@ -10,7 +10,10 @@ import type {
 import type { Logger } from "pino";
 
 import { receivablesCoverageStart } from "../../shared/erp/erp-client.js";
-import type { createErpClient } from "../../shared/erp/erp-client.js";
+import type {
+  createErpClient,
+  ErpReceivable,
+} from "../../shared/erp/erp-client.js";
 import {
   ErpRequestError,
   ErpUnexpectedStatusError,
@@ -18,8 +21,14 @@ import {
 import { HttpProblem } from "../../shared/http/problem.js";
 import { todayInRecife } from "../../shared/time/business-date.js";
 import {
+  beingSent,
+  createDeliveryUseCases,
+  submitUnavailable,
+} from "./orders-delivery.service.js";
+import type { ErpSearch, OrderDeliveryRepository } from "./orders-delivery.js";
+import {
+  customerNotEligibleType,
   orderNotDraftType,
-  orderSendFailedType,
   orderSubmissionStaleType,
 } from "./orders.schemas.js";
 import type { SubmitOrderResult } from "./orders.schemas.js";
@@ -109,6 +118,8 @@ export interface StoredOrderDetail {
   id: string;
   status: OrderStatus;
   totalCents: number;
+  /** Set when the ERP accepted the order (8.2). */
+  erpOrderNumber: number | null;
   items: OrderItemToView[];
   customer: Pick<
     OrderCustomer,
@@ -119,6 +130,7 @@ export interface StoredOrderDetail {
 
 export interface OrderDetailView extends Omit<OrderView, "credit"> {
   credit: OrderView["credit"] | null;
+  erpOrderNumber: number | null;
   history: {
     fromStatus: OrderStatus | null;
     toStatus: OrderStatus;
@@ -202,20 +214,27 @@ export interface SubmissionCommit {
   decide(inTransitCents: number): SubmissionDecision;
 }
 
-export interface SendFailure {
-  orderId: string;
-  changedByUserId: string;
-  changedAt: Date;
-}
+/** How a delivery to the ERP ended, as already stored. */
+export type SendOutcome =
+  // D67: whether the ERP applied other values than the confirmed ones.
+  | { kind: "sent"; erpOrderNumber: number; valuesChanged: boolean }
+  | { kind: "refused"; reason: string; productCodes: string[] }
+  | { kind: "failed" };
 
 export interface OrderSender {
-  send(orderId: string, initiatingUserId: string): Promise<void>;
+  /** Delivers a committed SENDING order and stores how it ended. */
+  /** `searched`: the ERP search a retry already made before the claim. */
+  send(
+    orderId: string,
+    initiatingUserId: string,
+    searched?: ErpSearch,
+  ): Promise<SendOutcome>;
 }
 
 export interface OrderSubmissionDependencies {
   erp: Pick<
     ReturnType<typeof createErpClient>,
-    "getCustomer" | "listCustomerReceivables"
+    "getCustomer" | "listCustomerReceivables" | "findOrdersByReference"
   >;
   sender: OrderSender;
   quoteSecret: string;
@@ -223,7 +242,10 @@ export interface OrderSubmissionDependencies {
   logger: Pick<Logger, "warn" | "error">;
 }
 
-export interface OrdersRepository {
+export interface OrdersRepository extends Pick<
+  OrderDeliveryRepository,
+  "claimForSending" | "markSendFailed"
+> {
   findSellerCode(userId: string): Promise<string | null>;
   findCustomer(code: string, portfolio: string): Promise<OrderCustomer | null>;
   customerExists(code: string): Promise<boolean>;
@@ -236,14 +258,14 @@ export interface OrdersRepository {
   ): Promise<StoredOrderDetail | null>;
   findProducts(codes: string[]): Promise<ProductForOrder[]>;
   replaceItems(replacement: ItemsReplacement): Promise<boolean>;
-  /** SENDING to SEND_ERROR; false when the order was no longer SENDING. */
-  markSendError(failure: SendFailure): Promise<boolean>;
   listOrders(
     request: OrderListRequest,
   ): Promise<{ orders: OrderSummary[]; count: number }>;
   commitSubmission(
     submission: SubmissionCommit,
-  ): Promise<SubmissionDecision | "not_draft" | "stale" | "forbidden">;
+  ): Promise<
+    SubmissionDecision | "not_draft" | "being_sent" | "stale" | "forbidden"
+  >;
 }
 
 // D34 and ADR-0019: every submission read (customer and up to 3 title pages)
@@ -259,8 +281,7 @@ const metreUnits = new Set(["M", "MT"]);
 
 // The 409 types tell the two conflicts apart for the web, which reads the type
 // and not the reasons.
-const notEligibleType =
-  "https://node-boilerplate.dev/problems/customer-not-eligible";
+const notEligibleType = customerNotEligibleType;
 // The 422 about products names every product code that caused it.
 const productNotAvailableType =
   "https://node-boilerplate.dev/problems/product-not-available";
@@ -327,13 +348,79 @@ export function createOrdersService(
     );
   }
 
+  // The customer and its titles as the ERP has them now, read within one
+  // deadline; null when the ERP no longer has the customer, and 403 before
+  // the titles when the ERP gives it to another seller.
+  async function readLiveCustomer(
+    order: StoredOrder,
+    sellerCode: string,
+    { erp, logger }: OrderSubmissionDependencies,
+  ) {
+    const readOptions = { deadlineMs: now().getTime() + submitErpBudgetMs };
+    const readErp = erpReader(order.id, logger);
+    const liveCustomer = await readErp("customer", async () => {
+      try {
+        return await erp.getCustomer(order.customerCode, readOptions);
+      } catch (error) {
+        // D48: the ERP no longer has the customer; trying again never
+        // helps, so it is a block and not an outage.
+        if (error instanceof ErpRequestError && error.kind === "not_found") {
+          return null;
+        }
+        throw error;
+      }
+    });
+    if (liveCustomer === null) return null;
+    if (liveCustomer.vendedor !== sellerCode) throw forbidden();
+    const titles = await readErp("receivables", () =>
+      erp.listCustomerReceivables(order.customerCode, readOptions),
+    );
+    return { liveCustomer, titles };
+  }
+
+  // D68: a retry checks the customer again, as the submission does (RN-02).
+  // Not the limit: the order is already discounted from it (ADR-0019).
+  async function recheckCustomer(
+    order: StoredOrder,
+    customer: OrderCustomer,
+    submission: OrderSubmissionDependencies,
+  ): Promise<void> {
+    const live = await readLiveCustomer(order, customer.sellerCode, submission);
+    if (live === null) throw notEligible(["CUSTOMER_NOT_FOUND"]);
+    const { liveCustomer, titles } = live;
+    const credit = liveCreditOf(
+      liveCustomer.limiteCreditoCentavos,
+      titles,
+      now(),
+    );
+    const eligibility = decideNewOrder(
+      liveCustomer.status,
+      credit.overdueReceivables.length > 0,
+    );
+    if (!eligibility.allowed) throw notEligible(eligibility.reasons);
+  }
+
+  const delivery = createDeliveryUseCases({
+    repository,
+    now,
+    submission,
+    loadOwnOrder,
+    recheckCustomer,
+  });
+
   return {
+    retryOrder: (id: string, session: OrderSession) =>
+      delivery.retryOrder(id, session),
+    sendApprovedOrder: (id: string, initiatingUserId: string) =>
+      delivery.sendApprovedOrder(id, initiatingUserId),
+
     async submitOrder(
       id: string,
       session: OrderSession,
       options: SubmitOrderOptions,
     ): Promise<SubmitOrderResult> {
       const { order, customer } = await loadOwnOrder(session, id);
+      if (order.status === "SENDING") throw beingSent();
       if (order.status !== "DRAFT") throw notDraft();
       if (order.items.length === 0) {
         throw unprocessable(
@@ -346,82 +433,20 @@ export function createOrdersService(
       const products = await repository.findProducts(codes);
       const priced = priceItems(codes, quantities, products);
       if (!submission) throw submitUnavailable();
-      const { erp, sender, quoteSecret, logger } = submission;
-      const readOptions = { deadlineMs: now().getTime() + submitErpBudgetMs };
-      // Only ERP failures become the 503; any other error is a bug and
-      // surfaces as the logged 500.
-      async function readErp<T>(
-        read: "customer" | "receivables",
-        call: () => Promise<T>,
-      ): Promise<T> {
-        try {
-          return await call();
-        } catch (error) {
-          if (error instanceof ErpRequestError) {
-            logger.warn(
-              {
-                code: "ORDER_SUBMIT_ERP_FAILED",
-                orderId: order.id,
-                read,
-                page: error.page,
-                totalPages: error.totalPages,
-                kind: error.kind,
-                status: error.status,
-              },
-              "An ERP read of an order submission failed.",
-            );
-            throw submitUnavailable();
-          }
-          if (error instanceof ErpUnexpectedStatusError) {
-            logger.warn(
-              {
-                code: "ORDER_SUBMIT_ERP_FAILED",
-                orderId: order.id,
-                read,
-                kind: "unexpected_status",
-                status: error.status,
-              },
-              "An ERP read of an order submission failed.",
-            );
-            throw submitUnavailable();
-          }
-          throw error;
-        }
-      }
-
-      const liveCustomer = await readErp("customer", async () => {
-        try {
-          return await erp.getCustomer(order.customerCode, readOptions);
-        } catch (error) {
-          // D48: the ERP no longer has the customer; trying again never
-          // helps, so it is a block and not an outage.
-          if (error instanceof ErpRequestError && error.kind === "not_found") {
-            return null;
-          }
-          throw error;
-        }
-      });
-      if (liveCustomer === null) return customerNotFound();
-      if (liveCustomer.vendedor !== customer.sellerCode) throw forbidden();
-      const titles = await readErp("receivables", () =>
-        erp.listCustomerReceivables(order.customerCode, readOptions),
+      const { quoteSecret } = submission;
+      const live = await readLiveCustomer(
+        order,
+        customer.sellerCode,
+        submission,
       );
+      if (live === null) return customerNotFound();
+      const { liveCustomer, titles } = live;
       const changedAt = now();
       // Without the orders in transit, which only the transaction can sum.
-      const liveCredit = calculateCredit(
+      const liveCredit = liveCreditOf(
         liveCustomer.limiteCreditoCentavos,
-        titles
-          .filter(
-            (title) =>
-              title.pagamento === null &&
-              title.emissao >= receivablesCoverageStart,
-          )
-          .map((title) => ({
-            number: title.numero,
-            amountCents: title.valorCentavos,
-            dueOn: title.vencimento,
-          })),
-        todayInRecife(changedAt),
+        titles,
+        changedAt,
       );
 
       const items = priced.items.map(toStoredItem);
@@ -471,6 +496,7 @@ export function createOrdersService(
       });
       if (saved === "forbidden") throw forbidden();
       if (saved === "not_draft") throw notDraft();
+      if (saved === "being_sent") throw beingSent();
       if (saved === "stale") {
         throw new HttpProblem(
           409,
@@ -481,39 +507,8 @@ export function createOrdersService(
       }
       if (saved.status !== "SENDING") return saved.result;
 
-      try {
-        await sender.send(order.id, session.id);
-      } catch (error) {
-        logger.error(
-          {
-            code: "ORDER_SEND_FAILED",
-            orderId: order.id,
-            error: error instanceof Error ? error.name : typeof error,
-          },
-          "The order sender failed after the commit.",
-        );
-        // D31: SEND_ERROR is where S2-05 sends again from. If even this
-        // write fails, the order stays SENDING for the S2-05 recovery.
-        try {
-          await repository.markSendError({
-            orderId: order.id,
-            changedByUserId: session.id,
-            changedAt: now(),
-          });
-        } catch {
-          logger.error(
-            { code: "ORDER_SEND_ERROR_NOT_STORED", orderId: order.id },
-            "SEND_ERROR could not be stored; the order stays SENDING.",
-          );
-        }
-        throw new HttpProblem(
-          503,
-          "Service Unavailable",
-          "The order sender did not acknowledge the handoff.",
-          orderSendFailedType,
-        );
-      }
-      return { kind: "accepted" };
+      // The commit just claimed the order at `changedAt`.
+      return delivery.deliver(submission, order.id, session.id, changedAt);
     },
 
     async listOrders(
@@ -593,6 +588,7 @@ export function createOrdersService(
         : null;
       return {
         ...orderBody(order, customer),
+        erpOrderNumber: order.erpOrderNumber,
         credit,
         history: order.history.map(toHistoryEntry),
       };
@@ -712,14 +708,6 @@ function matchesPriceQuote(
   const input = Buffer.from(candidate, "utf8");
   const expected = Buffer.from(quote, "utf8");
   return input.length === expected.length && timingSafeEqual(input, expected);
-}
-
-function submitUnavailable(): HttpProblem {
-  return new HttpProblem(
-    503,
-    "Service Unavailable",
-    "Order submission is temporarily unavailable.",
-  );
 }
 
 function customerNotFound(): CustomerNotFound {
@@ -854,20 +842,86 @@ function creditPosition(availableCents: number, totalCents: number) {
   };
 }
 
+// Only ERP failures become the 503; any other error is a bug and surfaces as
+// the logged 500.
+function erpReader(
+  orderId: string,
+  logger: OrderSubmissionDependencies["logger"],
+) {
+  return async function readErp<T>(
+    read: "customer" | "receivables",
+    call: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await call();
+    } catch (error) {
+      if (error instanceof ErpRequestError) {
+        logger.warn(
+          {
+            code: "ORDER_SUBMIT_ERP_FAILED",
+            orderId,
+            read,
+            page: error.page,
+            totalPages: error.totalPages,
+            kind: error.kind,
+            status: error.status,
+          },
+          "An ERP read of an order submission failed.",
+        );
+        throw submitUnavailable();
+      }
+      if (error instanceof ErpUnexpectedStatusError) {
+        logger.warn(
+          {
+            code: "ORDER_SUBMIT_ERP_FAILED",
+            orderId,
+            read,
+            kind: "unexpected_status",
+            status: error.status,
+          },
+          "An ERP read of an order submission failed.",
+        );
+        throw submitUnavailable();
+      }
+      throw error;
+    }
+  };
+}
+
+// Only unpaid titles issued since the receivables coverage count.
+function liveCreditOf(limitCents: number, titles: ErpReceivable[], at: Date) {
+  return calculateCredit(
+    limitCents,
+    titles
+      .filter(
+        (title) =>
+          title.pagamento === null && title.emissao >= receivablesCoverageStart,
+      )
+      .map((title) => ({
+        number: title.numero,
+        amountCents: title.valorCentavos,
+        dueOn: title.vencimento,
+      })),
+    todayInRecife(at),
+  );
+}
+
+function notEligible(reasons: string[]): HttpProblem {
+  return new HttpProblem(
+    409,
+    "Conflict",
+    "The customer cannot get a new order.",
+    notEligibleType,
+    { reasons },
+  );
+}
+
 function assertEligible(
   customer: OrderCustomer,
   hasOverdueReceivables: boolean,
 ): void {
   const decision = decideNewOrder(customer.status, hasOverdueReceivables);
-  if (!decision.allowed) {
-    throw new HttpProblem(
-      409,
-      "Conflict",
-      "The customer cannot get a new order.",
-      notEligibleType,
-      { reasons: decision.reasons },
-    );
-  }
+  if (!decision.allowed) throw notEligible(decision.reasons);
 }
 
 function notDraft(): HttpProblem {

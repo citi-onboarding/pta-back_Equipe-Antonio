@@ -41,17 +41,13 @@ import { createHistoryLoadRouter } from "../modules/history-load/history-load.ro
 import { createOrdersRepository } from "../modules/orders/orders.repository.js";
 import { createOrdersRouter } from "../modules/orders/orders.router.js";
 import { orderPriceQuoteHeader } from "../modules/orders/orders.schemas.js";
-import {
-  createOrdersService,
-  type OrderSender,
-} from "../modules/orders/orders.service.js";
+import { createOrdersService } from "../modules/orders/orders.service.js";
 import { createProductsRepository } from "../modules/products/products.repository.js";
 import { createProductsRouter } from "../modules/products/products.router.js";
 import { createProductsService } from "../modules/products/products.service.js";
 import { createSalesDashboardRouter } from "../modules/sales-dashboard/sales-dashboard.router.js";
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
-import { createErpClient } from "../shared/erp/erp-client.js";
 import {
   HttpProblem,
   notFoundHandler,
@@ -63,6 +59,10 @@ import { createAiRunGovernance } from "../shared/ai/agent-run-recorder.js";
 import { resolveModelPrices } from "../shared/ai/model-prices.js";
 import { createApiContract } from "./create-api-contract.js";
 import { createDocumentTriageCustomers } from "./create-document-triage-customers.js";
+import {
+  createOrderSubmission,
+  type OrderSubmissionOverrides,
+} from "./create-order-submission.js";
 import { createErpSyncHttpDependencies } from "./create-erp-sync-http.js";
 import {
   createSalesDashboardHttpDependencies,
@@ -80,7 +80,7 @@ interface CreateAppOptions {
   database: Database;
   environment: Environment;
   erpSync?: Partial<ErpSyncHttpDependencies>;
-  orderSubmission?: { sender: OrderSender; fetch?: typeof fetch };
+  orderSubmission?: OrderSubmissionOverrides;
   salesDashboard?: SalesDashboardOptions;
   documentTriage?: DocumentTriageOptions;
   logger?: ReturnType<typeof createLogger>;
@@ -296,20 +296,26 @@ export function createApp({
       createProductsService(createProductsRepository(database)),
     ),
   );
-  const { ERP_API_URL, ERP_API_KEY, ORDER_PRICE_QUOTE_SECRET } = environment;
-  const orderDependencies =
-    orderSubmission && ERP_API_URL && ERP_API_KEY && ORDER_PRICE_QUOTE_SECRET
-      ? {
-          erp: createErpClient({
-            baseUrl: ERP_API_URL,
-            apiKey: ERP_API_KEY,
-            fetch: orderSubmission.fetch ?? globalThis.fetch,
-          }),
-          sender: orderSubmission.sender,
-          quoteSecret: ORDER_PRICE_QUOTE_SECRET,
-          logger: logger.child({ module: "orders" }),
-        }
-      : undefined;
+  // D64: whoever starts the server sees whether it creates real ERP orders.
+  if (environment.ERP_ORDER_WRITES === "on") {
+    logger.info(
+      { code: "ERP_ORDER_WRITES", erpOrderWrites: "on" },
+      "ERP order writes are ON: every submitted order becomes a real order in the configured ERP.",
+    );
+  } else {
+    logger.info(
+      { code: "ERP_ORDER_WRITES", erpOrderWrites: "off" },
+      "ERP order writes are off: order submission answers 503.",
+    );
+  }
+  const ordersNow = orderSubmission?.now ?? (() => new Date());
+  const orderDependencies = createOrderSubmission(
+    database,
+    environment,
+    logger.child({ module: "orders" }),
+    ordersNow,
+    orderSubmission,
+  );
   // D34: 10 submissions per minute per user, also in tests. Like the upload
   // limiter, the count lives in the process memory.
   const submitLimiter = rateLimit({
@@ -337,7 +343,7 @@ export function createApp({
     createOrdersRouter(
       createOrdersService(
         createOrdersRepository(database),
-        () => new Date(),
+        ordersNow,
         orderDependencies,
       ),
       { submitLimiter },

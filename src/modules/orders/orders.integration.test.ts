@@ -382,6 +382,12 @@ async function insertOrder(
 
 const unknownId = "99999999-9999-4999-8999-999999999999";
 
+const sent = {
+  kind: "sent",
+  erpOrderNumber: 70_001,
+  valuesChanged: false,
+} as const;
+
 describe("POST /orders/:id/submit persistence", () => {
   const productCode = "P00012";
   const customerCode = "C0007";
@@ -437,11 +443,15 @@ describe("POST /orders/:id/submit persistence", () => {
       .mockResolvedValue([currentTitle]);
     const send = vi
       .fn<OrderSubmissionDependencies["sender"]["send"]>()
-      .mockResolvedValue(undefined);
+      .mockResolvedValue(sent);
     const server = app(
       {
         quoteSecret: "synthetic-test-secret-for-order-quotes",
-        erp: { getCustomer, listCustomerReceivables },
+        erp: {
+          getCustomer,
+          listCustomerReceivables,
+          findOrdersByReference: vi.fn(() => Promise.resolve([])),
+        },
         sender: { send },
         logger: { warn: vi.fn(), error: vi.fn() },
       },
@@ -489,9 +499,14 @@ describe("POST /orders/:id/submit persistence", () => {
           { fromStatus: "DRAFT", toStatus: "SENDING" },
         ],
       });
+      return sent;
     });
 
-    await submit().expect(202, { status: "SENDING" });
+    await submit().expect(200, {
+      status: "SENT",
+      erpOrderNumber: 70_001,
+      valuesChanged: false,
+    });
     expect(getCustomer).toHaveBeenCalledOnce();
     expect(listCustomerReceivables).toHaveBeenCalledOnce();
     expect(send).toHaveBeenCalledExactlyOnceWith(id, users.patricia);
@@ -509,7 +524,11 @@ describe("POST /orders/:id/submit persistence", () => {
         totalCents: total,
       });
       if (excess === 0) {
-        await submit().expect(202, { status: "SENDING" });
+        await submit().expect(200, {
+          status: "SENT",
+          erpOrderNumber: 70_001,
+          valuesChanged: false,
+        });
         expect(send).toHaveBeenCalledOnce();
         return;
       }
@@ -634,10 +653,15 @@ describe("POST /orders/:id/submit persistence", () => {
     let handedOff: Awaited<ReturnType<typeof read>> | undefined;
     send.mockImplementation(async () => {
       handedOff = await read();
+      return sent;
     });
     const quote = preview.get("Order-Price-Quote");
     expect(quote).toEqual(expect.any(String));
-    await submit(quote).expect(202, { status: "SENDING" });
+    await submit(quote).expect(200, {
+      status: "SENT",
+      erpOrderNumber: 70_001,
+      valuesChanged: false,
+    });
     expect(handedOff).toMatchObject({
       status: "SENDING",
       totalCents: 1_940,
@@ -732,7 +756,7 @@ describe("POST /orders/:id/submit persistence", () => {
     const results = await Promise.all([submit(), submit()]);
 
     expect(results.map((response) => response.status).sort()).toEqual([
-      202, 409,
+      200, 409,
     ]);
     expect(listCustomerReceivables).toHaveBeenCalledTimes(2);
     expect(send).toHaveBeenCalledOnce();
@@ -743,7 +767,7 @@ describe("POST /orders/:id/submit persistence", () => {
     ]);
     const again = await submit().expect(409);
     expect(again.body).toMatchObject({
-      type: "https://node-boilerplate.dev/problems/order-not-draft",
+      type: "https://node-boilerplate.dev/problems/order-being-sent",
     });
     expect(listCustomerReceivables).toHaveBeenCalledTimes(2);
     expect(send).toHaveBeenCalledOnce();
@@ -900,7 +924,11 @@ describe("POST /orders/:id/submit persistence", () => {
       });
       const second = await secondDraft(fifteenThousand);
 
-      await submit().expect(202, { status: "SENDING" });
+      await submit().expect(200, {
+        status: "SENT",
+        erpOrderNumber: 70_001,
+        valuesChanged: false,
+      });
       const blocked = await submit(undefined, second).expect(409);
       expect(blocked.body).toMatchObject({
         reasons: ["CREDIT_LIMIT"],
@@ -932,7 +960,7 @@ describe("POST /orders/:id/submit persistence", () => {
       const results = await Promise.all([submit(), submit(undefined, second)]);
 
       expect(results.map((response) => response.status).sort()).toEqual([
-        202, 409,
+        200, 409,
       ]);
       expect(
         results.find((response) => response.status === 409)?.body,
@@ -969,7 +997,11 @@ describe("POST /orders/:id/submit persistence", () => {
         },
       ]);
 
-      await submit().expect(202, { status: "SENDING" });
+      await submit().expect(200, {
+        status: "SENT",
+        erpOrderNumber: 70_001,
+        valuesChanged: false,
+      });
       expect(send).toHaveBeenCalledOnce();
     });
 
@@ -996,7 +1028,11 @@ describe("POST /orders/:id/submit persistence", () => {
         });
 
         if (!counted) {
-          await submit().expect(202, { status: "SENDING" });
+          await submit().expect(200, {
+            status: "SENT",
+            erpOrderNumber: 70_001,
+            valuesChanged: false,
+          });
           expect(send).toHaveBeenCalledOnce();
           return;
         }
@@ -1267,7 +1303,11 @@ describe("POST /orders/:id/submit persistence", () => {
     expect(preview.body).toMatchObject({ newTotalCents: ceiling });
     const quote = preview.get("Order-Price-Quote");
     expect(quote).toEqual(expect.any(String));
-    await submit(quote).expect(202, { status: "SENDING" });
+    await submit(quote).expect(200, {
+      status: "SENT",
+      erpOrderNumber: 70_001,
+      valuesChanged: false,
+    });
     expect((await read()).totalCents).toBe(ceiling);
     expect(send).toHaveBeenCalledOnce();
   });
@@ -1451,8 +1491,13 @@ describe("PUT /orders/:id/items replacing the items", () => {
       },
     ]);
     expect(first.body.totalCents).toBe(108_000);
-    // Reading adds only the history, empty for an order inserted by the test.
-    expect(await read(id)).toEqual({ ...first.body, history: [] });
+    // Reading adds the history, empty for an order inserted by the test, and
+    // the ERP number, null until the order is sent.
+    expect(await read(id)).toEqual({
+      ...first.body,
+      erpOrderNumber: null,
+      history: [],
+    });
 
     const second = await put(id, {
       items: [{ productCode: "P00031", quantity: 2 }],

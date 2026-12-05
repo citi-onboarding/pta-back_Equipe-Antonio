@@ -91,6 +91,75 @@ describe("parseEnvironment", () => {
     },
   );
 
+  describe("ERP order writes switch", () => {
+    const orderSettings = {
+      ERP_API_URL: "https://erp.example.test",
+      ERP_API_KEY: "synthetic-erp-key",
+      ORDER_PRICE_QUOTE_SECRET: "synthetic-quote-secret-with-32-characters",
+    };
+
+    // The three variables alone never create orders in the ERP (D64).
+    it.each(["", undefined])(
+      "keeps the writes off when the switch is %j, even with the three variables",
+      (value) => {
+        expect(
+          parseEnvironment({
+            ...validEnvironment,
+            ...orderSettings,
+            ERP_ORDER_WRITES: value,
+          }),
+        ).toHaveProperty("ERP_ORDER_WRITES", "off");
+      },
+    );
+
+    it.each(["on", "off"])("reads the switch %j", (value) => {
+      expect(
+        parseEnvironment({
+          ...validEnvironment,
+          ...orderSettings,
+          ERP_ORDER_WRITES: value,
+        }),
+      ).toHaveProperty("ERP_ORDER_WRITES", value);
+    });
+
+    it.each(["ON", "true", "1", "yes", " on"])(
+      "refuses to start with the switch %j",
+      (value) => {
+        expect(() =>
+          parseEnvironment({
+            ...validEnvironment,
+            ...orderSettings,
+            ERP_ORDER_WRITES: value,
+          }),
+        ).toThrow(/ERP_ORDER_WRITES/);
+      },
+    );
+
+    it.each(["ERP_API_URL", "ERP_API_KEY", "ORDER_PRICE_QUOTE_SECRET"])(
+      "refuses to start with the writes on and no %s, naming it without any value",
+      (missing) => {
+        const input: Record<string, string> = {
+          ...validEnvironment,
+          ...orderSettings,
+          ERP_ORDER_WRITES: "on",
+        };
+        input[missing] = "";
+
+        let message = "";
+        try {
+          parseEnvironment(input);
+        } catch (error) {
+          message = error instanceof Error ? error.message : String(error);
+        }
+        expect(message).toContain("ERP_ORDER_WRITES=on requires");
+        expect(message).toContain(missing);
+        for (const value of Object.values(orderSettings)) {
+          expect(message).not.toContain(value);
+        }
+      },
+    );
+  });
+
   it("parses defaults and a comma-separated CORS allowlist", () => {
     const environment = parseEnvironment(validEnvironment);
 

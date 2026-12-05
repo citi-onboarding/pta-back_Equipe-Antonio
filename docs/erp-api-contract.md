@@ -21,3 +21,41 @@ The three listing operations in the published OpenAPI document do not declare an
 ## Reads at submission (S2-04)
 
 The Swagger also publishes `GET /v1/clientes/{codigo}`, `GET /v1/produtos/{codigo}` and `/v1/pedidos`. The order submission reads `GET /v1/clientes/{codigo}` (a `404` means the customer no longer exists) and `GET /v1/titulos?cliente=…&emissaoDesde=2026-10-01` with `tamanho=50`, up to 3 pages: at most 4 reads per submission, each with the ADR-0003 retry, within 15 seconds (ADR-0019). The synchronization keeps its own page size.
+
+## Order creation and reconciliation (S2-05)
+
+`POST /v1/pedidos` takes the `X-Api-Key` and a required `Idempotency-Key` header and a strict body: `cliente`, `itens` (1 to 50, each with `produto` and `quantidade` from 1 to 9999) and the optional `referenciaPortal` (1 to 64 characters). A `201` returns `numero`, `status` (`RECEBIDO`), `cliente`, `itens` with `descricao`, `precoUnitarioCentavos` and `subtotalCentavos`, `valorTotalCentavos`, `referenciaPortal` and `criadoEm`. Documented failures: `400` (missing key), `401`, `409` (key used with other content), `422`, `429` and `503`.
+
+`GET /v1/pedidos` accepts `pagina`, `tamanho` (up to 50) and `status`. It has **no filter by `referenciaPortal`** and documents no ordering, so the portal reads every page to find an order. `GET /v1/pedidos/{numero}` exists and the portal does not use it, because the number is unknown when it reconciles.
+
+### Probe of the team ERP, 2026-12-04
+
+Customer `C0010`, product `P00046`, quantity 1, references starting with `probe-s2-05-b6c2d9b6`. The order listing was empty before it. Two orders were created and remain in the ERP: **70028** and **70029**.
+
+| Call                                     | Answer                                                                                                           |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| First post with key K1                   | `503` problem body, **yet order 70028 had been created** and was listed with the reference before any repetition |
+| K1 with the same content, twice          | `201` with the identical body of 70028; no second order                                                          |
+| K1 with quantity 2                       | `409`, title `Conflito de idempotência`, detail `Esta Idempotency-Key já foi usada com outro conteúdo.`          |
+| Key K2 with the unknown product `P99999` | `422`, generic `detail`, `erros: [{"campo": "itens.0.produto", "mensagem": "produto não existe"}]`               |
+| K2 with valid content                    | `201`, order 70029: a `422` does not use up the key                                                              |
+
+- The listing came in ascending number order with two orders, which is no guarantee. An empty listing answers `total` 0 and `totalPaginas` 0; two orders fit in one page.
+- No receivable with these `pedidoErp` numbers existed for `C0010` right after the orders nor about 90 minutes later.
+- Responses took between 130 ms and 1 s. The ERP was already awake, so the cold start was not measured.
+- A refused customer and a `429` were not provoked; the portal reads a refused customer from a `422` field `cliente` or from the customer code in the messages.
+
+The portal treats `503`, like `502`, `504`, `500`, a deadline or a transport failure, as an uncertain creation and checks the listing before any new attempt (ADR-0021).
+
+### Probe of the team ERP, 2026-12-05 (two simultaneous posts)
+
+Authorized in the review of S2-05 (D65). Customer `C0010`, product `P00046`, quantity 1, reference `probe-s2-05-concurrent-19c889a3`, one new key sent by two `POST /v1/pedidos` at the same time.
+
+| Call                          | Answer                                                                    |
+| ----------------------------- | ------------------------------------------------------------------------- |
+| Two posts, same key, together | both `201` in about 250 ms with the same body, order **70031**            |
+| Listing 5 seconds later       | `total` 3 (70028, 70029, 70031); **one** order with the probe's reference |
+
+- The ERP keeps one order for two simultaneous requests with the same key, at least while it is awake. The portal still waits 30 seconds before a retry from `SEND_ERROR` (ADR-0021).
+- Order **70031** remains in the team ERP, with 70028 and 70029. The number 70030 did not appear in the listing.
+- Every listed order carried `numero`, `status`, `cliente`, `itens` (`produto`, `descricao`, `quantidade`, `precoUnitarioCentavos`, `subtotalCentavos`), `valorTotalCentavos`, `referenciaPortal` and `criadoEm`. An order created without a reference was not seen, so the portal reads other orders only for their number and reference.

@@ -5,17 +5,28 @@ import {
   ErpUnexpectedStatusError,
   failureKindForStatus,
   type ErpFailureKind,
+  type ErpOrderRefusal,
 } from "./erp-request-error.js";
+import { int4 } from "./erp-int4.js";
+import {
+  listedOrderSchema,
+  listingRowSchema,
+  matchesRequest,
+  orderFailureKinds,
+  orderRequestBody,
+  orderSchema,
+  refusalOf,
+  type ErpListedOrder,
+  type ErpOrder,
+  type ErpOrderRequest,
+} from "./erp-order.js";
+import { invalidPageError, readAllPages } from "./erp-pages.js";
 
 /** Why the client waited to repeat a request. */
 export type ErpRetryKind = Extract<
   ErpFailureKind,
   "rate_limited" | "unavailable"
 >;
-
-// The columns are PostgreSQL INTEGER. A larger value would fail at write time
-// with a database error that blocks every later round on the same page.
-const int4 = z.int().min(-2_147_483_648).max(2_147_483_647);
 
 function pageOf<ItemSchema extends z.ZodType>(itemSchema: ItemSchema) {
   return z.object({
@@ -80,6 +91,10 @@ const receivableSchema = z.object({
 const receivablePageSchema = pageOf(receivableSchema);
 
 export type ErpReceivable = z.output<typeof receivableSchema>;
+
+const orderPageSchema = pageOf(listingRowSchema);
+// The Swagger maximum page size.
+const orderSearchPageSize = 50;
 
 const unadvertisedOutageDelayMs = 1000;
 const maxClientRetryDelayMs = 5 * 60 * 1000;
@@ -374,7 +389,115 @@ export function createErpClient(options: {
     return readJson(url, operation, pageSchema, query, { submissionRead });
   }
 
+  function listOrders(query: ListQuery & { deadlineMs: number }) {
+    return listPage(
+      "/v1/pedidos",
+      "order listing",
+      orderPageSchema,
+      query,
+      undefined,
+      true,
+    );
+  }
+
   return {
+    // The ERP has no filter by reference and no documented order, so every
+    // page is read. An empty result is returned only when that proves the
+    // order does not exist; anything doubtful is a failure.
+    async findOrdersByReference(
+      reference: string,
+      { deadlineMs }: { deadlineMs: number },
+    ): Promise<ErpListedOrder[]> {
+      const operation = "order listing";
+      const found: ErpListedOrder[] = [];
+      const readPage = async (page: number) => {
+        const result = await listOrders({
+          page,
+          pageSize: orderSearchPageSize,
+          deadlineMs,
+        });
+        if (result.pagina !== page || result.tamanho !== orderSearchPageSize) {
+          throw invalidPageError(operation, page);
+        }
+        // Only an order with the reference must describe its content (8.7).
+        for (const row of result.dados) {
+          if (row.referenciaPortal !== reference) continue;
+          const order = listedOrderSchema.safeParse(row);
+          if (!order.success) throw invalidPageError(operation, page);
+          found.push(order.data);
+        }
+        return result;
+      };
+      await readAllPages({
+        operation,
+        pageSize: orderSearchPageSize,
+        first: await readPage(1),
+        readPage,
+      });
+      return found;
+    },
+    // One request per call, never repeated here: a repetition is only safe
+    // after the caller checked the ERP (ADR-0003).
+    async createOrder(
+      request: ErpOrderRequest,
+      { deadlineMs }: { deadlineMs: number },
+    ): Promise<ErpOrder> {
+      const failure = (
+        kind: ErpFailureKind,
+        status?: number,
+        refusal?: ErpOrderRefusal,
+      ) =>
+        new ErpRequestError(`ERP order creation failed (${kind}).`, {
+          kind,
+          status,
+          retryAfterMs: undefined,
+          ...(refusal === undefined ? {} : { refusal }),
+        });
+      const remainingMs = deadlineMs - now();
+      if (remainingMs <= 0) throw failure("uncertain");
+      const controller = new AbortController();
+      const deadlineTimer = setTimeout(() => {
+        controller.abort();
+      }, remainingMs);
+      try {
+        let response: Response;
+        try {
+          response = await options.fetch(
+            new URL("/v1/pedidos", options.baseUrl),
+            {
+              method: "POST",
+              headers: {
+                "X-Api-Key": options.apiKey,
+                "Idempotency-Key": request.idempotencyKey,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify(orderRequestBody(request)),
+              redirect: "error",
+              signal: controller.signal,
+            },
+          );
+        } catch {
+          // The cause may carry the address or the request.
+          throw failure("uncertain");
+        }
+        const body: unknown = await response.json().catch(() => undefined);
+        if (!response.ok) {
+          const { status } = response;
+          throw failure(
+            orderFailureKinds[status] ?? "uncertain",
+            status,
+            status === 422 ? refusalOf(body, request) : undefined,
+          );
+        }
+        const order = orderSchema.safeParse(body);
+        if (!order.success || !matchesRequest(order.data, request)) {
+          throw failure("uncertain", response.status);
+        }
+        return order.data;
+      } finally {
+        clearTimeout(deadlineTimer);
+      }
+    },
     listCustomers: (query: ListQuery) =>
       listPage("/v1/clientes", "customer listing", customerPageSchema, query),
     listProducts: (query: ListQuery) =>
@@ -398,13 +521,6 @@ export function createErpClient(options: {
     // decided with a cut list.
     async listCustomerReceivables(code: string, query: ReadOptions = {}) {
       const operation = "customer receivable listing";
-      const invalid = (page: number) =>
-        new ErpRequestError(`ERP ${operation} returned an invalid payload.`, {
-          kind: "invalid_payload",
-          status: 200,
-          retryAfterMs: undefined,
-          page,
-        });
       const readPage = async (page: number) => {
         try {
           return await listPage(
@@ -432,7 +548,7 @@ export function createErpClient(options: {
       };
 
       const first = await readPage(1);
-      const { total, totalPaginas } = first;
+      const { totalPaginas } = first;
       if (totalPaginas > submissionReceivablesMaxPages) {
         throw new ErpRequestError(
           `ERP ${operation} has more than ${String(submissionReceivablesMaxPages)} pages.`,
@@ -445,34 +561,12 @@ export function createErpClient(options: {
           },
         );
       }
-      const pageCount = Math.ceil(total / submissionReceivablesPageSize);
-      if (total === 0 ? totalPaginas > 1 : totalPaginas !== pageCount) {
-        throw invalid(1);
-      }
-
-      const titles: ErpReceivable[] = [];
-      for (let page = 1; page <= Math.max(pageCount, 1); page += 1) {
-        const current = page === 1 ? first : await readPage(page);
-        // Every page but the last is full; together they hold the total.
-        const expected =
-          page < pageCount
-            ? submissionReceivablesPageSize
-            : total - submissionReceivablesPageSize * (page - 1);
-        if (
-          current.total !== total ||
-          current.totalPaginas !== totalPaginas ||
-          current.dados.length !== expected
-        ) {
-          throw invalid(page);
-        }
-        titles.push(...current.dados);
-        if (
-          new Set(titles.map((title) => title.numero)).size !== titles.length
-        ) {
-          throw invalid(page);
-        }
-      }
-      return titles;
+      return readAllPages<ErpReceivable>({
+        operation,
+        pageSize: submissionReceivablesPageSize,
+        first,
+        readPage,
+      });
     },
   };
 }

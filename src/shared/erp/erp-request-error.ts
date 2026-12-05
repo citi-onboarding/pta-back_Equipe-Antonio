@@ -7,7 +7,17 @@ export type ErpFailureKind =
   | "invalid_payload"
   | "timeout"
   // The submission reads at most three title pages (S2-04).
-  | "too_many_receivables";
+  | "too_many_receivables"
+  // Order creation only: the idempotency key was used with other content.
+  | "key_conflict"
+  // Order creation only: the ERP may or may not have created the order.
+  | "uncertain";
+
+/** What a refused order names, limited to identifiers the portal sent. */
+export interface ErpOrderRefusal {
+  productCodes: string[];
+  customer: boolean;
+}
 
 const failureKindByStatus: Partial<Record<number, ErpFailureKind>> = {
   401: "rejected_credentials",
@@ -49,6 +59,8 @@ export class ErpRequestError extends Error {
   readonly page: number | undefined;
   /** The page count the ERP reported, when it is the reason for the failure. */
   readonly totalPages: number | undefined;
+  /** Present only when the ERP refused an order. */
+  readonly refusal: ErpOrderRefusal | undefined;
 
   constructor(
     message: string,
@@ -58,6 +70,7 @@ export class ErpRequestError extends Error {
       retryAfterMs: number | undefined;
       page?: number;
       totalPages?: number;
+      refusal?: ErpOrderRefusal;
     },
   ) {
     super(message);
@@ -66,5 +79,6 @@ export class ErpRequestError extends Error {
     this.retryAfterMs = details.retryAfterMs;
     this.page = details.page;
     this.totalPages = details.totalPages;
+    this.refusal = details.refusal;
   }
 }

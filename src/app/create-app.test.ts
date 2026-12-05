@@ -28,6 +28,7 @@ const environment: Environment = {
   AI_RUN_RESERVE_MICROS: 1_000_000,
   AI_TRIAGE_USER_LIMIT_PER_HOUR: 10,
   AI_TRIAGE_ENABLED: false,
+  ERP_ORDER_WRITES: "off",
   corsOrigins: ["http://localhost:5173"],
 };
 
@@ -97,6 +98,48 @@ describe("createApp", () => {
       loggerFactory.mockRestore();
     }
   });
+
+  it.each([
+    { writes: "off" as const, settings: {}, message: /off/ },
+    {
+      writes: "on" as const,
+      settings: {
+        ERP_API_URL: "https://erp.example.test",
+        ERP_API_KEY: "synthetic-erp-key",
+        ORDER_PRICE_QUOTE_SECRET: "synthetic-quote-secret-with-32-characters",
+      },
+      message: /ON/,
+    },
+  ])(
+    "says at startup that the ERP order writes are $writes",
+    ({ writes, settings, message }) => {
+      let output = "";
+      const destination = new Writable({
+        write(chunk, _encoding, callback) {
+          output += chunk.toString();
+          callback();
+        },
+      });
+      const logger = logging.createLogger({ LOG_LEVEL: "info" }, destination);
+
+      createApp({
+        database: createDatabaseDouble(),
+        environment: { ...environment, ...settings, ERP_ORDER_WRITES: writes },
+        logger,
+      });
+
+      const lines = output
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      const startup = lines.filter((line) => line.code === "ERP_ORDER_WRITES");
+      expect(startup).toHaveLength(1);
+      expect(startup[0]).toMatchObject({ level: 30, erpOrderWrites: writes });
+      expect(String(startup[0]?.msg)).toMatch(message);
+      expect(output).not.toContain("synthetic-erp-key");
+      expect(output).not.toContain("erp.example.test");
+    },
+  );
 
   it.each([
     {

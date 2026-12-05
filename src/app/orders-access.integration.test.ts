@@ -23,6 +23,7 @@ import {
 } from "../shared/database/create-database.js";
 import type { Role } from "../shared/database/generated/enums.js";
 import * as logging from "../shared/logging/logger.js";
+import type { OrderSender } from "../modules/orders/orders.service.js";
 import { createApp } from "./create-app.js";
 
 let postgres: TestPostgres | undefined;
@@ -180,10 +181,26 @@ describe("order submission composition", () => {
     totalPaginas: 0,
   };
 
+  interface FixtureOptions {
+    logLevel?: string;
+    /** `fake` injects a sender; `real` lets the application compose it. */
+    sender?: "fake" | "real";
+    /** `none` passes no override at all, as the server does. */
+    override?: "test" | "none";
+    configured?: boolean;
+    /** The ERP order writes switch; `unset` leaves the variable out. */
+    writes?: "on" | "off" | "unset";
+    now?: () => Date;
+  }
+
   async function fixture({
     logLevel = "silent",
-    withSender = true,
-  }: { logLevel?: string; withSender?: boolean } = {}) {
+    sender = "fake",
+    override = "test",
+    configured = true,
+    writes = configured ? "on" : "unset",
+    now,
+  }: FixtureOptions = {}) {
     if (!postgres) throw new Error("Database was not started.");
     const seller = sessions.patricia;
     await db().order.create({
@@ -211,20 +228,36 @@ describe("order submission composition", () => {
       },
     });
     const fetch = vi.fn<typeof globalThis.fetch>();
-    const send = vi
-      .fn<(id: string, userId: string) => Promise<void>>()
-      .mockResolvedValue(undefined);
+    const send = vi.fn<OrderSender["send"]>().mockResolvedValue({
+      kind: "sent",
+      erpOrderNumber: 70_001,
+      valuesChanged: false,
+    });
     const server = createApp({
       database: db(),
       environment: parseEnvironment({
         DATABASE_URL: postgres.url,
         NODE_ENV: "test",
         LOG_LEVEL: logLevel,
-        ERP_API_URL: "https://erp.example.test",
-        ERP_API_KEY: syntheticKey,
-        ORDER_PRICE_QUOTE_SECRET: "synthetic-test-secret-for-order-quotes",
+        ...(configured
+          ? {
+              ERP_API_URL: "https://erp.example.test",
+              ERP_API_KEY: syntheticKey,
+              ORDER_PRICE_QUOTE_SECRET:
+                "synthetic-test-secret-for-order-quotes",
+            }
+          : {}),
+        ...(writes === "unset" ? {} : { ERP_ORDER_WRITES: writes }),
       }),
-      ...(withSender ? { orderSubmission: { sender: { send }, fetch } } : {}),
+      ...(override === "none"
+        ? {}
+        : {
+            orderSubmission: {
+              ...(sender === "fake" ? { sender: { send } } : {}),
+              ...(now === undefined ? {} : { now }),
+              fetch,
+            },
+          }),
     });
     const read = () =>
       db().order.findUniqueOrThrow({
@@ -242,10 +275,11 @@ describe("order submission composition", () => {
       .mockImplementationOnce(() => Promise.resolve(Response.json(erpCustomer)))
       .mockImplementationOnce(() => Promise.resolve(Response.json(emptyPage)));
 
-    await request(server)
-      .post(path)
-      .set(auth(seller))
-      .expect(202, { status: "SENDING" });
+    await request(server).post(path).set(auth(seller)).expect(200, {
+      status: "SENT",
+      erpOrderNumber: 70_001,
+      valuesChanged: false,
+    });
     const calls = fetch.mock.calls.map((args) => new Request(...args));
     expect(calls.map((call) => new URL(call.url).pathname)).toEqual([
       "/v1/clientes/C0007",
@@ -465,7 +499,7 @@ describe("order submission composition", () => {
         .set(auth(sessions.patricia));
       statuses.push(response.status);
     }
-    expect(statuses).toEqual([202, ...Array<number>(9).fill(409)]);
+    expect(statuses).toEqual([200, ...Array<number>(9).fill(409)]);
 
     const limited = await request(server)
       .post(path)
@@ -510,11 +544,257 @@ describe("order submission composition", () => {
     });
   });
 
-  it("keeps DRAFT when the application has no sender adapter", async () => {
-    const { read, server, path } = await fixture({ withSender: false });
+  const retryPath = `/api/v1/orders/${orderId}/retry`;
+
+  /** An ERP that accepts the order, answered at `fetch`. */
+  function acceptingErp(...input: Parameters<typeof globalThis.fetch>) {
+    const call = new Request(...input);
+    const { pathname } = new URL(call.url);
+    if (pathname === "/v1/clientes/C0007") {
+      return Promise.resolve(Response.json(erpCustomer));
+    }
+    if (pathname === "/v1/titulos") {
+      return Promise.resolve(Response.json(emptyPage));
+    }
+    if (call.method === "POST") {
+      return Promise.resolve(
+        Response.json(
+          {
+            numero: 70_001,
+            cliente: "C0007",
+            itens: [
+              {
+                produto: "P00012",
+                quantidade: 1,
+                precoUnitarioCentavos: 1_890,
+              },
+            ],
+            valorTotalCentavos: 1_890,
+            referenciaPortal: orderId,
+          },
+          { status: 201 },
+        ),
+      );
+    }
+    return Promise.resolve(
+      Response.json({
+        dados: [],
+        pagina: 1,
+        tamanho: 50,
+        total: 0,
+        totalPaginas: 0,
+      }),
+    );
+  }
+
+  it("composes the real sender over the configured ERP", async () => {
+    const { fetch, read, server, path } = await fixture({ sender: "real" });
+    fetch.mockImplementation(acceptingErp);
+
+    await request(server).post(path).set(auth(sessions.patricia)).expect(200, {
+      status: "SENT",
+      erpOrderNumber: 70_001,
+      valuesChanged: false,
+    });
+
+    expect(await read()).toMatchObject({
+      status: "SENT",
+      erpOrderNumber: 70_001,
+    });
+    const post = fetch.mock.calls
+      .map((args) => new Request(...args))
+      .find((call) => call.method === "POST");
+    expect(post?.url).toBe("https://erp.example.test/v1/pedidos");
+    expect(post?.headers.get("Idempotency-Key")).toBe(orderId);
+    expect(post?.headers.get("X-Api-Key")).toBe(syntheticKey);
+  });
+
+  it("composes it with the three variables and no override at all", async () => {
+    const global = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(acceptingErp);
+    try {
+      const { server, path } = await fixture({ override: "none" });
+
+      await request(server)
+        .post(path)
+        .set(auth(sessions.patricia))
+        .expect(200, {
+          status: "SENT",
+          erpOrderNumber: 70_001,
+          valuesChanged: false,
+        });
+      expect(global).toHaveBeenCalledTimes(3);
+    } finally {
+      global.mockRestore();
+    }
+  });
+
+  // D64: the three variables alone never write to the ERP.
+  it.each(["unset", "off"] as const)(
+    "keeps DRAFT and calls no ERP with the three variables and the writes switch %s",
+    async (writes) => {
+      const global = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(acceptingErp);
+      try {
+        const { read, server, path } = await fixture({
+          override: "none",
+          writes,
+        });
+        const before = await read();
+
+        await request(server)
+          .post(path)
+          .set(auth(sessions.patricia))
+          .expect(503);
+        await db().order.update({
+          where: { id: orderId },
+          data: {
+            status: "SEND_ERROR",
+            updatedAt: new Date(Date.now() - 60_000),
+          },
+        });
+        await request(server)
+          .post(retryPath)
+          .set(auth(sessions.patricia))
+          .expect(503);
+
+        expect(global).not.toHaveBeenCalled();
+        expect((await read()).statusChanges).toEqual(before.statusChanges);
+      } finally {
+        global.mockRestore();
+      }
+    },
+  );
+
+  it("takes over a stuck delivery according to the injected clock", async () => {
+    const { fetch, read, server } = await fixture({
+      sender: "real",
+      now: () => new Date(Date.now() + 121_000),
+    });
+    fetch.mockImplementation(acceptingErp);
+    await db().order.update({
+      where: { id: orderId },
+      data: { status: "SENDING", updatedAt: new Date() },
+    });
+
+    await request(server)
+      .post(retryPath)
+      .set(auth(sessions.patricia))
+      .expect(200, {
+        status: "SENT",
+        erpOrderNumber: 70_001,
+        valuesChanged: false,
+      });
+    expect((await read()).status).toBe("SENT");
+  });
+
+  it("keeps DRAFT without the ERP configuration", async () => {
+    const { fetch, read, server, path } = await fixture({
+      override: "none",
+      configured: false,
+    });
     const before = await read();
     await request(server).post(path).set(auth(sessions.patricia)).expect(503);
     expect(await read()).toEqual(before);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps SEND_ERROR on a retry without the ERP configuration", async () => {
+    const { read, server } = await fixture({
+      override: "none",
+      configured: false,
+    });
+    await db().order.update({
+      where: { id: orderId },
+      data: {
+        status: "SEND_ERROR",
+        updatedAt: new Date(Date.now() - 60_000),
+      },
+    });
+    const before = await read();
+
+    await request(server)
+      .post(retryPath)
+      .set(auth(sessions.patricia))
+      .expect(503);
+    expect(await read()).toEqual(before);
+  });
+
+  it("counts submissions and retries together, before any ERP call", async () => {
+    const { fetch, send, server, path } = await fixture();
+    fetch
+      .mockImplementationOnce(() => Promise.resolve(Response.json(erpCustomer)))
+      .mockImplementationOnce(() => Promise.resolve(Response.json(emptyPage)));
+    await request(server).post(path).set(auth(sessions.patricia)).expect(200);
+    for (let attempt = 0; attempt < 9; attempt += 1) {
+      await request(server)
+        .post(retryPath)
+        .set(auth(sessions.patricia))
+        .expect(409);
+    }
+
+    await request(server)
+      .post(retryPath)
+      .set(auth(sessions.patricia))
+      .expect(429);
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("logs a failed delivery without the key, the address or an ERP body", async () => {
+    let logs = "";
+    const destination = new Writable({
+      write(chunk, _encoding, callback) {
+        logs += String(chunk);
+        callback();
+      },
+    });
+    const logger = logging.createLogger({ LOG_LEVEL: "info" }, destination);
+    const factory = vi.spyOn(logging, "createLogger").mockReturnValue(logger);
+    try {
+      const { fetch, server, path } = await fixture({
+        logLevel: "info",
+        sender: "real",
+      });
+      fetch.mockImplementation((...input) => {
+        const call = new Request(...input);
+        const delivery = new URL(call.url).pathname === "/v1/pedidos";
+        if (!delivery) return acceptingErp(...input);
+        return Promise.resolve(
+          new Response(syntheticUpstreamBody, {
+            status: call.method === "POST" ? 503 : 500,
+          }),
+        );
+      });
+
+      const result = await request(server)
+        .post(path)
+        .set(auth(sessions.patricia))
+        .expect(503);
+
+      expect(result.body).toMatchObject({
+        type: "https://node-boilerplate.dev/problems/order-send-failed",
+      });
+      const warning = logs
+        .split("\n")
+        .find((line) => line.includes("ORDER_SEND_ERP_FAILED"));
+      expect(JSON.parse(warning ?? "{}")).toMatchObject({
+        module: "orders",
+        orderId,
+        kind: "uncertain",
+        status: 503,
+      });
+      for (const text of [logs, result.text]) {
+        expect(text).not.toContain(syntheticKey);
+        expect(text).not.toContain(syntheticUpstreamBody);
+        expect(text).not.toContain("erp.example.test");
+      }
+    } finally {
+      factory.mockRestore();
+    }
   });
 
   it.each([
@@ -712,6 +992,7 @@ describe("products and orders behind the session", () => {
     expect(read.status).toBe(200);
     expect(read.body).toEqual({
       ...(filled.body as object),
+      erpOrderNumber: null,
       history: [
         {
           fromStatus: null,
