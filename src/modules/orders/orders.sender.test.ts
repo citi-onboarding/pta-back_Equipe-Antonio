@@ -461,7 +461,21 @@ describe("storing the outcome", () => {
     ],
   ];
 
-  it.each(stale)(
+  // The portal no longer tracks an order the ERP holds: someone must look.
+  it("raises an alert when the ERP accepted an order the portal had already returned", async () => {
+    const context = setup();
+    context.repository.markSent.mockResolvedValue({ kind: "stale" });
+
+    await expect(context.send()).resolves.toEqual({ kind: "failed" });
+
+    expect(context.logger.error).toHaveBeenCalledExactlyOnceWith(
+      { code: "ORDER_ERP_ACCEPTED_UNTRACKED", orderId, erpOrderNumber: 70_001 },
+      expect.any(String),
+    );
+    expect(context.codes("warn")).not.toContain("ORDER_SEND_OUTCOME_STALE");
+  });
+
+  it.each(stale.filter(([name]) => name !== "acceptance"))(
     "reports a superseded %s as failed",
     async (_case, arrange) => {
       const context = setup();

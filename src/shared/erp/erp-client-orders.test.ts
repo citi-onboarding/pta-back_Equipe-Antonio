@@ -383,6 +383,93 @@ it("reads every page of orders and returns all with the reference", async () => 
   expect(requests[0]?.headers.get("X-Api-Key")).toBe("test-team-key");
 });
 
+// 8.7: the reference is optional when an order is created, so an order made
+// outside the portal may come without it, or without other fields; it must
+// not blind the search for the portal order.
+it("ignores orders of others that lack the reference, the items or the totals", async () => {
+  const { referenciaPortal: _omitted, ...withoutReference } =
+    listedOrder(70_001);
+  const withoutContent = {
+    numero: 70_002,
+    status: "CANCELADO",
+    referenciaPortal: "another",
+  };
+  const ours = listedOrder(70_003, searchedReference);
+  const { result } = search(
+    pages(orderPage(1, 3, [withoutReference, withoutContent, ours]))(),
+  );
+
+  await expect(result).resolves.toEqual([ours]);
+  expect(_omitted).toBeNull();
+});
+
+// The shape of one page of GET /v1/pedidos as the team ERP answered on
+// 2026-12-05, with every value replaced by a synthetic one.
+const erpListingSample = {
+  dados: [
+    {
+      numero: 70_101,
+      status: "RECEBIDO",
+      cliente: "C9999",
+      itens: [
+        {
+          produto: "P99999",
+          descricao: "Synthetic product",
+          quantidade: 1,
+          precoUnitarioCentavos: 100,
+          subtotalCentavos: 100,
+        },
+      ],
+      valorTotalCentavos: 100,
+      referenciaPortal: "synthetic-reference",
+      criadoEm: "2026-12-04T00:00:00Z",
+    },
+    {
+      numero: 70_102,
+      status: "RECEBIDO",
+      cliente: "C0010",
+      itens: [
+        {
+          produto: "P00012",
+          descricao: "Synthetic product",
+          quantidade: 2,
+          precoUnitarioCentavos: 1890,
+          subtotalCentavos: 3780,
+        },
+        {
+          produto: "P00099",
+          descricao: "Synthetic product",
+          quantidade: 1,
+          precoUnitarioCentavos: 500,
+          subtotalCentavos: 500,
+        },
+      ],
+      valorTotalCentavos: 4280,
+      referenciaPortal: searchedReference,
+      criadoEm: "2026-12-05T00:00:00Z",
+    },
+  ],
+  pagina: 1,
+  tamanho: 50,
+  total: 2,
+  totalPaginas: 1,
+};
+
+it("reads a listing with the shape the team ERP answers", async () => {
+  const { result } = search(pages(erpListingSample)());
+
+  const found = await result;
+
+  expect(found).toHaveLength(1);
+  expect(found[0]).toMatchObject({
+    numero: 70_102,
+    status: "RECEBIDO",
+    cliente: "C0010",
+    valorTotalCentavos: 4280,
+    referenciaPortal: searchedReference,
+  });
+});
+
 it.each([0, 1])(
   "concludes that nothing exists in an empty listing with %i pages",
   async (totalPaginas) => {
@@ -423,6 +510,19 @@ it.each([
     ],
   ],
   ["an invalid order", [orderPage(1, 1, [{ numero: "70001" }])]],
+  [
+    "an order with the reference but without its items",
+    [
+      orderPage(1, 1, [
+        {
+          numero: 70_001,
+          status: "RECEBIDO",
+          cliente: "C0010",
+          referenciaPortal: searchedReference,
+        },
+      ]),
+    ],
+  ],
 ])("does not conclude anything from %s", async (_case, bodies) => {
   const { error } = await searchFailure(pages(...bodies)());
 

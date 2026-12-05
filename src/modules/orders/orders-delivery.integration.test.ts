@@ -306,9 +306,22 @@ describe("claiming an order for sending", () => {
     expect(await read(id)).toMatchObject({
       status: "SENDING",
       updatedAt: takenAt,
+      // 8.4: the history does not suggest that the seller caused the error.
       history: [
-        { from: "SENDING", to: "SEND_ERROR", by: sellerId, at: takenAt },
-        { from: "SEND_ERROR", to: "SENDING", by: sellerId, at: takenAt },
+        {
+          from: "SENDING",
+          to: "SEND_ERROR",
+          by: sellerId,
+          at: takenAt,
+          note: "Registrado pelo sistema: o envio anterior ficou sem resposta e foi retomado.",
+        },
+        {
+          from: "SEND_ERROR",
+          to: "SENDING",
+          by: sellerId,
+          at: takenAt,
+          note: null,
+        },
       ],
     });
   });

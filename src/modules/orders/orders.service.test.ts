@@ -1086,7 +1086,10 @@ describe("orders service submitOrder", () => {
 
     await expect(
       service.sendApprovedOrder(orderId, "user-finance"),
-    ).rejects.toMatchObject({ status: 409 });
+    ).rejects.toMatchObject({
+      status: 409,
+      type: problemType("order-not-approved"),
+    });
     expect(sender.send).not.toHaveBeenCalled();
   });
 });

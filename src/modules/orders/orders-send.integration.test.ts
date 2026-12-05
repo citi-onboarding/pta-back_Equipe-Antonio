@@ -465,23 +465,26 @@ describe("submitting to the ERP", () => {
     expect((await read(id)).path).toEqual(["DRAFT>SENDING", "SENDING>SENT"]);
   }, 20_000);
 
-  it("adopts an order the ERP created while answering 503", async () => {
-    const id = await insertOrder();
-    erp.posts.push((_accept, create) => {
-      create();
-      return upstreamProblem(503);
-    });
+  it.each([502, 503, 504])(
+    "adopts an order the ERP created while answering %i",
+    async (status) => {
+      const id = await insertOrder();
+      erp.posts.push((_accept, create) => {
+        create();
+        return upstreamProblem(status);
+      });
 
-    const response = await submit(id);
+      const response = await submit(id);
 
-    expect(response.status).toBe(200);
-    expect(response.body).toEqual({
-      status: "SENT",
-      erpOrderNumber: 70_001,
-      valuesChanged: false,
-    });
-    expect(erp.postCount()).toBe(1);
-  });
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({
+        status: "SENT",
+        erpOrderNumber: 70_001,
+        valuesChanged: false,
+      });
+      expect(erp.postCount()).toBe(1);
+    },
+  );
 
   it("retries after an outage with the same key and body, checking only the customer again", async () => {
     const id = await insertOrder();
@@ -843,11 +846,18 @@ describe("repeating a delivery", () => {
       "GET",
       "POST",
     ]);
-    expect((await read(id)).path).toEqual([
+    const stored = await read(id);
+    expect(stored.path).toEqual([
       "DRAFT>SENDING",
       "SENDING>SEND_ERROR",
       "SEND_ERROR>SENDING",
       "SENDING>SENT",
+    ]);
+    expect(stored.changes.map((change) => change.note)).toEqual([
+      null,
+      "Registrado pelo sistema: o envio anterior ficou sem resposta e foi retomado.",
+      null,
+      null,
     ]);
   });
 });
@@ -1009,7 +1019,10 @@ describe("approved orders", () => {
 
       await expect(
         service().sendApprovedOrder(id, users.finance),
-      ).rejects.toMatchObject({ status: 409 });
+      ).rejects.toMatchObject({
+        status: 409,
+        type: problemType("order-not-approved"),
+      });
 
       expect(erp.calls).toEqual([]);
       expect(await read(id)).toMatchObject({ status, path: [] });
