@@ -49,7 +49,16 @@ const envSchema = z.object({
       })
       .optional(),
   ),
+  // Days before a contract's notice deadline when its situation turns "notify_by".
+  CONTRACT_NOTICE_WARNING_DAYS: z.preprocess(
+    emptyAsUndefined,
+    z.coerce.number().int().positive().max(365).default(30),
+  ),
   ERP_API_KEY: z.preprocess(emptyAsUndefined, z.string().optional()),
+  ORDER_PRICE_QUOTE_SECRET: z.preprocess(
+    emptyAsUndefined,
+    z.string().min(32).optional(),
+  ),
   AI_PRICE_INPUT_PER_MTOK_MICROS: optionalAiPrice,
   AI_PRICE_OUTPUT_PER_MTOK_MICROS: optionalAiPrice,
   AI_PRICE_CACHE_WRITE_PER_MTOK_MICROS: optionalAiPrice,

@@ -1,7 +1,8 @@
 import type { Database } from "../../shared/database/create-database.js";
-import type { Prisma } from "../../shared/database/generated/client.js";
+import { Prisma } from "../../shared/database/generated/client.js";
 import { databaseDateToIsoDay } from "../../shared/time/business-date.js";
 import type {
+  ItemToStore,
   OrderFilters,
   OrdersRepository,
   ReadScope,
@@ -24,6 +25,31 @@ async function failSafely<T>(run: () => Promise<T>): Promise<T> {
   } catch {
     throw new OrdersStorageError();
   }
+}
+
+function samePriceAndReview(
+  current: ItemToStore | undefined,
+  expected: ItemToStore,
+): boolean {
+  return (
+    current?.unitPriceCents === expected.unitPriceCents &&
+    current.needsReview === expected.needsReview
+  );
+}
+
+function sameItems(
+  current: ReadonlyMap<string, ItemToStore>,
+  expected: ItemToStore[],
+): boolean {
+  return (
+    current.size === expected.length &&
+    expected.every((item) => {
+      const stored = current.get(item.productCode);
+      return (
+        stored?.quantity === item.quantity && samePriceAndReview(stored, item)
+      );
+    })
+  );
 }
 
 // Who may see which order (RN-08). It is part of every read query, never a
@@ -148,6 +174,7 @@ export function createOrdersRepository(database: Database): OrdersRepository {
             customerCode: true,
             createdByUserId: true,
             totalCents: true,
+            updatedAt: true,
             items: itemsSelect,
           },
         });
@@ -160,6 +187,7 @@ export function createOrdersRepository(database: Database): OrdersRepository {
           customerCode: order.customerCode,
           createdByUserId: order.createdByUserId,
           totalCents: order.totalCents,
+          updatedAt: order.updatedAt,
           items: order.items.map(toItem),
         };
       }),
@@ -295,6 +323,180 @@ export function createOrdersRepository(database: Database): OrdersRepository {
               orderId: replacement.orderId,
               ...item,
             })),
+          });
+          return true;
+        }),
+      ),
+
+    commitSubmission: (submission) =>
+      failSafely(() =>
+        database.$transaction(async (transaction) => {
+          const {
+            order,
+            sellerCode,
+            products,
+            items,
+            changedAt,
+            totalCents,
+            erpOrderNumbers,
+          } = submission;
+          // Draft replacement locks this same row before touching its items.
+          const [current] = await transaction.$queryRaw<
+            {
+              status: string;
+              customerCode: string;
+              ownerId: string;
+              totalCents: number;
+              updatedAt: Date;
+            }[]
+          >`
+            SELECT status::text, customer_code AS "customerCode",
+                   created_by_user_id AS "ownerId", total_cents AS "totalCents",
+                   updated_at AS "updatedAt"
+            FROM orders WHERE id = ${order.id}::uuid FOR NO KEY UPDATE
+          `;
+          if (current?.status !== "DRAFT") return "not_draft";
+          if (
+            current.ownerId !== order.createdByUserId ||
+            current.customerCode !== order.customerCode
+          ) {
+            return "forbidden";
+          }
+
+          const [seller] = await transaction.$queryRaw<{ id: string }[]>`
+            SELECT id FROM users
+            WHERE id = ${current.ownerId}::uuid AND role = 'SELLER'
+              AND seller_code = ${sellerCode}
+            FOR SHARE
+          `;
+          // D29: submissions of the same customer queue here. NO KEY UPDATE
+          // still lets order inserts and title upserts take their KEY SHARE.
+          // The lock is its own statement: the sum of the orders in transit
+          // below must start after the wait, or in READ COMMITTED it would
+          // miss the order the other submission just committed.
+          const [customer] = await transaction.$queryRaw<{ code: string }[]>`
+            SELECT erp_code AS code FROM customers
+            WHERE erp_code = ${current.customerCode} AND seller_code = ${sellerCode}
+            FOR NO KEY UPDATE
+          `;
+          if (!seller || !customer) return "forbidden";
+
+          if (
+            current.totalCents !== order.totalCents ||
+            current.updatedAt.getTime() !== order.updatedAt?.getTime()
+          ) {
+            return "stale";
+          }
+          const savedItems = await transaction.orderItem.findMany({
+            where: { orderId: order.id },
+          });
+          const savedByCode = new Map(
+            savedItems.map((item) => [item.productCode, item]),
+          );
+          if (!sameItems(savedByCode, order.items) || products.length === 0) {
+            return "stale";
+          }
+
+          const checkedProducts = new Map(
+            products.map((product) => [product.code, product]),
+          );
+          const currentProducts = await transaction.$queryRaw<
+            {
+              code: string;
+              unit: string;
+              active: boolean;
+              listPriceCents: number;
+            }[]
+          >`
+            SELECT erp_code AS code, unit, active, list_price_cents AS "listPriceCents"
+            FROM products WHERE erp_code IN (${Prisma.join([...checkedProducts.keys()])})
+            ORDER BY erp_code FOR SHARE
+          `;
+          if (
+            currentProducts.length !== checkedProducts.size ||
+            currentProducts.some((product) => {
+              const checked = checkedProducts.get(product.code);
+              return (
+                !product.active ||
+                checked?.listPriceCents !== product.listPriceCents ||
+                checked.unit !== product.unit
+              );
+            })
+          ) {
+            return "stale";
+          }
+
+          // Orders already handed off that the ERP has not billed yet: no
+          // title read carries their ERP order number (D29).
+          const [inTransit] = await transaction.$queryRaw<{ cents: bigint }[]>`
+            SELECT COALESCE(SUM(total_cents), 0)::bigint AS cents FROM orders
+            WHERE customer_code = ${current.customerCode}
+              AND id <> ${order.id}::uuid
+              AND status IN ('SENDING', 'SENT', 'APPROVED', 'SEND_ERROR')
+              AND (erp_order_number IS NULL
+                OR erp_order_number <> ALL(${erpOrderNumbers}::int[]))
+          `;
+          const decision = submission.decide(Number(inTransit?.cents ?? 0));
+          // A read-only decision still needs the same locks and rechecks.
+          if (decision.status === "REVALIDATE") return decision;
+          const { status } = decision;
+
+          const locked = await transaction.order.updateMany({
+            where: { id: order.id, status: "DRAFT" },
+            data: { status, totalCents, updatedAt: changedAt },
+          });
+          if (locked.count === 0) return "not_draft";
+
+          for (const item of items) {
+            if (samePriceAndReview(savedByCode.get(item.productCode), item))
+              continue;
+            await transaction.orderItem.update({
+              where: {
+                orderId_productCode: {
+                  orderId: order.id,
+                  productCode: item.productCode,
+                },
+              },
+              data: {
+                unitPriceCents: item.unitPriceCents,
+                needsReview: item.needsReview,
+              },
+            });
+          }
+
+          await transaction.orderStatusChange.create({
+            data: {
+              orderId: order.id,
+              fromStatus: "DRAFT",
+              toStatus: status,
+              changedByUserId: current.ownerId,
+              changedAt,
+              // D47: status notes never carry credit figures; a system
+              // transition stores no note.
+            },
+          });
+          return decision;
+        }),
+      ),
+
+    // The history entry is written only if this update changed the order:
+    // the sender may have moved it before failing.
+    markSendError: ({ orderId, changedByUserId, changedAt }) =>
+      failSafely(() =>
+        database.$transaction(async (transaction) => {
+          const updated = await transaction.order.updateMany({
+            where: { id: orderId, status: "SENDING" },
+            data: { status: "SEND_ERROR", updatedAt: changedAt },
+          });
+          if (updated.count !== 1) return false;
+          await transaction.orderStatusChange.create({
+            data: {
+              orderId,
+              fromStatus: "SENDING",
+              toStatus: "SEND_ERROR",
+              changedByUserId,
+              changedAt,
+            },
           });
           return true;
         }),

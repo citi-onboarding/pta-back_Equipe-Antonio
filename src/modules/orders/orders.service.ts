@@ -1,3 +1,5 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+
 import { calculateCredit, decideNewOrder } from "../../shared/credit/credit.js";
 import type { UnpaidReceivable } from "../../shared/credit/credit.js";
 import type {
@@ -5,8 +7,22 @@ import type {
   OrderStatus,
   Role,
 } from "../../shared/database/generated/enums.js";
+import type { Logger } from "pino";
+
+import { receivablesCoverageStart } from "../../shared/erp/erp-client.js";
+import type { createErpClient } from "../../shared/erp/erp-client.js";
+import {
+  ErpRequestError,
+  ErpUnexpectedStatusError,
+} from "../../shared/erp/erp-request-error.js";
 import { HttpProblem } from "../../shared/http/problem.js";
 import { todayInRecife } from "../../shared/time/business-date.js";
+import {
+  orderNotDraftType,
+  orderSendFailedType,
+  orderSubmissionStaleType,
+} from "./orders.schemas.js";
+import type { SubmitOrderResult } from "./orders.schemas.js";
 
 export interface OrderCustomer {
   code: string;
@@ -50,6 +66,7 @@ export interface StoredOrder {
   createdByUserId: string;
   totalCents: number;
   items: OrderItemToView[];
+  updatedAt?: Date;
 }
 
 // What a seller may read: the own creations and the orders of the customers in
@@ -145,6 +162,67 @@ export interface NewDraft {
   createdAt: Date;
 }
 
+type CreditBlock = Extract<
+  SubmitOrderResult,
+  { kind: "blocked"; credit: { availableCents: number } }
+>;
+type CustomerNotFound = Extract<
+  SubmitOrderResult,
+  { kind: "blocked"; credit: null }
+>;
+type PricePreview = Extract<SubmitOrderResult, { kind: "prices_changed" }>;
+
+export interface SubmitOrderOptions {
+  confirmPrices?: boolean;
+  priceQuote?: string;
+}
+
+/**
+ * What a submission does. REVALIDATE writes nothing: the locks and rechecks
+ * still run, then the result goes back to the seller.
+ */
+export type SubmissionDecision =
+  | { status: "REVALIDATE"; result: CreditBlock | PricePreview }
+  | { status: "CREDIT_BLOCKED"; result: CreditBlock }
+  | { status: "SENDING" };
+
+export interface SubmissionCommit {
+  order: StoredOrder;
+  sellerCode: string;
+  products: ProductForOrder[];
+  items: ItemToStore[];
+  totalCents: number;
+  changedAt: Date;
+  /** The `pedidoErp` of every title read, paid or not (D29). */
+  erpOrderNumbers: number[];
+  /**
+   * Pure. Called inside the transaction, after the customer row is locked
+   * and the orders in transit are summed by a separate statement.
+   */
+  decide(inTransitCents: number): SubmissionDecision;
+}
+
+export interface SendFailure {
+  orderId: string;
+  changedByUserId: string;
+  changedAt: Date;
+}
+
+export interface OrderSender {
+  send(orderId: string, initiatingUserId: string): Promise<void>;
+}
+
+export interface OrderSubmissionDependencies {
+  erp: Pick<
+    ReturnType<typeof createErpClient>,
+    "getCustomer" | "listCustomerReceivables"
+  >;
+  sender: OrderSender;
+  quoteSecret: string;
+  /** Never gets an ERP body, URL query, key or customer data. */
+  logger: Pick<Logger, "warn" | "error">;
+}
+
 export interface OrdersRepository {
   findSellerCode(userId: string): Promise<string | null>;
   findCustomer(code: string, portfolio: string): Promise<OrderCustomer | null>;
@@ -158,11 +236,19 @@ export interface OrdersRepository {
   ): Promise<StoredOrderDetail | null>;
   findProducts(codes: string[]): Promise<ProductForOrder[]>;
   replaceItems(replacement: ItemsReplacement): Promise<boolean>;
+  /** SENDING to SEND_ERROR; false when the order was no longer SENDING. */
+  markSendError(failure: SendFailure): Promise<boolean>;
   listOrders(
     request: OrderListRequest,
   ): Promise<{ orders: OrderSummary[]; count: number }>;
+  commitSubmission(
+    submission: SubmissionCommit,
+  ): Promise<SubmissionDecision | "not_draft" | "stale" | "forbidden">;
 }
 
+// D34 and ADR-0019: every submission read (customer and up to 3 title pages)
+// shares this deadline; a Retry-After that does not fit fails at once.
+const submitErpBudgetMs = 15_000;
 const maxQuantity = 9999;
 const maxLines = 50;
 const pageSize = 20;
@@ -175,7 +261,6 @@ const metreUnits = new Set(["M", "MT"]);
 // and not the reasons.
 const notEligibleType =
   "https://node-boilerplate.dev/problems/customer-not-eligible";
-const notDraftType = "https://node-boilerplate.dev/problems/order-not-draft";
 // The 422 about products names every product code that caused it.
 const productNotAvailableType =
   "https://node-boilerplate.dev/problems/product-not-available";
@@ -185,6 +270,7 @@ const quantityTooLargeType =
 export function createOrdersService(
   repository: OrdersRepository,
   now: () => Date,
+  submission?: OrderSubmissionDependencies,
 ) {
   // A seller needs a seller code. It is read on every call, never taken from
   // the session.
@@ -242,6 +328,194 @@ export function createOrdersService(
   }
 
   return {
+    async submitOrder(
+      id: string,
+      session: OrderSession,
+      options: SubmitOrderOptions,
+    ): Promise<SubmitOrderResult> {
+      const { order, customer } = await loadOwnOrder(session, id);
+      if (order.status !== "DRAFT") throw notDraft();
+      if (order.items.length === 0) {
+        throw unprocessable(
+          "An order must have at least one item to be submitted.",
+        );
+      }
+
+      const quantities = sumQuantities(order.items);
+      const codes = [...quantities.keys()].sort(compareText);
+      const products = await repository.findProducts(codes);
+      const priced = priceItems(codes, quantities, products);
+      if (!submission) throw submitUnavailable();
+      const { erp, sender, quoteSecret, logger } = submission;
+      const readOptions = { deadlineMs: now().getTime() + submitErpBudgetMs };
+      // Only ERP failures become the 503; any other error is a bug and
+      // surfaces as the logged 500.
+      async function readErp<T>(
+        read: "customer" | "receivables",
+        call: () => Promise<T>,
+      ): Promise<T> {
+        try {
+          return await call();
+        } catch (error) {
+          if (error instanceof ErpRequestError) {
+            logger.warn(
+              {
+                code: "ORDER_SUBMIT_ERP_FAILED",
+                orderId: order.id,
+                read,
+                page: error.page,
+                totalPages: error.totalPages,
+                kind: error.kind,
+                status: error.status,
+              },
+              "An ERP read of an order submission failed.",
+            );
+            throw submitUnavailable();
+          }
+          if (error instanceof ErpUnexpectedStatusError) {
+            logger.warn(
+              {
+                code: "ORDER_SUBMIT_ERP_FAILED",
+                orderId: order.id,
+                read,
+                kind: "unexpected_status",
+                status: error.status,
+              },
+              "An ERP read of an order submission failed.",
+            );
+            throw submitUnavailable();
+          }
+          throw error;
+        }
+      }
+
+      const liveCustomer = await readErp("customer", async () => {
+        try {
+          return await erp.getCustomer(order.customerCode, readOptions);
+        } catch (error) {
+          // D48: the ERP no longer has the customer; trying again never
+          // helps, so it is a block and not an outage.
+          if (error instanceof ErpRequestError && error.kind === "not_found") {
+            return null;
+          }
+          throw error;
+        }
+      });
+      if (liveCustomer === null) return customerNotFound();
+      if (liveCustomer.vendedor !== customer.sellerCode) throw forbidden();
+      const titles = await readErp("receivables", () =>
+        erp.listCustomerReceivables(order.customerCode, readOptions),
+      );
+      const changedAt = now();
+      // Without the orders in transit, which only the transaction can sum.
+      const liveCredit = calculateCredit(
+        liveCustomer.limiteCreditoCentavos,
+        titles
+          .filter(
+            (title) =>
+              title.pagamento === null &&
+              title.emissao >= receivablesCoverageStart,
+          )
+          .map((title) => ({
+            number: title.numero,
+            amountCents: title.valorCentavos,
+            dueOn: title.vencimento,
+          })),
+        todayInRecife(changedAt),
+      );
+
+      const items = priced.items.map(toStoredItem);
+      const preview = pendingPriceQuote(
+        order,
+        { items, totalCents: priced.totalCents },
+        options,
+        quoteSecret,
+      );
+
+      const eligibility = decideNewOrder(
+        liveCustomer.status,
+        liveCredit.overdueReceivables.length > 0,
+      );
+      const decide = (inTransitCents: number): SubmissionDecision => {
+        const credit = {
+          ...creditPosition(
+            liveCredit.availableCents - inTransitCents,
+            priced.totalCents,
+          ),
+          totalCents: priced.totalCents,
+        };
+        const reasons: CreditBlock["reasons"] = [...eligibility.reasons];
+        if (credit.exceedsCents > 0) reasons.push("CREDIT_LIMIT");
+        const block: CreditBlock = { kind: "blocked", reasons, credit };
+        // Only the limit alone goes to financial approval (D30); any other
+        // reason keeps the draft and records nothing. Such a block comes
+        // before the price preview, and the preview before CREDIT_BLOCKED.
+        const limitOnly = reasons.length === 1 && reasons[0] === "CREDIT_LIMIT";
+        if (reasons.length > 0 && !limitOnly) {
+          return { status: "REVALIDATE", result: block };
+        }
+        if (preview) return { status: "REVALIDATE", result: preview };
+        if (limitOnly) return { status: "CREDIT_BLOCKED", result: block };
+        return { status: "SENDING" };
+      };
+
+      const saved = await repository.commitSubmission({
+        order,
+        sellerCode: customer.sellerCode,
+        products,
+        items,
+        totalCents: priced.totalCents,
+        changedAt,
+        erpOrderNumbers: titles.map((title) => title.pedidoErp),
+        decide,
+      });
+      if (saved === "forbidden") throw forbidden();
+      if (saved === "not_draft") throw notDraft();
+      if (saved === "stale") {
+        throw new HttpProblem(
+          409,
+          "Conflict",
+          "The order or its prices changed during submission. Submit the current draft again.",
+          orderSubmissionStaleType,
+        );
+      }
+      if (saved.status !== "SENDING") return saved.result;
+
+      try {
+        await sender.send(order.id, session.id);
+      } catch (error) {
+        logger.error(
+          {
+            code: "ORDER_SEND_FAILED",
+            orderId: order.id,
+            error: error instanceof Error ? error.name : typeof error,
+          },
+          "The order sender failed after the commit.",
+        );
+        // D31: SEND_ERROR is where S2-05 sends again from. If even this
+        // write fails, the order stays SENDING for the S2-05 recovery.
+        try {
+          await repository.markSendError({
+            orderId: order.id,
+            changedByUserId: session.id,
+            changedAt: now(),
+          });
+        } catch {
+          logger.error(
+            { code: "ORDER_SEND_ERROR_NOT_STORED", orderId: order.id },
+            "SEND_ERROR could not be stored; the order stays SENDING.",
+          );
+        }
+        throw new HttpProblem(
+          503,
+          "Service Unavailable",
+          "The order sender did not acknowledge the handoff.",
+          orderSendFailedType,
+        );
+      }
+      return { kind: "accepted" };
+    },
+
     async listOrders(
       session: OrderSession,
       { page, ...filters }: OrderFilters & { page: number },
@@ -347,12 +621,7 @@ export function createOrdersService(
 
       const saved = await repository.replaceItems({
         orderId: order.id,
-        items: items.map((item) => ({
-          productCode: item.productCode,
-          quantity: item.quantity,
-          unitPriceCents: item.unitPriceCents,
-          needsReview: item.needsReview,
-        })),
+        items: items.map(toStoredItem),
         totalCents,
         changedAt,
       });
@@ -368,6 +637,93 @@ export function createOrdersService(
       );
     },
   };
+}
+
+function toStoredItem(item: OrderItemToView): ItemToStore {
+  return {
+    productCode: item.productCode,
+    quantity: item.quantity,
+    unitPriceCents: item.unitPriceCents,
+    needsReview: item.needsReview,
+  };
+}
+
+function priceChanges(order: StoredOrder, items: ItemToStore[]) {
+  const savedPrices = new Map(
+    order.items.map((item) => [item.productCode, item.unitPriceCents]),
+  );
+  return items.flatMap(({ productCode, unitPriceCents }) => {
+    const oldUnitPriceCents = savedPrices.get(productCode);
+    return oldUnitPriceCents === undefined ||
+      oldUnitPriceCents === unitPriceCents
+      ? []
+      : [{ productCode, oldUnitPriceCents, newUnitPriceCents: unitPriceCents }];
+  });
+}
+
+function pendingPriceQuote(
+  order: StoredOrder,
+  priced: { items: ItemToStore[]; totalCents: number },
+  options: SubmitOrderOptions,
+  secret: string,
+): PricePreview | undefined {
+  const items = priceChanges(order, priced.items);
+  if (items.length === 0 && options.priceQuote === undefined) return undefined;
+
+  const quote = priceQuoteFor(order, priced.items, priced.totalCents, secret);
+  if (options.confirmPrices && matchesPriceQuote(options.priceQuote, quote)) {
+    return undefined;
+  }
+
+  return {
+    kind: "prices_changed",
+    items,
+    newTotalCents: priced.totalCents,
+    quote,
+  };
+}
+
+function priceQuoteFor(
+  order: StoredOrder,
+  items: ItemToStore[],
+  totalCents: number,
+  secret: string,
+) {
+  const snapshot = JSON.stringify([
+    order.id,
+    order.createdByUserId,
+    order.customerCode,
+    order.updatedAt?.toISOString(),
+    order.totalCents,
+    [...order.items]
+      .sort((left, right) => compareText(left.productCode, right.productCode))
+      .map(toStoredItem),
+    items,
+    totalCents,
+  ]);
+  return createHmac("sha256", secret).update(snapshot).digest("base64url");
+}
+
+function matchesPriceQuote(
+  candidate: string | undefined,
+  quote: string,
+): boolean {
+  if (candidate === undefined) return false;
+  const input = Buffer.from(candidate, "utf8");
+  const expected = Buffer.from(quote, "utf8");
+  return input.length === expected.length && timingSafeEqual(input, expected);
+}
+
+function submitUnavailable(): HttpProblem {
+  return new HttpProblem(
+    503,
+    "Service Unavailable",
+    "Order submission is temporarily unavailable.",
+  );
+}
+
+function customerNotFound(): CustomerNotFound {
+  return { kind: "blocked", reasons: ["CUSTOMER_NOT_FOUND"], credit: null };
 }
 
 // One line per product: repeated products are summed, then the limits apply.
@@ -490,7 +846,7 @@ function compareText(left: string, right: string): number {
   return left > right ? 1 : 0;
 }
 
-// exceedsCents is never negative; nothing is blocked by it in this module.
+// exceedsCents is never negative.
 function creditPosition(availableCents: number, totalCents: number) {
   return {
     availableCents,
@@ -519,7 +875,7 @@ function notDraft(): HttpProblem {
     409,
     "Conflict",
     "Only an order in DRAFT can change.",
-    notDraftType,
+    orderNotDraftType,
   );
 }
 

@@ -6,6 +6,7 @@ import {
   problemSchema,
   unreadableBodyResponses,
   validationProblemSchema,
+  validationProblemType,
 } from "../../shared/http/problem.js";
 import { z } from "../../shared/http/openapi-zod.js";
 import {
@@ -14,8 +15,12 @@ import {
   orderDetailResponseSchema,
   orderIdParamSchema,
   orderListResponseSchema,
+  orderPriceQuoteHeader,
   orderResponseSchema,
   replaceItemsBodySchema,
+  submitOrderAcceptedSchema,
+  submitOrderBodySchema,
+  submitOrderConflictSchema,
 } from "./orders.schemas.js";
 
 const notEligibleProblemSchema = problemSchema
@@ -200,6 +205,82 @@ export function registerOrdersOpenApi(
           "application/problem+json": { schema: orderRuleProblemSchema },
         },
       },
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/v1/orders/{id}/submit",
+    summary: "Submit an order draft",
+    description:
+      "Checks the seller's own draft against current ERP eligibility, credit and synchronized ERP list prices before handoff. Changed prices require an explicit confirmation of the current quote.",
+    security: [session],
+    request: {
+      params: orderIdParamSchema,
+      headers: z.object({
+        [orderPriceQuoteHeader]: z.string().optional().openapi({
+          description: "The current quote returned in a price conflict.",
+        }),
+      }),
+      body: {
+        required: false,
+        content: { "application/json": { schema: submitOrderBodySchema } },
+      },
+    },
+    responses: {
+      202: {
+        description:
+          "The committed SENDING order was acknowledged by the sender.",
+        content: { "application/json": { schema: submitOrderAcceptedSchema } },
+      },
+      400: {
+        description:
+          "The request body is not valid JSON, or the order id or submit body failed field validation.",
+        content: {
+          "application/problem+json": {
+            schema: z.union([
+              problemSchema.extend({
+                type: z.literal("about:blank"),
+                status: z.literal(400),
+              }),
+              validationProblemSchema.extend({
+                type: z.literal(validationProblemType),
+                status: z.literal(400),
+              }),
+            ]),
+          },
+        },
+      },
+      401: problem("A valid session is required."),
+      403: problem("The current seller cannot submit this order."),
+      404: problem("No order has this id."),
+      409: {
+        description:
+          'The order left DRAFT, its checked snapshot changed during submission, it failed eligibility or credit checks, or it needs confirmation of the current price quote. A block whose only reason is CREDIT_LIMIT stores CREDIT_BLOCKED; any other set of reasons keeps DRAFT. A customer the ERP no longer has is the block with reasons ["CUSTOMER_NOT_FOUND"] and a null credit.',
+        content: {
+          "application/problem+json": { schema: submitOrderConflictSchema },
+        },
+        headers: {
+          [orderPriceQuoteHeader]: {
+            description:
+              "The current quote. Present only for a price conflict.",
+            schema: { type: "string" },
+          },
+        },
+      },
+      ...unreadableBodyResponses,
+      422: problem(
+        "The draft has no items, an unavailable product or an invalid total.",
+      ),
+      415: problem(
+        "The body uses an unsupported media type, charset or content encoding.",
+      ),
+      429: problem(
+        "The seller sent more than 10 submissions in a minute; nothing was read or changed.",
+      ),
+      500: problem("An unexpected error occurred."),
+      503: problem(
+        "Order submission or reliable ERP data is temporarily unavailable, and the order stays DRAFT; or the sender failed after the commit (type order-send-failed), and the order is SEND_ERROR (or still SENDING when even that could not be stored).",
+      ),
     },
   });
 }

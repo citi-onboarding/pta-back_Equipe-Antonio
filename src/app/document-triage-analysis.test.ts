@@ -27,6 +27,7 @@ const environment = {
   TRUST_PROXY_HOPS: 0,
   DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/test",
   DATABASE_CONNECTION_TIMEOUT_MS: 5_000,
+  CONTRACT_NOTICE_WARNING_DAYS: 30,
   ANTHROPIC_API_KEY: "synthetic-test-key",
   AI_PRICE_INPUT_PER_MTOK_MICROS: 4_000_000,
   AI_PRICE_OUTPUT_PER_MTOK_MICROS: 20_000_000,

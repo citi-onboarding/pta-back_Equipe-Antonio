@@ -21,6 +21,7 @@ const environment: Environment = {
   TRUST_PROXY_HOPS: 0,
   DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/test",
   DATABASE_CONNECTION_TIMEOUT_MS: 5_000,
+  CONTRACT_NOTICE_WARNING_DAYS: 30,
   AI_PRICE_INPUT_PER_MTOK_MICROS: 4_000_000,
   AI_PRICE_OUTPUT_PER_MTOK_MICROS: 20_000_000,
   AI_SPEND_LIMIT_MICROS: 18_000_000,
@@ -37,6 +38,32 @@ function createDatabaseDouble() {
 }
 
 describe("createApp", () => {
+  it("exposes the order price quote to an allowed browser origin", async () => {
+    const app = createApp({ database: createDatabaseDouble(), environment });
+    const origin = "http://localhost:5173";
+    const path = "/api/v1/orders/22222222-2222-4222-8222-222222222222/submit";
+
+    await request(app)
+      .options(path)
+      .set("Origin", origin)
+      .set("Access-Control-Request-Method", "POST")
+      .set("Access-Control-Request-Headers", "content-type,order-price-quote")
+      .expect(204)
+      .expect("Access-Control-Allow-Headers", /order-price-quote/i);
+    await request(app)
+      .post(path)
+      .set("Origin", origin)
+      .expect(401)
+      .expect("Access-Control-Allow-Origin", origin)
+      .expect("Access-Control-Expose-Headers", /\border-price-quote\b/i);
+
+    const denied = await request(app)
+      .post(path)
+      .set("Origin", "https://other-origin.example")
+      .expect(401);
+    expect(denied.headers).not.toHaveProperty("access-control-expose-headers");
+  });
+
   it("logs only the request path when the URL contains a query string", async () => {
     let output = "";
     const destination = new Writable({
@@ -566,6 +593,7 @@ describe("API documentation in production", () => {
 describe("a request body that cannot be read, in the API documentation", () => {
   it.each([
     ["post", "/api/v1/orders"],
+    ["post", "/api/v1/orders/{id}/submit"],
     ["put", "/api/v1/orders/{id}/items"],
     ["post", "/api/v1/auth/login"],
   ])(
@@ -643,6 +671,51 @@ describe("a request body that cannot be read", () => {
       },
     };
   }
+
+  it.each([
+    {
+      label: "malformed JSON",
+      payload: '{"confirmPrices":',
+      headers: { "Content-Type": "application/json" },
+      status: 400,
+    },
+    {
+      label: "oversized JSON",
+      payload: JSON.stringify({ secret: "x".repeat(1_048_576) }),
+      headers: { "Content-Type": "application/json" },
+      status: 413,
+    },
+    {
+      label: "unsupported charset",
+      payload: "{}",
+      headers: { "Content-Type": "application/json; charset=iso-8859-1" },
+      status: 415,
+    },
+    {
+      label: "unsupported encoding",
+      payload: "{}",
+      headers: {
+        "Content-Type": "application/json",
+        "Content-Encoding": "unknown",
+      },
+      status: 415,
+    },
+  ])(
+    "order submit reports $label as safe Problem Details",
+    async ({ payload, headers, status }) => {
+      const app = createApp({ database: createDatabaseDouble(), environment });
+      const response = await request(app)
+        .post("/api/v1/orders/22222222-2222-4222-8222-222222222222/submit")
+        .set(headers)
+        .send(payload);
+
+      expect(response.status).toBe(status);
+      expect(response.type).toBe("application/problem+json");
+      expect(response.body).toMatchObject({ type: "about:blank", status });
+      expect(response.body).not.toHaveProperty("errors");
+      expect(response.body).not.toHaveProperty("secret");
+    },
+  );
 
   it("answers a login body cut in the middle with 400 and logs no part of it", async () => {
     const logs = captureLogs();

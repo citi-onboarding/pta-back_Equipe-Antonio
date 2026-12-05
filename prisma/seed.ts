@@ -1,7 +1,9 @@
 import { z } from "zod";
 
 import { hashPassword } from "../src/shared/security/password.js";
+import { todayInRecife } from "../src/shared/time/business-date.js";
 
+import { seedDemoContracts } from "./seed-contracts.js";
 import { seedUsers } from "./seed-users.js";
 
 if (process.env.NODE_ENV === "production") {
@@ -52,6 +54,13 @@ try {
       skipDuplicates: true,
     });
   }
+
+  // The accounts above are kept even when the demo contracts fail below.
+  const today = todayInRecife(new Date());
+  await database.$transaction(
+    (transaction) => seedDemoContracts(transaction, today),
+    { timeout: 30_000 },
+  );
 } finally {
   await database.$disconnect();
 }

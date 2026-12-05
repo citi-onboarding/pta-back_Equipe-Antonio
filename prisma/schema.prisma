@@ -25,6 +25,7 @@ model Customer {
   registeredOn     DateTime       @map("registered_on") @db.Date
   status           CustomerStatus
   erpUpdatedAt     DateTime       @map("erp_updated_at") @db.Timestamptz(3)
+  contracts        Contract[]
   orders           Order[]
 
   @@map("customers")
@@ -306,6 +307,27 @@ model LoginAttempt {
 
   @@index([windowStartedAt])
   @@map("login_attempts")
+}
+
+// The notice deadline and the situation are never stored: they are computed on
+// read. `endsOn` is the last day of validity (the latest amendment's end date
+// when `hasAmendment` is true).
+model Contract {
+  id                  Int      @id @default(autoincrement())
+  number              String   @unique
+  customerCode        String   @map("customer_code")
+  customer            Customer @relation(fields: [customerCode], references: [erpCode])
+  startsOn            DateTime @map("starts_on") @db.Date
+  endsOn              DateTime @map("ends_on") @db.Date
+  noticeDays          Int      @map("notice_days")
+  autoRenewal         Boolean  @map("auto_renewal")
+  paymentTermsDays    Int      @map("payment_terms_days")
+  minimumMonthlyCents Int      @map("minimum_monthly_cents")
+  hasAmendment        Boolean  @map("has_amendment")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([customerCode])
+  @@map("contracts")
 }
 
 enum TriageDocumentStatus {
