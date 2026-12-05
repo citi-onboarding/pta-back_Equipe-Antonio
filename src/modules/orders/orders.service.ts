@@ -25,7 +25,7 @@ import {
   createDeliveryUseCases,
   submitUnavailable,
 } from "./orders-delivery.service.js";
-import type { OrderDeliveryRepository } from "./orders-delivery.js";
+import type { ErpSearch, OrderDeliveryRepository } from "./orders-delivery.js";
 import {
   customerNotEligibleType,
   orderNotDraftType,
@@ -223,13 +223,18 @@ export type SendOutcome =
 
 export interface OrderSender {
   /** Delivers a committed SENDING order and stores how it ended. */
-  send(orderId: string, initiatingUserId: string): Promise<SendOutcome>;
+  /** `searched`: the ERP search a retry already made before the claim. */
+  send(
+    orderId: string,
+    initiatingUserId: string,
+    searched?: ErpSearch,
+  ): Promise<SendOutcome>;
 }
 
 export interface OrderSubmissionDependencies {
   erp: Pick<
     ReturnType<typeof createErpClient>,
-    "getCustomer" | "listCustomerReceivables"
+    "getCustomer" | "listCustomerReceivables" | "findOrdersByReference"
   >;
   sender: OrderSender;
   quoteSecret: string;

@@ -2,7 +2,9 @@ import { HttpProblem } from "../../shared/http/problem.js";
 import {
   retryableFailureBefore,
   staleSendingBefore,
+  type ErpSearch,
 } from "./orders-delivery.js";
+import { searchErpOrders } from "./orders.sender.js";
 import {
   orderBeingSentType,
   orderNotApprovedType,
@@ -49,10 +51,14 @@ export function createDeliveryUseCases({
     orderId: string,
     userId: string,
     claimedAt: Date,
+    searched?: ErpSearch,
   ) {
     let outcome: SendOutcome;
     try {
-      outcome = await sender.send(orderId, userId);
+      outcome =
+        searched === undefined
+          ? await sender.send(orderId, userId)
+          : await sender.send(orderId, userId, searched);
     } catch (error) {
       logger.error(
         {
@@ -99,6 +105,7 @@ export function createDeliveryUseCases({
     source: "retry" | "approved",
     userId: string,
     lostClaim: () => HttpProblem,
+    searched?: ErpSearch,
   ) {
     const claimedAt = now();
     const claimed = await repository.claimForSending({
@@ -108,7 +115,7 @@ export function createDeliveryUseCases({
       changedAt: claimedAt,
     });
     if (!claimed) throw lostClaim();
-    return deliver(dependencies, orderId, userId, claimedAt);
+    return deliver(dependencies, orderId, userId, claimedAt, searched);
   }
 
   return {
@@ -133,13 +140,24 @@ export function createDeliveryUseCases({
         throw notRetryable();
       }
       if (!submission) throw submitUnavailable();
-      await recheckCustomer(order, customer, submission);
+      // D68 bars only an order the ERP does not hold: one it already created
+      // (or a doubt about it) goes to the sender, which records it or fails.
+      const searched = await searchErpOrders(
+        submission.erp,
+        order.id,
+        submission.logger,
+        now,
+      );
+      if (searched.kind === "listed" && searched.orders.length === 0) {
+        await recheckCustomer(order, customer, submission);
+      }
       return claimAndDeliver(
         submission,
         order.id,
         "retry",
         session.id,
         beingSent,
+        searched,
       );
     },
 

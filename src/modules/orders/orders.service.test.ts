@@ -922,6 +922,7 @@ describe("orders service submitOrder", () => {
         erp.findOrdersByReference.mockRejectedValue(
           new ErpRequestError("synthetic", {
             kind: "timeout",
+            status: undefined,
             retryAfterMs: undefined,
           }),
         );

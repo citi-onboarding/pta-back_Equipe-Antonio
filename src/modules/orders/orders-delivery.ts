@@ -1,4 +1,5 @@
 import type { OrderStatus } from "../../shared/database/generated/enums.js";
+import type { ErpListedOrder } from "../../shared/erp/erp-order.js";
 
 const staleSendingAfterMs = 120_000;
 const failedRetryAfterMs = 30_000;
@@ -28,6 +29,14 @@ export const takeoverNote =
 // D4: the history says the values changed, never by how much.
 export const erpValuesAppliedNote =
   "O ERP aplicou preços diferentes dos do portal; os valores do pedido foram atualizados.";
+
+/**
+ * One search of the ERP orders by the portal reference: what it listed, or
+ * that it failed. A retry searches before the customer check (D68) and hands
+ * the result to the sender, so the ERP orders are read once.
+ */
+export type ErpSearch =
+  { kind: "listed"; orders: ErpListedOrder[] } | { kind: "failed" };
 
 export interface UnitPrice {
   productCode: string;

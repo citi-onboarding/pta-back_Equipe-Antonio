@@ -12,7 +12,7 @@ import {
   ErpUnexpectedStatusError,
   type ErpOrderRefusal,
 } from "../../shared/erp/erp-request-error.js";
-import type { OrderDeliveryRepository } from "./orders-delivery.js";
+import type { ErpSearch, OrderDeliveryRepository } from "./orders-delivery.js";
 import type { SendOutcome } from "./orders.service.js";
 
 const postBudgetMs = 20_000;
@@ -49,6 +49,43 @@ function refusalReason({ productCodes, customer }: ErpOrderRefusal): string {
   return customer
     ? "O ERP recusou o cliente do pedido."
     : "O ERP recusou o pedido. Revise os itens e envie de novo.";
+}
+
+/**
+ * Lists the ERP orders carrying the reference within the search deadline.
+ * Only an ERP failure becomes `failed`, with a warning of fixed fields; any
+ * other error is a bug and is thrown.
+ */
+export async function searchErpOrders(
+  erp: Pick<OrderSenderErp, "findOrdersByReference">,
+  orderId: string,
+  logger: OrderSenderDependencies["logger"],
+  now: () => Date,
+): Promise<ErpSearch> {
+  try {
+    const orders = await erp.findOrdersByReference(orderId, {
+      deadlineMs: now().getTime() + searchBudgetMs,
+    });
+    return { kind: "listed", orders };
+  } catch (error) {
+    if (
+      !(error instanceof ErpRequestError) &&
+      !(error instanceof ErpUnexpectedStatusError)
+    ) {
+      throw error;
+    }
+    logger.warn(
+      {
+        code: "ORDER_ERP_SEARCH_FAILED",
+        orderId,
+        kind:
+          error instanceof ErpRequestError ? error.kind : "unexpected_status",
+        status: error.status,
+      },
+      "The ERP orders could not be searched.",
+    );
+    return { kind: "failed" };
+  }
 }
 
 /**
@@ -94,6 +131,7 @@ export function createOrderSender({
     async send(
       orderId: string,
       initiatingUserId: string,
+      searched?: ErpSearch,
     ): Promise<SendOutcome> {
       const snapshot = await repository.readSendSnapshot(orderId);
       if (snapshot?.status === "SENT" && snapshot.erpOrderNumber !== null) {
@@ -195,40 +233,18 @@ export function createOrderSender({
           : superseded();
       }
 
-      async function search(): Promise<SearchResult> {
-        let found: ErpListedOrder[];
-        try {
-          found = await erp.findOrdersByReference(orderId, {
-            deadlineMs: now().getTime() + searchBudgetMs,
-          });
-        } catch (error) {
-          if (
-            !(error instanceof ErpRequestError) &&
-            !(error instanceof ErpUnexpectedStatusError)
-          ) {
-            throw error;
-          }
-          logger.warn(
-            {
-              code: "ORDER_ERP_SEARCH_FAILED",
-              orderId,
-              kind:
-                error instanceof ErpRequestError
-                  ? error.kind
-                  : "unexpected_status",
-              status: error.status,
-            },
-            "The ERP orders could not be searched.",
-          );
-          return { kind: "unusable" };
-        }
-        return judge(found, request, logger);
+      async function search(done?: ErpSearch): Promise<SearchResult> {
+        const result =
+          done ?? (await searchErpOrders(erp, orderId, logger, now));
+        if (result.kind === "failed") return { kind: "unusable" };
+        return judge(result.orders, request, logger);
       }
 
       // More than one entry into SENDING means an earlier request may exist.
-      // It comes from the history, so it also holds after a crash.
-      if (sendingCount > 1) {
-        const earlier = await search();
+      // It comes from the history, so it also holds after a crash. A retry
+      // already searched before its claim (D68) and is not searched again.
+      if (searched !== undefined || sendingCount > 1) {
+        const earlier = await search(searched);
         if (earlier.kind === "found") return accept(earlier.order);
         if (earlier.kind === "unusable") return fail();
       }
