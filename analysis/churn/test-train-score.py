@@ -135,6 +135,58 @@ class EarlyWarningTests(unittest.TestCase):
         self.assertEqual(result["matched_rule"]["flagged"], 3)
         self.assertEqual(result["matched_rule"]["hits"], 2)
 
+    def report_with_matched_rule(self, *, rule_hits, rule_lead):
+        def method(flagged, alerts, hits, lead):
+            return {
+                "flagged": flagged, "alerts": alerts, "hits": hits,
+                "precision": hits / flagged, "median_lead_days": lead,
+            }
+
+        metrics = {
+            "events": 13, "model_early_recall": 10 / 13, "baseline_at_30d_lead": 0.0,
+            "baseline_window_recall": 1.0, "meets_target_70pct": True,
+            "hits": {
+                "model": 10, "baseline_early": 0, "baseline_window": 13,
+                "matched_rule_early": 10, "matched_rule_window": 13,
+            },
+            "alerts": {
+                "precision_through": date(2026, 7, 2), "eligible_customers": 113, "weeks": 15,
+                "matched_threshold": 12,
+                "model": method(112, 1407, 13, 71.0),
+                "strict_rule": method(25, 59, 9, 24.0),
+                "matched_rule": method(112, 820, rule_hits, rule_lead),
+            },
+        }
+        split = {"verified": False, "billing_date_source": "title-issue"}
+        return self.train["render_churn_report"](metrics, "Sensitivity.", None, split)
+
+    def test_result_states_when_the_rule_with_the_same_flagged_customers_matches_the_model(self):
+        report = self.report_with_matched_rule(rule_hits=13, rule_lead=71.0)
+        result = report.split("## Held-out early warning")[0]
+        self.assertIn(
+            "At the same number of flagged customers a 12-day rule matched the model on every "
+            "measure; the model adds no value over that rule in this window. The hypothesis that "
+            "the model beats the simple rule is not confirmed.",
+            " ".join(result.split()),
+        )
+        self.assertRegex(
+            " ".join(report.split()),
+            r"(?<!\*)Exploratory 70% recall check: reached, but only by flagging almost every "
+            r"eligible customer \(112 of 113\)\.",
+        )
+        self.assertNotIn("**Exploratory 70%", report)
+        self.assertRegex(
+            " ".join(report.split()),
+            r"about 42% fewer weekly alerts \(820 against 1,407\)",
+        )
+        self.assertNotRegex(report, r"(?i)alert volume")
+        self.assertIn("Rule with the same number of flagged customers (12 days or more)", report)
+
+    def test_result_omits_the_no_value_sentence_when_the_model_does_better(self):
+        report = self.report_with_matched_rule(rule_hits=9, rule_lead=71.0)
+        self.assertNotIn("adds no value", report)
+        self.assertNotIn("not confirmed", report)
+
     def test_construction_sensitivity_uses_the_current_segment_over_the_whole_history(self):
         import pandas as pd
 
@@ -380,7 +432,7 @@ class ChurnCommandTests(unittest.TestCase):
         report = self.report.read_text(encoding="utf-8")
         for pattern in (
             r"60[ -]day", r"70\s*%", r"120[ -]day", r"construction", r"Customers flagged",
-            r"Rule at the model's alert volume \(\d+ days or more\)", r"55%",
+            r"Rule with the same number of flagged customers \(\d+ days or more\)", r"55%",
             r"Customers with an eligible snapshot: \d+", r"precision was (higher than|equal to|lower than)",
         ):
             self.assertRegex(report, re.compile(pattern, re.IGNORECASE))
