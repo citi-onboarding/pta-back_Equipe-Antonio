@@ -2,6 +2,7 @@ import { Router } from "express";
 import type { RequestHandler } from "express";
 
 import { HttpProblem } from "../../shared/http/problem.js";
+import { sendValidated } from "../../shared/http/send-validated.js";
 import { validate } from "../../shared/http/validate.js";
 import {
   currentUserSchema,
@@ -35,11 +36,10 @@ export function createLoginRouter(service: Pick<AuthService, "login">): Router {
       throw new HttpProblem(401, "Unauthorized", "E-mail ou senha incorretos");
     }
 
-    response
-      .status(200)
-      .json(
-        loginResponseSchema.parse({ token: result.token, user: result.user }),
-      );
+    sendValidated(response.status(200), loginResponseSchema, {
+      token: result.token,
+      user: result.user,
+    });
   };
 
   router.post("/login", validate({ body: loginRequestSchema }), login);
@@ -50,7 +50,9 @@ export function createSessionRouter(
 ): Router {
   const router = Router();
   router.get("/me", (_request, response) => {
-    response.json(currentUserSchema.parse(response.locals.authenticatedUser));
+    const user = response.locals.authenticatedUser;
+    if (user === undefined) throw new Error("The current user is missing.");
+    sendValidated(response, currentUserSchema, user);
   });
   router.post("/logout", async (request, response) => {
     const revoked = await service.logout(

@@ -1,3 +1,4 @@
+import { problemSchema } from "../../shared/http/problem.js";
 import { z } from "../../shared/http/openapi-zod.js";
 
 export const orderStatusSchema = z
@@ -54,6 +55,192 @@ export const replaceItemsBodySchema = z
       .max(50),
   })
   .openapi("ReplaceOrderItemsRequest");
+
+export const orderPriceQuoteHeader = "Order-Price-Quote";
+export const orderNotDraftType =
+  "https://node-boilerplate.dev/problems/order-not-draft";
+export const orderSubmissionStaleType =
+  "https://node-boilerplate.dev/problems/order-submission-stale";
+export const orderSubmitBlockedType =
+  "https://node-boilerplate.dev/problems/order-submit-blocked";
+export const orderPricesChangedType =
+  "https://node-boilerplate.dev/problems/order-prices-changed";
+export const orderSendFailedType =
+  "https://node-boilerplate.dev/problems/order-send-failed";
+export const orderBeingSentType =
+  "https://node-boilerplate.dev/problems/order-being-sent";
+export const orderNotRetryableType =
+  "https://node-boilerplate.dev/problems/order-not-retryable";
+export const orderRefusedByErpType =
+  "https://node-boilerplate.dev/problems/order-refused-by-erp";
+export const orderNotApprovedType =
+  "https://node-boilerplate.dev/problems/order-not-approved";
+export const customerNotEligibleType =
+  "https://node-boilerplate.dev/problems/customer-not-eligible";
+
+export const submitOrderBodySchema = z
+  .strictObject({
+    confirmPrices: z.boolean().optional().openapi({
+      description: "Acknowledges the current Order-Price-Quote.",
+    }),
+  })
+  .openapi("SubmitOrderRequest");
+
+export const submitOrderSentSchema = z
+  .object({
+    status: z.literal("SENT"),
+    erpOrderNumber: z.int().positive(),
+    valuesChanged: z.boolean().openapi({
+      description:
+        "True when the ERP applied other prices than the confirmed ones; the order now holds the ERP values, and the seller should be told (D67).",
+    }),
+  })
+  .openapi("SubmitOrderSent");
+
+// A retry takes no field; an empty object is the same as no body.
+export const retryOrderBodySchema = z
+  .strictObject({})
+  .openapi("RetryOrderRequest");
+
+export const orderSentResultSchema = z.object({
+  kind: z.literal("sent"),
+  erpOrderNumber: z.int().positive(),
+  valuesChanged: z.boolean(),
+});
+
+export type OrderSentResult = z.infer<typeof orderSentResultSchema>;
+
+// Two members, not a refinement: each one is a closed shape the OpenAPI
+// union can tell apart (D48).
+const orderBlockedDetailsSchema = z.object({
+  reasons: z
+    .array(
+      z.enum([
+        "CREDIT_LIMIT",
+        "OVERDUE_RECEIVABLES",
+        "CUSTOMER_INACTIVE",
+        "CUSTOMER_BLOCKED",
+      ]),
+    )
+    .min(1),
+  credit: z.object({
+    availableCents: z.int(),
+    totalCents: z.int().min(0),
+    exceedsCents: z.int().min(0),
+  }),
+});
+
+// The ERP no longer has the customer: no credit figure exists.
+const customerNotFoundDetailsSchema = z.object({
+  reasons: z.array(z.literal("CUSTOMER_NOT_FOUND")).length(1),
+  credit: z.null(),
+});
+
+const orderPriceChangesSchema = z.object({
+  items: z.array(
+    z.object({
+      productCode: z.string(),
+      oldUnitPriceCents: z.int().min(0),
+      newUnitPriceCents: z.int().min(0),
+    }),
+  ),
+  newTotalCents: z.int().min(0),
+});
+
+export const submitOrderResultSchema = z.union([
+  orderSentResultSchema,
+  orderBlockedDetailsSchema.extend({ kind: z.literal("blocked") }),
+  customerNotFoundDetailsSchema.extend({ kind: z.literal("blocked") }),
+  orderPriceChangesSchema.extend({
+    kind: z.literal("prices_changed"),
+    quote: z.string().regex(/^[A-Za-z0-9_-]+$/),
+  }),
+]);
+
+export type SubmitOrderResult = z.infer<typeof submitOrderResultSchema>;
+
+const orderBeingSentProblemSchema = problemSchema
+  .extend({ type: z.literal(orderBeingSentType), status: z.literal(409) })
+  .openapi("OrderBeingSentProblem");
+
+export const retryOrderConflictSchema = z
+  .union([
+    orderBeingSentProblemSchema,
+    problemSchema
+      .extend({
+        type: z.literal(orderNotRetryableType),
+        status: z.literal(409),
+      })
+      .openapi("OrderNotRetryableProblem"),
+    // D68: the retry checks the customer in the ERP again; the order stays
+    // in SEND_ERROR.
+    problemSchema
+      .extend({
+        type: z.literal(customerNotEligibleType),
+        status: z.literal(409),
+        reasons: z
+          .array(
+            z.enum([
+              "OVERDUE_RECEIVABLES",
+              "CUSTOMER_BLOCKED",
+              "CUSTOMER_INACTIVE",
+              "CUSTOMER_NOT_FOUND",
+            ]),
+          )
+          .min(1),
+      })
+      .openapi("OrderRetryCustomerNotEligibleProblem"),
+  ])
+  .openapi({}, { unionPreferredType: "oneOf" });
+
+export const orderRefusedByErpProblemSchema = problemSchema
+  .extend({
+    type: z.literal(orderRefusedByErpType),
+    status: z.literal(422),
+    // The refused products among those the portal sent; empty when unknown.
+    productCodes: z.array(z.string()),
+  })
+  .openapi("OrderRefusedByErpProblem");
+
+// The members exclude each other, so the published union is a oneOf.
+export const submitOrderConflictSchema = z
+  .union([
+    problemSchema
+      .extend({
+        type: z.literal(orderSubmitBlockedType),
+        status: z.literal(409),
+        ...orderBlockedDetailsSchema.shape,
+      })
+      .openapi("OrderSubmitBlockedProblem"),
+    problemSchema
+      .extend({
+        type: z.literal(orderSubmitBlockedType),
+        status: z.literal(409),
+        ...customerNotFoundDetailsSchema.shape,
+      })
+      .openapi("OrderSubmitCustomerNotFoundProblem"),
+    problemSchema
+      .extend({
+        type: z.literal(orderPricesChangedType),
+        status: z.literal(409),
+        ...orderPriceChangesSchema.shape,
+      })
+      .openapi("OrderPricesChangedProblem"),
+    problemSchema
+      .extend({
+        type: z.literal(orderNotDraftType),
+        status: z.literal(409),
+      })
+      .openapi("OrderNotDraftProblem"),
+    problemSchema
+      .extend({
+        type: z.literal(orderSubmissionStaleType),
+        status: z.literal(409),
+      })
+      .openapi("OrderSubmissionStaleProblem"),
+    orderBeingSentProblemSchema,
+  ])
+  .openapi({}, { unionPreferredType: "oneOf" });
 
 const orderItemSchema = z
   .object({
@@ -132,6 +319,8 @@ export const orderDetailResponseSchema = z
   .object({
     ...orderResponseSchema.shape,
     credit: orderResponseSchema.shape.credit.nullable(),
+    // 8.2: "Enviado ao ERP" with the number, also after a reload.
+    erpOrderNumber: z.int().positive().nullable(),
     history: z.array(statusChangeSchema),
   })
   .openapi("OrderDetail");

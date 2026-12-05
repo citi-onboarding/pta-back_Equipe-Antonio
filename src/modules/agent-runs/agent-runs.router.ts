@@ -1,14 +1,26 @@
 import { Router } from "express";
+import type { output } from "zod";
 
 import { requireRole } from "../../shared/http/require-role.js";
 import { HttpProblem } from "../../shared/http/problem.js";
 import { sendValidated } from "../../shared/http/send-validated.js";
+import type {
+  agentRunSchema,
+  agentRunStepSchema,
+} from "./agent-runs.schemas.js";
 import {
   agentRunDetailResponseSchema,
   agentRunIdParamSchema,
   agentRunListResponseSchema,
   agentRunsQuerySchema,
 } from "./agent-runs.schemas.js";
+
+// The repository reads purpose and kind as plain text; the schema keeps them
+// to the known values. Only these two fields are narrowed, so the compiler
+// still checks every other field of the response, and sendValidated answers a
+// 500 if a stored value is ever outside the enum.
+type RunPurpose = output<typeof agentRunSchema>["purpose"];
+type StepKind = output<typeof agentRunStepSchema>["kind"];
 
 interface RunView {
   id: string;
@@ -52,6 +64,7 @@ interface AgentRunsReader {
 function runView(run: RunView) {
   return {
     ...run,
+    purpose: run.purpose as RunPurpose,
     startedAt: run.startedAt.toISOString(),
     endedAt: run.endedAt?.toISOString() ?? null,
   };
@@ -88,6 +101,7 @@ export function createAgentRunsRouter(
         ...runView(run),
         steps: run.steps.map((step) => ({
           ...step,
+          kind: step.kind as StepKind,
           createdAt: step.createdAt.toISOString(),
         })),
       },

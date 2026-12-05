@@ -6,6 +6,7 @@ import {
   problemSchema,
   unreadableBodyResponses,
   validationProblemSchema,
+  validationProblemType,
 } from "../../shared/http/problem.js";
 import { z } from "../../shared/http/openapi-zod.js";
 import {
@@ -14,8 +15,15 @@ import {
   orderDetailResponseSchema,
   orderIdParamSchema,
   orderListResponseSchema,
+  orderPriceQuoteHeader,
   orderResponseSchema,
+  orderRefusedByErpProblemSchema,
   replaceItemsBodySchema,
+  retryOrderBodySchema,
+  retryOrderConflictSchema,
+  submitOrderBodySchema,
+  submitOrderConflictSchema,
+  submitOrderSentSchema,
 } from "./orders.schemas.js";
 
 const notEligibleProblemSchema = problemSchema
@@ -200,6 +208,151 @@ export function registerOrdersOpenApi(
           "application/problem+json": { schema: orderRuleProblemSchema },
         },
       },
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/v1/orders/{id}/submit",
+    summary: "Submit an order draft",
+    description:
+      "Checks the seller's own draft against current ERP eligibility, credit and synchronized ERP list prices before handoff. Changed prices require an explicit confirmation of the current quote.",
+    security: [session],
+    request: {
+      params: orderIdParamSchema,
+      headers: z.object({
+        [orderPriceQuoteHeader]: z.string().optional().openapi({
+          description: "The current quote returned in a price conflict.",
+        }),
+      }),
+      body: {
+        required: false,
+        content: { "application/json": { schema: submitOrderBodySchema } },
+      },
+    },
+    responses: {
+      200: {
+        description: "The ERP created the order, which is SENT.",
+        content: { "application/json": { schema: submitOrderSentSchema } },
+      },
+      400: {
+        description:
+          "The request body is not valid JSON, or the order id or submit body failed field validation.",
+        content: {
+          "application/problem+json": {
+            schema: z.union([
+              problemSchema.extend({
+                type: z.literal("about:blank"),
+                status: z.literal(400),
+              }),
+              validationProblemSchema.extend({
+                type: z.literal(validationProblemType),
+                status: z.literal(400),
+              }),
+            ]),
+          },
+        },
+      },
+      401: problem("A valid session is required."),
+      403: problem("The current seller cannot submit this order."),
+      404: problem("No order has this id."),
+      409: {
+        description:
+          'The order is already being sent (type order-being-sent) or left DRAFT, its checked snapshot changed during submission, it failed eligibility or credit checks, or it needs confirmation of the current price quote. A block whose only reason is CREDIT_LIMIT stores CREDIT_BLOCKED; any other set of reasons keeps DRAFT. A customer the ERP no longer has is the block with reasons ["CUSTOMER_NOT_FOUND"] and a null credit.',
+        content: {
+          "application/problem+json": { schema: submitOrderConflictSchema },
+        },
+        headers: {
+          [orderPriceQuoteHeader]: {
+            description:
+              "The current quote. Present only for a price conflict.",
+            schema: { type: "string" },
+          },
+        },
+      },
+      ...unreadableBodyResponses,
+      422: {
+        description:
+          "The draft has no items, an unavailable product or an invalid total, and nothing was sent; or the ERP refused the order (type order-refused-by-erp, with a Portuguese detail), which is back in DRAFT.",
+        content: {
+          "application/problem+json": {
+            schema: z.union([
+              orderRefusedByErpProblemSchema,
+              orderRuleProblemSchema,
+            ]),
+          },
+        },
+      },
+      415: problem(
+        "The body uses an unsupported media type, charset or content encoding.",
+      ),
+      429: problem(
+        "The seller sent more than 10 submissions in a minute; nothing was read or changed.",
+      ),
+      500: problem("An unexpected error occurred."),
+      503: problem(
+        "Order submission or reliable ERP data is temporarily unavailable, and the order stays DRAFT; or the delivery failed after the commit (type order-send-failed), and the order is SEND_ERROR (or still SENDING when even that could not be stored).",
+      ),
+    },
+  });
+
+  registry.registerPath({
+    method: "post",
+    path: "/api/v1/orders/{id}/retry",
+    summary: "Send a failed order again",
+    description:
+      "Resends an order of the signed-in seller that is in SEND_ERROR for at least 30 seconds, or stuck in SENDING for more than 2 minutes, with the same idempotency key and content. The ERP is searched by the order reference first: an order it already holds is recorded as sent; only when it holds none is the customer read again (status, overdue titles and seller). The credit limit and the prices are not checked again. Can take up to about 65 seconds. Shares the submission limit.",
+    security: [session],
+    request: {
+      params: orderIdParamSchema,
+      body: {
+        required: false,
+        content: { "application/json": { schema: retryOrderBodySchema } },
+      },
+    },
+    responses: {
+      200: {
+        description: "The ERP holds the order, which is SENT.",
+        content: { "application/json": { schema: submitOrderSentSchema } },
+      },
+      400: {
+        description:
+          "The request body is not valid JSON, or the order id or body failed field validation.",
+        content: {
+          "application/problem+json": { schema: jsonBodyBadRequestSchema },
+        },
+      },
+      401: problem("A valid session is required."),
+      403: problem(
+        "The current seller cannot send this order, also when the ERP now assigns the customer to another seller.",
+      ),
+      404: problem("No order has this id."),
+      409: {
+        description:
+          "The order is already being sent, or failed less than 30 seconds ago (type order-being-sent); it is in a state that cannot be sent again (type order-not-retryable); or the ERP now has the customer blocked, inactive, overdue or missing (type customer-not-eligible, with reasons). The order keeps its status.",
+        content: {
+          "application/problem+json": { schema: retryOrderConflictSchema },
+        },
+      },
+      ...unreadableBodyResponses,
+      415: problem(
+        "The body uses an unsupported media type, charset or content encoding.",
+      ),
+      422: {
+        description:
+          "The ERP refused the order (type order-refused-by-erp, with a Portuguese detail), which is back in DRAFT.",
+        content: {
+          "application/problem+json": {
+            schema: orderRefusedByErpProblemSchema,
+          },
+        },
+      },
+      429: problem(
+        "The seller sent more than 10 submissions or retries in a minute; nothing was read or changed.",
+      ),
+      500: problem("An unexpected error occurred."),
+      503: problem(
+        "Delivery is not configured (ERP_ORDER_WRITES is off) or the customer could not be read from the ERP, without a type, and the order is unchanged; or the delivery failed (type order-send-failed), and the order is SEND_ERROR (or still SENDING when even that could not be stored).",
+      ),
     },
   });
 }

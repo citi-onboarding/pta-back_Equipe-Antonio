@@ -4,6 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { HttpProblem, problemHandler } from "../../shared/http/problem.js";
 import { createOrdersRouter } from "./orders.router.js";
+import {
+  retryOrderConflictSchema,
+  submitOrderConflictSchema,
+} from "./orders.schemas.js";
 
 type Service = Parameters<typeof createOrdersRouter>[0];
 type Role = "SELLER" | "MANAGER" | "FINANCE" | "ADMIN";
@@ -24,18 +28,33 @@ const order = {
   credit: { availableCents: 2_000_000, exceedsCents: 0 },
 } as const;
 
-const detail = { ...order, items: [], history: [] };
+const detail = { ...order, items: [], erpOrderNumber: null, history: [] };
 
 function fakeService(overrides: Partial<Service> = {}): Service {
-  return {
+  const service = {
     createDraft: vi.fn(() => Promise.resolve({ ...order, items: [] })),
     getOrder: vi.fn(() => Promise.resolve({ ...detail })),
     replaceItems: vi.fn(() => Promise.resolve({ ...order, items: [] })),
     listOrders: vi.fn(() =>
       Promise.resolve({ orders: [], page: 1, totalPages: 0 }),
     ),
+    submitOrder: vi.fn(() =>
+      Promise.resolve({
+        kind: "sent" as const,
+        erpOrderNumber: 70_001,
+        valuesChanged: false,
+      }),
+    ),
+    retryOrder: vi.fn(() =>
+      Promise.resolve({
+        kind: "sent" as const,
+        erpOrderNumber: 70_001,
+        valuesChanged: false,
+      }),
+    ),
     ...overrides,
   };
+  return service;
 }
 
 function appWith(
@@ -43,6 +62,7 @@ function appWith(
   role: Role | undefined,
   user?: Record<string, unknown>,
   logError = vi.fn(),
+  options?: Parameters<typeof createOrdersRouter>[1],
 ) {
   const app = express();
   app.use(express.json());
@@ -61,7 +81,7 @@ function appWith(
       next();
     },
   );
-  app.use("/orders", createOrdersRouter(service));
+  app.use("/orders", createOrdersRouter(service, options));
   app.use(problemHandler);
   return app;
 }
@@ -405,6 +425,292 @@ describe("orders router PUT /:id/items", () => {
   });
 });
 
+describe("orders router POST /:id/submit", () => {
+  const url = `/orders/${orderId}/submit`;
+  const seller = { id: "user-1", role: "SELLER" };
+  const priceQuote = "a".repeat(43);
+  const blocked = {
+    kind: "blocked" as const,
+    reasons: ["CREDIT_LIMIT" as const, "OVERDUE_RECEIVABLES" as const],
+    credit: {
+      availableCents: 2_500_000,
+      totalCents: 2_680_000,
+      exceedsCents: 180_000,
+    },
+  };
+  const changed = {
+    kind: "prices_changed" as const,
+    items: [
+      {
+        productCode: "P00012",
+        oldUnitPriceCents: 1_890,
+        newUnitPriceCents: 1_940,
+      },
+    ],
+    newTotalCents: 1_940,
+    quote: priceQuote,
+  };
+  function setup(role: Role | undefined) {
+    const submitOrder = vi
+      .fn<NonNullable<Service["submitOrder"]>>()
+      .mockResolvedValue({
+        kind: "sent",
+        erpOrderNumber: 70_001,
+        valuesChanged: false,
+      });
+    const service = { ...fakeService(), submitOrder };
+    return { app: appWith(service, role), submitOrder };
+  }
+
+  it("tells that the ERP applied other values (D67)", async () => {
+    const { app, submitOrder } = setup("SELLER");
+    submitOrder.mockResolvedValue({
+      kind: "sent",
+      erpOrderNumber: 70_001,
+      valuesChanged: true,
+    });
+
+    const response = await request(app)
+      .post(`/orders/${orderId}/submit`)
+      .expect(200);
+
+    expect(response.body).toEqual({
+      status: "SENT",
+      erpOrderNumber: 70_001,
+      valuesChanged: true,
+    });
+  });
+
+  it("answers 200 with the ERP number and accepts a request without a body", async () => {
+    const { app, submitOrder } = setup("SELLER");
+
+    const response = await request(app).post(url);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      status: "SENT",
+      erpOrderNumber: 70_001,
+      valuesChanged: false,
+    });
+    expect(submitOrder).toHaveBeenCalledExactlyOnceWith(orderId, seller, {});
+  });
+
+  it("returns a safe 503 when order submission is not configured", async () => {
+    const { createDraft, getOrder, listOrders, replaceItems } = fakeService();
+    const app = appWith(
+      { createDraft, getOrder, listOrders, replaceItems },
+      "SELLER",
+    );
+
+    const response = await request(app).post(url);
+
+    expect(response.status).toBe(503);
+    expect(response.type).toBe("application/problem+json");
+    expect(response.body).toMatchObject({
+      status: 503,
+      title: "Service Unavailable",
+    });
+  });
+
+  it("passes the confirmation flag and quote from the request to the service", async () => {
+    const { app, submitOrder } = setup("SELLER");
+
+    const response = await request(app)
+      .post(url)
+      .set("Order-Price-Quote", priceQuote)
+      .send({ confirmPrices: true });
+
+    expect(response.status).toBe(200);
+    expect(submitOrder).toHaveBeenCalledExactlyOnceWith(orderId, seller, {
+      confirmPrices: true,
+      priceQuote,
+    });
+  });
+
+  it.each([
+    { name: "an invalid UUID", path: "/orders/not-a-uuid/submit", body: {} },
+    {
+      name: "a string confirmation",
+      path: url,
+      body: { confirmPrices: "true" },
+    },
+    { name: "a supplied price", path: url, body: { unitPriceCents: 1 } },
+    { name: "a supplied total", path: url, body: { totalCents: 1 } },
+    { name: "a supplied discount", path: url, body: { discount: 1 } },
+  ])("refuses $name before calling the service", async ({ path, body }) => {
+    const { app, submitOrder } = setup("SELLER");
+
+    const response = await request(app).post(path).send(body);
+
+    expect(response.status).toBe(400);
+    expect(response.type).toBe("application/problem+json");
+    expect(submitOrder).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { role: undefined, status: 401 },
+    { role: "MANAGER", status: 403 },
+    { role: "FINANCE", status: 403 },
+    { role: "ADMIN", status: 403 },
+  ] as const)(
+    "answers $status to role $role before validating input",
+    async ({ role, status }) => {
+      const { app, submitOrder } = setup(role);
+
+      const response = await request(app)
+        .post("/orders/not-a-uuid/submit")
+        .send({ confirmPrices: "true" });
+
+      expect(response.status).toBe(status);
+      expect(response.type).toBe("application/problem+json");
+      expect(submitOrder).not.toHaveBeenCalled();
+    },
+  );
+
+  it("returns all blocking reasons and the exact credit figures in a problem", async () => {
+    const { app, submitOrder } = setup("SELLER");
+    submitOrder.mockResolvedValue(blocked);
+
+    const response = await request(app)
+      .post(url)
+      .send({ confirmPrices: false });
+
+    expect(response.status).toBe(409);
+    expect(response.type).toBe("application/problem+json");
+    expect(response.body).toMatchObject({
+      type: "https://node-boilerplate.dev/problems/order-submit-blocked",
+      status: 409,
+      reasons: blocked.reasons,
+      credit: blocked.credit,
+    });
+    expect(response.headers).not.toHaveProperty("order-price-quote");
+    expect(submitOrder).toHaveBeenCalledExactlyOnceWith(orderId, seller, {
+      confirmPrices: false,
+    });
+  });
+
+  // 27.8 (D48): a customer missing in the ERP is the blocked 409 with
+  // credit null, a member of its own in the published union.
+  it("returns the CUSTOMER_NOT_FOUND block with a null credit", async () => {
+    const { app, submitOrder } = setup("SELLER");
+    submitOrder.mockResolvedValue({
+      kind: "blocked",
+      reasons: ["CUSTOMER_NOT_FOUND"],
+      credit: null,
+    });
+
+    const response = await request(app).post(url);
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      type: "https://node-boilerplate.dev/problems/order-submit-blocked",
+      status: 409,
+      reasons: ["CUSTOMER_NOT_FOUND"],
+      credit: null,
+    });
+    expect(submitOrderConflictSchema.safeParse(response.body).success).toBe(
+      true,
+    );
+  });
+
+  it("refuses CUSTOMER_NOT_FOUND mixed with another reason or with credit figures", async () => {
+    const { app, submitOrder } = setup("SELLER");
+    for (const result of [
+      {
+        kind: "blocked",
+        reasons: ["CUSTOMER_NOT_FOUND", "CREDIT_LIMIT"],
+        credit: null,
+      },
+      {
+        kind: "blocked",
+        reasons: ["CUSTOMER_NOT_FOUND"],
+        credit: blocked.credit,
+      },
+      { kind: "blocked", reasons: ["CREDIT_LIMIT"], credit: null },
+    ]) {
+      submitOrder.mockResolvedValue(result as never);
+
+      const response = await request(app).post(url);
+
+      expect(response.status).toBe(500);
+    }
+  });
+
+  // 27.9 (D34): the limiter runs after the role check and before the body.
+  it("runs the submission limiter after the role check and before the service", async () => {
+    const submitLimiter = vi.fn<express.RequestHandler>(
+      (_request, _response, next) => {
+        next(new HttpProblem(429, "Too Many Requests", "Limited."));
+      },
+    );
+    const service = fakeService();
+    const seller = appWith(service, "SELLER", undefined, vi.fn(), {
+      submitLimiter,
+    });
+    const manager = appWith(service, "MANAGER", undefined, vi.fn(), {
+      submitLimiter,
+    });
+
+    await request(manager).post(url).expect(403);
+    expect(submitLimiter).not.toHaveBeenCalled();
+    const response = await request(seller)
+      .post(url)
+      .send({ confirmPrices: "not a boolean" });
+    expect(response.status).toBe(429);
+    expect(submitLimiter).toHaveBeenCalledOnce();
+    expect(service.submitOrder).not.toHaveBeenCalled();
+  });
+
+  it("returns a distinct price problem and the quote in its response header", async () => {
+    const { app, submitOrder } = setup("SELLER");
+    submitOrder.mockResolvedValue(changed);
+
+    const response = await request(app).post(url).send({});
+
+    expect(response.status).toBe(409);
+    expect(response.type).toBe("application/problem+json");
+    expect(response.body).toMatchObject({
+      type: "https://node-boilerplate.dev/problems/order-prices-changed",
+      status: 409,
+      items: changed.items,
+      newTotalCents: changed.newTotalCents,
+    });
+    expect(response.body).not.toHaveProperty("quote");
+    expect(response.headers).toHaveProperty("order-price-quote", priceQuote);
+  });
+
+  it.each([
+    { status: 403, title: "Forbidden", problem: "about:blank" },
+    { status: 404, title: "Not Found", problem: "about:blank" },
+    {
+      status: 409,
+      title: "Conflict",
+      problem: "https://node-boilerplate.dev/problems/order-not-draft",
+    },
+    { status: 422, title: "Unprocessable Content", problem: "about:blank" },
+    { status: 503, title: "Service Unavailable", problem: "about:blank" },
+  ])(
+    "preserves the submit service's safe $status problem",
+    async ({ status, title, problem }) => {
+      const { app, submitOrder } = setup("SELLER");
+      submitOrder.mockRejectedValue(
+        new HttpProblem(status, title, "Submission cannot proceed.", problem),
+      );
+
+      const response = await request(app).post(url);
+
+      expect(response.status).toBe(status);
+      expect(response.type).toBe("application/problem+json");
+      expect(response.body).toMatchObject({
+        type: problem,
+        status,
+        detail: "Submission cannot proceed.",
+      });
+      expect(submitOrder).toHaveBeenCalledOnce();
+    },
+  );
+});
+
 describe("orders router session", () => {
   it.each([
     {
@@ -544,4 +850,109 @@ describe("orders router GET /", () => {
     expect(response.status).toBe(500);
     expect(response.body.detail).toBe("An unexpected error occurred.");
   });
+});
+
+describe("orders router POST /:id/retry", () => {
+  const url = `/orders/${orderId}/retry`;
+  const seller = { id: "user-1", role: "SELLER" };
+
+  it("answers 200 with the ERP number for a request without a body", async () => {
+    const service = fakeService();
+
+    const response = await request(appWith(service, "SELLER")).post(url);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      status: "SENT",
+      erpOrderNumber: 70_001,
+      valuesChanged: false,
+    });
+    expect(service.retryOrder).toHaveBeenCalledExactlyOnceWith(orderId, seller);
+  });
+
+  it("accepts an empty object", async () => {
+    await request(appWith(fakeService(), "SELLER"))
+      .post(url)
+      .send({})
+      .expect(200);
+  });
+
+  it.each([
+    { name: "an invalid UUID", path: "/orders/not-a-uuid/retry", body: {} },
+    { name: "a confirmation", path: url, body: { confirmPrices: true } },
+    { name: "items", path: url, body: { items: [] } },
+  ])("refuses $name before calling the service", async ({ path, body }) => {
+    const service = fakeService();
+
+    const response = await request(appWith(service, "SELLER"))
+      .post(path)
+      .send(body);
+
+    expect(response.status).toBe(400);
+    expect(response.type).toBe("application/problem+json");
+    expect(service.retryOrder).not.toHaveBeenCalled();
+  });
+
+  it("refuses a body that is not JSON with 415", async () => {
+    const service = fakeService();
+
+    await request(appWith(service, "SELLER"))
+      .post(url)
+      .set("Content-Type", "text/plain")
+      .send("again")
+      .expect(415);
+    expect(service.retryOrder).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { role: undefined, status: 401 },
+    { role: "MANAGER", status: 403 },
+    { role: "FINANCE", status: 403 },
+    { role: "ADMIN", status: 403 },
+  ] as const)("answers $status to role $role", async ({ role, status }) => {
+    const service = fakeService();
+
+    await request(appWith(service, role))
+      .post("/orders/not-a-uuid/retry")
+      .expect(status);
+    expect(service.retryOrder).not.toHaveBeenCalled();
+  });
+
+  it("shares the limiter of the submission", async () => {
+    const submitLimiter = vi.fn<express.RequestHandler>(
+      (_request, _response, next) => {
+        next(new HttpProblem(429, "Too Many Requests", "Limited."));
+      },
+    );
+    const service = fakeService();
+    const app = appWith(service, "SELLER", undefined, vi.fn(), {
+      submitLimiter,
+    });
+
+    await request(app).post(url).expect(429);
+    await request(app).post(`/orders/${orderId}/submit`).expect(429);
+    expect(submitLimiter).toHaveBeenCalledTimes(2);
+    expect(service.retryOrder).not.toHaveBeenCalled();
+  });
+
+  it.each(["order-being-sent", "order-not-retryable"])(
+    "publishes the %s conflict as a member of the 409 union",
+    async (name) => {
+      const type = `https://node-boilerplate.dev/problems/${name}`;
+      const service = fakeService({
+        retryOrder: vi.fn(() =>
+          Promise.reject(new HttpProblem(409, "Conflict", "Conflict.", type)),
+        ),
+      });
+
+      const response = await request(appWith(service, "SELLER"))
+        .post(url)
+        .expect(409);
+
+      expect(response.body).toMatchObject({ type });
+      expect(retryOrderConflictSchema.safeParse(response.body).success).toBe(
+        true,
+      );
+    },
+  );
 });
