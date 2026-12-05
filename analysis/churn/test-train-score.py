@@ -99,6 +99,38 @@ class EarlyWarningTests(unittest.TestCase):
         self.assertEqual(selected["customer_code"].tolist(), ["C0002"])
         self.assertEqual(selected["churn_event_date"].dt.date.tolist(), [event_date])
 
+    def test_alert_volume_counts_customers_with_observed_outcomes_and_matches_the_rule(self):
+        import pandas as pd
+
+        day = pd.Timestamp
+        last = day("2026-06-01")
+        events = pd.DataFrame({
+            "customer_code": ["C0001", "C0002", "C0004"],
+            "last_billed_on": [last, last, day("2026-03-01")],
+            "churn_event_date": [last + pd.Timedelta(days=90)] * 2 + [day("2026-05-30")],
+        })
+        # C0001 and C0002 churn after the alert; C0003 bought again (false alarm);
+        # C0004 is already lost; C0005's 90-day outcome is not observed yet.
+        snapshots = pd.DataFrame({
+            "customer_code": ["C0001", "C0002", "C0003", "C0004", "C0005"],
+            "snapshot_date": [day("2026-07-01"), day("2026-07-31"), day("2026-07-01"),
+                              day("2026-06-04"), day("2026-12-01")],
+            "days_since_last_order": [30, 60, 30, 95, 10],
+        })
+        result = self.train["compare_alert_volume"](
+            events, snapshots, [0.9] * 5, high_threshold=0.8, observed=day("2026-12-31"),
+        )
+        self.assertEqual(result["precision_through"].isoformat(), "2026-10-02")
+        self.assertEqual(
+            result["model"], {"flagged": 3, "hits": 2, "precision": 2 / 3, "median_lead_days": 45.0},
+        )
+        self.assertEqual(result["strict_rule"]["flagged"], 0)
+        self.assertIsNone(result["strict_rule"]["precision"])
+        self.assertIsNone(result["strict_rule"]["median_lead_days"])
+        self.assertEqual(result["matched_threshold"], 30)
+        self.assertEqual(result["matched_rule"]["flagged"], 3)
+        self.assertEqual(result["matched_rule"]["hits"], 2)
+
     def test_construction_sensitivity_uses_the_current_segment_over_the_whole_history(self):
         import pandas as pd
 
@@ -342,8 +374,12 @@ class ChurnCommandTests(unittest.TestCase):
             self.assertEqual(row["scoredOn"], self.observed_through.isoformat())
 
         report = self.report.read_text(encoding="utf-8")
-        for pattern in (r"60[ -]day", r"70\s*%", r"120[ -]day", r"construction"):
+        for pattern in (
+            r"60[ -]day", r"70\s*%", r"120[ -]day", r"construction", r"Customers flagged",
+            r"Rule at the model's alert volume \(\d+ days or more\)", r"55%",
+        ):
             self.assertRegex(report, re.compile(pattern, re.IGNORECASE))
+        self.assertNotRegex(report, r"(?i)\bexceeded\b")
         self.assertNotIn("Synthetic Name Marker", report)
         self.assertNotRegex(report, r"\bC\d{4}\b|\b\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}\b")
 
