@@ -31,13 +31,13 @@ Create the ERP order of a submitted portal order at most once, even with double 
 - `POST /api/v1/orders/{id}/retry` resends a `SEND_ERROR` order 30 seconds after the failure, or one stuck in `SENDING` for more than 2 minutes, with the same key and content. Before that wait it answers `409 order-being-sent` without calling the ERP. It searches the ERP by the reference first; only when the ERP holds no such order does it read the customer and its titles again: a blocked, inactive, overdue or missing customer gets `409 customer-not-eligible` with `reasons` and another seller's customer gets `403`, and the order stays as it was. An order the ERP already holds is adopted even if the customer changed since. The limit and prices are not checked again. Other states get `409 order-not-retryable`. A takeover writes its synthetic `SENDING → SEND_ERROR` line with a system note.
 - When the ERP applies other prices or total, the order holds the ERP values, the history says so in Portuguese and the 200 carries `valuesChanged: true`.
 - `GET /api/v1/orders/{id}` carries `erpOrderNumber`, null until the order is sent.
-- The approved send answers `409 order-not-approved` for an order that is not APPROVED.
+- The approved send answers `409 order-not-approved` for an order that is not APPROVED. Superseded by S2-07 ([ADR-0022](../adr/0022-financial-approval-of-credit-blocked-orders.md)): the approved send and this problem were removed; approval delivers through the shared path.
 - An ERP acceptance of an order the portal already returned to `DRAFT` writes nothing and logs `ORDER_ERP_ACCEPTED_UNTRACKED` with the ERP number.
 
 ## Impact
 
 - **Breaking for S2-06:** the `202 {"status":"SENDING"}` is gone; the answer is the final outcome, with `valuesChanged`, the new `409` and `422` types, the retry route and its 30-second wait. A request can take 50 to 65 seconds, so the web client needs 90 seconds on these two calls.
-- **S2-07:** calls `sendApprovedOrder(id, initiatingUserId)` after authorizing the approver.
+- **S2-07:** calls `sendApprovedOrder(id, initiatingUserId)` after authorizing the approver. Superseded by S2-07 ([ADR-0022](../adr/0022-financial-approval-of-credit-blocked-orders.md)): `sendApprovedOrder` was removed; approval records `APPROVED` and `SENDING` in one transaction and then calls the shared `deliver`.
 - **Deployment:** merging turns no ERP write on. Real writes start only where someone sets `ERP_ORDER_WRITES=on`; there is no test ERP, so every order created there is real and cannot be deleted through the API.
 - **Database:** no migration. **Environment:** new `ERP_ORDER_WRITES` (`off` or `on`, default `off`).
 - **Security:** retry is limited to the owning seller with the customer still in the portfolio and shares the 10-per-minute limit. Logs carry fixed codes, the order id, the failure kind and the HTTP status.

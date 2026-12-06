@@ -47,7 +47,7 @@ Every delivery attempt of an order SHALL send `POST /v1/pedidos` with `Idempoten
 
 ### Requirement: One delivery at a time
 
-An order SHALL enter SENDING only from DRAFT, SEND_ERROR, APPROVED or a stale SENDING, through a conditional transition recorded atomically with its history. A request that loses this transition SHALL change nothing, SHALL not call the ERP and SHALL receive 409 of type `order-being-sent` with the detail `Este pedido já está sendo enviado.`.
+An order SHALL enter SENDING only from DRAFT, SEND_ERROR, AWAITING_FINANCE (through APPROVED, by a financial approval) or a stale SENDING, through a conditional transition recorded atomically with its history. A request that loses this transition SHALL change nothing and SHALL not call the ERP; a submission or retry that loses it SHALL receive 409 of type `order-being-sent` with the detail `Este pedido já está sendo enviado.`.
 
 #### Scenario: Two submissions at the same time
 
@@ -206,12 +206,12 @@ When the ERP unit prices or total differ from the portal's, the order SHALL be S
 
 ### Requirement: Approved orders use the same delivery
 
-The system SHALL offer an internal operation that delivers an APPROVED order on behalf of an initiating user under the same single-delivery and outcome rules, for the financial approval. It SHALL change nothing for an order in another state and SHALL then fail with 409 of type `order-not-approved`.
+A financial approval SHALL deliver the order, on behalf of the approver, under the same single-delivery and outcome rules as a submission. The approval and the entry into SENDING SHALL be one atomic step, so no order is left APPROVED waiting to be sent.
 
 #### Scenario: Deliver an approved order once
 
-- **WHEN** the operation is invoked twice at the same time for an APPROVED order
-- **THEN** one order request is made and history records APPROVED to SENDING to SENT with the initiating user
+- **WHEN** an AWAITING_FINANCE order is approved twice at the same time
+- **THEN** one order request is made and history records AWAITING_FINANCE to APPROVED to SENDING to SENT with the approver
 
 ### Requirement: Delivery never exposes the ERP key or bodies
 

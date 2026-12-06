@@ -46,6 +46,10 @@ function generate() {
     replace: paths?.["/api/v1/orders/{id}/items"]?.put,
     submit: paths?.["/api/v1/orders/{id}/submit"]?.post,
     retry: paths?.["/api/v1/orders/{id}/retry"]?.post,
+    forward: paths?.["/api/v1/orders/{id}/forward"]?.post,
+    approve: paths?.["/api/v1/orders/{id}/approve"]?.post,
+    reject: paths?.["/api/v1/orders/{id}/reject"]?.post,
+    queue: paths?.["/api/v1/finance-queue"]?.get,
     schemas: document.components?.schemas as Schemas | undefined,
   };
 }
@@ -522,4 +526,135 @@ describe("registerOrdersOpenApi order retry", () => {
       "CUSTOMER_NOT_FOUND",
     ]);
   });
+});
+
+describe("registerOrdersOpenApi financial approval", () => {
+  const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+  const bodySchema = (operation: Operation | undefined) =>
+    operation?.requestBody?.content["application/json"]?.schema;
+
+  // The response schema and every component it names, as one text.
+  function described(
+    operation: Operation | undefined,
+    status: string,
+    schemas: Schemas | undefined,
+  ) {
+    const response = JSON.stringify(
+      operation?.responses[status]?.content ?? {},
+    );
+    const named = [...response.matchAll(/#\/components\/schemas\/(\w+)/g)].map(
+      ([, name]) => schemas?.[name ?? ""],
+    );
+    return response + JSON.stringify(named);
+  }
+
+  it.each([
+    {
+      route: "forward",
+      codes: ["200", "400", "401", "403", "404", "409", "413", "415", "500"],
+      request: "ForwardOrderRequest",
+      answer: "OrderAwaitingFinance",
+      conflicts: ["/order-not-forwardable"],
+    },
+    {
+      route: "reject",
+      codes: ["200", "400", "401", "403", "404", "409", "413", "415", "500"],
+      request: "RejectOrderRequest",
+      answer: "OrderRejected",
+      conflicts: ["/order-not-awaiting-finance"],
+    },
+    {
+      route: "approve",
+      codes: [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "413",
+        "415",
+        "422",
+        "429",
+        "500",
+        "503",
+      ],
+      request: "ApproveOrderRequest",
+      answer: "SubmitOrderSent",
+      conflicts: [
+        "/order-not-awaiting-finance",
+        "/order-being-sent",
+        "/customer-not-eligible",
+        "CUSTOMER_TRANSFERRED",
+      ],
+    },
+  ] as const)(
+    "publishes the $route route",
+    ({ route, codes, request, answer, conflicts }) => {
+      const document = generate();
+      const operation = document[route];
+
+      expect(operation?.security).toEqual([{ sessionScheme: [] }]);
+      expect(statuses(operation)).toEqual(codes);
+      expect(bodySchema(operation)).toEqual(ref(request));
+      expect(responseRef(operation)).toBe(ref(answer).$ref);
+      const conflict = described(operation, "409", document.schemas);
+      for (const fragment of conflicts) expect(conflict).toContain(fragment);
+    },
+  );
+
+  it("requires the forward and reject bodies, and not the approval body", () => {
+    const { forward, reject, approve, schemas } = generate();
+
+    expect(forward?.requestBody?.required).toBe(true);
+    expect(reject?.requestBody?.required).toBe(true);
+    expect(approve?.requestBody?.required).not.toBe(true);
+    expect(component(schemas, "ForwardOrderRequest")?.required).toEqual([
+      "justification",
+    ]);
+    expect(component(schemas, "RejectOrderRequest")?.required).toEqual([
+      "reason",
+    ]);
+    expect(component(schemas, "ApproveOrderRequest")?.required ?? []).toEqual(
+      [],
+    );
+  });
+
+  it("describes the ERP refusal and the failed send of an approval", () => {
+    const { approve, schemas } = generate();
+
+    expect(described(approve, "422", schemas)).toContain(
+      "/order-refused-by-erp",
+    );
+    expect(approve?.responses["503"]).toMatchObject({
+      description: expect.stringContaining("order-send-failed") as string,
+    });
+  });
+
+  it("publishes the finance queue with the eight fields of an order", () => {
+    const { queue, schemas } = generate();
+
+    expect(queue?.security).toEqual([{ sessionScheme: [] }]);
+    expect(statuses(queue)).toEqual(["200", "401", "403", "500"]);
+    expect(responseRef(queue)).toBe(ref("FinanceQueue").$ref);
+    expect(keys(component(schemas, "FinanceQueueItem"))).toEqual([
+      "availableCents",
+      "customer",
+      "exceedsCents",
+      "forwardedAt",
+      "id",
+      "justification",
+      "seller",
+      "totalCents",
+    ]);
+  });
+
+  it.each(["submit", "retry", "approve"] as const)(
+    "says the limit of the %s route counts approvals",
+    (route) => {
+      expect(generate()[route]?.responses["429"]).toMatchObject({
+        description: expect.stringContaining("approvals") as string,
+      });
+    },
+  );
 });
