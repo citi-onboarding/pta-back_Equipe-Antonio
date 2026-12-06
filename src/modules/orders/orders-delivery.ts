@@ -53,8 +53,11 @@ export interface SendSnapshot {
   totalCents: number;
   /** When the current claim was taken; fences refusals and failures. */
   claimedAt: Date;
-  /** How many times the order entered SENDING. */
-  sendingCount: number;
+  /**
+   * How many history lines took the order to SEND_ERROR, takeovers included.
+   * Only such an attempt may have created the ERP order (35.2).
+   */
+  sendErrorCount: number;
 }
 
 export interface StatusWrite {

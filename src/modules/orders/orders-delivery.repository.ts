@@ -84,7 +84,7 @@ export function createOrdersDeliveryRepository(
               },
             },
             _count: {
-              select: { statusChanges: { where: { toStatus: "SENDING" } } },
+              select: { statusChanges: { where: { toStatus: "SEND_ERROR" } } },
             },
           },
         });
@@ -97,7 +97,7 @@ export function createOrdersDeliveryRepository(
             left.productCode < right.productCode ? -1 : 1,
           ),
           claimedAt: updatedAt,
-          sendingCount: _count.statusChanges,
+          sendErrorCount: _count.statusChanges,
         };
       }),
 

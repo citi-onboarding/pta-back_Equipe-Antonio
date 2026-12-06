@@ -155,7 +155,7 @@ export function createOrderSender({
       if (snapshot?.status !== "SENDING") {
         throw new Error("Only an order in SENDING can be sent.");
       }
-      const { claimedAt, sendingCount } = snapshot;
+      const { claimedAt, sendErrorCount } = snapshot;
       // The order id is the idempotency key and the reference of every
       // attempt, and the content is only what the stored order holds.
       const request: ErpOrderRequest = {
@@ -251,10 +251,12 @@ export function createOrderSender({
         return judge(result.orders, request, logger);
       }
 
-      // More than one entry into SENDING means an earlier request may exist.
-      // It comes from the history, so it also holds after a crash. A retry
-      // already searched before its claim (D68) and is not searched again.
-      if (searched !== undefined || sendingCount > 1) {
+      // 35.2: only an attempt that ended in SEND_ERROR (a failure or a
+      // takeover) may have created the ERP order; a refusal created nothing,
+      // so an order sent again after refusals only posts. It comes from the
+      // history, so it also holds after a crash. A retry already searched
+      // before its claim (D68) and is not searched again.
+      if (searched !== undefined || sendErrorCount > 0) {
         const earlier = await search(searched);
         if (earlier.kind === "found") return accept(earlier.order);
         if (earlier.kind === "unusable") return fail();
