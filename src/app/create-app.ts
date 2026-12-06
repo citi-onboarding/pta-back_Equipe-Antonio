@@ -139,9 +139,8 @@ export function createApp({
       },
     }),
   );
-  // No client compresses a request body. Refusing every content encoding but
-  // identity (415) keeps zlib away from bodies sent by anyone, before login.
-  app.use(express.json({ limit: "1mb", inflate: false }));
+  // The limiter comes before the body reader, so a body that cannot be read
+  // also counts against the limit.
   if (environment.NODE_ENV !== "test") {
     app.use(
       rateLimit({
@@ -152,6 +151,9 @@ export function createApp({
       }),
     );
   }
+  // No client compresses a request body. Refusing every content encoding but
+  // identity (415) keeps zlib away from bodies sent by anyone, before login.
+  app.use(express.json({ limit: "1mb", inflate: false }));
 
   app.get("/health/live", (_request, response) =>
     response.json({ status: "ok" }),
