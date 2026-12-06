@@ -46,7 +46,7 @@ TDD runs without a pause between phases when every test passes (Kaio, 2026-12-05
 
 ## 5. Consolidation
 
-- [ ] 5.1 Run `pnpm format:check`, `pnpm verify` (typecheck, lint, tests, architecture, `spec:validate`, `openapi:check`, skills), `pnpm test:coverage`, `pnpm test:integration` and `pnpm build`, and record the output lines.
-- [ ] 5.2 Run `openspec validate include-history-in-weekly-revenue --strict`.
+- [x] 5.1 Run `pnpm format:check`, `pnpm verify` (typecheck, lint, tests, architecture, `spec:validate`, `openapi:check`, skills), `pnpm test:coverage`, `pnpm test:integration` and `pnpm build`, and record the output lines.
+- [x] 5.2 Run `openspec validate include-history-in-weekly-revenue --strict`.
 - [x] 5.3 Write `docs/changes/include-history-in-weekly-revenue.md` from `docs/templates/change.md`, with the ADR evaluation.
 - [ ] 5.4 Pass gate 2 (independent review of the diff), then prepare the pull request body with the research plan.
