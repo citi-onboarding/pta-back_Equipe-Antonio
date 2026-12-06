@@ -39,6 +39,8 @@ export class HttpProblem extends Error {
     detail: string,
     public readonly type = "about:blank",
     public readonly extensions: Record<string, unknown> = {},
+    /** Response headers, so a service can say, for example, Retry-After. */
+    public readonly headers: Readonly<Record<string, string>> = {},
   ) {
     super(detail);
     this.name = "HttpProblem";
@@ -163,6 +165,9 @@ export const problemHandler: ErrorRequestHandler = (
 
   if (expected === undefined && !(error instanceof SafeOperationalError)) {
     request.log.error({ err: error }, "Unhandled request error");
+  }
+  for (const [name, value] of Object.entries(problem.headers)) {
+    response.setHeader(name, value);
   }
 
   response

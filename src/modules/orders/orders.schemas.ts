@@ -73,8 +73,10 @@ export const orderNotRetryableType =
   "https://node-boilerplate.dev/problems/order-not-retryable";
 export const orderRefusedByErpType =
   "https://node-boilerplate.dev/problems/order-refused-by-erp";
-export const orderNotApprovedType =
-  "https://node-boilerplate.dev/problems/order-not-approved";
+export const orderNotForwardableType =
+  "https://node-boilerplate.dev/problems/order-not-forwardable";
+export const orderNotAwaitingFinanceType =
+  "https://node-boilerplate.dev/problems/order-not-awaiting-finance";
 export const customerNotEligibleType =
   "https://node-boilerplate.dev/problems/customer-not-eligible";
 
@@ -96,6 +98,60 @@ export const submitOrderSentSchema = z
     }),
   })
   .openapi("SubmitOrderSent");
+
+// Free text kept as a history note; PostgreSQL cannot store the NUL character.
+function noteText(min: number, max: number) {
+  return z
+    .string()
+    .trim()
+    .min(min)
+    .max(max)
+    .refine((text) => !text.includes("\u0000"), "Invalid character.");
+}
+
+export const forwardOrderBodySchema = z
+  .strictObject({ justification: noteText(10, 500) })
+  .openapi("ForwardOrderRequest");
+
+export const forwardOrderResponseSchema = z
+  .object({ status: z.literal("AWAITING_FINANCE") })
+  .openapi("OrderAwaitingFinance");
+
+export const rejectOrderBodySchema = z
+  .strictObject({ reason: noteText(10, 500) })
+  .openapi("RejectOrderRequest");
+
+export const rejectOrderResponseSchema = z
+  .object({ status: z.literal("REJECTED") })
+  .openapi("OrderRejected");
+
+export const approveOrderBodySchema = z
+  .strictObject({
+    authorizedBy: noteText(1, 120).optional().openapi({
+      description: 'Who authorized it, such as "Diretoria – fulano".',
+    }),
+  })
+  .openapi("ApproveOrderRequest");
+
+const financeQueueItemSchema = z
+  .object({
+    id: z.uuid(),
+    customer: orderCustomerSchema,
+    seller: z.string(),
+    totalCents: z.int().nonnegative(),
+    availableCents: z.int().openapi({
+      description:
+        "Synchronized credit limit minus unpaid receivables and other orders in transit; may be negative.",
+    }),
+    exceedsCents: z.int().nonnegative(),
+    justification: z.string(),
+    forwardedAt: z.iso.datetime(),
+  })
+  .openapi("FinanceQueueItem");
+
+export const financeQueueResponseSchema = z
+  .object({ orders: z.array(financeQueueItemSchema) })
+  .openapi("FinanceQueue");
 
 // A retry takes no field; an empty object is the same as no body.
 export const retryOrderBodySchema = z
@@ -159,6 +215,14 @@ export const submitOrderResultSchema = z.union([
 
 export type SubmitOrderResult = z.infer<typeof submitOrderResultSchema>;
 
+// Why the ERP recheck of a retry or an approval refuses the customer.
+const recheckReasons = [
+  "OVERDUE_RECEIVABLES",
+  "CUSTOMER_BLOCKED",
+  "CUSTOMER_INACTIVE",
+  "CUSTOMER_NOT_FOUND",
+] as const;
+
 const orderBeingSentProblemSchema = problemSchema
   .extend({ type: z.literal(orderBeingSentType), status: z.literal(409) })
   .openapi("OrderBeingSentProblem");
@@ -178,16 +242,7 @@ export const retryOrderConflictSchema = z
       .extend({
         type: z.literal(customerNotEligibleType),
         status: z.literal(409),
-        reasons: z
-          .array(
-            z.enum([
-              "OVERDUE_RECEIVABLES",
-              "CUSTOMER_BLOCKED",
-              "CUSTOMER_INACTIVE",
-              "CUSTOMER_NOT_FOUND",
-            ]),
-          )
-          .min(1),
+        reasons: z.array(z.enum(recheckReasons)).min(1),
       })
       .openapi("OrderRetryCustomerNotEligibleProblem"),
   ])
@@ -322,5 +377,40 @@ export const orderDetailResponseSchema = z
     // 8.2: "Enviado ao ERP" with the number, also after a reload.
     erpOrderNumber: z.int().positive().nullable(),
     history: z.array(statusChangeSchema),
+    isOwner: z.boolean().openapi({
+      description:
+        "True only for the seller who created the order, while its customer is in that seller's portfolio.",
+    }),
   })
   .openapi("OrderDetail");
+
+export const rejectOrderConflictSchema = problemSchema
+  .extend({
+    type: z.literal(orderNotAwaitingFinanceType),
+    status: z.literal(409),
+  })
+  .openapi("OrderNotAwaitingFinanceProblem");
+
+export const forwardOrderConflictSchema = problemSchema
+  .extend({
+    type: z.literal(orderNotForwardableType),
+    status: z.literal(409),
+  })
+  .openapi("OrderNotForwardableProblem");
+
+export const approveOrderConflictSchema = z
+  .union([
+    rejectOrderConflictSchema,
+    orderBeingSentProblemSchema,
+    // D1 and D2: the order stays AWAITING_FINANCE.
+    problemSchema
+      .extend({
+        type: z.literal(customerNotEligibleType),
+        status: z.literal(409),
+        reasons: z
+          .array(z.enum([...recheckReasons, "CUSTOMER_TRANSFERRED"]))
+          .min(1),
+      })
+      .openapi("OrderApprovalCustomerNotEligibleProblem"),
+  ])
+  .openapi({}, { unionPreferredType: "oneOf" });

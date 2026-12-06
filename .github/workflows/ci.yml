@@ -64,3 +64,4 @@ jobs:
       - run: python analysis/test-clean-history.py -v
       - run: python -I analysis/churn/test-build-features.py
       - run: python -I analysis/churn/test-train-score.py
+      - run: python -I analysis/churn/test-synthetic-history.py

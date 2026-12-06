@@ -56,7 +56,9 @@ describe("createApp", () => {
       .set("Origin", origin)
       .expect(401)
       .expect("Access-Control-Allow-Origin", origin)
-      .expect("Access-Control-Expose-Headers", /\border-price-quote\b/i);
+      .expect("Access-Control-Expose-Headers", /\border-price-quote\b/i)
+      // 35.3: the browser can read how long to wait before a retry.
+      .expect("Access-Control-Expose-Headers", /\bretry-after\b/i);
 
     const denied = await request(app)
       .post(path)
@@ -266,6 +268,7 @@ describe("createApp", () => {
       "400",
       "401",
       "403",
+      "500",
     ]);
     expect(
       revenue?.responses["200"].content["application/json"].schema,
@@ -289,6 +292,7 @@ describe("createApp", () => {
       "200",
       "401",
       "403",
+      "500",
     ]);
     expect(
       overdue?.responses["200"].content["application/json"].schema,
@@ -311,6 +315,7 @@ describe("createApp", () => {
       "400",
       "401",
       "403",
+      "500",
     ]);
     expect(
       contract.body.components.schemas.ErpSyncRun?.properties.kind,

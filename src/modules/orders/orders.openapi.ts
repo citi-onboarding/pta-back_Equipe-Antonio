@@ -10,7 +10,16 @@ import {
 } from "../../shared/http/problem.js";
 import { z } from "../../shared/http/openapi-zod.js";
 import {
+  approveOrderBodySchema,
+  approveOrderConflictSchema,
   createOrderBodySchema,
+  financeQueueResponseSchema,
+  forwardOrderBodySchema,
+  forwardOrderConflictSchema,
+  forwardOrderResponseSchema,
+  rejectOrderBodySchema,
+  rejectOrderConflictSchema,
+  rejectOrderResponseSchema,
   listOrdersQuerySchema,
   orderDetailResponseSchema,
   orderIdParamSchema,
@@ -25,6 +34,7 @@ import {
   submitOrderConflictSchema,
   submitOrderSentSchema,
 } from "./orders.schemas.js";
+import { unexpectedErrorResponse } from "../../shared/http/openapi.js";
 
 const notEligibleProblemSchema = problemSchema
   .extend({
@@ -110,6 +120,7 @@ export function registerOrdersOpenApi(
         },
       },
       ...unreadableBodyResponses,
+      500: unexpectedErrorResponse,
     },
   });
   registry.registerPath({
@@ -136,6 +147,7 @@ export function registerOrdersOpenApi(
       },
       401: problem("A valid session is required."),
       403: problem("An ADMIN, or a seller without a seller code."),
+      500: unexpectedErrorResponse,
     },
   });
   registry.registerPath({
@@ -143,7 +155,7 @@ export function registerOrdersOpenApi(
     path: "/api/v1/orders/{id}",
     summary: "Read an order",
     description:
-      "Returns the order with its lines ordered by product code, the total, the status history and the credit position of today. A SELLER may read the orders the seller created and those of customers currently in the seller's portfolio; MANAGER and FINANCE may read all. The credit position is null for a SELLER reading an order of a customer outside the own portfolio. Reading never checks whether the customer may still order.",
+      "Returns the order with its lines ordered by product code, the total, the status history and the credit position of today. A SELLER may read the orders the seller created and those of customers currently in the seller's portfolio; MANAGER and FINANCE may read all. The credit position is null for a SELLER reading an order of a customer outside the own portfolio. Reading never checks whether the customer may still order. isOwner is true only for a SELLER who created the order while its customer is in the seller's current portfolio, the ownership that submitting, retrying and replacing items require; it does not say that a submission would succeed.",
     security: [session],
     request: { params: orderIdParamSchema },
     responses: {
@@ -160,6 +172,7 @@ export function registerOrdersOpenApi(
       401: problem("A valid session is required."),
       403: problem("An ADMIN, or a seller without a seller code."),
       404: problem("No order has this id, or the user may not see it."),
+      500: unexpectedErrorResponse,
     },
   });
   registry.registerPath({
@@ -208,6 +221,7 @@ export function registerOrdersOpenApi(
           "application/problem+json": { schema: orderRuleProblemSchema },
         },
       },
+      500: unexpectedErrorResponse,
     },
   });
   registry.registerPath({
@@ -286,9 +300,9 @@ export function registerOrdersOpenApi(
         "The body uses an unsupported media type, charset or content encoding.",
       ),
       429: problem(
-        "The seller sent more than 10 submissions in a minute; nothing was read or changed.",
+        "The user sent more than 10 submissions, retries or approvals in a minute; nothing was read or changed.",
       ),
-      500: problem("An unexpected error occurred."),
+      500: unexpectedErrorResponse,
       503: problem(
         "Order submission or reliable ERP data is temporarily unavailable, and the order stays DRAFT; or the delivery failed after the commit (type order-send-failed), and the order is SEND_ERROR (or still SENDING when even that could not be stored).",
       ),
@@ -328,7 +342,14 @@ export function registerOrdersOpenApi(
       404: problem("No order has this id."),
       409: {
         description:
-          "The order is already being sent, or failed less than 30 seconds ago (type order-being-sent); it is in a state that cannot be sent again (type order-not-retryable); or the ERP now has the customer blocked, inactive, overdue or missing (type customer-not-eligible, with reasons). The order keeps its status.",
+          "The order is already being sent, or failed less than 30 seconds ago (type order-being-sent, with the detail `Aguarde alguns segundos para tentar de novo.` and Retry-After); it is in a state that cannot be sent again (type order-not-retryable); or the ERP now has the customer blocked, inactive, overdue or missing (type customer-not-eligible, with reasons). The order keeps its status.",
+        headers: {
+          "Retry-After": {
+            description:
+              "Only after a failure less than 30 seconds ago: whole seconds, rounded up, until the retry is accepted.",
+            schema: { type: "integer", minimum: 1 },
+          },
+        },
         content: {
           "application/problem+json": { schema: retryOrderConflictSchema },
         },
@@ -347,12 +368,166 @@ export function registerOrdersOpenApi(
         },
       },
       429: problem(
-        "The seller sent more than 10 submissions or retries in a minute; nothing was read or changed.",
+        "The user sent more than 10 submissions, retries or approvals in a minute; nothing was read or changed.",
       ),
-      500: problem("An unexpected error occurred."),
+      500: unexpectedErrorResponse,
       503: problem(
         "Delivery is not configured (ERP_ORDER_WRITES is off) or the customer could not be read from the ERP, without a type, and the order is unchanged; or the delivery failed (type order-send-failed), and the order is SEND_ERROR (or still SENDING when even that could not be stored).",
       ),
+    },
+  });
+
+  const decisionPath = (name: string) => `/api/v1/orders/{id}/${name}`;
+  const conflict = (description: string, schema: z.ZodType) => ({
+    description,
+    content: { "application/problem+json": { schema } },
+  });
+  const badRequest = {
+    description:
+      "The request body is not valid JSON, or the order id or body failed field validation.",
+    content: {
+      "application/problem+json": { schema: jsonBodyBadRequestSchema },
+    },
+  };
+  const unsupportedBody = problem(
+    "The body uses an unsupported media type, charset or content encoding.",
+  );
+
+  registry.registerPath({
+    method: "post",
+    path: decisionPath("forward"),
+    summary: "Forward a credit-blocked order to finance",
+    description:
+      "The signed-in seller who created the order, still holding the customer, sends an order in CREDIT_BLOCKED (a block by the credit limit alone) to finance with a justification. The ERP is not called.",
+    security: [session],
+    request: {
+      params: orderIdParamSchema,
+      body: {
+        required: true,
+        content: { "application/json": { schema: forwardOrderBodySchema } },
+      },
+    },
+    responses: {
+      200: {
+        description: "The order waits for finance.",
+        content: {
+          "application/json": { schema: forwardOrderResponseSchema },
+        },
+      },
+      400: badRequest,
+      401: problem("A valid session is required."),
+      403: problem("The current user cannot forward this order."),
+      404: problem("No order has this id."),
+      409: conflict(
+        "The order is not blocked by the credit limit (type order-not-forwardable).",
+        forwardOrderConflictSchema,
+      ),
+      ...unreadableBodyResponses,
+      415: unsupportedBody,
+      500: problem("An unexpected error occurred."),
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/v1/finance-queue",
+    summary: "List the orders waiting for finance",
+    description:
+      "Every order in AWAITING_FINANCE, oldest forward first, for FINANCE and MANAGER. The figures are computed on read from the synchronized data, without the ERP.",
+    security: [session],
+    responses: {
+      200: {
+        description: "The waiting orders.",
+        content: {
+          "application/json": { schema: financeQueueResponseSchema },
+        },
+      },
+      401: problem("A valid session is required."),
+      403: problem("Only FINANCE and MANAGER read the queue."),
+      500: problem("An unexpected error occurred."),
+    },
+  });
+
+  registry.registerPath({
+    method: "post",
+    path: decisionPath("approve"),
+    summary: "Approve a waiting order and send it",
+    description:
+      "FINANCE or MANAGER approves an order in AWAITING_FINANCE created by someone else. The creator must still be a seller holding the customer, and the customer is read again in the ERP (status, overdue titles and seller); the credit limit and the prices are not checked. The approval is recorded and the order is delivered like a submission, with the order id as idempotency key. Can take up to about 65 seconds. Shares the submission limit.",
+    security: [session],
+    request: {
+      params: orderIdParamSchema,
+      body: {
+        required: false,
+        content: { "application/json": { schema: approveOrderBodySchema } },
+      },
+    },
+    responses: {
+      200: {
+        description: "The ERP holds the order, which is SENT.",
+        content: { "application/json": { schema: submitOrderSentSchema } },
+      },
+      400: badRequest,
+      401: problem("A valid session is required."),
+      403: problem(
+        "Only FINANCE and MANAGER approve, and nobody approves an own order.",
+      ),
+      404: problem("No order has this id."),
+      409: conflict(
+        "The order is not waiting for finance (type order-not-awaiting-finance) or is already being sent (type order-being-sent); or the customer cannot get it now (type customer-not-eligible, with reasons; CUSTOMER_TRANSFERRED comes alone). The order keeps its status.",
+        approveOrderConflictSchema,
+      ),
+      ...unreadableBodyResponses,
+      415: unsupportedBody,
+      422: {
+        description:
+          "The ERP refused the order (type order-refused-by-erp, with a Portuguese detail), which is back in DRAFT; the approval is spent.",
+        content: {
+          "application/problem+json": {
+            schema: orderRefusedByErpProblemSchema,
+          },
+        },
+      },
+      429: problem(
+        "The user sent more than 10 submissions, retries or approvals in a minute; nothing was read or changed.",
+      ),
+      500: problem("An unexpected error occurred."),
+      503: problem(
+        "Delivery is not configured (ERP_ORDER_WRITES is off) or the customer could not be read from the ERP, without a type, and the order is unchanged; or the delivery failed (type order-send-failed), and the order is SEND_ERROR (or still SENDING when even that could not be stored), which its seller can retry.",
+      ),
+    },
+  });
+
+  registry.registerPath({
+    method: "post",
+    path: decisionPath("reject"),
+    summary: "Reject a waiting order",
+    description:
+      "FINANCE or MANAGER rejects an order in AWAITING_FINANCE with a reason, which the seller reads in the order history. REJECTED is final. The ERP is not called.",
+    security: [session],
+    request: {
+      params: orderIdParamSchema,
+      body: {
+        required: true,
+        content: { "application/json": { schema: rejectOrderBodySchema } },
+      },
+    },
+    responses: {
+      200: {
+        description: "The order is rejected.",
+        content: { "application/json": { schema: rejectOrderResponseSchema } },
+      },
+      400: badRequest,
+      401: problem("A valid session is required."),
+      403: problem("Only FINANCE and MANAGER reject."),
+      404: problem("No order has this id."),
+      409: conflict(
+        "The order is not waiting for finance (type order-not-awaiting-finance).",
+        rejectOrderConflictSchema,
+      ),
+      ...unreadableBodyResponses,
+      415: unsupportedBody,
+      500: problem("An unexpected error occurred."),
     },
   });
 }

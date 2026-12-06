@@ -10,6 +10,7 @@ import {
   agentRunListResponseSchema,
   agentRunsQuerySchema,
 } from "./agent-runs.schemas.js";
+import { unexpectedErrorResponse } from "../../shared/http/openapi.js";
 
 export function registerAgentRunsOpenApi(
   registry: OpenAPIRegistry,
@@ -40,6 +41,7 @@ export function registerAgentRunsOpenApi(
       400: invalid,
       401: problem("A valid session is required."),
       403: problem("Administrator access is required."),
+      500: unexpectedErrorResponse,
     },
   });
   registry.registerPath({
@@ -60,6 +62,7 @@ export function registerAgentRunsOpenApi(
       401: problem("A valid session is required."),
       403: problem("Administrator access is required."),
       404: problem("The execution does not exist."),
+      500: unexpectedErrorResponse,
     },
   });
 }

@@ -17,10 +17,10 @@ Create the ERP order of a submitted portal order at most once, even with double 
 ## Change made
 
 - The shared ERP client creates an order with a single, never repeated request and finds orders by `referenciaPortal` by reading every page. The paging checks are shared with the receivable reads of S2-04.
-- A sender delivers a `SENDING` order: it searches the ERP before posting when the order entered `SENDING` more than once, checks the ERP after an uncertain answer and stores the outcome.
+- A sender delivers a `SENDING` order: it searches the ERP before posting when the history has any line into `SEND_ERROR` (review item 35.2, 2026-12-06; it was "entered `SENDING` more than once", which also searched after refusals), checks the ERP after an uncertain answer and stores the outcome. Every search starts from the first entry into `SENDING` less 10 minutes (review item 35.1).
 - A delivery repository claims orders with conditional updates and fences refusals and failures to the claim that is still current.
 - Submit, retry and the approved send of S2-07 share one delivery path. The application composes the real sender only with `ERP_ORDER_WRITES=on` (default `off`), which requires `ERP_API_URL`, `ERP_API_KEY` and `ORDER_PRICE_QUOTE_SECRET`; every start logs whether the writes are on.
-- `503` is treated as uncertain. This departs from the task text ("429/503 → SEND_ERROR") after the ERP probe showed an order created by a request answered `503`; the decision was taken by the task owner on 2026-12-04 and accepted by Antonio, the manager, on 2026-12-07.
+- `503` is treated as uncertain. This departs from the task text ("429/503 → SEND_ERROR") after the ERP probe showed an order created by a request answered `503`; the decision was taken by the task owner on 2026-12-04 and accepted by Antonio, the manager, on 2026-12-05.
 
 ## Resulting behavior
 
@@ -28,20 +28,20 @@ Create the ERP order of a submitted portal order at most once, even with double 
 - A `422` of the ERP returns the order to `DRAFT` with a Portuguese reason: `422 order-refused-by-erp` with `productCodes`.
 - `429`, `401`, `400`, `409`, or an uncertain answer whose order is not found, leave `SEND_ERROR`: `503 order-send-failed`.
 - A second click gets `409 order-being-sent`; only one request reaches the ERP.
-- `POST /api/v1/orders/{id}/retry` resends a `SEND_ERROR` order 30 seconds after the failure, or one stuck in `SENDING` for more than 2 minutes, with the same key and content. Before that wait it answers `409 order-being-sent` without calling the ERP. It searches the ERP by the reference first; only when the ERP holds no such order does it read the customer and its titles again: a blocked, inactive, overdue or missing customer gets `409 customer-not-eligible` with `reasons` and another seller's customer gets `403`, and the order stays as it was. An order the ERP already holds is adopted even if the customer changed since. The limit and prices are not checked again. Other states get `409 order-not-retryable`. A takeover writes its synthetic `SENDING → SEND_ERROR` line with a system note.
+- `POST /api/v1/orders/{id}/retry` resends a `SEND_ERROR` order 30 seconds after the failure, or one stuck in `SENDING` for more than 2 minutes, with the same key and content. Before that wait it answers `409 order-being-sent` with the detail `Aguarde alguns segundos para tentar de novo.` and `Retry-After` in whole seconds (review item 35.3), without calling the ERP. It searches the ERP by the reference first; only when the ERP holds no such order does it read the customer and its titles again: a blocked, inactive, overdue or missing customer gets `409 customer-not-eligible` with `reasons` and another seller's customer gets `403`, and the order stays as it was. An order the ERP already holds is adopted even if the customer changed since. The limit and prices are not checked again. Other states get `409 order-not-retryable`. A takeover writes its synthetic `SENDING → SEND_ERROR` line with a system note.
 - When the ERP applies other prices or total, the order holds the ERP values, the history says so in Portuguese and the 200 carries `valuesChanged: true`.
 - `GET /api/v1/orders/{id}` carries `erpOrderNumber`, null until the order is sent.
-- The approved send answers `409 order-not-approved` for an order that is not APPROVED.
+- The approved send answers `409 order-not-approved` for an order that is not APPROVED. Superseded by S2-07 ([ADR-0022](../adr/0022-financial-approval-of-credit-blocked-orders.md)): the approved send and this problem were removed; approval delivers through the shared path.
 - An ERP acceptance of an order the portal already returned to `DRAFT` writes nothing and logs `ORDER_ERP_ACCEPTED_UNTRACKED` with the ERP number.
 
 ## Impact
 
 - **Breaking for S2-06:** the `202 {"status":"SENDING"}` is gone; the answer is the final outcome, with `valuesChanged`, the new `409` and `422` types, the retry route and its 30-second wait. A request can take 50 to 65 seconds, so the web client needs 90 seconds on these two calls.
-- **S2-07:** calls `sendApprovedOrder(id, initiatingUserId)` after authorizing the approver.
+- **S2-07:** calls `sendApprovedOrder(id, initiatingUserId)` after authorizing the approver. Superseded by S2-07 ([ADR-0022](../adr/0022-financial-approval-of-credit-blocked-orders.md)): `sendApprovedOrder` was removed; approval records `APPROVED` and `SENDING` in one transaction and then calls the shared `deliver`.
 - **Deployment:** merging turns no ERP write on. Real writes start only where someone sets `ERP_ORDER_WRITES=on`; there is no test ERP, so every order created there is real and cannot be deleted through the API.
 - **Database:** no migration. **Environment:** new `ERP_ORDER_WRITES` (`off` or `on`, default `off`).
 - **Security:** retry is limited to the owning seller with the customer still in the portfolio and shares the 10-per-minute limit. Logs carry fixed codes, the order id, the failure kind and the HTTP status.
-- **Risks:** the search lists every ERP order, so retries stop posting if it no longer fits in 15 seconds, and each retry spends up to 4 customer and title reads plus one read per listing page from the team quota of 20 reads per minute shared with the synchronization. The ERP created no receivable for the probe orders, so portal orders stay discounted from the limit. The ERP cold start was not measured.
+- **Risks:** the search reads from the end only while the pages read stay in order, and otherwise lists every ERP order, so retries stop posting if that no longer fits in 15 seconds, and each retry spends up to 4 customer and title reads plus one read per listing page from the team quota shared with the synchronization (20 reads per minute per key, measured from the `ratelimit-limit` header on 2026-11-30; not published in the Swagger). The ERP created no receivable for the probe orders, so portal orders stay discounted from the limit. The ERP cold start was not measured.
 
 ## Validations executed
 

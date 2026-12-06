@@ -11,6 +11,7 @@ import {
   loginRequestSchema,
   loginResponseSchema,
 } from "./auth.schemas.js";
+import { unexpectedErrorResponse } from "../../shared/http/openapi.js";
 
 export function registerAuthOpenApi(registry: OpenAPIRegistry): void {
   const bearer = registry.registerComponent("securitySchemes", "bearerAuth", {
@@ -56,6 +57,7 @@ export function registerAuthOpenApi(registry: OpenAPIRegistry): void {
       },
       401: { ...unauthorized, description: "Invalid email or password." },
       ...unreadableBodyResponses,
+      500: unexpectedErrorResponse,
     },
   });
   registry.registerPath({
@@ -69,6 +71,7 @@ export function registerAuthOpenApi(registry: OpenAPIRegistry): void {
         content: { "application/json": { schema: currentUserSchema } },
       },
       401: unauthorized,
+      500: unexpectedErrorResponse,
     },
   });
   registry.registerPath({
