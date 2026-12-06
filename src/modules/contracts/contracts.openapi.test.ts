@@ -39,6 +39,7 @@ describe("registerContractsOpenApi", () => {
       "200",
       "401",
       "403",
+      "500",
     ]);
     expect(path?.post).toBeUndefined();
   });

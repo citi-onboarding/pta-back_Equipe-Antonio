@@ -23,6 +23,7 @@ describe("document triage OpenAPI contract", () => {
       "413",
       "415",
       "429",
+      "500",
       "503",
     ]);
     expect(Object.keys(list?.responses ?? {}).sort()).toEqual([
@@ -30,6 +31,7 @@ describe("document triage OpenAPI contract", () => {
       "400",
       "401",
       "403",
+      "500",
     ]);
     expect(Object.keys(detail?.responses ?? {}).sort()).toEqual([
       "200",
@@ -37,6 +39,7 @@ describe("document triage OpenAPI contract", () => {
       "401",
       "403",
       "404",
+      "500",
     ]);
     expect(Object.keys(file?.responses ?? {}).sort()).toEqual([
       "200",

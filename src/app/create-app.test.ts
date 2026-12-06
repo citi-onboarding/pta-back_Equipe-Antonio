@@ -266,6 +266,7 @@ describe("createApp", () => {
       "400",
       "401",
       "403",
+      "500",
     ]);
     expect(
       revenue?.responses["200"].content["application/json"].schema,
@@ -282,6 +283,7 @@ describe("createApp", () => {
       "200",
       "401",
       "403",
+      "500",
     ]);
     expect(
       overdue?.responses["200"].content["application/json"].schema,
@@ -304,6 +306,7 @@ describe("createApp", () => {
       "400",
       "401",
       "403",
+      "500",
     ]);
     expect(
       contract.body.components.schemas.ErpSyncRun?.properties.kind,
