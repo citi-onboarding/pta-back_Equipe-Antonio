@@ -28,3 +28,12 @@
 - [x] 5.4 Verify scope and write the change summary. Keep the OpenSpec change active as authorized.
 - [x] 5.5 Record one Gate 2 review against `origin/develop` with `citi-review-change`. The same reviewer passed the two corrections on recheck.
 - [x] 5.6 Prepare the PR description and retain the verification evidence. Commit, push and open the PR only as authorized.
+
+## 6. Review corrections (back #47)
+
+- [x] 6.1 Merge `origin/develop` (S2-28, `6400300`). Keep both change index lines and take the shared `revenueReceivables` section of `develop`.
+- [x] 6.2 Red. Write and run the month tests (transfer in the middle of November, same seller in the week and the month, spreadsheet titles before the first transfer, customer without a transfer), the HTTP month detail with a transfer and the documentation test. Truncate `customer_seller_changes` in the month tests.
+- [x] 6.3 Green. Compute the seller at issue for every title in `revenueReceivables`. Run `EXPLAIN (ANALYZE, VERBOSE)` of the week, the series and the month detail on the T14 fixture.
+- [x] 6.4 Publish the customer record as a union discriminated by `access`, with the same JSON. Regenerate the OpenAPI document.
+- [x] 6.5 Update the OpenAPI descriptions, the capability delta (week and month detail), ADR-0023 (accepted) and the change summaries.
+- [ ] 6.6 Run format, verification, coverage, integration and build, then push and wait for CI.

@@ -18,7 +18,7 @@ Give the sales manager and finance the revenue month by month from January 2025,
 
 - **Shared revenue set** (`sales-dashboard.repository.ts`):
   - the S2-22 union of `receivables` (from 2026-10-01) and `history_receivables` (before it, without the titles whose number and customer the ERP holds) moved into one `Prisma.sql` fragment, `revenueReceivables`. The number-and-customer condition is the rule of the back #39 review, carried into the fragment when `develop` was merged;
-  - the fragment also holds the join to `customers`, so the orphan rule and the current-seller attribution live in one place;
+  - the fragment also holds the join to `customers`, so the orphan rule and the seller attribution live in one place. S2-21 (back #47) changed that attribution there from the current seller to the seller at the Recife issue date of every title ([ADR-0023](../adr/0023-seller-at-issue-for-erp-titles.md));
   - the weekly query and the three new revenue reads all select from it.
 - **New repository reads:**
   - monthly totals grouped by `to_char(issued_on, 'YYYY-MM')`;
@@ -45,7 +45,7 @@ Give the sales manager and finance the revenue month by month from January 2025,
   - `previousYearCents` is `null` for 2025 months and against an uncovered month;
   - `currentMonthPartial` is always `true`;
   - `historyPending` is the number of titles the latest completed load left pending, or `null`.
-- A title in both sources (same number and customer) counts once, in its ERP month with the ERP amount; a number the ERP reuses for another customer keeps both titles. Receivables without a local customer are left out. Revenue follows the customer's current seller.
+- A title in both sources (same number and customer) counts once, in its ERP month with the ERP amount; a number the ERP reuses for another customer keeps both titles. Receivables without a local customer are left out. Revenue followed the customer's current seller; since S2-21 (back #47) it follows the seller at the Recife issue date of each title, and the current seller only for a customer without a recorded transfer ([preserve-former-seller-history](preserve-former-seller-history.md)).
 - The detail of a month before 2026-10:
   - `bySeller` and `byCategory` both add up exactly to `totalCents`;
   - receivables of cancelled spreadsheet orders keep counting;

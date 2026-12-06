@@ -53,7 +53,7 @@ export function registerSalesDashboardOpenApi(
     path: "/api/v1/sales-dashboard/weekly-revenue",
     summary: "Read the revenue of a closed week",
     description:
-      "MANAGER and FINANCE only. Sums the receivables issued from Monday to Sunday in Recife time, compared with the previous week, by seller and state, in cents. Spreadsheet titles issued before 2026-10-01 are attributed to the customer's current seller. ERP titles issued from 2026-10-01 are attributed to the seller on the Recife issue date. Each title is counted once. With spreadsheet history, a week is available when it ends on or after the first spreadsheet receivable; without it, when the week and its previous week start on or after 2026-10-01.",
+      "MANAGER and FINANCE only. Sums the receivables issued from Monday to Sunday in Recife time, compared with the previous week, by seller and state, in cents. Receivables issued before 2026-10-01 come from the loaded spreadsheet history and later ones from the ERP copy, each title counted once. Every title, from the spreadsheet history or the ERP copy, counts for the customer's seller on its Recife issue date, taken from the recorded seller transfers; a customer without a recorded transfer keeps its current seller. With spreadsheet history, a week is available when it ends on or after the first spreadsheet receivable; without it, when the week and its previous week start on or after 2026-10-01.",
     security: [session],
     request: { query: weeklyRevenueQuerySchema },
     responses: {
@@ -78,7 +78,7 @@ export function registerSalesDashboardOpenApi(
     },
   });
   const monthlyDescription =
-    "MANAGER and FINANCE only. Revenue is the sum of the receivables issued in each month on Recife's calendar, in cents, under the weekly revenue rule: receivables issued before 2026-10-01 come from the loaded spreadsheet history and later ones from the ERP copy, each title (number and customer) counted once with the ERP prevailing, attributed to the customer's current seller, and without receivables whose customer is not in the local copy.";
+    "MANAGER and FINANCE only. Revenue is the sum of the receivables issued in each month on Recife's calendar, in cents, under the weekly revenue rule: receivables issued before 2026-10-01 come from the loaded spreadsheet history and later ones from the ERP copy, each title (number and customer) counted once with the ERP prevailing, and without receivables whose customer is not in the local copy. Every title, from the spreadsheet history or the ERP copy, counts for the customer's seller on its Recife issue date, taken from the recorded seller transfers; a customer without a recorded transfer keeps its current seller.";
   registry.registerPath({
     method: "get",
     path: "/api/v1/sales-dashboard/monthly-revenue",

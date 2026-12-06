@@ -1,12 +1,12 @@
 ## Why
 
-S2-21 preserves access to the receivables a seller served after a customer moves to a different portfolio. Weekly revenue credits ERP receivables to the seller who served the customer on their issue date.
+S2-21 preserves access to the receivables a seller served after a customer moves to a different portfolio. Weekly and monthly revenue credit every receivable, from the spreadsheet history or the ERP, to the seller who served the customer on its issue date.
 
 ## What Changes
 
 - Let former sellers find customers they served and open a record limited to their own ERP receivables.
-- **BREAKING** Add `access` and `titles` to the customer record. The six credit fields are nullable for former sellers.
-- Attribute ERP revenue by the Recife civil day of each transfer. Keep spreadsheet revenue with the customer's current seller under S2-22.
+- **BREAKING** Add `access` and `titles` to the customer record. The six credit fields are null for former sellers. The record is published as one schema per access mode, discriminated by `access`.
+- Attribute every revenue title, spreadsheet or ERP, by the Recife civil day of each transfer, in the week and in the month detail (S2-28). Customers without a recorded transfer keep the current seller, as in S2-22.
 - Preserve the existing rules for overdue customers, order writes, and other customer consumers. Web and mobile changes are outside this task.
 
 ## Capabilities
@@ -18,7 +18,7 @@ None.
 ### Modified Capabilities
 
 - `customer-lookup` gains former-seller access and the ERP title list.
-- `sales-dashboard` attributes ERP weekly revenue to the seller at issue.
+- `sales-dashboard` attributes weekly revenue and the month detail by seller to the seller at issue.
 
 ## Impact
 

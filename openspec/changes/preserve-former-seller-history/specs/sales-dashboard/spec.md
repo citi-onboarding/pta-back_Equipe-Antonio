@@ -2,7 +2,7 @@
 
 ### Requirement: Weekly revenue of a closed week
 
-The response SHALL contain `week` and `previousWeek` (each with `start` and `end` dates as `YYYY-MM-DD`), `totalCents`, `previousTotalCents`, `bySeller` and `byState`. Each total SHALL be the integer sum of `amountCents` of every receivable whose issue date falls from Monday to Sunday of that week, counting each receivable once, whatever its payment state. Receivables issued before 2026-10-01 SHALL come from the loaded spreadsheet history, and receivables issued on or after 2026-10-01 SHALL come from the ERP copy (RN-17). A title SHALL be counted at most once: when the ERP copy holds a title issued on or after 2026-10-01, a spreadsheet receivable with the same number and the same customer code SHALL NOT be added, and a spreadsheet receivable whose number the ERP holds for another customer SHALL be added. Every receivable SHALL be attributed to its customer's state. A spreadsheet receivable SHALL be attributed to its customer's current seller. An ERP receivable SHALL be attributed to the seller of its issue date. Order a customer's recorded transfers by their ERP change timestamp, then detection timestamp, then transfer ID, all ascending. The seller SHALL be the new seller of the last such transfer whose Recife civil day (UTC-03:00) is on or before the issue date. If the title precedes the first recorded transfer, the seller SHALL be the previous seller of that first transfer. If there are no recorded transfers, the current seller SHALL apply. Receivables whose customer is not in the local customer copy SHALL be left out of every figure, so each total equals the sum of its breakdown entries. `bySeller` and `byState` SHALL contain one entry for every seller or state with revenue in either week, with zero in the week without revenue, ordered by `totalCents` descending and then by name ascending.
+The response SHALL contain `week` and `previousWeek` (each with `start` and `end` dates as `YYYY-MM-DD`), `totalCents`, `previousTotalCents`, `bySeller` and `byState`. Each total SHALL be the integer sum of `amountCents` of every receivable whose issue date falls from Monday to Sunday of that week, counting each receivable once, whatever its payment state. Receivables issued before 2026-10-01 SHALL come from the loaded spreadsheet history, and receivables issued on or after 2026-10-01 SHALL come from the ERP copy (RN-17). A title SHALL be counted at most once: when the ERP copy holds a title issued on or after 2026-10-01, a spreadsheet receivable with the same number and the same customer code SHALL NOT be added, and a spreadsheet receivable whose number the ERP holds for another customer SHALL be added. Every receivable SHALL be attributed to its customer's state and, whichever source it comes from, to the seller of its issue date. Order a customer's recorded transfers by their ERP change timestamp, then detection timestamp, then transfer ID, all ascending. The seller SHALL be the new seller of the last such transfer whose Recife civil day (UTC-03:00) is on or before the issue date. If the title precedes the first recorded transfer, the seller SHALL be the previous seller of that first transfer. If there are no recorded transfers, the current seller SHALL apply. Receivables whose customer is not in the local customer copy SHALL be left out of every figure, so each total equals the sum of its breakdown entries. `bySeller` and `byState` SHALL contain one entry for every seller or state with revenue in either week, with zero in the week without revenue, ordered by `totalCents` descending and then by name ascending.
 
 #### Scenario: Totals and breakdowns of the default week
 
@@ -46,7 +46,7 @@ The response SHALL contain `week` and `previousWeek` (each with `start` and `end
 
 #### Scenario: Spreadsheet revenue follows the current seller
 
-- **WHEN** a spreadsheet receivable issued on 2026-09-22 belongs to a customer whose current seller code is `Carla Menezes`, and the week of 2026-09-21 is requested
+- **WHEN** a spreadsheet receivable issued on 2026-09-22 belongs to a customer with no recorded transfer whose current seller code is `Carla Menezes`, and the week of 2026-09-21 is requested
 - **THEN** its amount appears under the `bySeller` entry `Carla Menezes` and under that customer's current state
 
 #### Scenario: Revenue follows the current seller
@@ -91,15 +91,20 @@ The response SHALL contain `week` and `previousWeek` (each with `start` and `end
 - **THEN** the second answer credits Juliana with 800000 cents and the previous week's titles, and Patrícia with 300000 cents
 - **AND** both answers have the same weekly and previous totals and state breakdown, and recording two transfers for the same customer still counts each title once
 
-#### Scenario: Spreadsheet attribution survives a recorded transfer (S2-22)
+#### Scenario: Spreadsheet and ERP titles follow the seller at issue across 2026-10-01
 
-- **WHEN** a spreadsheet title issued before 2026-10-01 and an ERP title issued from 2026-10-01 both predate a recorded transfer and both fall in the requested week
-- **THEN** the spreadsheet title counts for the current seller and the ERP title counts for the seller before the transfer
+- **WHEN** a spreadsheet title issued on 2026-09-30 and an ERP title issued on 2026-10-01 both predate the customer's first recorded transfer, on 2026-10-05, another customer without a recorded transfer has a spreadsheet title, and the week of 2026-09-28 is requested
+- **THEN** both titles of the first customer count for the previous seller of that transfer, and the title of the other customer counts for its current seller
 
-#### Scenario: Weekly revenue documentation states each source's attribution
+#### Scenario: The same title has the same seller in the week and in the month
+
+- **WHEN** Surubim moves from Juliana to Patrícia on 2026-11-20, and its ERP titles of 800000 cents issued on 2026-11-17 and 300000 cents issued on 2026-11-21 are read in the week of 2026-11-16 and in the month detail of `2026-11`
+- **THEN** both credit Juliana with 800000 cents and Patrícia with 300000 cents
+
+#### Scenario: Weekly revenue documentation states the seller at issue
 
 - **WHEN** a client reads the weekly revenue description in OpenAPI
-- **THEN** it documents seller at issue for ERP titles and the current seller for spreadsheet titles
+- **THEN** it documents the seller at issue for every title, from the spreadsheet history or the ERP copy, and the current seller for a customer without a recorded transfer
 
 ### Requirement: Seller portfolio
 
@@ -134,6 +139,35 @@ A `SELLER` SHALL receive only the overdue customers whose seller code equals the
 
 - **WHEN** Juliana requests the overdue-customers list after Surubim transfers to Patrícia
 - **THEN** the list contains no overdue balance or title from Surubim
+
+### Requirement: Month detail by seller
+
+The month detail response SHALL contain `month`, `totalCents`, `bySeller` and `byCategory`. `totalCents` SHALL be the month's revenue under the series rule. Each receivable of the month SHALL count for the seller of its issue date under the weekly revenue rule, whichever source it comes from: the recorded transfers of its customer decide, and the customer's current seller applies when there is no recorded transfer. `bySeller` SHALL hold one entry per seller whose receivables in that month add up to a non-zero amount, with `seller` and `totalCents`, ordered by `totalCents` descending and then by name ascending, and the entries SHALL add up exactly to `totalCents`. An ERP receivable can carry a negative amount, such as a reversal, so a seller's sum can be negative; that entry SHALL be kept, so the detail and the series report the same `totalCents`.
+
+#### Scenario: Sellers add up to the month
+
+- **WHEN** a manager requests `2026-03`, and receivables of customers of two sellers were issued in March 2026
+- **THEN** `bySeller` holds each seller's March sum, ordered by amount, and their sum equals `totalCents`
+
+#### Scenario: Revenue follows the current seller
+
+- **WHEN** a spreadsheet receivable of March 2026 belongs to a customer with no recorded transfer whose current seller in the local copy differs from the seller of its spreadsheet order
+- **THEN** the receivable counts for the customer's current seller
+
+#### Scenario: Seller with a negative month
+
+- **WHEN** in 2026-11 the ERP receivables of one seller's customers add up to 1000 cents and those of another seller's customers add up to −200 cents
+- **THEN** `bySeller` holds the 1000-cent entry and then the −200-cent entry, `totalCents` is 800, and the series reports 800 cents for 2026-11
+
+#### Scenario: Detail matches the series
+
+- **WHEN** the same month is read in the series and in the detail
+- **THEN** both report the same `totalCents`
+
+#### Scenario: A transfer splits the month by the seller at issue
+
+- **WHEN** Surubim moves from Juliana to Patrícia on 2026-11-20, with ERP receivables of 800000 cents issued on 2026-11-17 and 300000 cents issued on 2026-11-21, and a customer whose first recorded transfer is in April 2026 has spreadsheet receivables in March 2026
+- **THEN** the `2026-11` detail credits Juliana with 800000 cents and Patrícia with 300000 cents, the March receivables count for the seller before that first transfer, and `totalCents`, the series and `byCategory` are the same as without the transfers
 
 ## ADDED Requirements
 
