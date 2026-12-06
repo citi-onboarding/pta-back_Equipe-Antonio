@@ -67,6 +67,12 @@ The service splits each receivable:
 
 Because each receivable's parts add up to its amount, the month's categories add up to its total. The same joined receivables feed `bySeller`.
 
+The seller rows and the category rows are read one after the other inside one interactive transaction with `isolationLevel: "RepeatableRead"`, the level `erp-sync.repository.ts` already uses for its run list. PostgreSQL takes the snapshot at the first query, so a load committing between the two reads is invisible to both. A month from 2026-10 needs only the seller rows and runs one query without a transaction. The service still checks that the categories add up to the sellers, as a guard against a defect.
+
+Entries whose sum is 0 are left out of `bySeller` and `byCategory`, but negative ones are kept: the ERP schema (`valorCentavos`, a signed 32-bit integer) and the `receivables` table accept a negative amount, so a reversal can make a seller's month negative, and dropping it would make the detail differ from the series. Spreadsheet amounts cannot be negative (`history_receivables_amount_check`), so category entries are never negative.
+
+The category sums are `BigInt` in the service and are converted with a check against `Number.MAX_SAFE_INTEGER`, as the repository's `toCents` does for SQL sums; a larger sum throws and the client gets 500 instead of an inexact figure.
+
 Alternatives considered:
 
 - Window functions in SQL. Rejected: the rounding rule would be harder to read and could only be tested against PostgreSQL.
@@ -107,7 +113,7 @@ No ADR:
 
 ## Risks / Trade-offs
 
-- [Reads are not one snapshot: series and pending count, or seller and category rows, are separate reads] → A load or sync committing between them can make one response mix states. Read-only; the next request is consistent. The category sum still matches `totalCents`, because the service checks the invariant: a mismatch throws, and the client gets 500.
+- [The series and the pending count are separate reads] → A load committing between them can make one series response mix states. Read-only; the next request is consistent. The month detail reads its seller and category rows in one `REPEATABLE READ` transaction, so its breakdowns always see the same data, and the service still checks that they add up.
 - [Cost without an index] → The union scans `history_receivables` (≈8,300 lines in the source) and the category rows group `history_order_items` (≈15,000 lines). The queries are timed on synthetic data of that volume before deciding; an index is proposed only if they miss the PRD's 3 s dashboard target.
 - [Category comes from today's product copy] → A product whose category changed in the ERP moves its old sales too. Accepted: the ERP prevails (RN-09).
 - [`historyPending` counts pending lines of all three files] → It can be larger than the number of pending titles. It is a warning signal, and the card defines it this way.

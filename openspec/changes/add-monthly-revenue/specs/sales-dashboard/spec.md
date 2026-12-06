@@ -79,7 +79,7 @@ The series response SHALL carry `historyPending`: the sum of the lines left pend
 
 ### Requirement: Month detail by seller
 
-The month detail response SHALL contain `month`, `totalCents`, `bySeller` and `byCategory`. `totalCents` SHALL be the month's revenue under the series rule. `bySeller` SHALL hold one entry per customer's current seller with revenue in that month, with `seller` and `totalCents`, ordered by `totalCents` descending and then by name ascending, and the entries SHALL add up exactly to `totalCents`.
+The month detail response SHALL contain `month`, `totalCents`, `bySeller` and `byCategory`. `totalCents` SHALL be the month's revenue under the series rule. `bySeller` SHALL hold one entry per customer's current seller whose receivables in that month add up to a non-zero amount, with `seller` and `totalCents`, ordered by `totalCents` descending and then by name ascending, and the entries SHALL add up exactly to `totalCents`. An ERP receivable can carry a negative amount, such as a reversal, so a seller's sum can be negative; that entry SHALL be kept, so the detail and the series report the same `totalCents`.
 
 #### Scenario: Sellers add up to the month
 
@@ -91,6 +91,11 @@ The month detail response SHALL contain `month`, `totalCents`, `bySeller` and `b
 - **WHEN** a spreadsheet receivable of March 2026 belongs to a customer whose current seller in the local copy differs from the seller of its spreadsheet order
 - **THEN** the receivable counts for the customer's current seller
 
+#### Scenario: Seller with a negative month
+
+- **WHEN** in 2026-11 the ERP receivables of one seller's customers add up to 1000 cents and those of another seller's customers add up to −200 cents
+- **THEN** `bySeller` holds the 1000-cent entry and then the −200-cent entry, `totalCents` is 800, and the series reports 800 cents for 2026-11
+
 #### Scenario: Detail matches the series
 
 - **WHEN** the same month is read in the series and in the detail
@@ -98,7 +103,7 @@ The month detail response SHALL contain `month`, `totalCents`, `bySeller` and `b
 
 ### Requirement: Month detail by product category
 
-For a month that ends before 2026-10-01, `byCategory` SHALL hold one entry per product category with revenue in that month, with `category` and `totalCents`, ordered by `totalCents` descending and then by name ascending. Each spreadsheet receivable SHALL be split among the categories of the items of its spreadsheet order, in proportion to each category's item total, in whole cents. The cents left by rounding down SHALL go to the category of that receivable with the largest item total, the first by name on a tie, so the receivable's parts add up exactly to its amount. A receivable without items, an item whose product is not in the local product copy, and a receivable whose order items total zero SHALL count under the category `Sem categoria`. The entries of `byCategory` SHALL add up exactly to `totalCents`. Spreadsheet receivables of cancelled orders SHALL keep counting, as in the weekly revenue. For a month from 2026-10 on, `byCategory` SHALL be `null`, because the portal does not copy ERP order items.
+For a month that ends before 2026-10-01, `byCategory` SHALL hold one entry per product category with revenue in that month, with `category` and `totalCents`, ordered by `totalCents` descending and then by name ascending. Each spreadsheet receivable SHALL be split among the categories of the items of its spreadsheet order, in proportion to each category's item total, in whole cents. The cents left by rounding down SHALL go to the category of that receivable with the largest item total, the first by name on a tie, so the receivable's parts add up exactly to its amount. A receivable without items, an item whose product is not in the local product copy, and a receivable whose order items total zero SHALL count under the category `Sem categoria`. The entries of `byCategory` SHALL add up exactly to `totalCents`. Spreadsheet receivables of cancelled orders SHALL keep counting, as in the weekly revenue. For a month from 2026-10 on, `byCategory` SHALL be `null`, because the portal does not copy ERP order items. The seller rows and the category rows of a month before 2026-10 SHALL be read in one transaction with a single snapshot (`REPEATABLE READ`), so a load or a synchronization that commits between the two reads cannot make the breakdowns differ.
 
 #### Scenario: A receivable split among its order's categories
 
@@ -124,6 +129,11 @@ For a month that ends before 2026-10-01, `byCategory` SHALL hold one entry per p
 
 - **WHEN** a March 2026 spreadsheet receivable belongs to an order marked as cancelled in the spreadsheet history
 - **THEN** it still counts in `totalCents`, in `bySeller` and in `byCategory`
+
+#### Scenario: A receivable committed during the detail
+
+- **WHEN** a March 2026 spreadsheet receivable commits after the seller rows of `2026-03` are read and before its category rows are read
+- **THEN** neither `bySeller` nor `byCategory` includes it, and both add up to the same `totalCents`
 
 #### Scenario: Month of the ERP period
 
@@ -156,7 +166,7 @@ The month detail route SHALL take `month` as `YYYY-MM` with a month from `01` to
 
 ### Requirement: Monthly revenue errors and published contract
 
-Both monthly routes SHALL only read data. Every error SHALL use Problem Details without internal details, and a database failure SHALL produce a 500 Problem Details response. A response body that does not match its published schema SHALL NOT be sent; the server SHALL answer a generic 500 Problem Details instead. Request logs of both routes SHALL NOT contain financial figures, seller names, category names or session tokens. The published OpenAPI document SHALL describe both operations, the `month` path parameter, the 200 bodies, why `byCategory` can be `null`, and the 400, 401, 403 and 500 responses as the server applies them.
+Both monthly routes SHALL only read data. Every error SHALL use Problem Details without internal details, and a database failure SHALL produce a 500 Problem Details response. A response body that does not match its published schema SHALL NOT be sent; the server SHALL answer a generic 500 Problem Details instead. A breakdown sum beyond 2^53 − 1 cents, the largest integer a JSON number carries exactly, SHALL produce a generic 500 Problem Details response rather than an inexact figure. Request logs of both routes SHALL NOT contain financial figures, seller names, category names or session tokens. The published OpenAPI document SHALL describe both operations, the `month` path parameter, the 200 bodies, why `byCategory` can be `null`, and the 400, 401, 403 and 500 responses as the server applies them.
 
 #### Scenario: Database unavailable
 
@@ -168,9 +178,14 @@ Both monthly routes SHALL only read data. Every error SHALL use Problem Details 
 - **WHEN** either monthly route computes a body that does not match its published schema, such as a non-integer amount
 - **THEN** the server responds 500 with a generic Problem Details body and does not send the computed figures
 
+#### Scenario: Sum beyond the exact integer range
+
+- **WHEN** the categories of a month add up to more than 2^53 − 1 cents
+- **THEN** the server responds 500 with a generic Problem Details body and does not send an inexact figure
+
 #### Scenario: Breakdowns that do not add up
 
-- **WHEN** the month detail computes category entries whose sum differs from the sum of its seller entries, such as when the data changes between two reads
+- **WHEN** the month detail computes category entries whose sum differs from the sum of its seller entries, which the single snapshot of both reads should prevent
 - **THEN** the server responds 500 with a generic Problem Details body and does not send the figures
 
 #### Scenario: Request log without business data
