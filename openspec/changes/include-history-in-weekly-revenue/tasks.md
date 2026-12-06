@@ -50,3 +50,9 @@ TDD runs without a pause between phases when every test passes (Kaio, 2026-12-05
 - [x] 5.2 Run `openspec validate include-history-in-weekly-revenue --strict`.
 - [x] 5.3 Write `docs/changes/include-history-in-weekly-revenue.md` from `docs/templates/change.md`, with the ADR evaluation.
 - [ ] 5.4 Pass gate 2 (independent review of the diff), then prepare the pull request body with the research plan.
+
+## 6. Review of 2026-12-06
+
+- [x] 6.1 Without spreadsheet history before 2026-10-01, keep S1-16's rule: `2026-10-05`, `2026-09-28` and `2026-09-21` refused with `not_covered` and a detail naming `2026-10-12`, `2026-10-12` accepted (service unit tests and access integration test); with the history loaded, `2026-10-05` and `2026-09-28` still accepted.
+- [x] 6.2 Match the spreadsheet title to the ERP title by number and customer code, with a repository integration test for a number reused by another customer.
+- [x] 6.3 Cite ADR-0004 and S2-21 in decision 4 (D3) of the design, and record the residue of a partial first week with the history loaded.
