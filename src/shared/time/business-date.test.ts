@@ -2,11 +2,15 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   addDays,
+  addMonths,
   databaseDateToIsoDay,
   daysBetween,
   isCivilDate,
   isMonday,
+  isYearMonth,
   lastClosedWeek,
+  monthBounds,
+  monthOf,
   previousWeek,
   todayInRecife,
   weekStartingOn,
@@ -145,5 +149,52 @@ describe("isCivilDate", () => {
     expect(isCivilDate("23/11/2026")).toBe(false);
     expect(isCivilDate("abc")).toBe(false);
     expect(isCivilDate("")).toBe(false);
+  });
+});
+
+describe("monthOf", () => {
+  it.each([
+    { date: "2026-12-06", expected: "2026-12" },
+    { date: "2025-01-01", expected: "2025-01" },
+    { date: "2026-11-30", expected: "2026-11" },
+  ])("returns $expected for $date", ({ date, expected }) => {
+    expect(monthOf(date)).toBe(expected);
+  });
+});
+
+describe("addMonths", () => {
+  it.each([
+    { month: "2026-10", months: -12, expected: "2025-10" },
+    { month: "2025-01", months: -1, expected: "2024-12" },
+    { month: "2025-12", months: 1, expected: "2026-01" },
+    { month: "2026-03", months: 0, expected: "2026-03" },
+    { month: "2025-01", months: 23, expected: "2026-12" },
+  ])("moves $month by $months to $expected", ({ month, months, expected }) => {
+    expect(addMonths(month, months)).toBe(expected);
+  });
+});
+
+describe("monthBounds", () => {
+  it.each([
+    { month: "2025-02", expected: { start: "2025-02-01", end: "2025-02-28" } },
+    { month: "2028-02", expected: { start: "2028-02-01", end: "2028-02-29" } },
+    { month: "2026-12", expected: { start: "2026-12-01", end: "2026-12-31" } },
+    { month: "2026-04", expected: { start: "2026-04-01", end: "2026-04-30" } },
+  ])("runs from the first to the last day of $month", ({ month, expected }) => {
+    expect(monthBounds(month)).toEqual(expected);
+  });
+});
+
+describe("isYearMonth", () => {
+  it("accepts YYYY-MM with a month from 01 to 12 and rejects anything else", () => {
+    expect(isYearMonth("2026-03")).toBe(true);
+    expect(isYearMonth("2025-01")).toBe(true);
+    expect(isYearMonth("2026-12")).toBe(true);
+    expect(isYearMonth("2026-13")).toBe(false);
+    expect(isYearMonth("2026-00")).toBe(false);
+    expect(isYearMonth("2026-3")).toBe(false);
+    expect(isYearMonth("2026-03-01")).toBe(false);
+    expect(isYearMonth("março")).toBe(false);
+    expect(isYearMonth("")).toBe(false);
   });
 });
