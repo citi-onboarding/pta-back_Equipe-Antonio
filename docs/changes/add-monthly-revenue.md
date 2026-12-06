@@ -1,11 +1,11 @@
 ---
 change_id: add-monthly-revenue
 date: 2026-12-06
-status: in-progress
+status: done
 owners: [Kaio]
 tags: [sales-dashboard, revenue, history]
 related_adrs: []
-openspec_change: openspec/changes/add-monthly-revenue/
+openspec_change: openspec/changes/archive/2026-12-06-add-monthly-revenue/
 ---
 
 # Monthly revenue since January 2025
@@ -118,10 +118,11 @@ Run on 2026-12-06 with Node 22.23.2 (logs in the task folder, `tasks/S2-28/logs/
 
 ## Related artifacts
 
-- Proposal: `openspec/changes/add-monthly-revenue/proposal.md`
-- Design: `openspec/changes/add-monthly-revenue/design.md`
-- Specs: `openspec/changes/add-monthly-revenue/specs/sales-dashboard/spec.md`
-- Tasks: `openspec/changes/add-monthly-revenue/tasks.md`
+- Proposal: `openspec/changes/archive/2026-12-06-add-monthly-revenue/proposal.md`
+- Design: `openspec/changes/archive/2026-12-06-add-monthly-revenue/design.md`
+- Specs: `openspec/changes/archive/2026-12-06-add-monthly-revenue/specs/sales-dashboard/spec.md`, merged into `openspec/specs/sales-dashboard/spec.md`
+- Tasks: `openspec/changes/archive/2026-12-06-add-monthly-revenue/tasks.md`
+- Archived with Antonio's confirmation (D4 of the review of back #43, 2026-12-06).
 - ADR: not applicable. The change is local to the sales-dashboard module, reuses RN-17 as S2-22 applied it, and is reversible (design, "ADR evaluation").
 
 ## Usage
