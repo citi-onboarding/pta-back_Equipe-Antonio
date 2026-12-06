@@ -220,6 +220,7 @@ describe("findCustomer", () => {
       segment: "Industrial",
       seller: "Juliana Freitas",
       status: "ATIVO",
+      access: "FULL",
       creditLimitCents: 7_000_000,
     });
   });

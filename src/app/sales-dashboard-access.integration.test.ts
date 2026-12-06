@@ -154,6 +154,122 @@ function customerCodes(body: unknown): string[] {
 }
 
 describe("weekly revenue access", () => {
+  it("documents the seller at issue for every title in the week and the month", async () => {
+    const response = await get("/openapi.json").expect(200);
+    const document = response.body as {
+      paths: Record<string, { get: { description: string } }>;
+    };
+    for (const path of [
+      "/api/v1/sales-dashboard/weekly-revenue",
+      "/api/v1/sales-dashboard/monthly-revenue",
+      "/api/v1/sales-dashboard/monthly-revenue/{month}",
+    ]) {
+      const description = document.paths[path]?.get.description;
+      expect(description).toMatch(
+        /every title, from the spreadsheet history or the ERP copy, .*seller on its Recife issue date/i,
+      );
+      expect(description).toMatch(
+        /without a recorded transfer keeps (its|the) current seller/i,
+      );
+      expect(description).not.toMatch(/spreadsheet titles[^.]*current seller/i);
+      expect(description).not.toMatch(
+        /attributed to the customer's current seller/i,
+      );
+    }
+  });
+
+  it("reattributes ERP revenue in the same session without changing totals or states", async () => {
+    const customerCode = "SURUBIM";
+    const juliana = "Juliana Freitas";
+    const patricia = "Patrícia";
+    await addCustomerWithOverdue(customerCode, patricia, "PE", 800);
+    try {
+      await connected().receivable.update({
+        where: { erpNumber: 800 },
+        data: {
+          amountCents: 800_000,
+          issuedOn: new Date("2026-11-17T00:00:00Z"),
+        },
+      });
+      await connected().receivable.createMany({
+        data: [
+          { erpNumber: 801, amountCents: 300_000, day: "2026-11-21" },
+          { erpNumber: 802, amountCents: 100_000, day: "2026-11-11" },
+        ].map(({ erpNumber, amountCents, day }) => ({
+          erpNumber,
+          customerCode,
+          erpOrderNumber: erpNumber,
+          installment: "1/1",
+          amountCents,
+          issuedOn: new Date(`${day}T00:00:00Z`),
+          dueOn: new Date("2026-12-31T00:00:00Z"),
+          status: "EM_ABERTO",
+          erpUpdatedAt: new Date("2026-11-23T12:00:00Z"),
+        })),
+      });
+
+      const path =
+        "/api/v1/sales-dashboard/weekly-revenue?weekStart=2026-11-16";
+      const before = await get(path, "MANAGER").expect(200);
+      await connected().customerSellerChange.create({
+        data: {
+          customerCode,
+          previousSellerCode: juliana,
+          newSellerCode: patricia,
+          erpChangedAt: new Date("2026-11-20T12:00:00Z"),
+          detectedAt: new Date("2026-11-21T12:00:00Z"),
+        },
+      });
+      const after = await get(path, "MANAGER").expect(200);
+
+      await connected().$transaction([
+        connected().customerSellerChange.create({
+          data: {
+            customerCode,
+            previousSellerCode: patricia,
+            newSellerCode: "Carla Menezes",
+            erpChangedAt: new Date("2026-11-23T12:00:00Z"),
+            detectedAt: new Date("2026-11-24T12:00:00Z"),
+          },
+        }),
+        connected().customer.update({
+          where: { erpCode: customerCode },
+          data: { sellerCode: "Carla Menezes" },
+        }),
+      ]);
+      const twice = await get(path, "MANAGER").expect(200);
+
+      expect(before.body).toMatchObject({
+        totalCents: 1_100_000,
+        previousTotalCents: 100_000,
+        byState: [
+          { state: "PE", totalCents: 1_100_000, previousTotalCents: 100_000 },
+        ],
+        bySeller: [
+          {
+            seller: patricia,
+            totalCents: 1_100_000,
+            previousTotalCents: 100_000,
+          },
+        ],
+      });
+      expect(after.body).toEqual({
+        ...before.body,
+        bySeller: [
+          { seller: juliana, totalCents: 800_000, previousTotalCents: 100_000 },
+          { seller: patricia, totalCents: 300_000, previousTotalCents: 0 },
+        ],
+      });
+      expect(twice.body).toEqual(after.body);
+    } finally {
+      await connected().customerSellerChange.deleteMany({
+        where: { customerCode },
+      });
+      await connected().receivable.deleteMany({ where: { customerCode } });
+      await connected().customer.delete({ where: { erpCode: customerCode } });
+    }
+  });
+
   it.each(["MANAGER", "FINANCE"])("answers 200 to %s", async (user) => {
     const response = await get(
       "/api/v1/sales-dashboard/weekly-revenue",
@@ -855,6 +971,90 @@ describe("monthly revenue through HTTP", () => {
       });
     } finally {
       await connected().receivable.delete({ where: { erpNumber: 990 } });
+    }
+  });
+
+  it("splits the month detail by the seller at issue after a transfer, with the same total in the series", async () => {
+    const customerCode = "SURUBIM";
+    const juliana = "Juliana Freitas";
+    const patricia = "Patrícia";
+    await connected().customer.create({
+      data: {
+        erpCode: customerCode,
+        companyName: `Synthetic ${customerCode}`,
+        cnpj: "00000000000191",
+        city: "Surubim",
+        state: "PE",
+        segment: "Construtora",
+        creditLimitCents: 5_000_000,
+        sellerCode: patricia,
+        registeredOn: new Date("2025-01-01T00:00:00Z"),
+        status: "ATIVO",
+        erpUpdatedAt: new Date("2026-11-01T12:00:00Z"),
+      },
+    });
+    try {
+      await connected().receivable.createMany({
+        data: [
+          { erpNumber: 820, amountCents: 800_000, day: "2026-11-17" },
+          { erpNumber: 821, amountCents: 300_000, day: "2026-11-21" },
+        ].map(({ erpNumber, amountCents, day }) => ({
+          erpNumber,
+          customerCode,
+          erpOrderNumber: erpNumber,
+          installment: "1/1",
+          amountCents,
+          issuedOn: new Date(`${day}T00:00:00Z`),
+          dueOn: new Date("2026-12-31T00:00:00Z"),
+          status: "EM_ABERTO",
+          erpUpdatedAt: new Date("2026-11-23T12:00:00Z"),
+        })),
+      });
+      const detailPath = "/api/v1/sales-dashboard/monthly-revenue/2026-11";
+      const seriesPath = "/api/v1/sales-dashboard/monthly-revenue";
+      const before = await get(detailPath, "MANAGER").expect(200);
+      const seriesBefore = await get(seriesPath, "MANAGER").expect(200);
+
+      await connected().customerSellerChange.create({
+        data: {
+          customerCode,
+          previousSellerCode: juliana,
+          newSellerCode: patricia,
+          erpChangedAt: new Date("2026-11-20T12:00:00Z"),
+          detectedAt: new Date("2026-11-21T12:00:00Z"),
+        },
+      });
+      const after = await get(detailPath, "MANAGER").expect(200);
+      const seriesAfter = await get(seriesPath, "MANAGER").expect(200);
+
+      // November also holds 10000 cents of C0001 (Juliana Freitas) and 20000
+      // cents of C0002 (Carla Menezes), both without a transfer.
+      expect(before.body).toEqual({
+        month: "2026-11",
+        totalCents: 1_130_000,
+        bySeller: [
+          { seller: patricia, totalCents: 1_100_000 },
+          { seller: "Carla Menezes", totalCents: 20_000 },
+          { seller: juliana, totalCents: 10_000 },
+        ],
+        byCategory: null,
+      });
+      expect(after.body).toEqual({
+        ...before.body,
+        bySeller: [
+          { seller: juliana, totalCents: 810_000 },
+          { seller: patricia, totalCents: 300_000 },
+          { seller: "Carla Menezes", totalCents: 20_000 },
+        ],
+      });
+      expect(monthOf(seriesBefore.body, "2026-11")?.totalCents).toBe(1_130_000);
+      expect(seriesAfter.body).toEqual(seriesBefore.body);
+    } finally {
+      await connected().customerSellerChange.deleteMany({
+        where: { customerCode },
+      });
+      await connected().receivable.deleteMany({ where: { customerCode } });
+      await connected().customer.delete({ where: { erpCode: customerCode } });
     }
   });
 

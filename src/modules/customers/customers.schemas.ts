@@ -59,16 +59,33 @@ const newOrderSchema = z
   })
   .openapi("CustomerNewOrder");
 
-export const customerRecordResponseSchema = z
+const customerTitleSchema = z
   .object({
-    code: z.string(),
-    companyName: z.string(),
-    cnpj: z.string(),
-    city: z.string(),
-    state: z.string(),
-    segment: z.string(),
-    seller: z.string(),
-    status: customerStatusSchema,
+    number: z.int(),
+    amountCents: z.int(),
+    issuedOn: z.iso.date(),
+    dueOn: z.iso.date(),
+    paidOn: z.iso.date().nullable(),
+  })
+  .openapi("CustomerTitle");
+
+/** The fields both access modes share, before `access`, in response order. */
+const customerRecordIdentity = {
+  code: z.string(),
+  companyName: z.string(),
+  cnpj: z.string(),
+  city: z.string(),
+  state: z.string(),
+  segment: z.string(),
+  seller: z.string(),
+  status: customerStatusSchema,
+};
+
+const fullCustomerRecordSchema = z
+  .object({
+    ...customerRecordIdentity,
+    access: z.literal("FULL"),
+    titles: z.array(customerTitleSchema),
     creditLimitCents: z.int(),
     openCents: z.int(),
     overdueCents: z.int(),
@@ -77,4 +94,33 @@ export const customerRecordResponseSchema = z
     newOrder: newOrderSchema,
     asOf: z.iso.date(),
   })
+  .openapi("CustomerRecordFull", {
+    description:
+      "The current seller, managers and finance: every ERP title and the credit position.",
+  });
+
+const formerSellerCustomerRecordSchema = z
+  .object({
+    ...customerRecordIdentity,
+    access: z.literal("FORMER_SELLER"),
+    titles: z.array(customerTitleSchema),
+    creditLimitCents: z.null(),
+    openCents: z.null(),
+    overdueCents: z.null(),
+    availableCents: z.null(),
+    overdueReceivables: z.null(),
+    newOrder: z.null(),
+    asOf: z.iso.date(),
+  })
+  .openapi("CustomerRecordFormerSeller", {
+    description:
+      "A former seller: the ERP titles of the periods they served, without the credit position (six null fields).",
+  });
+
+/** The record, by access mode: `access` tells which credit fields are null. */
+export const customerRecordResponseSchema = z
+  .discriminatedUnion("access", [
+    fullCustomerRecordSchema,
+    formerSellerCustomerRecordSchema,
+  ])
   .openapi("CustomerRecord");
