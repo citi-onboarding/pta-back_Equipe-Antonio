@@ -1,5 +1,6 @@
 import type { Database } from "../../shared/database/create-database.js";
 import { Prisma } from "../../shared/database/generated/client.js";
+import { sellerAtIssue } from "../../shared/database/seller-at-issue.js";
 import type { MonthBounds } from "../../shared/time/business-date.js";
 import {
   type CategoryShareRow,
@@ -21,13 +22,21 @@ import {
  *   period is left out, so each title counts once and the ERP prevails
  *   (RN-09); a number reused for another customer keeps both titles.
  * - The inner join leaves out receivables whose customer is not copied yet and
- *   attributes each one to the customer's current seller and state.
+ *   attributes each one to the customer's current state.
+ * - Every title, from the spreadsheet or the ERP, counts for the seller of its
+ *   Recife issue date (S2-21, ADR-0023): the recorded seller transfers decide,
+ *   and a customer without a recorded transfer keeps its current seller.
  * Columns: number, amount_cents, issued_on, history_order_number (the
  * spreadsheet order, NULL for ERP titles), seller and state.
  */
 const revenueReceivables = Prisma.sql`
   SELECT r.number, r.amount_cents, r.issued_on, r.history_order_number,
-         c.seller_code AS seller, c.state AS state
+         ${sellerAtIssue({
+           customerCode: Prisma.sql`r.customer_code`,
+           issuedOn: Prisma.sql`r.issued_on`,
+           currentSeller: Prisma.sql`c.seller_code`,
+         })} AS seller,
+         c.state AS state
     FROM (
           SELECT e.erp_number AS number, e.customer_code, e.amount_cents,
                  e.issued_on, NULL::text AS history_order_number

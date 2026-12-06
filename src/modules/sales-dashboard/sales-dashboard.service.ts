@@ -99,7 +99,8 @@ export interface SalesDashboardRepository {
   /** Revenue of each month with receivables inside the period, under the weekly rule. */
   readMonthlyRevenue(period: MonthBounds): Promise<MonthRevenueRow[]>;
   /**
-   * Revenue by the customer's current seller inside the period and, with
+   * Revenue by the seller at the Recife issue date of each title (the current
+   * seller without a recorded transfer) inside the period and, with
    * `categories`, the receivables of the period with the categories of their
    * spreadsheet order items, both from the same data.
    */
