@@ -381,6 +381,11 @@ export const orderDetailResponseSchema = z
       description:
         "True only for the seller who created the order, while its customer is in that seller's portfolio.",
     }),
+    // S2-06: the web offers send and retry by the server switch (D64).
+    submissionEnabled: z.boolean().openapi({
+      description:
+        "True when the server delivers orders to the ERP (ERP_ORDER_WRITES is on); the same for every reader.",
+    }),
   })
   .openapi("OrderDetail");
 

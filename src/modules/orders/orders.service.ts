@@ -144,6 +144,8 @@ export interface OrderDetailView extends Omit<OrderView, "credit"> {
   }[];
   /** The ownership that submitting, retrying and replacing items require. */
   isOwner: boolean;
+  /** Whether the order delivery exists (ERP_ORDER_WRITES on, D64). */
+  submissionEnabled: boolean;
 }
 
 export interface ProductForOrder {
@@ -628,6 +630,8 @@ export function createOrdersService(
         credit,
         history: order.history.map(toHistoryEntry),
         isOwner: inPortfolio && order.createdByUserId === scope.userId,
+        // The condition under which submit, retry and approval answer 503.
+        submissionEnabled: submission !== undefined,
       };
     },
 
