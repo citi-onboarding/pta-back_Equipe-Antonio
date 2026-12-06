@@ -14,15 +14,44 @@ function toCents(value: bigint): number {
   return cents;
 }
 
+/**
+ * The receivables that count as revenue, shared by every revenue query so the
+ * week and the month apply one rule.
+ * - RN-17: spreadsheet titles before the ERP start, ERP titles from it.
+ * - A spreadsheet title whose number the ERP holds in its own period is left
+ *   out, so each title counts once and the ERP prevails (RN-09).
+ * - The inner join leaves out receivables whose customer is not copied yet and
+ *   attributes each one to the customer's current seller and state.
+ * Columns: number, amount_cents, issued_on, history_order_number (the
+ * spreadsheet order, NULL for ERP titles), seller and state.
+ */
+const revenueReceivables = Prisma.sql`
+  SELECT r.number, r.amount_cents, r.issued_on, r.history_order_number,
+         c.seller_code AS seller, c.state AS state
+    FROM (
+          SELECT e.erp_number AS number, e.customer_code, e.amount_cents,
+                 e.issued_on, NULL::text AS history_order_number
+            FROM receivables e
+           WHERE e.issued_on >= ${ERP_RECEIVABLES_START}::date
+          UNION ALL
+          SELECT h.number, h.customer_code, h.amount_cents,
+                 h.issued_on, h.order_number AS history_order_number
+            FROM history_receivables h
+           WHERE h.issued_on < ${ERP_RECEIVABLES_START}::date
+             AND NOT EXISTS (
+                   SELECT 1
+                     FROM receivables e
+                    WHERE e.erp_number = h.number
+                      AND e.issued_on >= ${ERP_RECEIVABLES_START}::date
+                 )
+         ) r
+    JOIN customers c ON c.erp_code = r.customer_code`;
+
 export function createSalesDashboardRepository(
   database: Database,
 ): SalesDashboardRepository {
   return {
     async readWeeklyRevenue({ week, previousWeek }) {
-      // RN-17: spreadsheet titles before the ERP start, ERP titles from it.
-      // A spreadsheet title whose number the ERP holds in its own period is
-      // left out, so each title counts once and the ERP prevails (RN-09).
-      // The inner join leaves out receivables whose customer is not copied yet.
       const rows = await database.$queryRaw<
         {
           seller: string;
@@ -31,32 +60,17 @@ export function createSalesDashboardRepository(
           previous_total_cents: bigint;
         }[]
       >`
-        SELECT c.seller_code AS seller,
-               c.state AS state,
+        SELECT r.seller,
+               r.state,
                COALESCE(SUM(r.amount_cents) FILTER (
                  WHERE r.issued_on BETWEEN ${week.start}::date AND ${week.end}::date
                ), 0)::bigint AS total_cents,
                COALESCE(SUM(r.amount_cents) FILTER (
                  WHERE r.issued_on BETWEEN ${previousWeek.start}::date AND ${previousWeek.end}::date
                ), 0)::bigint AS previous_total_cents
-          FROM (
-                SELECT e.customer_code, e.amount_cents, e.issued_on
-                  FROM receivables e
-                 WHERE e.issued_on >= ${ERP_RECEIVABLES_START}::date
-                UNION ALL
-                SELECT h.customer_code, h.amount_cents, h.issued_on
-                  FROM history_receivables h
-                 WHERE h.issued_on < ${ERP_RECEIVABLES_START}::date
-                   AND NOT EXISTS (
-                         SELECT 1
-                           FROM receivables e
-                          WHERE e.erp_number = h.number
-                            AND e.issued_on >= ${ERP_RECEIVABLES_START}::date
-                       )
-               ) r
-          JOIN customers c ON c.erp_code = r.customer_code
+          FROM (${revenueReceivables}) r
          WHERE r.issued_on BETWEEN ${previousWeek.start}::date AND ${week.end}::date
-         GROUP BY c.seller_code, c.state`;
+         GROUP BY r.seller, r.state`;
       return rows.map((row): RevenueRow => ({
         seller: row.seller,
         state: row.state,

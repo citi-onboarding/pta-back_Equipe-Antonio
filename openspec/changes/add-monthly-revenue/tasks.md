@@ -8,7 +8,7 @@
 
 The weekly behavior must not change. Its integration tests are the safety net, so this step runs before any new behavior.
 
-- [ ] 2.1 Move the S2-22 union into one SQL fragment of the repository that also exposes `number` and the spreadsheet order number. Make the weekly query read from it, and run the weekly repository and access integration tests unchanged and green.
+- [x] 2.1 Move the S2-22 union into one SQL fragment of the repository that also exposes `number` and the spreadsheet order number. Make the weekly query read from it, and run the weekly repository and access integration tests unchanged and green.
 
 ## 3. Red: the developer writes the failing tests
 

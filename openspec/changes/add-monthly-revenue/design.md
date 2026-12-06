@@ -27,7 +27,7 @@
 
 ### 1. One shared receivable set, reused by the week and the month
 
-The S2-22 union moves into one SQL fragment of the repository (`Prisma.sql`), `revenueReceivables`, which selects `number`, `customer_code`, `amount_cents`, `issued_on`, and `history_order_number` (the spreadsheet order, `NULL` for ERP rows). The weekly query, the monthly totals, the seller detail and the category rows all select `FROM (revenueReceivables) r JOIN customers c ON c.erp_code = r.customer_code`. The cut date stays `ERP_RECEIVABLES_START`; no new constant holds 2026-10-01.
+The S2-22 union moves into one SQL fragment of the repository (`Prisma.sql`), `revenueReceivables`. It also holds the join to `customers`, so the orphan rule and the attribution to the current seller live in one place. It selects `number`, `amount_cents`, `issued_on`, `history_order_number` (the spreadsheet order, `NULL` for ERP rows), `seller` and `state`. The weekly query, the monthly totals, the seller detail and the category rows all select `FROM (revenueReceivables) r`. The cut date stays `ERP_RECEIVABLES_START`; no new constant holds 2026-10-01. A change to the seller of revenue (S2-21) touches this fragment only.
 
 The weekly query is refactored first, under its existing integration tests, without changing its result.
 
