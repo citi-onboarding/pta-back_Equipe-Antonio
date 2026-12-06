@@ -1,8 +1,8 @@
 ## Context
 
-- This change is built on the S2-22 branch (`feat/s2-22-semanas-antigas`, back #39), not yet on `develop`. There, `sales-dashboard.repository.ts` unions in one query:
+- This change was built on the S2-22 branch (`feat/s2-22-semanas-antigas`, back #39). Back #39 and back #41 reached `develop` first, and the review of back #43 merged `develop` into this branch. There, `sales-dashboard.repository.ts` unions in one query:
   - `receivables` issued on or after `ERP_RECEIVABLES_START` (2026-10-01, exported by `sales-dashboard.service.ts`);
-  - `history_receivables` issued before it, minus the numbers the ERP holds in its period.
+  - `history_receivables` issued before it, minus the titles whose number and customer the ERP holds in its period (the rule of the back #39 review: a number the ERP reuses for another customer keeps both titles).
 
   The union is joined to `customers` by `erp_code` and grouped by current seller and state.
 
@@ -106,7 +106,7 @@ Only titles count (Antonio's D2 in the review of back #43, 2026-12-06): a pendin
 
 - Zod schemas (`sales-dashboard.schemas.ts`) validate the `month` parameter, and both bodies through `sendValidated`.
 - The OpenAPI registration documents 401, 403 and 500 for the series, which takes no parameter and has no 400, and 400, 401, 403 and 500 for the month detail. It says that `currentMonthPartial` is always `true` and why `byCategory` can be `null`.
-- The 500 response is registered now with `problemSchema`. Back #41 adds the same 500 to every validated route through `unexpectedErrorResponse`, and its test lists those routes. Whoever merges later swaps in the helper and adds the two monthly routes to that list.
+- The 500 response uses the shared `unexpectedErrorResponse` of back #41, and both monthly routes are listed in `src/app/api-contract-server-error.test.ts`.
 
 ### 8. Attribution unchanged
 
@@ -129,7 +129,6 @@ No ADR:
 - [Without the history loaded, months before 2026-10 have no figure] → They answer `null` and the detail refuses them with `not_covered` (decision 5), so the screen never draws a zero or a false rise.
 - [Partial edge month] → The month that holds `coverageStart` sums only its covered days, and the same month one year later compares with it. Kept, like the partial first week of the weekly revenue (B1).
 - [PRD US-015 asks for categories in any month] → `null` from 2026-10 is the card's default. Copying ERP items is a decision for Antonio.
-- [Stacked on an unmerged branch] → This branch contains S2-22's commits. It merges after back #39. If #39 is squashed, merge `develop` into this branch first.
 
 ## Migration Plan
 

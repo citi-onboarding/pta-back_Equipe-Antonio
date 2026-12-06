@@ -6,13 +6,14 @@ Fernanda wants the revenue month by month since January 2025, to compare each mo
 
 - New route `GET /api/v1/sales-dashboard/monthly-revenue`:
   - it returns one entry per month from 2025-01 to the current month in Recife, with `totalCents` and `previousYearCents`, the same month one year before;
-  - `previousYearCents` is `null` when that month is before 2025-01;
+  - `previousYearCents` is `null` when that month is before 2025-01 or is not covered;
+  - `coverageStart` is the first day the loaded receivables cover, as in the weekly revenue; a month that ends before it has `totalCents: null`, never 0 (review of back #43, D1);
   - the body also carries `currentMonth`, `currentMonthPartial` (the current month has not closed) and `historyPending`.
 - New route `GET /api/v1/sales-dashboard/monthly-revenue/{month}` (`YYYY-MM`):
   - it returns the month's `totalCents`, `bySeller` and `byCategory`;
   - `byCategory` is filled only for months before 2026-10-01. Each spreadsheet title is split among the product categories of its order items, in whole cents, so the categories add up exactly to the month's total;
   - for months from 2026-10, `byCategory` is `null`, because the portal does not copy ERP order items (card default; copying them is another task, if Antonio wants it);
-  - a month outside 2025-01 to the current month answers 400 with `reason: "not_covered"`, like the weekly route;
+  - a month before 2025-01, after the current month or ending before `coverageStart` answers 400 with `reason: "not_covered"`, like the weekly route;
   - a malformed month, such as `2026-13`, answers the usual 400 validation problem.
 - Both routes use the weekly revenue rule of S2-22 for which receivables count (RN-17, RN-09):
   - spreadsheet receivables before 2026-10-01 and ERP receivables from that date, each title (number and customer) once, the ERP winning; a number the ERP reuses for another customer keeps both titles;
@@ -49,7 +50,7 @@ None.
 - **Security:** same roles as the weekly revenue (`SELLER` and `ADMIN` get 403, anonymous gets 401). The bodies carry company-wide revenue by seller name and by category, and no customer data. Test data is synthetic.
 - **Observability:** no new log. Request logs keep leaving out the query string and the figures.
 - **Documentation:** OpenAPI descriptions, and a change summary in `docs/changes/add-monthly-revenue.md`.
-- **Dependencies:** built on the unmerged S2-22 branch (`feat/s2-22-semanas-antigas`, back #39), which Antonio merges only after the release to `main`. This change merges after it.
+- **Dependencies:** built on the S2-22 branch (`feat/s2-22-semanas-antigas`, back #39). Back #39 and back #41 reached `develop` first, and the review of back #43 merged `develop` into this branch before the merge.
 - **Out of scope:**
   - the screen (S2-29), the app and the breakdown by state;
   - copying ERP order items to fill categories from 2026-10;

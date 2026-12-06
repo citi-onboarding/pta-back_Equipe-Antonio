@@ -70,3 +70,14 @@ Kaio asked to apply every non-blocking suggestion of gate 2. Spec and design wer
 - [x] 7.2 Read the seller and category rows of a month in one `REPEATABLE READ` transaction (repository integration test that commits a receivable between the two reads).
 - [x] 7.3 Cover a category sum beyond 2^53 − 1 cents with a service unit test.
 - [x] 7.4 Run the gates again and record the output lines.
+
+## 8. Review of back #43 (Antonio's session, 2026-12-06)
+
+The review plan and Antonio's decisions D1, D2 and D4 come first; spec and design were updated before each test.
+
+- [x] 8.1 Merge `develop` (back #39 and back #41) and keep one revenue fragment with the number-and-customer rule of the back #39 review; the 51234 fixtures use the same customer, and a repository test keeps a number the ERP reuses for another customer in its own month (proved by removing the condition).
+- [x] 8.2 Document the monthly 500 with `unexpectedErrorResponse` and list both routes in `api-contract-server-error.test.ts`.
+- [x] 8.3 D1: `coverageStart` in the series, `null` for months that end before it, `previousYearCents` `null` against an uncovered month, and `not_covered` in the detail (service, router, contract and access tests first).
+- [x] 8.4 D2: `historyPending` counts only the pending titles of `titulos.csv`.
+- [x] 8.5 One exact integer conversion for every sum (`exactInteger`).
+- [x] 8.6 Run the gates, update the change summary and archive the change with Antonio's confirmation (D4).
