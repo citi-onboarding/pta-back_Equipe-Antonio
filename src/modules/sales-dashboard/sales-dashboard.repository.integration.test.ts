@@ -571,6 +571,20 @@ describe("monthly revenue repository (RN-17)", () => {
       { month: "2026-10", totalCents: 65_000 },
     ]);
   });
+
+  it("keeps both titles when the ERP reuses a spreadsheet number for another customer", async () => {
+    await addHistoryReceivable(51_234, "C0001", 70_000, "2026-09-30");
+    await addErpReceivable(51_234, "C0002", 72_000, "2026-10-02");
+
+    const rows = await createSalesDashboardRepository(
+      connected(),
+    ).readMonthlyRevenue({ start: "2025-01-01", end: "2026-12-31" });
+
+    expect(byMonth(rows)).toEqual([
+      { month: "2026-09", totalCents: 70_000 },
+      { month: "2026-10", totalCents: 72_000 },
+    ]);
+  });
 });
 
 async function addProduct(erpCode: string, category: string) {
