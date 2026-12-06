@@ -16,7 +16,7 @@ const weekNotAvailableProblemSchema = problemSchema
   .extend({
     reason: z.enum(["open", "not_covered"]).openapi({
       description:
-        "open: the week has not closed yet in Recife time or is in the future. not_covered: the week ends before the first loaded receivable (the earliest spreadsheet receivable, or 2026-10-01 without spreadsheet history).",
+        "open: the week has not closed yet in Recife time or is in the future. not_covered: with spreadsheet history, the week ends before the first spreadsheet receivable; without it, the week or its previous week starts before 2026-10-01.",
     }),
   })
   .openapi("WeekNotAvailableProblem");
@@ -41,7 +41,7 @@ export function registerSalesDashboardOpenApi(
     path: "/api/v1/sales-dashboard/weekly-revenue",
     summary: "Read the revenue of a closed week",
     description:
-      "MANAGER and FINANCE only. Sums the receivables issued from Monday to Sunday in Recife time, compared with the previous week, by the customer's current seller and by state, in cents. Receivables issued before 2026-10-01 come from the loaded spreadsheet history and later ones from the ERP copy, each title number counted once. A week is available when it ends on or after the first loaded receivable.",
+      "MANAGER and FINANCE only. Sums the receivables issued from Monday to Sunday in Recife time, compared with the previous week, by the customer's current seller and by state, in cents. Receivables issued before 2026-10-01 come from the loaded spreadsheet history and later ones from the ERP copy, each title counted once. With spreadsheet history, a week is available when it ends on or after the first spreadsheet receivable; without it, when the week and its previous week start on or after 2026-10-01.",
     security: [session],
     request: { query: weeklyRevenueQuerySchema },
     responses: {
@@ -53,7 +53,7 @@ export function registerSalesDashboardOpenApi(
       },
       400: {
         description:
-          "weekStart is not a Monday date, the week is not closed, or the week ends before the first loaded receivable.",
+          "weekStart is not a Monday date, the week is not closed, or the loaded receivables do not cover the week (reason not_covered).",
         content: {
           "application/problem+json": {
             schema: validationProblemSchema.or(weekNotAvailableProblemSchema),

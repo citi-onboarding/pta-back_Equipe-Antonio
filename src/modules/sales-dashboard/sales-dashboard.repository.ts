@@ -20,8 +20,9 @@ export function createSalesDashboardRepository(
   return {
     async readWeeklyRevenue({ week, previousWeek }) {
       // RN-17: spreadsheet titles before the ERP start, ERP titles from it.
-      // A spreadsheet title whose number the ERP holds in its own period is
-      // left out, so each title counts once and the ERP prevails (RN-09).
+      // A spreadsheet title whose number and customer the ERP holds in its own
+      // period is left out, so each title counts once and the ERP prevails
+      // (RN-09); a number reused for another customer keeps both titles.
       // The inner join leaves out receivables whose customer is not copied yet.
       const rows = await database.$queryRaw<
         {
@@ -51,6 +52,7 @@ export function createSalesDashboardRepository(
                          SELECT 1
                            FROM receivables e
                           WHERE e.erp_number = h.number
+                            AND e.customer_code = h.customer_code
                             AND e.issued_on >= ${ERP_RECEIVABLES_START}::date
                        )
                ) r
