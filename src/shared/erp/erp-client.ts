@@ -12,6 +12,7 @@ import {
   listedOrderSchema,
   listingRowSchema,
   matchesRequest,
+  orderCreatedAtSchema,
   orderFailureKinds,
   orderRequestBody,
   orderSchema,
@@ -93,6 +94,21 @@ const receivablePageSchema = pageOf(receivableSchema);
 export type ErpReceivable = z.output<typeof receivableSchema>;
 
 const orderPageSchema = pageOf(listingRowSchema);
+type OrderPage = z.output<typeof orderPageSchema>;
+type ListingRow = z.output<typeof listingRowSchema>;
+
+/** The total of the order listing changed while it was being read. */
+class OrderListingChanged extends Error {
+  constructor(readonly page: number) {
+    super("The ERP order listing changed while it was read.");
+  }
+}
+
+/** Milliseconds since the epoch, or undefined when no offset is given. */
+function orderCreatedAt(row: ListingRow): number | undefined {
+  const parsed = orderCreatedAtSchema.safeParse(row.criadoEm);
+  return parsed.success ? Date.parse(parsed.data) : undefined;
+}
 // The Swagger maximum page size.
 const orderSearchPageSize = 50;
 
@@ -401,43 +417,145 @@ export function createErpClient(options: {
   }
 
   return {
-    // The ERP has no filter by reference and no documented order, so every
-    // page is read. An empty result is returned only when that proves the
-    // order does not exist; anything doubtful is a failure. `pages` counts
-    // the listing pages read, so the cost of the search can be watched.
+    /**
+     * The ERP orders carrying the reference. The ERP has no filter by
+     * reference and no documented order. An empty result is returned only
+     * when the pages read prove the order does not exist; anything doubtful
+     * is a failure. `pages` counts the listing pages read, so the cost of the
+     * search can be watched.
+     *
+     * Without `notBefore`, every page is read from the first.
+     *
+     * `notBefore` is the earliest instant at which the ERP may have created an
+     * order with this reference, with the caller's margin for clock skew
+     * already taken off (ADR-0021). With it, the search reads the first page
+     * for the totals, then reads back from the last page and stops after the
+     * first page whose oldest row was created before `notBefore`: by the order
+     * the pages showed, every page not read is older still. A page read from
+     * the end must list numbers strictly increasing and creation times, with
+     * an offset, never decreasing, also across the page read before it; any
+     * row outside that sends the search back to every page from the first. A
+     * total that changes during the search restarts it once; a second change
+     * fails it.
+     */
     async findOrdersByReference(
       reference: string,
-      { deadlineMs }: { deadlineMs: number },
+      { deadlineMs, notBefore }: { deadlineMs: number; notBefore?: Date },
     ): Promise<{ orders: ErpListedOrder[]; pages: number }> {
       const operation = "order listing";
-      const found: ErpListedOrder[] = [];
+      const pageSize = orderSearchPageSize;
       let pages = 0;
-      const readPage = async (page: number) => {
-        const result = await listOrders({
-          page,
-          pageSize: orderSearchPageSize,
-          deadlineMs,
-        });
-        if (result.pagina !== page || result.tamanho !== orderSearchPageSize) {
+      const readPage = async (page: number): Promise<OrderPage> => {
+        const result = await listOrders({ page, pageSize, deadlineMs });
+        if (result.pagina !== page || result.tamanho !== pageSize) {
           throw invalidPageError(operation, page);
         }
         pages += 1;
-        // Only an order with the reference must describe its content (8.7).
-        for (const row of result.dados) {
-          if (row.referenciaPortal !== reference) continue;
-          const order = listedOrderSchema.safeParse(row);
-          if (!order.success) throw invalidPageError(operation, page);
-          found.push(order.data);
-        }
         return result;
       };
-      await readAllPages({
-        operation,
-        pageSize: orderSearchPageSize,
-        first: await readPage(1),
-        readPage,
-      });
-      return { orders: found, pages };
+      // Only an order with the reference must describe its content (8.7).
+      const withReference = (page: number, rows: ListingRow[]) =>
+        rows
+          .filter((row) => row.referenciaPortal === reference)
+          .map((row) => {
+            const order = listedOrderSchema.safeParse(row);
+            if (!order.success) throw invalidPageError(operation, page);
+            return order.data;
+          });
+
+      // Every page from the first. With an anchor, a changed total is told
+      // apart, so the search can restart.
+      const readEveryPage = async (first: OrderPage, anchored: boolean) => {
+        const found: ErpListedOrder[] = [];
+        const collect = (page: number, result: OrderPage) => {
+          if (
+            anchored &&
+            (result.total !== first.total ||
+              result.totalPaginas !== first.totalPaginas)
+          ) {
+            throw new OrderListingChanged(page);
+          }
+          found.push(...withReference(page, result.dados));
+          return result;
+        };
+        await readAllPages({
+          operation,
+          pageSize,
+          first: collect(1, first),
+          readPage: async (page) => collect(page, await readPage(page)),
+        });
+        return found;
+      };
+
+      // From the last page back; undefined when a row leaves a doubt.
+      const readFromEnd = async (
+        first: OrderPage,
+        anchorMs: number,
+      ): Promise<ErpListedOrder[] | undefined> => {
+        const { total, totalPaginas } = first;
+        const pageCount = Math.ceil(total / pageSize);
+        if (
+          (total === 0 ? totalPaginas > 1 : totalPaginas !== pageCount) ||
+          first.dados.length !== Math.min(pageSize, total)
+        ) {
+          throw invalidPageError(operation, 1);
+        }
+        const foundByPage: ErpListedOrder[][] = [];
+        const numbers = new Set<number>();
+        let newer: { numero: number; createdAt: number } | undefined;
+        for (let page = pageCount; page >= 2; page -= 1) {
+          const current = await readPage(page);
+          if (
+            current.total !== total ||
+            current.totalPaginas !== totalPaginas
+          ) {
+            throw new OrderListingChanged(page);
+          }
+          if (
+            current.dados.length !==
+            Math.min(pageSize, total - pageSize * (page - 1))
+          ) {
+            throw invalidPageError(operation, page);
+          }
+          // Read from the newest row of the page back to its oldest.
+          for (const row of [...current.dados].reverse()) {
+            const createdAt = orderCreatedAt(row);
+            if (
+              createdAt === undefined ||
+              numbers.has(row.numero) ||
+              (newer !== undefined &&
+                (row.numero >= newer.numero || createdAt > newer.createdAt))
+            ) {
+              return undefined;
+            }
+            numbers.add(row.numero);
+            newer = { numero: row.numero, createdAt };
+          }
+          foundByPage.push(withReference(page, current.dados));
+          if (newer !== undefined && newer.createdAt < anchorMs) break;
+        }
+        // The first page was read for the totals; it only adds what it holds.
+        if (first.dados.some((row) => numbers.has(row.numero))) {
+          return undefined;
+        }
+        return [withReference(1, first.dados), ...foundByPage.reverse()].flat();
+      };
+
+      if (notBefore === undefined) {
+        return { orders: await readEveryPage(await readPage(1), false), pages };
+      }
+      for (let restarted = false; ; restarted = true) {
+        try {
+          const first = await readPage(1);
+          const orders =
+            (await readFromEnd(first, notBefore.getTime())) ??
+            (await readEveryPage(first, true));
+          return { orders, pages };
+        } catch (error) {
+          if (!(error instanceof OrderListingChanged)) throw error;
+          if (restarted) throw invalidPageError(operation, error.page);
+        }
+      }
     },
     // One request per call, never repeated here: a repetition is only safe
     // after the caller checked the ERP (ADR-0003).

@@ -652,7 +652,10 @@ it("reads the last page after the first and stops when it reaches back before th
       searchedReference,
       fromEnd(new Date(createdAt(240))),
     ),
-  ).resolves.toEqual({ orders: [ours], pages: 2 });
+  ).resolves.toEqual({
+    orders: [listedOrder(70_249, searchedReference)],
+    pages: 2,
+  });
   expect(pagesRead()).toEqual([1, 5]);
 });
 
@@ -801,3 +804,42 @@ it("fails when the total changes again after the restart", async () => {
   expect(error.kind).toBe("invalid_payload");
   expect(pagesRead()).toEqual([1, 5, 1, 5]);
 });
+
+it.each([
+  [
+    "a short first page",
+    (page: number) =>
+      datedPage(page, 120, (rows) => (page === 1 ? rows.slice(1) : rows)),
+  ],
+  [
+    "an order with the reference but without its items",
+    (page: number) =>
+      datedPage(page, 120, (rows) =>
+        page === 3
+          ? [
+              ...rows.slice(0, 19),
+              {
+                numero: 70_119,
+                referenciaPortal: searchedReference,
+                criadoEm: createdAt(119),
+              },
+            ]
+          : rows,
+      ),
+  ],
+])(
+  "does not conclude anything from %s with an anchor",
+  async (_case, answer) => {
+    const { client } = listing(answer);
+
+    const error = await captureRejection(
+      client.findOrdersByReference(
+        searchedReference,
+        fromEnd(new Date(createdAt(110))),
+      ),
+    );
+
+    assert.instanceOf(error, ErpRequestError);
+    expect(error.kind).toBe("invalid_payload");
+  },
+);
