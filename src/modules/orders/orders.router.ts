@@ -5,7 +5,11 @@ import { HttpProblem } from "../../shared/http/problem.js";
 import { requireRole } from "../../shared/http/require-role.js";
 import { sendValidated } from "../../shared/http/send-validated.js";
 import {
+  approveOrderBodySchema,
   createOrderBodySchema,
+  financeQueueResponseSchema,
+  forwardOrderBodySchema,
+  forwardOrderResponseSchema,
   listOrdersQuerySchema,
   orderDetailResponseSchema,
   orderIdParamSchema,
@@ -17,6 +21,8 @@ import {
   type OrderSentResult,
   orderSubmitBlockedType,
   orderSentResultSchema,
+  rejectOrderBodySchema,
+  rejectOrderResponseSchema,
   replaceItemsBodySchema,
   retryOrderBodySchema,
   submitOrderBodySchema,
@@ -26,9 +32,9 @@ import {
 import type { createOrdersService } from "./orders.service.js";
 
 type Service = ReturnType<typeof createOrdersService>;
-type Delivery = "submitOrder" | "retryOrder";
-// The approved send has no route here: the financial approval calls it.
-type OrdersService = Omit<Service, Delivery | "sendApprovedOrder"> &
+type Delivery = "submitOrder" | "retryOrder" | "approveOrder";
+// The queue has its own router, below.
+type OrdersService = Omit<Service, Delivery | "listFinanceQueue"> &
   Partial<Pick<Service, Delivery>>;
 
 // Only the id and the role reach the service; the e-mail is dropped. The
@@ -49,7 +55,7 @@ export interface OrdersRouterOptions {
   submitLimiter?: RequestHandler;
 }
 
-// A body is optional on the delivery routes, but never of another media type.
+// A body, even an optional one, is never of another media type.
 function assertJsonIfPresent(request: Request) {
   const carriesBody =
     Number(request.get("Content-Length") ?? 0) > 0 ||
@@ -58,7 +64,7 @@ function assertJsonIfPresent(request: Request) {
     throw new HttpProblem(
       415,
       "Unsupported Media Type",
-      "The order submission body must use application/json.",
+      "The request body must use application/json.",
     );
   }
 }
@@ -81,6 +87,9 @@ function sendSent(
     valuesChanged,
   });
 }
+
+// Who decides on a credit-blocked order; there is no board role (RN-03).
+const deciders = requireRole("FINANCE", "MANAGER");
 
 const noLimit: RequestHandler = (_request, _response, next) => {
   next();
@@ -133,6 +142,28 @@ export function createOrdersRouter(
     const order = await service.replaceItems(sessionOf(response), id, items);
 
     sendValidated(response, orderResponseSchema, order);
+  });
+
+  router.post("/:id/forward", sellersOnly, async (request, response) => {
+    const { id } = orderIdParamSchema.parse(request.params);
+    assertJsonIfPresent(request);
+    const { justification } = forwardOrderBodySchema.parse(request.body);
+    const result = await service.forwardOrder(
+      id,
+      sessionOf(response),
+      justification,
+    );
+
+    sendValidated(response, forwardOrderResponseSchema, result);
+  });
+
+  router.post("/:id/reject", deciders, async (request, response) => {
+    const { id } = orderIdParamSchema.parse(request.params);
+    assertJsonIfPresent(request);
+    const { reason } = rejectOrderBodySchema.parse(request.body);
+    const result = await service.rejectOrder(id, sessionOf(response), reason);
+
+    sendValidated(response, rejectOrderResponseSchema, result);
   });
 
   router.post(
@@ -188,7 +219,8 @@ export function createOrdersRouter(
     },
   );
 
-  // The same limiter instance: a seller has one budget for both routes.
+  // The same limiter instance: a user has one budget for every route that
+  // reads the ERP to send an order.
   router.post(
     "/:id/retry",
     sellersOnly,
@@ -211,6 +243,46 @@ export function createOrdersRouter(
       sendSent(response, result.data);
     },
   );
+
+  router.post(
+    "/:id/approve",
+    deciders,
+    submitLimiter,
+    async (request, response) => {
+      const { id } = orderIdParamSchema.parse(request.params);
+      assertJsonIfPresent(request);
+      const { authorizedBy } = approveOrderBodySchema.parse(
+        request.body === undefined ? {} : request.body,
+      );
+      const user = sessionOf(response);
+      if (service.approveOrder === undefined) throw deliveryUnavailable();
+
+      const result = orderSentResultSchema.safeParse(
+        await service.approveOrder(id, user, authorizedBy),
+      );
+      if (!result.success) {
+        throw new Error("An order approval result did not match its schema.");
+      }
+      sendSent(response, result.data);
+    },
+  );
+
+  return router;
+}
+
+/** The queue of the orders waiting for finance, mounted on its own path. */
+export function createFinanceQueueRouter(
+  service: Pick<Service, "listFinanceQueue">,
+): Router {
+  const router = Router();
+
+  router.get("/", deciders, async (_request, response) => {
+    sendValidated(
+      response,
+      financeQueueResponseSchema,
+      await service.listFinanceQueue(),
+    );
+  });
 
   return router;
 }

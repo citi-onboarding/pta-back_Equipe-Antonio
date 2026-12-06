@@ -9,6 +9,7 @@ DistriLux needs time to act before a buyer reaches 90 days without a billed orde
 - Train a candidate model using earlier data and report exact early-warning recall and baseline recall on the same held-out event cohort.
 - Produce an aggregate report and, when supported by the evidence, a private CSV with a risk band, a Portuguese explanation, and a calculation date for each confirmed active buyer.
 - Record any limits on billing-date evidence, active-customer coverage, and the longer inactivity window for construction companies.
+- S3-01: rank a weekly high band of K customers, add signals relative to each customer's rhythm, compare with the days rule at the same K over rolling windows, read the clean S2-10 generation, and accept the model on a synthetic history before the real comparison.
 
 ## Capabilities
 

@@ -11,6 +11,7 @@ import {
   syncRunsQuerySchema,
   syncStatusResponseSchema,
 } from "./erp-sync.schemas.js";
+import { unexpectedErrorResponse } from "../../shared/http/openapi.js";
 
 /**
  * Documents the synchronization routes. `sessionScheme` names the security
@@ -48,6 +49,7 @@ export function registerErpSyncOpenApi(
         content: { "application/json": { schema: syncStatusResponseSchema } },
       },
       401: problem("A valid session is required."),
+      500: unexpectedErrorResponse,
     },
   });
   registry.registerPath({
@@ -62,6 +64,7 @@ export function registerErpSyncOpenApi(
       ),
       403: problem("The signed-in user is not an administrator."),
       409: roundResult("Another round is already running."),
+      500: unexpectedErrorResponse,
       502: roundResult("The round failed; the body carries the failure kind."),
       503: problem("ERP synchronization is not configured."),
     },
@@ -89,6 +92,7 @@ export function registerErpSyncOpenApi(
       },
       401: problem("A valid session is required."),
       403: problem("The signed-in user is not an administrator."),
+      500: unexpectedErrorResponse,
     },
   });
 }

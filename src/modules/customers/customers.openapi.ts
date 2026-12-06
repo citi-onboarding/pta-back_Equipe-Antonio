@@ -10,6 +10,7 @@ import {
   customerSearchResponseSchema,
   searchQuerySchema,
 } from "./customers.schemas.js";
+import { unexpectedErrorResponse } from "../../shared/http/openapi.js";
 
 /**
  * Documents the customer search and the customer record. `sessionScheme`
@@ -54,6 +55,7 @@ export function registerCustomersOpenApi(
       ),
       401: unauthorized,
       403: problem("The signed-in user may not search customers."),
+      500: unexpectedErrorResponse,
     },
   });
   registry.registerPath({
@@ -77,6 +79,7 @@ export function registerCustomersOpenApi(
         "The signed-in user may not open this customer, for example a seller asking for a customer of another seller.",
       ),
       404: problem("No customer has this code."),
+      500: unexpectedErrorResponse,
     },
   });
 }

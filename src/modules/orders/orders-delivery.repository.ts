@@ -25,6 +25,13 @@ function repricedItems(stored: UnitPrice[], erp: UnitPrice[]): UnitPrice[] {
   });
 }
 
+// 35.1: the first entry into SENDING by time; the id breaks a tie.
+const firstSending = {
+  where: { toStatus: "SENDING" as const },
+  orderBy: [{ changedAt: "asc" as const }, { id: "asc" as const }],
+  select: { changedAt: true },
+};
+
 function historyEntry(
   { orderId, changedByUserId, changedAt }: StatusWrite,
   fromStatus: OrderStatus,
@@ -83,13 +90,14 @@ export function createOrdersDeliveryRepository(
                 unitPriceCents: true,
               },
             },
+            statusChanges: { ...firstSending, take: 1 },
             _count: {
-              select: { statusChanges: { where: { toStatus: "SENDING" } } },
+              select: { statusChanges: { where: { toStatus: "SEND_ERROR" } } },
             },
           },
         });
         if (order === null) return null;
-        const { updatedAt, _count, items, ...stored } = order;
+        const { updatedAt, _count, items, statusChanges, ...stored } = order;
         return {
           ...stored,
           // Code point order, whatever the database collation is.
@@ -97,8 +105,18 @@ export function createOrdersDeliveryRepository(
             left.productCode < right.productCode ? -1 : 1,
           ),
           claimedAt: updatedAt,
-          sendingCount: _count.statusChanges,
+          firstSendingAt: statusChanges[0]?.changedAt ?? null,
+          sendErrorCount: _count.statusChanges,
         };
+      }),
+
+    readFirstSendingAt: (orderId) =>
+      failSafely(async () => {
+        const entry = await database.orderStatusChange.findFirst({
+          ...firstSending,
+          where: { ...firstSending.where, orderId },
+        });
+        return entry?.changedAt ?? null;
       }),
 
     // The conditional update is the lock: it takes the row until the commit,
@@ -106,27 +124,23 @@ export function createOrdersDeliveryRepository(
     claimForSending: (claim) =>
       failSafely(() =>
         database.$transaction(async (transaction) => {
-          const { orderId, source, changedAt } = claim;
+          const { orderId, changedAt } = claim;
           const data = { status: "SENDING" as const, updatedAt: changedAt };
-          const from = source === "retry" ? "SEND_ERROR" : "APPROVED";
           const claimed = await transaction.order.updateMany({
             where: {
               id: orderId,
-              status: from,
+              status: "SEND_ERROR",
               // D65: SEND_ERROR only 30 seconds after the failure.
-              ...(source === "retry"
-                ? { updatedAt: { lte: retryableFailureBefore(changedAt) } }
-                : {}),
+              updatedAt: { lte: retryableFailureBefore(changedAt) },
             },
             data,
           });
           if (claimed.count === 1) {
             await transaction.orderStatusChange.create({
-              data: historyEntry(claim, from, "SENDING"),
+              data: historyEntry(claim, "SEND_ERROR", "SENDING"),
             });
             return true;
           }
-          if (source !== "retry") return false;
 
           const takenOver = await transaction.order.updateMany({
             where: {

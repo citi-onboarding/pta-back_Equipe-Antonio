@@ -336,5 +336,240 @@ class ChurnFeatureTests(unittest.TestCase):
         self.assertEqual(validation["snapshot_date"].dt.date.tolist(), [validation_start])
 
 
+def order_frame(rows):
+    import pandas as pd
+
+    frame = pd.DataFrame(rows, columns=["customer_code", "order_id", "order_date", "revenue_cents"])
+    frame["order_date"] = pd.to_datetime(frame["order_date"])
+    return frame
+
+
+def title_frame(rows, *, observed_from, observed_through):
+    import pandas as pd
+
+    frame = pd.DataFrame(
+        rows, columns=["customer_code", "amount_cents", "issued_on", "due_on", "paid_on", "order_id"],
+    )
+    for column in ("issued_on", "due_on", "paid_on"):
+        frame[column] = pd.to_datetime(frame[column])
+    frame.attrs["observed_from"] = pd.Timestamp(observed_from)
+    frame.attrs["observed_through"] = pd.Timestamp(observed_through)
+    return frame
+
+
+def no_titles():
+    return title_frame([], observed_from=None, observed_through=None)
+
+
+class CustomerRhythmFeatureTests(unittest.TestCase):
+    """R2: signals relative to the customer's own rhythm, without future data."""
+
+    def setUp(self):
+        self.features = runpy.run_path(str(SCRIPT))
+        self.start = date(2025, 1, 1)
+
+    def rows(self, orders, titles, snapshot):
+        frame = self.features["feature_rows"](
+            orders, titles, [snapshot], orders_observed_through=snapshot, include_labels=False,
+        )
+        return frame.set_index("customer_code")
+
+    def test_gap_is_measured_against_the_customer_median_interval(self):
+        days = [10 * step for step in range(11)] + [120, 140, 170, 210]
+        orders = order_frame([
+            ("C0001", str(index), self.start + timedelta(days=day), 100) for index, day in enumerate(days)
+        ])
+        snapshot = self.start + timedelta(days=240)
+        row = self.rows(orders, no_titles(), snapshot).loc["C0001"]
+        # Intervals: ten of 10 days, then 20, 20, 30, 40; median 10 days.
+        self.assertEqual(row["median_interval_days"], 10)
+        self.assertEqual(row["gap_ratio"], 3.0)
+        self.assertAlmostEqual(row["interval_trend"], 3.0)
+
+    def test_one_or_two_orders_leave_the_rhythm_unknown(self):
+        orders = order_frame([
+            ("C0001", "1", self.start, 100),
+            ("C0002", "2", self.start, 100), ("C0002", "3", self.start + timedelta(days=10), 100),
+            ("C0003", "4", self.start, 100), ("C0003", "5", self.start + timedelta(days=10), 100),
+            ("C0003", "6", self.start + timedelta(days=30), 100),
+        ])
+        frame = self.rows(orders, no_titles(), self.start + timedelta(days=40))
+        for code in ("C0001", "C0002"):
+            with self.subTest(customer=code):
+                for column in ("median_interval_days", "gap_ratio", "interval_trend"):
+                    self.assertTrue(frame.isna().loc[code, column], column)
+        self.assertEqual(frame.loc["C0003", "median_interval_days"], 15)
+        self.assertTrue(frame.isna().loc["C0003", "interval_trend"])
+
+    def test_recent_spend_is_compared_with_the_quarterly_average_over_the_tenure(self):
+        orders = order_frame([
+            ("C0001", "1", self.start, 1000),
+            ("C0001", "2", self.start + timedelta(days=100), 1000),
+            ("C0001", "3", self.start + timedelta(days=170), 500),
+        ])
+        row = self.rows(orders, no_titles(), self.start + timedelta(days=180)).loc["C0001"]
+        # 2,500 over 180 days of tenure is 1,250 per 90 days; the last 90 days had 1,500.
+        self.assertAlmostEqual(row["spend_vs_usual_90d"], 1.2)
+
+    def test_delay_trend_uses_only_what_is_known_at_the_snapshot(self):
+        snapshot = self.start + timedelta(days=400)
+        day = lambda offset: snapshot + timedelta(days=offset)  # noqa: E731
+        orders = order_frame([("C0001", "1", day(-300), 100), ("C0001", "2", day(-30), 100)])
+        titles = title_frame([
+            # Due in the previous 90 days, paid 5 days late.
+            ("C0001", 100, day(-150), day(-120), day(-115), "1"),
+            # Due 20 days ago and paid only after the snapshot: 20 days late so far.
+            ("C0001", 100, day(-50), day(-20), day(30), "2"),
+            # Issued after the snapshot: unknown at the snapshot.
+            ("C0001", 100, day(1), day(2), day(90), "3"),
+        ], observed_from=self.start, observed_through=day(120))
+        row = self.rows(orders, titles, snapshot).loc["C0001"]
+        self.assertEqual(row["max_delay_change_90d"], 15)
+
+    def test_delay_trend_is_unknown_before_the_title_history_starts(self):
+        snapshot = self.start + timedelta(days=100)
+        orders = order_frame([("C0001", "1", self.start, 100)])
+        titles = title_frame(
+            [("C0001", 100, self.start, self.start + timedelta(days=30), None, "1")],
+            observed_from=self.start, observed_through=snapshot,
+        )
+        row = self.rows(orders, titles, snapshot).loc["C0001"]
+        self.assertTrue(row.isna()["max_delay_change_90d"])
+        self.assertEqual(row["open_receivable_count"], 1)
+
+    def test_window_labels_match_point_in_time_labels(self):
+        orders = order_frame([
+            ("C0001", "1", self.start, 100), ("C0001", "2", self.start + timedelta(days=30), 100),
+            ("C0002", "3", self.start, 100), ("C0002", "4", self.start + timedelta(days=150), 100),
+            ("C0003", "5", self.start + timedelta(days=20), 100),
+        ])
+        observed = self.start + timedelta(days=200)
+        snapshots = [self.start + timedelta(days=offset) for offset in range(0, 111, 7)]
+        expected = self.features["feature_rows"](
+            orders, no_titles(), snapshots, orders_observed_through=observed, include_labels=True,
+        )
+        unlabeled = self.features["feature_rows"](
+            orders, no_titles(), snapshots, orders_observed_through=observed, include_labels=False,
+        )
+        labeled = self.features["label_rows"](unlabeled, orders, observed)
+        key = ["customer_code", "snapshot_date"]
+        expected = expected.sort_values(key, ignore_index=True)
+        labeled = labeled.sort_values(key, ignore_index=True)
+        self.assertEqual(
+            labeled[key + ["churned_in_horizon"]].values.tolist(),
+            expected[key + ["churned_in_horizon"]].values.tolist(),
+        )
+
+
+class HistoryGenerationTests(unittest.TestCase):
+    """R6: the clean S2-10 generation enters the pipeline without the raw spreadsheets."""
+
+    def setUp(self):
+        self.features = runpy.run_path(str(SCRIPT))
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.history = Path(temp.name) / "history"
+
+    def write_generation(self, *, tamper=False):
+        import csv
+        import hashlib
+        import json
+
+        generation = "a" * 64
+        folder = self.history / "generations" / generation
+        folder.mkdir(parents=True)
+        tables = {
+            "orders.csv": [
+                ("order_number", "ordered_on", "customer_code", "seller_code", "cancelled"),
+                ("1", "2025-01-02", "C0001", "V01", "False"),
+                ("2", "2025-02-03", "C0001", "V01", "True"),
+                ("3", "2025-03-03", "C0002", "V02", "False"),
+                ("4", "2025-03-10", "C0003", "V02", "False"),
+                ("5", "2025-06-29", "C0004", "V01", "False"),
+            ],
+            "items.csv": [
+                ("source_file", "source_line", "order_number", "product_code", "quantity", "unit",
+                 "unit_price_cents", "total_cents", "identity_digest"),
+                ("p.xlsx", "5", "1", "P1", "2", "UN", "500", "1000", "x"),
+                ("p.xlsx", "6", "1", "P2", "1", "UN", "250", "250", "y"),
+                ("p.xlsx", "7", "2", "P1", "1", "UN", "500", "500", "z"),
+                ("p.xlsx", "8", "3", "P1", "1", "UN", "700", "700", "w"),
+                ("p.xlsx", "9", "4", "P1", "1", "UN", "900", "900", "v"),
+                ("p.xlsx", "10", "5", "P1", "1", "UN", "300", "300", "u"),
+            ],
+            "receivables.csv": [
+                ("number", "customer_code", "order_number", "installment", "amount_cents", "issued_on",
+                 "due_on", "paid_on", "status", "source_file", "source_line"),
+                ("10", "C0001", "1", "1/1", "1250", "2025-01-03", "2025-02-02", "2025-02-01", "PAGO", "t.csv", "2"),
+                ("11", "C0002", "3", "1/1", "700", "2025-03-04", "2025-04-03", "", "EM_ABERTO", "t.csv", "3"),
+                # C0003's order 4 has no title: its billing date is unknown, so C0003 is gated.
+                # C0005's title points to an order absent from the history: gated too.
+                ("12", "C0005", "99", "1/1", "100", "2025-04-01", "2025-05-01", "", "EM_ABERTO", "t.csv", "4"),
+            ],
+            "issues.csv": [
+                ("source_file", "source_line", "action", "reason"),
+                ("Pedidos.xlsx", "20", "pending", "customer_unmatched"),
+                ("titulos.csv", "9", "pending", "title_conflict"),
+                ("titulos.csv", "2", "loaded", "accepted"),
+            ],
+            "counts.csv": [("source_file", "read", "loaded", "discarded", "pending", "corrected")],
+        }
+        digests = {}
+        for name, rows in tables.items():
+            path = folder / name
+            with path.open("w", encoding="utf-8", newline="") as stream:
+                csv.writer(stream, lineterminator="\n").writerows(rows)
+            digests[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+        snapshot = self.history / "erp-snapshot.json"
+        snapshot.write_text(json.dumps({
+            "customers": [["C0001", "Synthetic A", "00", "S1"], ["C0002", "Synthetic B", "00", "S2"]],
+            "products": [["P1", "Item", "UN"]],
+        }), encoding="utf-8")
+        snapshot_digest = hashlib.sha256(snapshot.read_bytes()).hexdigest()
+        if tamper:
+            (folder / "orders.csv").write_text("changed\n", encoding="utf-8")
+        manifest = {
+            "generation": generation, "version": 1, "files": digests,
+            "snapshot": {"path": "/elsewhere/erp-snapshot.json", "sha256": snapshot_digest},
+        }
+        (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        (self.history / "current.json").write_text(json.dumps({"generation": generation}), encoding="utf-8")
+
+    def test_generation_becomes_orders_titles_and_customers(self):
+        import pandas as pd
+
+        self.write_generation()
+        orders, titles, customers = self.features["load_generation"](self.history)
+        self.assertEqual(list(orders.columns), self.features["ORDER_COLUMNS"])
+        self.assertEqual(list(titles.columns), self.features["TITLE_COLUMNS"])
+        self.assertEqual(orders["order_id"].tolist(), ["1", "3", "4", "5"])
+        self.assertEqual(orders["revenue_cents"].tolist(), [1250, 700, 900, 300])
+        self.assertEqual(titles.attrs["observed_from"], pd.Timestamp("2025-01-03"))
+        self.assertEqual(titles.attrs["observed_through"], pd.Timestamp("2025-04-01"))
+        self.assertTrue(titles["paid_on"].isna().iloc[1])
+        by_code = customers.set_index("customer_code")
+        self.assertEqual(by_code.loc["C0002", "seller_code"], "S2")
+        self.assertTrue(customers["segment"].isna().all())
+        self.assertTrue(customers["status"].isna().all())
+        counts = orders.attrs["source_counts"]
+        self.assertEqual(counts["cancelled_orders"], 1)
+        self.assertEqual(counts["pending_order_lines"], 1)
+        self.assertEqual(counts["pending_receivable_lines"], 1)
+        self.assertEqual(counts["titles_without_order"], 1)
+
+        billed = self.features["reconcile_billing_dates"](orders, titles)
+        self.assertEqual(billed["order_date"].dt.date.tolist(), [date(2025, 1, 3), date(2025, 3, 4)])
+        # Order 5 is less than three days before the cutoff: its title may come after it.
+        gated = self.features["pending_customers"](orders, billed, titles, pd.Timestamp("2025-07-01"))
+        self.assertEqual(gated, {"C0003", "C0005"})
+        later = self.features["pending_customers"](orders, billed, titles, pd.Timestamp("2025-07-02"))
+        self.assertEqual(later, {"C0003", "C0004", "C0005"})
+
+    def test_changed_generation_file_is_rejected(self):
+        self.write_generation(tamper=True)
+        with self.assertRaises(ValueError):
+            self.features["load_generation"](self.history)
+
+
 if __name__ == "__main__":
     unittest.main()

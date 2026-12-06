@@ -26,8 +26,25 @@ orders in that ERP only with `ERP_ORDER_WRITES=on` (default `off`, ADR-0021). Th
 server refuses to start with `on` and any of `ERP_API_URL`, `ERP_API_KEY` or
 `ORDER_PRICE_QUOTE_SECRET` missing, and logs at startup, at `info` with
 `code: "ERP_ORDER_WRITES"`, whether the writes are on. With `off`, submit and
-retry answer `503` and nothing reaches the ERP. Each retry also reads every page
-of `GET /v1/pedidos` from the same quota as the synchronization.
+retry answer `503` and nothing reaches the ERP. The order detail
+(`GET /api/v1/orders/{id}`) states the switch in `submissionEnabled`, which the
+web uses to offer send and retry, so turning submission on needs only this
+variable and a restart. Each retry also reads pages of
+`GET /v1/pedidos` from the same quota as the synchronization: from the end,
+back to the first entry of the order into `SENDING` less 10 minutes, or every
+page when the pages read leave a doubt. Each search
+that ends logs, at `info`, `code: "ORDER_ERP_SEARCH_PAGES"` with `pages` and
+`durationMs` (no reference, no body): it shows the search growing toward its
+15-second deadline.
+
+**Do not set `ERP_ORDER_WRITES=on` in production** until the ERP owner has
+confirmed the default order of `GET /v1/pedidos` and a full read of several
+pages has been made as proof. The search reads from the end with the anchor of
+the order (review item 35.1(b)), but a listing out of order sends it back to
+every page, which stops fitting its deadline as the ERP grows, and every retry
+then ends in `SEND_ERROR`. An error log with `code: "ORDER_ERP_SEARCH_MISSED"`
+(order id and ERP number only) means the ERP answered with an order created
+before the anchor: check that order in the ERP and the listing order.
 
 With `ERP_API_URL` or `ERP_API_KEY` missing, the run route answers `503` and the
 local command exits with code 1 without contacting the ERP. With
@@ -64,6 +81,7 @@ signed-in role gets `403`.
 | `401` | Problem Details          | Missing or wrong secret, and no valid session       |
 | `403` | Problem Details          | Signed-in user without the `ADMIN` role, no secret  |
 | `503` | Problem Details          | ERP address or key missing                          |
+| `500` | Problem Details          | Unexpected fault; see Logs for the `requestId`      |
 
 Failure kinds: `rate_limited`, `unavailable`, `rejected_credentials`,
 `invalid_request`, `invalid_payload`, `timeout`, `unexpected` and `lease_lost`.
@@ -93,6 +111,10 @@ record data and database error messages are never written in these events. One
 limit: when a round raises before it has a result (`round_error`), the API's
 global error handler also logs the original error of the `POST /run` request,
 message included.
+
+A `500` with a `requestId` on any of these routes: search the log for that
+`requestId` and the fixed message `A response did not match its schema.` (the
+body broke its schema; the log line carries no body).
 
 A `SIGTERM` from Railway can cut a round short. This is safe: the page in
 progress rolls back and the next round resumes.

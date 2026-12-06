@@ -1,9 +1,11 @@
 import type { Role } from "../../shared/database/generated/enums.js";
 import {
+  addDays,
   addMonths,
   type BusinessWeek,
   type CivilDate,
   daysBetween,
+  isMonday,
   lastClosedWeek,
   type MonthBounds,
   monthBounds,
@@ -45,6 +47,23 @@ export interface CategoryShareRow {
   /** The order items total in that category; 0 without items. */
   itemCents: number;
 }
+
+/** First Monday on or after a date. */
+function mondayOnOrAfter(date: CivilDate): CivilDate {
+  let monday = date;
+  while (!isMonday(monday)) monday = addDays(monday, 1);
+  return monday;
+}
+
+/**
+ * First week whose previous week starts on or after the ERP start
+ * (2026-10-12). Without spreadsheet history, earlier weeks would sum or
+ * compare with the partial week that starts on Thursday 2026-10-01.
+ */
+const FIRST_ERP_ONLY_WEEK_START = addDays(
+  mondayOnOrAfter(ERP_RECEIVABLES_START),
+  7,
+);
 
 export interface RevenueRow {
   seller: string;
@@ -311,12 +330,15 @@ export function createSalesDashboardService({
   repository: SalesDashboardRepository;
   now: () => number;
 }) {
-  /** The first loaded spreadsheet receivable, or the ERP start without one. */
-  async function coverageStart(): Promise<CivilDate> {
+  /**
+   * The first loaded spreadsheet receivable before the ERP start, or null
+   * when none is loaded.
+   */
+  async function historyStart(): Promise<CivilDate | null> {
     const earliest = await repository.readEarliestHistoryIssueDate();
     return earliest !== null && earliest < ERP_RECEIVABLES_START
       ? earliest
-      : ERP_RECEIVABLES_START;
+      : null;
   }
 
   async function selectWeek(
@@ -332,8 +354,14 @@ export function createSalesDashboardService({
         "open",
         "The chosen week has not closed yet in Recife time.",
       );
-    const start = await coverageStart();
-    if (week.end < start)
+    const start = await historyStart();
+    if (start === null) {
+      if (week.start < FIRST_ERP_ONLY_WEEK_START)
+        throw new WeekNotAvailableError(
+          "not_covered",
+          `Revenue is available only for weeks starting on or after ${FIRST_ERP_ONLY_WEEK_START}.`,
+        );
+    } else if (week.end < start)
       throw new WeekNotAvailableError(
         "not_covered",
         `Revenue is available only for weeks that end on or after ${start}.`,

@@ -393,6 +393,31 @@ describe("weekly revenue across the spreadsheet history (RN-17)", () => {
     ]);
   });
 
+  it("keeps a spreadsheet title whose number the ERP reuses for another customer", async () => {
+    await addHistoryReceivable(5005, "C0001", 60_000, "2026-09-30");
+    await addErpReceivable(5005, "C0003", 65_000, "2026-10-01");
+
+    const rows = await read("2026-09-28", "2026-10-04", [
+      "2026-09-21",
+      "2026-09-27",
+    ]);
+
+    expect(bySellerAndState(rows)).toEqual([
+      {
+        seller: "Carla Menezes",
+        state: "PE",
+        totalCents: 65_000,
+        previousTotalCents: 0,
+      },
+      {
+        seller: "Juliana Freitas",
+        state: "PE",
+        totalCents: 60_000,
+        previousTotalCents: 0,
+      },
+    ]);
+  });
+
   it("never counts an ERP row issued before 2026-10-01, and keeps its spreadsheet copy once", async () => {
     await addErpReceivable(5003, "C0001", 90_000, "2026-09-30");
     await addHistoryReceivable(5003, "C0001", 91_000, "2026-09-30");
@@ -521,7 +546,7 @@ describe("monthly revenue repository (RN-17)", () => {
   it("counts title 51234 once, in the ERP month with the ERP amount", async () => {
     await addHistoryReceivable(51_234, "C0001", 70_000, "2026-09-30");
     await addHistoryReceivable(1_006, "C0001", 3_000, "2026-09-10");
-    await addErpReceivable(51_234, "C0002", 72_000, "2026-10-02");
+    await addErpReceivable(51_234, "C0001", 72_000, "2026-10-02");
 
     const rows = await createSalesDashboardRepository(
       connected(),
@@ -529,6 +554,20 @@ describe("monthly revenue repository (RN-17)", () => {
 
     expect(byMonth(rows)).toEqual([
       { month: "2026-09", totalCents: 3_000 },
+      { month: "2026-10", totalCents: 72_000 },
+    ]);
+  });
+
+  it("keeps both titles when the ERP reuses a spreadsheet number for another customer", async () => {
+    await addHistoryReceivable(51_234, "C0001", 70_000, "2026-09-30");
+    await addErpReceivable(51_234, "C0002", 72_000, "2026-10-02");
+
+    const rows = await createSalesDashboardRepository(
+      connected(),
+    ).readMonthlyRevenue({ start: "2025-01-01", end: "2026-12-31" });
+
+    expect(byMonth(rows)).toEqual([
+      { month: "2026-09", totalCents: 70_000 },
       { month: "2026-10", totalCents: 72_000 },
     ]);
   });

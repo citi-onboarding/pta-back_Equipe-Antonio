@@ -450,10 +450,12 @@ describe("POST /orders/:id/submit persistence", () => {
         erp: {
           getCustomer,
           listCustomerReceivables,
-          findOrdersByReference: vi.fn(() => Promise.resolve([])),
+          findOrdersByReference: vi.fn(() =>
+            Promise.resolve({ orders: [], pages: 1 }),
+          ),
         },
         sender: { send },
-        logger: { warn: vi.fn(), error: vi.fn() },
+        logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
       },
       now,
     );
@@ -1497,6 +1499,8 @@ describe("PUT /orders/:id/items replacing the items", () => {
       ...first.body,
       erpOrderNumber: null,
       history: [],
+      isOwner: true,
+      submissionEnabled: false,
     });
 
     const second = await put(id, {
@@ -2452,6 +2456,7 @@ describe("GET /orders/:id visibility", () => {
     const unknown = await readOrder(unknownId);
 
     expect([hidden.status, unknown.status]).toEqual([404, 404]);
+    expect(hidden.body).not.toHaveProperty("isOwner");
     expect(hidden.body.title).toBe(unknown.body.title);
     expect(hidden.body.detail).toBe(unknown.body.detail);
   });
@@ -2459,14 +2464,19 @@ describe("GET /orders/:id visibility", () => {
   it("refuses an admin and a seller without code, also for the own creation", async () => {
     const id = await insertOrder("noCode", "C0007");
 
+    const refused = async (target: string, status: number) => {
+      const response = await readOrder(target);
+      expect(response.status).toBe(status);
+      expect(response.body).not.toHaveProperty("isOwner");
+    };
     sign("admin", "ADMIN");
-    expect((await readOrder(id)).status).toBe(403);
-    expect((await readOrder("not-a-uuid")).status).toBe(403);
+    await refused(id, 403);
+    await refused("not-a-uuid", 403);
     sign("noCode", "SELLER");
-    expect((await readOrder(id)).status).toBe(403);
-    expect((await readOrder(unknownId)).status).toBe(403);
+    await refused(id, 403);
+    await refused(unknownId, 403);
     current = undefined;
-    expect((await readOrder(id)).status).toBe(401);
+    await refused(id, 401);
   });
 
   it.each(["manager", "finance"] as const)(
@@ -2586,4 +2596,160 @@ describe("GET /orders/:id visibility", () => {
     ]);
     expect(response.text).not.toContain("@example.com");
   });
+});
+
+describe("GET /orders/:id ownership", () => {
+  it("says that the seller owns the own order of the portfolio", async () => {
+    const id = await insertOrder("patricia", "C0007");
+
+    const response = await readOrder(id);
+
+    expect(response.status).toBe(200);
+    expect(response.body.isOwner).toBe(true);
+  });
+
+  it("denies ownership to a seller who sees a colleague's order", async () => {
+    const { before } = await insertTransferredCustomer();
+
+    const response = await readOrder(before);
+
+    expect(response.status).toBe(200);
+    expect(response.body.isOwner).toBe(false);
+    expect(response.body.credit).not.toBeNull();
+  });
+
+  it.each(["manager", "finance"] as const)(
+    "denies ownership to the %s",
+    async (key) => {
+      const id = await insertOrder("patricia", "C0007");
+      sign(key, key === "manager" ? "MANAGER" : "FINANCE");
+
+      const response = await readOrder(id);
+
+      expect(response.status).toBe(200);
+      expect(response.body.isOwner).toBe(false);
+      expect(response.body.credit).not.toBeNull();
+    },
+  );
+
+  it("denies ownership to the creator after the customer moved away", async () => {
+    const { before } = await insertTransferredCustomer();
+    sign("juliana", "SELLER");
+
+    const response = await readOrder(before);
+
+    expect(response.status).toBe(200);
+    expect(response.body.isOwner).toBe(false);
+    expect(response.body.credit).toBeNull();
+  });
+
+  it("follows the seller code of the owner on every read", async () => {
+    const id = await insertOrder("patricia", "C0007");
+    const ownership = async () => (await readOrder(id)).body.isOwner as unknown;
+    const rename = (sellerCode: string) =>
+      db().user.update({
+        where: { id: users.patricia },
+        data: { sellerCode },
+      });
+
+    expect(await ownership()).toBe(true);
+    await rename("Marcos Viana");
+    expect(await ownership()).toBe(false);
+    await rename("Patrícia Lins");
+    expect(await ownership()).toBe(true);
+  });
+
+  it.each(["patricia", "juliana"] as const)(
+    "tells %s that a transferred draft is not owned, and refuses every write",
+    async (key) => {
+      await insertProduct("P00012");
+      const { before } = await insertTransferredCustomer();
+      await db().orderItem.create({
+        data: {
+          orderId: before,
+          productCode: "P00012",
+          quantity: 1,
+          unitPriceCents: 1890,
+          needsReview: false,
+        },
+      });
+      await db().orderStatusChange.create({
+        data: {
+          orderId: before,
+          toStatus: "DRAFT",
+          changedByUserId: users.juliana,
+          changedAt: new Date("2026-11-18T13:00:00Z"),
+        },
+      });
+      const stored = () =>
+        db().order.findUniqueOrThrow({
+          where: { id: before },
+          include: { items: true, statusChanges: true },
+        });
+      const untouched = await stored();
+      sign(key, "SELLER");
+
+      const read = await readOrder(before);
+      expect(read.status).toBe(200);
+      expect(read.body.isOwner).toBe(false);
+
+      const writes = [
+        await request(app())
+          .put(`/orders/${before}/items`)
+          .send({ items: [{ productCode: "P00012", quantity: 2 }] }),
+        await request(app()).post(`/orders/${before}/submit`),
+        await request(app()).post(`/orders/${before}/retry`),
+      ];
+      expect(writes.map((write) => write.status)).toEqual([403, 403, 403]);
+      expect(await stored()).toEqual(untouched);
+    },
+  );
+
+  it("lets the seller replace the items of a draft read as owned", async () => {
+    await insertProduct("P00012");
+    const id = await insertOrder("patricia", "C0007");
+
+    expect((await readOrder(id)).body.isOwner).toBe(true);
+    const write = await request(app())
+      .put(`/orders/${id}/items`)
+      .send({ items: [{ productCode: "P00012", quantity: 2 }] });
+
+    expect(write.status).toBe(200);
+  });
+
+  it.each(["patricia", "manager"] as const)(
+    "answers %s with a boolean and no data of the creator",
+    async (key) => {
+      const id = await insertOrder("patricia", "C0007");
+      await db().orderStatusChange.create({
+        data: {
+          orderId: id,
+          toStatus: "DRAFT",
+          changedByUserId: users.patricia,
+          changedAt: new Date("2026-11-27T13:00:00Z"),
+        },
+      });
+      sign(key, key === "manager" ? "MANAGER" : "SELLER");
+
+      const response = await readOrder(id);
+
+      expect(response.status).toBe(200);
+      expect(Object.keys(response.body as object).sort()).toEqual([
+        "credit",
+        "customer",
+        "erpOrderNumber",
+        "history",
+        "id",
+        "isOwner",
+        "items",
+        "status",
+        "submissionEnabled",
+        "totalCents",
+      ]);
+      expect(typeof response.body.isOwner).toBe("boolean");
+      expect(response.body.submissionEnabled).toBe(false);
+      expect(response.text).not.toContain(users.patricia);
+      expect(response.text).not.toContain("@example.com");
+    },
+  );
 });

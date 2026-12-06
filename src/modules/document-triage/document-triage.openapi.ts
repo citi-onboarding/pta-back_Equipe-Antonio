@@ -11,6 +11,7 @@ import {
   triagePageQuerySchema,
   triageResultSchema,
 } from "./document-triage.schemas.js";
+import { unexpectedErrorResponse } from "../../shared/http/openapi.js";
 
 const pdfUploadSchema = z.object({
   file: z.string().openapi({ format: "binary", description: "One PDF file." }),
@@ -61,6 +62,7 @@ export function registerDocumentTriageOpenApi(
       429: problem(
         "The user reached the hourly upload limit. An upload counts once its file passed the upload checks.",
       ),
+      500: unexpectedErrorResponse,
       503: problem(
         "The model key or run governance is unavailable, or its budget is exhausted.",
       ),
@@ -82,6 +84,7 @@ export function registerDocumentTriageOpenApi(
       400: invalid("Page must be a positive integer."),
       401: unauthorized,
       403: forbidden,
+      500: unexpectedErrorResponse,
     },
   });
 
@@ -100,6 +103,7 @@ export function registerDocumentTriageOpenApi(
       401: unauthorized,
       403: forbidden,
       404: missing,
+      500: unexpectedErrorResponse,
     },
   });
 

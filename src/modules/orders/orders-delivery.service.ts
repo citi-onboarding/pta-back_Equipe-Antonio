@@ -1,13 +1,13 @@
 import { HttpProblem } from "../../shared/http/problem.js";
 import {
   retryableFailureBefore,
+  searchAnchor,
   staleSendingBefore,
   type ErpSearch,
 } from "./orders-delivery.js";
 import { searchErpOrders } from "./orders.sender.js";
 import {
   orderBeingSentType,
-  orderNotApprovedType,
   orderNotRetryableType,
   orderRefusedByErpType,
   orderSendFailedType,
@@ -21,7 +21,7 @@ import type {
   StoredOrder,
 } from "./orders.service.js";
 
-/** Submit, retry and the approved send share one delivery to the ERP. */
+/** Submit, retry and the financial approval share one delivery to the ERP. */
 export function createDeliveryUseCases({
   repository,
   now,
@@ -29,7 +29,10 @@ export function createDeliveryUseCases({
   loadOwnOrder,
   recheckCustomer,
 }: {
-  repository: Pick<OrdersRepository, "claimForSending" | "markSendFailed">;
+  repository: Pick<
+    OrdersRepository,
+    "claimForSending" | "markSendFailed" | "readFirstSendingAt"
+  >;
   now: () => Date;
   submission: OrderSubmissionDependencies | undefined;
   /** The order, only when the seller may change it (RN-08). */
@@ -44,7 +47,7 @@ export function createDeliveryUseCases({
     submission: OrderSubmissionDependencies,
   ) => Promise<void>;
 }) {
-  // The single handoff of submit, retry and the approved send. The sender
+  // The single handoff of submit, retry and approval. The sender
   // already stored the state of every outcome it returns.
   async function deliver(
     { sender, logger }: OrderSubmissionDependencies,
@@ -99,25 +102,6 @@ export function createDeliveryUseCases({
     throw sendFailed();
   }
 
-  async function claimAndDeliver(
-    dependencies: OrderSubmissionDependencies,
-    orderId: string,
-    source: "retry" | "approved",
-    userId: string,
-    lostClaim: () => HttpProblem,
-    searched?: ErpSearch,
-  ) {
-    const claimedAt = now();
-    const claimed = await repository.claimForSending({
-      orderId,
-      source,
-      changedByUserId: userId,
-      changedAt: claimedAt,
-    });
-    if (!claimed) throw lostClaim();
-    return deliver(dependencies, orderId, userId, claimedAt, searched);
-  }
-
   return {
     deliver,
 
@@ -133,44 +117,35 @@ export function createDeliveryUseCases({
         }
       } else if (order.status === "SEND_ERROR") {
         // D65: the ERP may still be creating the order of the failed attempt.
-        if ((order.updatedAt ?? at) > retryableFailureBefore(at)) {
-          throw beingSent();
-        }
+        const waitMs =
+          (order.updatedAt ?? at).getTime() -
+          retryableFailureBefore(at).getTime();
+        if (waitMs > 0) throw retryTooEarly(waitMs);
       } else {
         throw notRetryable();
       }
       if (!submission) throw submitUnavailable();
       // D68 bars only an order the ERP does not hold: one it already created
       // (or a doubt about it) goes to the sender, which records it or fails.
+      // 35.1: from the first entry into SENDING, like the sender's searches.
       const searched = await searchErpOrders(
         submission.erp,
         order.id,
         submission.logger,
         now,
+        searchAnchor(await repository.readFirstSendingAt(order.id)),
       );
       if (searched.kind === "listed" && searched.orders.length === 0) {
         await recheckCustomer(order, customer, submission);
       }
-      return claimAndDeliver(
-        submission,
-        order.id,
-        "retry",
-        session.id,
-        beingSent,
-        searched,
-      );
-    },
-
-    // For the financial approval, which authorizes the caller itself.
-    async sendApprovedOrder(id: string, initiatingUserId: string) {
-      if (!submission) throw submitUnavailable();
-      return claimAndDeliver(
-        submission,
-        id,
-        "approved",
-        initiatingUserId,
-        notApproved,
-      );
+      const claimedAt = now();
+      const claimed = await repository.claimForSending({
+        orderId: order.id,
+        changedByUserId: session.id,
+        changedAt: claimedAt,
+      });
+      if (!claimed) throw beingSent();
+      return deliver(submission, order.id, session.id, claimedAt, searched);
     },
   };
 }
@@ -192,21 +167,27 @@ export function beingSent(): HttpProblem {
   );
 }
 
+/**
+ * 35.3: the type of a delivery in progress, so the S2-06 contract holds, with
+ * a detail of its own and the whole seconds left until the retry is accepted.
+ */
+function retryTooEarly(waitMs: number): HttpProblem {
+  return new HttpProblem(
+    409,
+    "Conflict",
+    "Aguarde alguns segundos para tentar de novo.",
+    orderBeingSentType,
+    {},
+    { "Retry-After": String(Math.ceil(waitMs / 1000)) },
+  );
+}
+
 function notRetryable(): HttpProblem {
   return new HttpProblem(
     409,
     "Conflict",
     "Only an order in SEND_ERROR, or stuck in SENDING, can be sent again.",
     orderNotRetryableType,
-  );
-}
-
-function notApproved(): HttpProblem {
-  return new HttpProblem(
-    409,
-    "Conflict",
-    "Only an APPROVED order can be sent after an approval.",
-    orderNotApprovedType,
   );
 }
 
