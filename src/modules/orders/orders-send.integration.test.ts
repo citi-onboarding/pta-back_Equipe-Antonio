@@ -678,13 +678,20 @@ describe("repeating a delivery", () => {
     const calls = erp.calls.length;
     const failed = await read(id);
 
-    for (const waitMs of [0, 29_999]) {
+    // 35.3: how long to wait, in whole seconds rounded up.
+    for (const [waitMs, seconds] of [
+      [0, "30"],
+      [10_000, "20"],
+      [19_999, "1"],
+    ] as const) {
       advance(waitMs);
       const response = await retry(id);
 
       expect(response.status).toBe(409);
+      expect(response.headers["retry-after"]).toBe(seconds);
       expect(response.body).toMatchObject({
         type: problemType("order-being-sent"),
+        detail: "Aguarde alguns segundos para tentar de novo.",
       });
     }
     expect(erp.calls).toHaveLength(calls);
@@ -761,8 +768,10 @@ describe("repeating a delivery", () => {
     const response = await retry(id);
 
     expect(response.status).toBe(409);
+    expect(response.headers).not.toHaveProperty("retry-after");
     expect(response.body).toMatchObject({
       type: problemType("order-being-sent"),
+      detail: "Este pedido já está sendo enviado.",
     });
     expect(erp.calls).toEqual([]);
     expect((await read(id)).path).toEqual([]);

@@ -1089,13 +1089,23 @@ describe("orders service submitOrder", () => {
     });
   });
 
-  it.each([0, 29_999])(
-    "says a failure of %i ms ago is still being sent, without reading the ERP",
-    async (ms) => {
+  // 35.3: the same type, a detail of its own and how long to wait.
+  it.each([
+    [0, "30"],
+    [10_000, "20"],
+    [29_999, "1"],
+  ])(
+    "asks to wait after a failure of %i ms ago, without reading the ERP",
+    async (ms, seconds) => {
       const { repository, erp, sender, deliveries } = setupDelivery();
       repository.findOrder.mockResolvedValue(failedSince(ms));
 
-      await expect(deliveries.retry()).rejects.toMatchObject(beingSent);
+      await expect(deliveries.retry()).rejects.toMatchObject({
+        status: 409,
+        type: problemType("order-being-sent"),
+        message: "Aguarde alguns segundos para tentar de novo.",
+        headers: { "Retry-After": seconds },
+      });
       expect(repository.claimForSending).not.toHaveBeenCalled();
       expect(erp.getCustomer).not.toHaveBeenCalled();
       expect(sender.send).not.toHaveBeenCalled();
@@ -1106,7 +1116,10 @@ describe("orders service submitOrder", () => {
     const { repository, sender, deliveries } = setupDelivery();
     repository.findOrder.mockResolvedValue(stuckSince(120_000));
 
-    await expect(deliveries.retry()).rejects.toMatchObject(beingSent);
+    await expect(deliveries.retry()).rejects.toMatchObject({
+      ...beingSent,
+      headers: {},
+    });
     expect(repository.claimForSending).not.toHaveBeenCalled();
     expect(sender.send).not.toHaveBeenCalled();
   });

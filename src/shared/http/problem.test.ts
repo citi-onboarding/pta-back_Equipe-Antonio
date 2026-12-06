@@ -9,6 +9,7 @@ function responseDouble() {
     status: vi.fn(),
     type: vi.fn(),
     json: vi.fn(),
+    setHeader: vi.fn(),
   };
   response.status.mockReturnValue(response);
   response.type.mockReturnValue(response);
@@ -42,6 +43,29 @@ describe("problem handlers", () => {
     expect(response.json).toHaveBeenCalledWith(
       expect.objectContaining({ status: 409, requestId: "request-id" }),
     );
+  });
+
+  // 35.3: a problem raised in a service can carry its own headers.
+  it("sends the headers of an HttpProblem", () => {
+    const response = responseDouble();
+    problemHandler(
+      new HttpProblem(
+        409,
+        "Conflict",
+        "Wait",
+        "about:blank",
+        {},
+        { "Retry-After": "20" },
+      ),
+      request,
+      response,
+      vi.fn(),
+    );
+    expect(response.setHeader).toHaveBeenCalledExactlyOnceWith(
+      "Retry-After",
+      "20",
+    );
+    expect(response.status).toHaveBeenCalledWith(409);
   });
 
   it("serializes Zod errors without exposing internals", () => {
