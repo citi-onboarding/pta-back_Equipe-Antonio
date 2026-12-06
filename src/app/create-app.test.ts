@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { Writable } from "node:stream";
 import zlib, { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
 
@@ -32,6 +33,26 @@ const environment: Environment = {
   ERP_ORDER_WRITES: "off",
   corsOrigins: ["http://localhost:5173"],
 };
+
+/**
+ * Posts `payload` as a JSON body with a content encoding, byte for byte.
+ * Superagent turns a Buffer sent as application/json into JSON text
+ * (`{"type":"Buffer","data":[...]}`); it writes whatever the serializer
+ * returns, so the identity serializer keeps the compressed bytes.
+ */
+function postCompressed(
+  target: Parameters<typeof request>[0],
+  path: string,
+  encoding: string,
+  payload: Buffer,
+) {
+  return request(target)
+    .post(path)
+    .set("Content-Type", "application/json")
+    .set("Content-Encoding", encoding)
+    .serialize((body: Buffer) => body as unknown as string)
+    .send(payload);
+}
 
 function createDatabaseDouble() {
   return {
@@ -943,8 +964,7 @@ describe("a request body that cannot be read", () => {
       JSON.stringify({ email: "alvo@example.com", password: "segredo123" }),
     );
     const gzipped = gzipSync(login);
-
-    it.each([
+    const compressedBodies = [
       { label: "gzip", encoding: "gzip", payload: gzipped },
       { label: "gzip in capitals", encoding: "GZIP", payload: gzipped },
       { label: "deflate", encoding: "deflate", payload: deflateSync(login) },
@@ -962,7 +982,35 @@ describe("a request body that cannot be read", () => {
         encoding: "gzip",
         payload: Buffer.concat([gzipped, Buffer.from("TRAILING-BYTES")]),
       },
-    ])(
+    ];
+
+    it.each(compressedBodies)(
+      "sends the $label bytes as they are",
+      async ({ encoding, payload }) => {
+        const echo = (incoming: IncomingMessage, outgoing: ServerResponse) => {
+          const chunks: Buffer[] = [];
+          incoming.on("data", (chunk: Buffer) => chunks.push(chunk));
+          incoming.on("end", () => {
+            outgoing.setHeader("Content-Type", "application/json");
+            outgoing.end(
+              JSON.stringify({
+                encoding: incoming.headers["content-encoding"],
+                hex: Buffer.concat(chunks).toString("hex"),
+              }),
+            );
+          });
+        };
+
+        const response = await postCompressed(echo, "/", encoding, payload);
+
+        expect(response.body).toEqual({
+          encoding,
+          hex: payload.toString("hex"),
+        });
+      },
+    );
+
+    it.each(compressedBodies)(
       "answers $label with 415 without inflating or logging it",
       async ({ encoding, payload }) => {
         const logs = captureLogs();
@@ -977,11 +1025,12 @@ describe("a request body that cannot be read", () => {
             environment: { ...environment, LOG_LEVEL: "info" },
           });
 
-          const response = await request(app)
-            .post("/api/v1/auth/login")
-            .set("Content-Type", "application/json")
-            .set("Content-Encoding", encoding)
-            .send(payload);
+          const response = await postCompressed(
+            app,
+            "/api/v1/auth/login",
+            encoding,
+            payload,
+          );
 
           expect(response.status).toBe(415);
           expect(response.type).toBe("application/problem+json");
@@ -1070,11 +1119,12 @@ describe("the request limit", () => {
     const app = createLimitedApp();
     await spendTheLimit(app);
 
-    const response = await request(app)
-      .post("/api/v1/auth/login")
-      .set("Content-Type", "application/json")
-      .set("Content-Encoding", "gzip")
-      .send(gzipSync(Buffer.from('{"email":"alvo@example.com"}')));
+    const response = await postCompressed(
+      app,
+      "/api/v1/auth/login",
+      "gzip",
+      gzipSync(Buffer.from('{"email":"alvo@example.com"}')),
+    );
 
     expect(response.status).toBe(429);
   });
