@@ -12,6 +12,13 @@ import {
 } from "vitest";
 
 import {
+  fakeErp,
+  gate,
+  upstreamProblem,
+  type SentBody,
+} from "../../../tests/support/fake-orders-erp.js";
+import { failingStatus } from "../../../tests/support/failing-status.js";
+import {
   startMigratedPostgres,
   type TestPostgres,
 } from "../../../tests/integration/start-postgres.js";
@@ -57,149 +64,6 @@ const start = new Date("2026-12-04T15:00:00.000Z");
 const problemType = (name: string) =>
   `https://node-boilerplate.dev/problems/${name}`;
 
-interface ErpCall {
-  method: string;
-  path: string;
-  idempotencyKey: string | null;
-  body: string;
-}
-
-interface SentBody {
-  cliente: string;
-  itens: { produto: string; quantidade: number }[];
-  referenciaPortal: string;
-}
-
-function gate() {
-  let open: () => void = () => undefined;
-  const opened = new Promise<void>((resolve) => {
-    open = resolve;
-  });
-  return { open, opened };
-}
-
-function upstreamProblem(status: number, extra: object = {}) {
-  return new Response(
-    JSON.stringify({ detail: "synthetic-upstream-secret", ...extra }),
-    { status, headers: { "Content-Type": "application/problem+json" } },
-  );
-}
-
-/** An ERP that keeps the orders it created, by idempotency key. */
-function fakeErp() {
-  const calls: ErpCall[] = [];
-  const orders = new Map<string, Record<string, unknown>>();
-  let price = 1_890;
-  let next = 70_001;
-  let customerStatus = "ATIVO";
-
-  function create(key: string, body: SentBody) {
-    const existing = orders.get(key);
-    if (existing) return existing;
-    const itens = body.itens.map((item) => ({
-      ...item,
-      precoUnitarioCentavos: price,
-    }));
-    const order = {
-      numero: next++,
-      status: "RECEBIDO",
-      cliente: body.cliente,
-      itens,
-      valorTotalCentavos: itens.reduce(
-        (sum, item) => sum + item.quantidade * price,
-        0,
-      ),
-      referenciaPortal: body.referenciaPortal,
-    };
-    orders.set(key, order);
-    return order;
-  }
-
-  const posts: ((
-    accept: () => Response,
-    create_: () => void,
-  ) => Response | Promise<Response>)[] = [];
-  const listings: (() => Response | Promise<Response>)[] = [];
-  let beforeTitles = () => Promise.resolve();
-
-  const transport: typeof fetch = async (input, init) => {
-    const message = new Request(input, init);
-    const url = new URL(message.url);
-    const body = await message.text();
-    calls.push({
-      method: message.method,
-      path: url.pathname,
-      idempotencyKey: message.headers.get("Idempotency-Key"),
-      body,
-    });
-    if (url.pathname === "/v1/clientes/C0010") {
-      return Response.json({
-        codigo: "C0010",
-        razaoSocial: "Synthetic customer",
-        cnpj: "00000000000191",
-        cidade: "Recife",
-        uf: "PE",
-        segmento: "Construtoras",
-        limiteCreditoCentavos: 1_000_000,
-        vendedor: "Patrícia Lins",
-        dataCadastro: "2026-10-01",
-        status: customerStatus,
-        atualizadoEm: "2026-12-01T00:00:00Z",
-      });
-    }
-    if (url.pathname === "/v1/titulos") {
-      await beforeTitles();
-      return Response.json({
-        dados: [],
-        pagina: 1,
-        tamanho: 50,
-        total: 0,
-        totalPaginas: 0,
-      });
-    }
-    if (message.method === "POST") {
-      const key = message.headers.get("Idempotency-Key") ?? "";
-      const parsed = JSON.parse(body) as SentBody;
-      const accept = () => Response.json(create(key, parsed), { status: 201 });
-      const scripted = posts.shift();
-      return scripted ? scripted(accept, () => create(key, parsed)) : accept();
-    }
-    const scripted = listings.shift();
-    if (scripted) return scripted();
-    const dados = [...orders.values()];
-    return Response.json({
-      dados,
-      pagina: 1,
-      tamanho: 50,
-      total: dados.length,
-      totalPaginas: dados.length === 0 ? 0 : 1,
-    });
-  };
-
-  const count = (method: string, path: string) =>
-    calls.filter((call) => call.method === method && call.path === path).length;
-
-  return {
-    transport,
-    calls,
-    orders,
-    posts,
-    listings,
-    create,
-    postCalls: () => calls.filter((call) => call.method === "POST"),
-    postCount: () => count("POST", "/v1/pedidos"),
-    holdTitles: (hold: () => Promise<void>) => {
-      beforeTitles = hold;
-    },
-    setPrice: (cents: number) => {
-      price = cents;
-    },
-    setCustomerStatus: (status: string) => {
-      customerStatus = status;
-    },
-  };
-}
-
 const users = {} as Record<
   "patricia" | "juliana" | "noCode" | "manager" | "finance" | "admin",
   string
@@ -207,8 +71,13 @@ const users = {} as Record<
 let session: { id: string; role: Role } | undefined;
 let at = start;
 let erp = fakeErp();
-const logger = { warn: vi.fn(), error: vi.fn() };
+const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 const requestLog = vi.fn();
+
+// 35.1: the anchor of every ERP order search, in order.
+const anchors: (Date | undefined)[] = [];
+const tenMinutesBefore = (moment: Date) =>
+  new Date(moment.getTime() - 10 * 60 * 1000);
 
 const advance = (ms: number) => {
   at = new Date(at.getTime() + ms);
@@ -216,13 +85,20 @@ const advance = (ms: number) => {
 
 function service() {
   const now = () => at;
-  const client = createErpClient({
+  const base = createErpClient({
     baseUrl: erpUrl,
     apiKey,
     fetch: erp.transport,
     now: () => at.getTime(),
     wait: () => Promise.resolve(),
   });
+  const client: typeof base = {
+    ...base,
+    findOrdersByReference: (reference, options) => {
+      anchors.push(options.notBefore);
+      return base.findOrdersByReference(reference, options);
+    },
+  };
   return createOrdersService(createOrdersRepository(db()), now, {
     erp: client,
     sender: createOrderSender({
@@ -275,6 +151,7 @@ function sign(key: keyof typeof users, role: Role) {
 beforeEach(async () => {
   at = start;
   erp = fakeErp();
+  anchors.length = 0;
   logger.warn.mockClear();
   logger.error.mockClear();
   requestLog.mockClear();
@@ -368,33 +245,6 @@ async function read(id: string) {
     ),
     changes: order.statusChanges,
   };
-}
-
-async function failingStatus(
-  statuses: OrderStatus[],
-  run: () => Promise<void>,
-) {
-  const list = statuses.map((status) => `'${status}'`).join(", ");
-  await db().$executeRawUnsafe(`
-    CREATE FUNCTION fail_send_audit() RETURNS trigger AS $$
-    BEGIN
-      IF NEW.to_status IN (${list}) THEN
-        RAISE EXCEPTION 'synthetic-database-secret';
-      END IF;
-      RETURN NEW;
-    END;
-    $$ LANGUAGE plpgsql`);
-  await db().$executeRawUnsafe(`
-    CREATE TRIGGER fail_send_audit BEFORE INSERT ON order_status_changes
-    FOR EACH ROW EXECUTE FUNCTION fail_send_audit()`);
-  try {
-    await run();
-  } finally {
-    await db().$executeRawUnsafe(
-      "DROP TRIGGER fail_send_audit ON order_status_changes",
-    );
-    await db().$executeRawUnsafe("DROP FUNCTION fail_send_audit()");
-  }
 }
 
 describe("submitting to the ERP", () => {
@@ -583,6 +433,74 @@ describe("submitting to the ERP", () => {
       .expect(200);
   });
 
+  // 35.2: a refusal created nothing, so a corrected draft posts at once.
+  it("sends a corrected draft after a refusal without searching the ERP", async () => {
+    const id = await insertOrder();
+    erp.posts.push(() => upstreamProblem(422));
+    expect((await submit(id)).status).toBe(422);
+    await request(server())
+      .put(`/orders/${id}/items`)
+      .send({ items: [{ productCode: "P00012", quantity: 1 }] })
+      .expect(200);
+
+    const response = await submit(id);
+
+    expect(response.status).toBe(200);
+    expect(
+      erp.calls
+        .filter((call) => call.path === "/v1/pedidos")
+        .map((call) => call.method),
+    ).toEqual(["POST", "POST"]);
+    expect((await read(id)).path).toEqual([
+      "DRAFT>SENDING",
+      "SENDING>DRAFT",
+      "DRAFT>SENDING",
+      "SENDING>SENT",
+    ]);
+  });
+
+  // 35.2: an attempt that ended without an answer may have created the
+  // order, so every later send searches first, even after a refusal.
+  it("searches the ERP before sending a corrected draft once a send has failed", async () => {
+    const id = await insertOrder();
+    erp.posts.push(() => upstreamProblem(503));
+    expect((await submit(id)).status).toBe(503);
+    advance(30_000);
+    erp.posts.push(() => upstreamProblem(422));
+    expect((await retry(id)).status).toBe(422);
+    await request(server())
+      .put(`/orders/${id}/items`)
+      .send({ items: [{ productCode: "P00012", quantity: 1 }] })
+      .expect(200);
+    advance(60 * 60 * 1000);
+    const before = erp.calls.length;
+
+    const response = await submit(id);
+
+    expect(response.status).toBe(200);
+    expect(
+      erp.calls
+        .slice(before)
+        .filter((call) => call.path === "/v1/pedidos")
+        .map((call) => call.method),
+    ).toEqual(["GET", "POST"]);
+    // 35.1: every search, here the one after the 503, the retry's and this
+    // one, starts 10 minutes before the first entry into SENDING.
+    expect(anchors).toEqual([
+      tenMinutesBefore(start),
+      tenMinutesBefore(start),
+      tenMinutesBefore(start),
+    ]);
+    expect((await read(id)).path).toEqual([
+      "DRAFT>SENDING",
+      "SENDING>SEND_ERROR",
+      "SEND_ERROR>SENDING",
+      "SENDING>DRAFT",
+      "DRAFT>SENDING",
+      "SENDING>SENT",
+    ]);
+  });
+
   it.each([429, 401, 400])(
     "keeps SEND_ERROR after one request answered %i, without a search",
     async (status) => {
@@ -664,7 +582,7 @@ describe("submitting to the ERP", () => {
     async ({ stored, left, waitMs }) => {
       const id = await insertOrder();
 
-      await failingStatus(stored, async () => {
+      await failingStatus(db(), stored, async () => {
         const response = await submit(id);
         expect(response.status).toBe(503);
         expect(response.text).not.toContain("synthetic");
@@ -760,13 +678,20 @@ describe("repeating a delivery", () => {
     const calls = erp.calls.length;
     const failed = await read(id);
 
-    for (const waitMs of [0, 29_999]) {
+    // 35.3: how long to wait, in whole seconds rounded up.
+    for (const [waitMs, seconds] of [
+      [0, "30"],
+      [10_000, "20"],
+      [19_999, "1"],
+    ] as const) {
       advance(waitMs);
       const response = await retry(id);
 
       expect(response.status).toBe(409);
+      expect(response.headers["retry-after"]).toBe(seconds);
       expect(response.body).toMatchObject({
         type: problemType("order-being-sent"),
+        detail: "Aguarde alguns segundos para tentar de novo.",
       });
     }
     expect(erp.calls).toHaveLength(calls);
@@ -843,8 +768,10 @@ describe("repeating a delivery", () => {
     const response = await retry(id);
 
     expect(response.status).toBe(409);
+    expect(response.headers).not.toHaveProperty("retry-after");
     expect(response.body).toMatchObject({
       type: problemType("order-being-sent"),
+      detail: "Este pedido já está sendo enviado.",
     });
     expect(erp.calls).toEqual([]);
     expect((await read(id)).path).toEqual([]);
@@ -864,6 +791,7 @@ describe("repeating a delivery", () => {
     advance(120_001);
 
     expect((await retry(id)).status).toBe(200);
+    expect(anchors).toEqual([tenMinutesBefore(start)]);
 
     expect(erp.calls.map((call) => call.path)).toEqual([
       "/v1/pedidos",
@@ -956,7 +884,7 @@ describe("an attempt that was taken over", () => {
     await newPosted.opened;
     const claimed = await read(id);
 
-    await failingStatus(["SENT"], async () => {
+    await failingStatus(db(), ["SENT"], async () => {
       const old = await finishOld((accept) => accept());
       expect(old.status).toBe(503);
     });
@@ -1021,44 +949,6 @@ describe("retry access", () => {
     expect((await retry("not-a-uuid")).status).toBe(400);
     expect(erp.calls).toEqual([]);
   });
-});
-
-describe("approved orders", () => {
-  it("delivers an approved order once, even when asked twice", async () => {
-    const id = await insertOrder("APPROVED");
-    const deliver = () => service().sendApprovedOrder(id, users.finance);
-
-    const results = await Promise.allSettled([deliver(), deliver()]);
-
-    expect(results.map((result) => result.status).sort()).toEqual([
-      "fulfilled",
-      "rejected",
-    ]);
-    expect(erp.postCount()).toBe(1);
-    const stored = await read(id);
-    expect(stored.path).toEqual(["APPROVED>SENDING", "SENDING>SENT"]);
-    expect(stored.changes.map((change) => change.changedByUserId)).toEqual([
-      users.finance,
-      users.finance,
-    ]);
-  });
-
-  it.each(["DRAFT", "SEND_ERROR", "SENDING", "SENT", "REJECTED"] as const)(
-    "changes nothing for a %s order",
-    async (status) => {
-      const id = await insertOrder(status);
-
-      await expect(
-        service().sendApprovedOrder(id, users.finance),
-      ).rejects.toMatchObject({
-        status: 409,
-        type: problemType("order-not-approved"),
-      });
-
-      expect(erp.calls).toEqual([]);
-      expect(await read(id)).toMatchObject({ status, path: [] });
-    },
-  );
 });
 
 describe("what a failed delivery exposes", () => {

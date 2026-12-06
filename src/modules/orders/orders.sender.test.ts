@@ -13,12 +13,20 @@ import type {
   OrderDeliveryRepository,
   SendSnapshot,
 } from "./orders-delivery.js";
-import { createOrderSender, type OrderSenderErp } from "./orders.sender.js";
+import {
+  createOrderSender,
+  searchErpOrders,
+  type OrderSenderErp,
+} from "./orders.sender.js";
 
 const orderId = "0b6f3f0e-3c57-4a52-9d2e-7a2b9f1c6d10";
 const userId = "11111111-1111-4111-8111-111111111111";
 const at = new Date("2026-12-04T15:00:00.000Z");
 const claimedAt = new Date("2026-12-04T14:59:59.000Z");
+// 35.1: the first entry into SENDING, and the search anchor 10 minutes before.
+const firstSendingAt = new Date("2026-12-04T14:00:00.000Z");
+const anchor = new Date("2026-12-04T13:50:00.000Z");
+const anchoredSearch = { deadlineMs: at.getTime() + 15_000, notBefore: anchor };
 
 const snapshot: SendSnapshot = {
   status: "SENDING",
@@ -30,7 +38,8 @@ const snapshot: SendSnapshot = {
   ],
   totalCents: 4_280,
   claimedAt,
-  sendingCount: 1,
+  firstSendingAt,
+  sendErrorCount: 0,
 };
 
 const erpOrder: ErpOrder = {
@@ -74,7 +83,7 @@ function setup(stored: Partial<SendSnapshot> = {}) {
     .mockResolvedValue(erpOrder);
   const findOrdersByReference = vi
     .fn<OrderSenderErp["findOrdersByReference"]>()
-    .mockResolvedValue([]);
+    .mockResolvedValue({ orders: [], pages: 1 });
   const repository = {
     readSendSnapshot: vi
       .fn<OrderDeliveryRepository["readSendSnapshot"]>()
@@ -89,7 +98,7 @@ function setup(stored: Partial<SendSnapshot> = {}) {
       .fn<OrderDeliveryRepository["markSendFailed"]>()
       .mockResolvedValue(true),
   };
-  const logger = { warn: vi.fn(), error: vi.fn() };
+  const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const sender = createOrderSender({
     erp: { createOrder, findOrdersByReference },
     repository,
@@ -198,7 +207,20 @@ describe("first attempt", () => {
 });
 
 describe("a new attempt checks the ERP first", () => {
-  const retried = { sendingCount: 2 };
+  // 35.2: an earlier attempt may have created the order only if it ended
+  // without an answer, which the history shows as SEND_ERROR.
+  const retried = { sendErrorCount: 1 };
+
+  it("posts without a search when the earlier attempts were only refused", async () => {
+    const { send, createOrder, findOrdersByReference } = setup({
+      sendErrorCount: 0,
+    });
+
+    await expect(send()).resolves.toMatchObject({ kind: "sent" });
+
+    expect(findOrdersByReference).not.toHaveBeenCalled();
+    expect(createOrder).toHaveBeenCalledOnce();
+  });
 
   // D68: the retry searched before checking the customer; the sender uses
   // that search instead of reading the ERP orders again.
@@ -249,7 +271,7 @@ describe("a new attempt checks the ERP first", () => {
   it("adopts a matching order without posting", async () => {
     const { send, createOrder, findOrdersByReference, repository } =
       setup(retried);
-    findOrdersByReference.mockResolvedValue([listed()]);
+    findOrdersByReference.mockResolvedValue({ orders: [listed()], pages: 1 });
 
     await expect(send()).resolves.toEqual({
       kind: "sent",
@@ -257,9 +279,10 @@ describe("a new attempt checks the ERP first", () => {
       valuesChanged: false,
     });
 
-    expect(findOrdersByReference).toHaveBeenCalledExactlyOnceWith(orderId, {
-      deadlineMs: at.getTime() + 15_000,
-    });
+    expect(findOrdersByReference).toHaveBeenCalledExactlyOnceWith(
+      orderId,
+      anchoredSearch,
+    );
     expect(createOrder).not.toHaveBeenCalled();
     expect(repository.markSent).toHaveBeenCalledExactlyOnceWith(
       writtenSent(70_002),
@@ -276,6 +299,20 @@ describe("a new attempt checks the ERP first", () => {
     expect(findOrdersByReference.mock.invocationCallOrder[0]).toBeLessThan(
       createOrder.mock.invocationCallOrder[0] ?? 0,
     );
+  });
+
+  // 35.1, rule 3: without an entry into SENDING there is no anchor.
+  it("reads every page when the history has no entry into SENDING", async () => {
+    const { send, findOrdersByReference } = setup({
+      ...retried,
+      firstSendingAt: null,
+    });
+
+    await expect(send()).resolves.toMatchObject({ kind: "sent" });
+
+    expect(findOrdersByReference).toHaveBeenCalledExactlyOnceWith(orderId, {
+      deadlineMs: at.getTime() + 15_000,
+    });
   });
 
   it.each([
@@ -307,7 +344,7 @@ describe("a new attempt checks the ERP first", () => {
   ])("does not post when the ERP holds %s", async (_case, found, code) => {
     const { send, createOrder, findOrdersByReference, repository, codes } =
       setup(retried);
-    findOrdersByReference.mockResolvedValue(found);
+    findOrdersByReference.mockResolvedValue({ orders: found, pages: 1 });
 
     await expect(send()).resolves.toEqual({ kind: "failed" });
 
@@ -392,7 +429,7 @@ describe("outcome of the post", () => {
     async (status) => {
       const { send, createOrder, findOrdersByReference, repository } = setup();
       createOrder.mockRejectedValue(erpError("uncertain", status));
-      findOrdersByReference.mockResolvedValue([listed()]);
+      findOrdersByReference.mockResolvedValue({ orders: [listed()], pages: 1 });
 
       await expect(send()).resolves.toEqual({
         kind: "sent",
@@ -401,9 +438,10 @@ describe("outcome of the post", () => {
       });
 
       expect(createOrder).toHaveBeenCalledOnce();
-      expect(findOrdersByReference).toHaveBeenCalledExactlyOnceWith(orderId, {
-        deadlineMs: at.getTime() + 15_000,
-      });
+      expect(findOrdersByReference).toHaveBeenCalledExactlyOnceWith(
+        orderId,
+        anchoredSearch,
+      );
       expect(repository.markSent).toHaveBeenCalledExactlyOnceWith(
         writtenSent(70_002),
       );
@@ -411,11 +449,18 @@ describe("outcome of the post", () => {
   );
 
   it.each([
-    ["nothing", () => Promise.resolve([])],
-    ["different content", () => Promise.resolve([otherContent])],
+    ["nothing", () => Promise.resolve({ orders: [], pages: 1 })],
+    [
+      "different content",
+      () => Promise.resolve({ orders: [otherContent], pages: 1 }),
+    ],
     [
       "two orders",
-      () => Promise.resolve([listed(), listed({ numero: 70_003 })]),
+      () =>
+        Promise.resolve({
+          orders: [listed(), listed({ numero: 70_003 })],
+          pages: 1,
+        }),
     ],
     ["a failure", () => Promise.reject(erpError("timeout"))],
   ])(
@@ -440,6 +485,60 @@ describe("outcome of the post", () => {
 
     await expect(send()).rejects.toThrow("a bug");
     expect(repository.markSendFailed).not.toHaveBeenCalled();
+  });
+});
+
+// 35.1, rule 4: a 201 for an order created before the anchor means the
+// search from the end could have missed it.
+describe("an order created before the search anchor", () => {
+  const createdAt = (criadoEm: string) => ({ ...erpOrder, criadoEm });
+
+  it("stores it and raises an alert with only the order id and number", async () => {
+    const { send, createOrder, repository, logger, codes } = setup();
+    createOrder.mockResolvedValue(createdAt("2026-12-04T13:49:59.999Z"));
+
+    await expect(send()).resolves.toMatchObject({
+      kind: "sent",
+      erpOrderNumber: 70_001,
+    });
+
+    expect(repository.markSent).toHaveBeenCalledExactlyOnceWith(
+      writtenSent(70_001),
+    );
+    expect(codes("error")).toEqual(["ORDER_ERP_SEARCH_MISSED"]);
+    expect(logger.error).toHaveBeenCalledWith(
+      { code: "ORDER_ERP_SEARCH_MISSED", orderId, erpOrderNumber: 70_001 },
+      expect.any(String),
+    );
+  });
+
+  it.each([
+    ["at the anchor", createdAt("2026-12-04T13:50:00.000Z")],
+    [
+      "with an offset, after the anchor",
+      createdAt("2026-12-04T10:55:00-03:00"),
+    ],
+    ["without a creation time", erpOrder],
+    [
+      "with a creation time without an offset",
+      createdAt("2026-12-04T13:00:00"),
+    ],
+  ])("raises no alert for an order %s", async (_case, order) => {
+    const { send, createOrder, logger } = setup();
+    createOrder.mockResolvedValue(order);
+
+    await expect(send()).resolves.toMatchObject({ kind: "sent" });
+
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it("raises no alert without an anchor", async () => {
+    const { send, createOrder, logger } = setup({ firstSendingAt: null });
+    createOrder.mockResolvedValue(createdAt("2026-12-01T00:00:00Z"));
+
+    await expect(send()).resolves.toMatchObject({ kind: "sent" });
+
+    expect(logger.error).not.toHaveBeenCalled();
   });
 });
 
@@ -544,6 +643,51 @@ describe("storing the outcome", () => {
 });
 
 describe("logs", () => {
+  it("tell how many pages a search read and how long it took, without the reference", async () => {
+    const times = [at, new Date(at.getTime() + 1_250)];
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const findOrdersByReference = vi
+      .fn<OrderSenderErp["findOrdersByReference"]>()
+      .mockResolvedValue({ orders: [listed()], pages: 4 });
+
+    await expect(
+      searchErpOrders(
+        { findOrdersByReference },
+        orderId,
+        logger,
+        () => times.shift() ?? at,
+      ),
+    ).resolves.toEqual({ kind: "listed", orders: [listed()] });
+
+    expect(logger.info).toHaveBeenCalledExactlyOnceWith(
+      { code: "ORDER_ERP_SEARCH_PAGES", pages: 4, durationMs: 1_250 },
+      expect.any(String),
+    );
+    expect(JSON.stringify(logger.info.mock.calls)).not.toMatch(
+      new RegExp(`${orderId}|C0010|P000|1890|4280`),
+    );
+  });
+
+  it("passes the anchor to the ERP search", async () => {
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const findOrdersByReference = vi
+      .fn<OrderSenderErp["findOrdersByReference"]>()
+      .mockResolvedValue({ orders: [], pages: 2 });
+
+    await searchErpOrders(
+      { findOrdersByReference },
+      orderId,
+      logger,
+      () => at,
+      anchor,
+    );
+
+    expect(findOrdersByReference).toHaveBeenCalledExactlyOnceWith(
+      orderId,
+      anchoredSearch,
+    );
+  });
+
   it.each([
     ["uncertain", 503],
     ["key_conflict", 409],

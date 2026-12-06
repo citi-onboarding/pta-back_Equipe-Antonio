@@ -299,32 +299,29 @@ describe("Recife calendar through HTTP", () => {
 });
 
 describe("chosen week through HTTP", () => {
-  // No spreadsheet receivable is loaded here: coverage starts on 2026-10-01.
-  it.each([
-    ["2026-10-05", "2026-09-28"],
-    ["2026-09-28", "2026-09-21"],
-  ])(
-    "accepts %s without spreadsheet history, since its week reaches 2026-10-01",
-    async (weekStart, previousStart) => {
+  // No spreadsheet receivable is loaded here: the week and its previous week
+  // must both start on or after 2026-10-01, so the first week is 2026-10-12.
+  it.each(["2026-10-05", "2026-09-28", "2026-09-21"])(
+    "refuses %s without spreadsheet history, naming 2026-10-12",
+    async (weekStart) => {
       const response = await get(
         `/api/v1/sales-dashboard/weekly-revenue?weekStart=${weekStart}`,
         "MANAGER",
-      ).expect(200);
+      ).expect(400);
 
-      expect(response.body.previousWeek.start).toBe(previousStart);
+      expect(response.type).toBe("application/problem+json");
+      expect(response.body.detail).toContain("2026-10-12");
+      expect(response.body.reason).toBe("not_covered");
     },
   );
 
-  it("refuses a week that ends before 2026-10-01 without spreadsheet history, naming that date", async () => {
+  it("accepts 2026-10-12 without spreadsheet history", async () => {
     const response = await get(
-      "/api/v1/sales-dashboard/weekly-revenue?weekStart=2026-09-21",
+      "/api/v1/sales-dashboard/weekly-revenue?weekStart=2026-10-12",
       "MANAGER",
-    ).expect(400);
+    ).expect(200);
 
-    expect(response.type).toBe("application/problem+json");
-    expect(response.body.detail).toContain("2026-10-01");
-    expect(response.body.detail).not.toContain("2026-10-12");
-    expect(response.body.reason).toBe("not_covered");
+    expect(response.body.previousWeek.start).toBe("2026-10-05");
   });
 
   it.each([
@@ -431,6 +428,21 @@ describe("weeks from the spreadsheet history through HTTP", () => {
     expect(refused.body.reason).toBe("not_covered");
     expect(refused.body.detail).toContain("2026-09-15");
   });
+
+  it.each([
+    ["2026-10-05", "2026-09-28"],
+    ["2026-09-28", "2026-09-21"],
+  ])(
+    "accepts %s once the spreadsheet history is loaded",
+    async (weekStart, previousStart) => {
+      const response = await get(
+        `/api/v1/sales-dashboard/weekly-revenue?weekStart=${weekStart}`,
+        "MANAGER",
+      ).expect(200);
+
+      expect(response.body.previousWeek.start).toBe(previousStart);
+    },
+  );
 
   it.each(["SELLER_A", "ADMIN"])(
     "still refuses %s before reading any revenue",

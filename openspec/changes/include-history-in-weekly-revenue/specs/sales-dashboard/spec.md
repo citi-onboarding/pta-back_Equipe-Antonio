@@ -2,7 +2,7 @@
 
 ### Requirement: Weekly revenue of a closed week
 
-The response SHALL contain `week` and `previousWeek` (each with `start` and `end` dates as `YYYY-MM-DD`), `totalCents`, `previousTotalCents`, `bySeller` and `byState`. Each total SHALL be the integer sum of `amountCents` of every receivable whose issue date falls from Monday to Sunday of that week, counting each receivable once, whatever its payment state. Receivables issued before 2026-10-01 SHALL come from the loaded spreadsheet history, and receivables issued on or after 2026-10-01 SHALL come from the ERP copy (RN-17). A title number SHALL be counted at most once: when the ERP copy holds a title issued on or after 2026-10-01, a spreadsheet receivable with the same number SHALL NOT be added. A receivable SHALL be attributed to its customer's current seller and to its customer's state, whichever source it comes from. Receivables whose customer is not in the local customer copy SHALL be left out of every figure, so each total equals the sum of its breakdown entries. `bySeller` and `byState` SHALL contain one entry for every seller or state with revenue in either week, with zero in the week without revenue, ordered by `totalCents` descending and then by name ascending.
+The response SHALL contain `week` and `previousWeek` (each with `start` and `end` dates as `YYYY-MM-DD`), `totalCents`, `previousTotalCents`, `bySeller` and `byState`. Each total SHALL be the integer sum of `amountCents` of every receivable whose issue date falls from Monday to Sunday of that week, counting each receivable once, whatever its payment state. Receivables issued before 2026-10-01 SHALL come from the loaded spreadsheet history, and receivables issued on or after 2026-10-01 SHALL come from the ERP copy (RN-17). A title SHALL be counted at most once: when the ERP copy holds a title issued on or after 2026-10-01, a spreadsheet receivable with the same number and the same customer code SHALL NOT be added, and a spreadsheet receivable whose number the ERP holds for another customer SHALL be added. A receivable SHALL be attributed to its customer's current seller and to its customer's state, whichever source it comes from. Receivables whose customer is not in the local customer copy SHALL be left out of every figure, so each total equals the sum of its breakdown entries. `bySeller` and `byState` SHALL contain one entry for every seller or state with revenue in either week, with zero in the week without revenue, ordered by `totalCents` descending and then by name ascending.
 
 #### Scenario: Totals and breakdowns of the default week
 
@@ -33,6 +33,11 @@ The response SHALL contain `week` and `previousWeek` (each with `start` and `end
 
 - **WHEN** title number 5001 is in the spreadsheet history issued on 2026-09-30 for 70000 cents and in the ERP copy issued on 2026-10-01 for 72000 cents, and the week of 2026-09-28 is requested
 - **THEN** `totalCents` includes 72000 cents for that title and not the 70000 cents of the spreadsheet copy
+
+#### Scenario: A number reused for another customer keeps both titles
+
+- **WHEN** title number 5005 is in the spreadsheet history issued on 2026-09-30 for customer `C0001` for 60000 cents, and in the ERP copy issued on 2026-10-01 for customer `C0003` for 65000 cents, and the week of 2026-09-28 is requested
+- **THEN** `totalCents` includes both 60000 and 65000 cents
 
 #### Scenario: Each source counts only its own period
 
@@ -71,7 +76,7 @@ The response SHALL contain `week` and `previousWeek` (each with `start` and `end
 
 ### Requirement: Chosen week
 
-The client SHALL be able to choose a week with the optional `weekStart` query parameter, a `YYYY-MM-DD` calendar date that is a Monday of a closed week. The server SHALL reject with 400 Problem Details a malformed or non-existent date, a day other than Monday, a week that is not yet closed, a repeated parameter, and a week that ends before the coverage start. The coverage start SHALL be the earliest issue date among the spreadsheet receivables loaded at request time, or 2026-10-01, the first day of ERP receivables, when no spreadsheet receivable is loaded. A week that contains the coverage start or starts after it SHALL be accepted, and its previous week SHALL report the receivables loaded for it, zero when there are none. When the server refuses a well-formed Monday because its week is not yet closed or ends before the coverage start, the Problem Details SHALL carry a `reason` member, `open` or `not_covered`, so that a client never needs to read the `detail` text; the `not_covered` detail SHALL name the coverage start date.
+The client SHALL be able to choose a week with the optional `weekStart` query parameter, a `YYYY-MM-DD` calendar date that is a Monday of a closed week. The server SHALL reject with 400 Problem Details a malformed or non-existent date, a day other than Monday, a week that is not yet closed, a repeated parameter, and a week that is not covered. When a spreadsheet receivable issued before 2026-10-01 is loaded at request time, the coverage start SHALL be the earliest issue date among them, a week that ends before it SHALL NOT be covered, and a week that contains the coverage start or starts after it SHALL be accepted, its previous week reporting the receivables loaded for it, zero when there are none. When no spreadsheet receivable issued before 2026-10-01 is loaded, a week SHALL be covered only when it and its previous week start on or after 2026-10-01, the first day of ERP receivables, so the first covered week starts on 2026-10-12. When the server refuses a well-formed Monday because its week is not yet closed or not covered, the Problem Details SHALL carry a `reason` member, `open` or `not_covered`, so that a client never needs to read the `detail` text; the `not_covered` detail SHALL name the coverage start date with the history loaded, and 2026-10-12 without it.
 
 #### Scenario: Another closed week
 
@@ -100,8 +105,18 @@ The client SHALL be able to choose a week with the optional `weekStart` query pa
 
 #### Scenario: Week not fully covered by the ERP
 
-- **WHEN** no spreadsheet receivable is loaded, and a manager requests `weekStart=2026-10-05`, `weekStart=2026-09-28` and then `weekStart=2026-09-21`
-- **THEN** the first two requests respond 200, because their weeks contain or follow 2026-10-01, and the third responds 400 with Problem Details whose `reason` is `not_covered` and whose detail names `2026-10-01`
+- **WHEN** no spreadsheet receivable is loaded, and a manager requests `weekStart=2026-10-05`, `weekStart=2026-09-28` or `weekStart=2026-09-21`
+- **THEN** the server responds 400 with Problem Details whose `reason` is `not_covered` and whose detail names `2026-10-12`, because the week or its previous week starts before 2026-10-01
+
+#### Scenario: Earliest week without the history
+
+- **WHEN** no spreadsheet receivable is loaded, and a manager requests `weekStart=2026-10-12`
+- **THEN** the server responds 200 with `previousWeek` from `2026-10-05` to `2026-10-11`
+
+#### Scenario: The weeks around 2026-10-01 with the history loaded
+
+- **WHEN** spreadsheet receivables issued before 2026-09-21 are loaded, and a manager requests `weekStart=2026-10-05` or `weekStart=2026-09-28`
+- **THEN** the server responds 200, and the week of 2026-09-28 joins the spreadsheet days before 2026-10-01 and the ERP days from it
 
 #### Scenario: Coverage follows a history load
 

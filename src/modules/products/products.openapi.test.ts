@@ -48,6 +48,7 @@ describe("registerProductsOpenApi", () => {
       "400",
       "401",
       "403",
+      "500",
     ]);
   });
 });

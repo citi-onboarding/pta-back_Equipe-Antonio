@@ -3,6 +3,8 @@
 from collections import Counter, defaultdict
 import csv
 from decimal import ROUND_HALF_UP
+from hashlib import sha256
+import json
 from pathlib import Path
 import re
 import runpy
@@ -28,12 +30,20 @@ TITLE_FEATURES = (
     "open_receivable_count", "overdue_receivable_count", "overdue_ratio",
     "max_days_past_due", "mean_days_past_due",
 )
+# Signals relative to the customer's own rhythm (S3-01). A construction company
+# that buys every 60 days and a shop that buys every week differ here, not in
+# the days without an order.
+RHYTHM_FEATURES = ("median_interval_days", "gap_ratio", "interval_trend", "spend_vs_usual_90d")
+DELAY_FEATURES = ("max_delay_change_90d",)
+RHYTHM_DAYS = 365
+MIN_INTERVALS = 2
+TREND_INTERVALS = 3
 FEATURES = (
     "days_since_last_order", "tenure_days",
     "order_count_30d", "order_count_90d", "order_count_180d",
     "revenue_30d_cents", "revenue_90d_cents", "revenue_180d_cents",
     "order_count_drop_90d", "spend_drop_90d", "average_order_value_90d_cents",
-    *TITLE_FEATURES,
+    *RHYTHM_FEATURES, *TITLE_FEATURES, *DELAY_FEATURES,
 )
 KEY = ["customer_code", "snapshot_date"]
 LABEL_COLUMNS = ["churned_in_horizon", "churn_event_date"]
@@ -301,6 +311,7 @@ def load_receivables(source_dir):
     counts["usable_titles"] = len(titles)
     frame = frame_from_rows(titles, TITLE_COLUMNS, ("issued_on", "due_on", "paid_on"), counts)
     frame.attrs["observed_through"] = title_coverage_end(raw_rows)
+    frame.attrs["observed_from"] = frame["issued_on"].min() if len(frame) else None
     frame.attrs["blocked_billing_keys"] = frozenset(blocked_orders)
     return frame
 
@@ -401,9 +412,13 @@ def active_customers_already_lost(orders, customers, observed, inactivity_days=H
     """Count confirmed active buyers already 90 or more days without a billed order.
 
     RN-18 already counts them as lost, so they are not part of the risk list.
+    A source without customer status (the S2-10 generation) counts every buyer.
     """
     observed = pd.Timestamp(observed)
-    active = customers.loc[customers["status"].eq("ativo"), "customer_code"]
+    if customers["status"].isna().all():
+        active = orders["customer_code"].unique()
+    else:
+        active = customers.loc[customers["status"].eq("ativo"), "customer_code"]
     known = orders.loc[orders["customer_code"].isin(active) & orders["order_date"].le(observed)]
     last = known.groupby("customer_code")["order_date"].max()
     return int((observed - last).dt.days.ge(inactivity_days).sum())
@@ -426,50 +441,107 @@ def order_features(days, amounts, snapshot, right):
     totals = [history[left:].sum() for left in starts]
     older_count = counts[2] - counts[1]
     older_amount = history[starts[2]:starts[1]].sum()
+    gap = snapshot - days[right - 1]
+    tenure = snapshot - days[0]
+    year_start = np.searchsorted(days, snapshot - RHYTHM_DAYS + 1)
+    intervals = np.diff(np.unique(days[year_start:right]))
+    usual = float(np.median(intervals)) if len(intervals) >= MIN_INTERVALS else np.nan
+    trend = (
+        intervals[-TREND_INTERVALS:].mean() / usual if len(intervals) >= TREND_INTERVALS else np.nan
+    )
+    # Quarterly average over the last 365 days, or over the tenure when it is
+    # shorter (at least one quarter, so a new buyer is not read as a drop).
+    quarterly = history[year_start:].sum() * 90 / min(RHYTHM_DAYS, max(tenure, 90))
     return {
-        "days_since_last_order": snapshot - days[right - 1],
-        "tenure_days": snapshot - days[0],
+        "days_since_last_order": gap,
+        "tenure_days": tenure,
         **{f"order_count_{days}d": count for days, count in zip(windows, counts, strict=True)},
         **{f"revenue_{days}d_cents": total for days, total in zip(windows, totals, strict=True)},
         "order_count_drop_90d": (older_count - counts[1]) / older_count if older_count else np.nan,
         "spend_drop_90d": (older_amount - totals[1]) / older_amount if older_amount > 0 else np.nan,
         "average_order_value_90d_cents": totals[1] / counts[1] if counts[1] else np.nan,
+        "median_interval_days": usual,
+        "gap_ratio": gap / usual if usual > 0 else np.nan,
+        "interval_trend": trend,
+        "spend_vs_usual_90d": totals[1] / quarterly if quarterly > 0 else np.nan,
     }
 
 
-def receivable_features(titles, snapshot, coverage_end):
-    if pd.isna(coverage_end) or snapshot > coverage_end:
-        return dict.fromkeys(TITLE_FEATURES, np.nan)
-    if titles is None:
-        return dict.fromkeys(TITLE_FEATURES, 0)
-    opened = titles["issued_on"].le(snapshot) & (
-        titles["paid_on"].isna() | titles["paid_on"].gt(snapshot)
-    )
+NEVER = np.iinfo("int64").max
+
+
+def title_arrays(titles):
+    """Day ordinals of one customer's titles; an unpaid title gets a payment day that never comes."""
+    def ordinals(column):
+        values = titles[column].to_numpy(dtype="datetime64[D]")
+        result = values.astype("int64")
+        result[np.isnat(values)] = NEVER
+        return result
+
+    return ordinals("issued_on"), ordinals("due_on"), ordinals("paid_on")
+
+
+def delay_change(arrays, snapshot):
+    """Worst delay of titles due in the last 90 days against the 90 days before.
+
+    The delay is known at the snapshot: min(payment, snapshot) - due date, for
+    titles issued by the snapshot. A payment after the snapshot is not used.
+    """
+    issued, due, paid = arrays
+    known = (issued <= snapshot) & (due <= snapshot)
+    delay = np.clip(np.minimum(paid, snapshot) - due, 0, None)
+
+    def worst(first, last):
+        selected = known & (due > first) & (due <= last)
+        return delay[selected].max() if selected.any() else 0
+
+    return worst(snapshot - 90, snapshot) - worst(snapshot - 180, snapshot - 90)
+
+
+def receivable_features(arrays, snapshot, coverage_end, coverage_start=None):
+    if coverage_end is None or snapshot > coverage_end:
+        return dict.fromkeys((*TITLE_FEATURES, *DELAY_FEATURES), np.nan)
+    # Before the title history starts, the earlier delay window is unknown, not zero.
+    delay_known = coverage_start is not None and snapshot - 179 >= coverage_start
+    if arrays is None:
+        return {**dict.fromkeys(TITLE_FEATURES, 0), "max_delay_change_90d": 0 if delay_known else np.nan}
+    issued, due, paid = arrays
+    opened = (issued <= snapshot) & (paid > snapshot)
     count = int(opened.sum())
-    overdue = (snapshot - titles.loc[opened & titles["due_on"].lt(snapshot), "due_on"]).dt.days
-    return dict(zip(TITLE_FEATURES, (
-        count, len(overdue), len(overdue) / count if count else 0,
-        overdue.max() if len(overdue) else 0, overdue.mean() if len(overdue) else 0,
-    ), strict=True))
+    overdue = snapshot - due[opened & (due < snapshot)]
+    return {
+        **dict(zip(TITLE_FEATURES, (
+            count, len(overdue), len(overdue) / count if count else 0,
+            overdue.max() if len(overdue) else 0, overdue.mean() if len(overdue) else 0,
+        ), strict=True)),
+        "max_delay_change_90d": delay_change(arrays, snapshot) if delay_known else np.nan,
+    }
 
 
 def day_ordinal(day):
     return day.to_numpy().astype("datetime64[D]").astype("int64")
 
 
+def optional_ordinal(value):
+    return None if value is None or pd.isna(value) else int(day_ordinal(pd.Timestamp(value)))
+
+
 def feature_rows(orders, receivables, snapshot_dates, *, orders_observed_through, include_labels,
                  horizon_days=HORIZON):
     observed = pd.Timestamp(orders_observed_through)
     # Without a title coverage end, title features are unknown, not zero.
-    coverage_end = pd.Timestamp(receivables.attrs.get("observed_through"))
+    coverage_end = optional_ordinal(receivables.attrs.get("observed_through"))
+    coverage_start = optional_ordinal(receivables.attrs.get("observed_from"))
     snapshots = sorted({pd.Timestamp(day) for day in snapshot_dates})
     if snapshots and snapshots[-1] > observed:
         raise ValueError("Snapshot exceeds the order observation cutoff")
-    titles_by_customer = dict(tuple(receivables.groupby("customer_code")))
+    titles_by_customer = {
+        code: title_arrays(titles) for code, titles in receivables.groupby("customer_code")
+    }
     horizon = pd.Timedelta(days=horizon_days)
     records = []
     known = orders[orders["order_date"].le(observed)].sort_values("order_date", kind="stable")
-    snapshot_ordinals = [(snapshot, day_ordinal(snapshot)) for snapshot in snapshots]
+    snapshot_ordinals = [(snapshot, int(day_ordinal(snapshot))) for snapshot in snapshots]
     events_by_customer = {}
     if include_labels:
         events = inactivity_spells(known)
@@ -500,12 +572,141 @@ def feature_rows(orders, receivables, snapshot_dates, *, orders_observed_through
                 row["churned_in_horizon"] = int(observed_event)
                 row["churn_event_date"] = pd.Timestamp(int(event), unit="D") if observed_event else pd.NaT
             row.update(order_features(days, amounts, ordinal, right))
-            row.update(receivable_features(titles, snapshot, coverage_end))
+            row.update(receivable_features(titles, ordinal, coverage_end, coverage_start))
             records.append(row)
     columns = [*KEY, *FEATURES, *(LABEL_COLUMNS if include_labels else ())]
     return frame_from_rows(
         records, columns, ("snapshot_date", "churn_event_date") if include_labels else ("snapshot_date",)
     )
+
+
+def label_rows(rows, orders, observed, horizon_days=HORIZON):
+    """Label unlabeled snapshots with what is known at `observed`.
+
+    Same rule as the point-in-time labels: only snapshots under 90 days without
+    an order, whose horizon ends by `observed`, and an event counts when the
+    inactivity spell reaches 90 days within the horizon.
+    """
+    observed = pd.Timestamp(observed)
+    horizon = pd.Timedelta(days=horizon_days)
+    rows = rows.loc[
+        rows["days_since_last_order"].lt(HORIZON) & (rows["snapshot_date"] + horizon).le(observed)
+    ]
+    spells = inactivity_spells(orders.loc[orders["order_date"].le(observed)])
+    spells = spells.loc[spells["churn_event_date"].le(observed), ["customer_code", "churn_event_date"]]
+    labeled = pd.merge_asof(
+        rows.sort_values("snapshot_date").reset_index(drop=True),
+        spells.sort_values("churn_event_date"),
+        left_on="snapshot_date", right_on="churn_event_date", by="customer_code",
+        direction="forward", allow_exact_matches=False,
+    )
+    within = labeled["churn_event_date"].le(labeled["snapshot_date"] + horizon)
+    labeled["churned_in_horizon"] = within.astype(int)
+    labeled["churn_event_date"] = labeled["churn_event_date"].where(within)
+    return labeled
+
+
+def generation_file(history_dir, generation, name):
+    return Path(history_dir) / "generations" / generation / name
+
+
+def checked_bytes(path, expected):
+    content = path.read_bytes()
+    if sha256(content).hexdigest() != expected:
+        raise ValueError("A history generation file does not match its manifest")
+    return content
+
+
+def load_generation(history_dir):
+    """Read the current clean S2-10 generation as orders, titles, and customers.
+
+    Cancelled orders leave the history. An order's revenue is the sum of its
+    items. The ERP snapshot of the generation gives each customer's current
+    seller; it records neither a segment nor a status. Only aggregate counts are
+    kept from the issue list: its lines do not name a customer.
+    """
+    from io import BytesIO
+
+    history_dir = Path(history_dir)
+    generation = json.loads((history_dir / "current.json").read_text(encoding="utf-8"))["generation"]
+    if not re.fullmatch(r"[0-9a-f]{64}", generation):
+        raise ValueError("Invalid history generation")
+    manifest = json.loads(generation_file(history_dir, generation, "manifest.json").read_text(encoding="utf-8"))
+    if manifest.get("generation") != generation:
+        raise ValueError("The history manifest does not match its generation")
+
+    def table(name):
+        content = checked_bytes(generation_file(history_dir, generation, name), manifest["files"][name])
+        return pd.read_csv(BytesIO(content), dtype=str, keep_default_na=False)
+
+    raw_orders, items, receivables, issues = (
+        table(name) for name in ("orders.csv", "items.csv", "receivables.csv", "issues.csv")
+    )
+    snapshot_name = Path(manifest["snapshot"]["path"].replace("\\", "/")).name
+    snapshot = json.loads(checked_bytes(history_dir / snapshot_name, manifest["snapshot"]["sha256"]))
+
+    cancelled = raw_orders["cancelled"].str.casefold().eq("true")
+    billed = raw_orders.loc[~cancelled]
+    revenue = items.assign(cents=items["total_cents"].astype("int64")).groupby("order_number")["cents"].sum()
+    orders = pd.DataFrame({
+        "customer_code": billed["customer_code"],
+        "order_id": billed["order_number"],
+        "order_date": pd.to_datetime(billed["ordered_on"]),
+        "revenue_cents": billed["order_number"].map(revenue),
+    }).reset_index(drop=True)
+
+    titles = pd.DataFrame({
+        "customer_code": receivables["customer_code"],
+        "amount_cents": receivables["amount_cents"].astype("int64"),
+        "issued_on": pd.to_datetime(receivables["issued_on"]),
+        "due_on": pd.to_datetime(receivables["due_on"]),
+        "paid_on": pd.to_datetime(receivables["paid_on"].replace("", None)),
+        "order_id": receivables["order_number"],
+    })
+    titles.attrs["observed_through"] = max(
+        (day for day in (titles["issued_on"].max(), titles["paid_on"].max()) if pd.notna(day)), default=None,
+    )
+    titles.attrs["observed_from"] = titles["issued_on"].min() if len(titles) else None
+    orphan = ~receivables["order_number"].isin(raw_orders["order_number"])
+    titles.attrs["customers_with_orphan_titles"] = frozenset(receivables.loc[orphan, "customer_code"])
+    titles.attrs["source_counts"] = {"usable_titles": len(titles)}
+
+    pending = issues.loc[issues["action"].eq("pending"), "source_file"].str.casefold()
+    orders.attrs["source_counts"] = {
+        "generation_orders": len(raw_orders),
+        "cancelled_orders": int(cancelled.sum()),
+        "orders_without_items": int((~billed["order_number"].isin(items["order_number"])).sum()),
+        "pending_order_lines": int(pending.str.contains("pedido").sum()),
+        "pending_receivable_lines": int(pending.str.endswith(".csv").sum()),
+        "pending_customer_lines": int((~pending.str.contains("pedido") & ~pending.str.endswith(".csv")).sum()),
+        "titles_without_order": int(orphan.sum()),
+    }
+    customers = pd.DataFrame(
+        [(row[0], None, None, row[3]) for row in snapshot["customers"]],
+        columns=["customer_code", "segment", "status", "seller_code"],
+    )
+    customers.attrs["source_counts"] = {"erp_customers": len(customers)}
+    return orders, titles, customers
+
+
+def pending_customers(orders, billed, titles, observed):
+    """Customers whose history may miss an order: they stay out of the evaluation.
+
+    A billed order without an eligible title has no billing date, and a title
+    whose order is absent is the trace of an order line left pending by S2-10.
+    Either would make the customer look inactive. An order in the last three
+    days before the cutoff may have its title issued after it, so it does not
+    count.
+    """
+    observed = pd.Timestamp(observed)
+    kept = set(zip(billed["order_id"], billed["customer_code"]))
+    lag = pd.Timedelta(days=MAX_BILLING_LAG_DAYS)
+    missing = np.array(
+        [(order, code) not in kept for order, code in zip(orders["order_id"], orders["customer_code"])],
+        dtype=bool,
+    )
+    dropped = orders.loc[missing & (orders["order_date"] + lag).le(observed).to_numpy()]
+    return set(dropped["customer_code"]) | set(titles.attrs.get("customers_with_orphan_titles", ()))
 
 
 def build_customer_snapshots(orders, receivables, customers, snapshot_dates, horizon_days=HORIZON,

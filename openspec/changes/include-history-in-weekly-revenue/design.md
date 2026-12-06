@@ -8,7 +8,7 @@
   - the check `history_receivables_cutoff_check` keeps `issued_on < 2026-10-01`;
   - quarantined and pending rows are never stored.
 - The `legacy-history-load` spec already promises consumers that, across 2026-10-01, the history contributes only earlier dates and the ERP only later ones, each title number at most once.
-- Kaio's decisions of 2026-12-05 for this task:
+- Kaio's decisions of 2026-12-05 for this task (the review of 2026-12-06 reverts D1 and D2 when no spreadsheet receivable is loaded; see decision 3):
   - D1: refuse only a week that ends before the first loaded receivable;
   - D2: without spreadsheet history, coverage starts on 2026-10-01;
   - D3: spreadsheet receivables follow the customer's current seller, as ERP receivables do.
@@ -33,7 +33,7 @@
 The repository unions two sources before the existing join and grouping:
 
 - ERP receivables with `issued_on >= 2026-10-01`;
-- spreadsheet receivables with `issued_on < 2026-10-01`, except those whose `number` equals the `erp_number` of an ERP receivable issued on or after 2026-10-01.
+- spreadsheet receivables with `issued_on < 2026-10-01`, except those whose `number` and `customer_code` equal the `erp_number` and `customer_code` of an ERP receivable issued on or after 2026-10-01. Matching the customer too (review of 2026-12-06) keeps a number reused for another customer from hiding a different title.
 
 The union then joins `customers` and groups by current seller and state exactly as today, so the totals keep matching their breakdowns and orphans stay out.
 
@@ -49,7 +49,7 @@ Alternatives considered:
 
 ### 2. Coverage start read on each request
 
-A second repository read returns the earliest `issued_on` of `history_receivables`, or nothing when the table is empty. The service takes it as the coverage start when it is before 2026-10-01, and 2026-10-01 otherwise (D2).
+A second repository read returns the earliest `issued_on` of `history_receivables`, or nothing when the table is empty. The service takes it as the coverage start when it is before 2026-10-01. Otherwise no spreadsheet receivable is counted, and the rule of decision 3 for that case applies (D2 as revised on 2026-12-06).
 
 It is read on every weekly-revenue request, after the open-week check, so a refused week becomes available as soon as a load commits.
 
@@ -58,29 +58,33 @@ Alternatives considered:
 - Earliest date across both tables. Rejected by D2: a database with no receivable at all would refuse the current weeks, which answer zeros today.
 - A cached or configured date. Rejected: it goes stale after a load, which is the problem the card removes.
 
-### 3. Refuse only a week that ends before the coverage start (D1)
+### 3. Refuse only a week that ends before the coverage start (D1), with the history loaded
 
-`not_covered` applies when `week.end < coverageStart`. The week that contains the coverage start is answered, and its previous week reports what was loaded, zero when nothing was. The web already shows `sem faturamento na semana anterior` for a zero previous total.
+With a spreadsheet receivable loaded before 2026-10-01, `not_covered` applies when `week.end < coverageStart`. The week that contains the coverage start is answered, and its previous week reports what was loaded, zero when nothing was. The web already shows `sem faturamento na semana anterior` for a zero previous total.
 
-The `not_covered` detail names the coverage start date. Clients read `reason`, never `detail` (decision of 2026-11-29).
+Without spreadsheet history, the review of 2026-12-06 reverts D1: S1-16's rule stays, and a week is answered only when it and its previous week start on or after 2026-10-01. The first week is therefore 2026-10-12, as before this change. Otherwise the week of 2026-09-28 would sum only Thursday to Sunday without warning, and the week of 2026-10-05 would compare with that partial week, so the web would show a false rise as a percentage. That is the misleading comparison S1-16 refused, and it would be the state of production until the load and of the staging database.
+
+The `not_covered` detail names the coverage start date with the history loaded, and 2026-10-12 without it. Clients read `reason`, never `detail` (decision of 2026-11-29).
 
 The `open` check still runs first, so a future week is `open`, never `not_covered`.
 
 Alternatives considered:
 
-- Keep S1-16's rule (the previous week must also be covered). Rejected by D1: the first one or two weeks of the history would be unreachable.
+- Keep S1-16's rule (the previous week must also be covered) with the history loaded. Rejected by D1: the first one or two weeks of the history would be unreachable. Without the history it is kept, as above.
 - Refuse a week that starts before the coverage start. Rejected by D1: the week of the first title would only appear when that title fell on a Monday.
 
 ### 4. Attribution unchanged (D3)
 
 Spreadsheet receivables are attributed to the customer's current seller and state from `customers`. This keeps the requirement "Revenue follows the current seller" as Antonio decided for S1-16. It also keeps old and new weeks comparable per seller.
 
+This is the same open point as the ERP revenue: [ADR-0004](../../../docs/adr/0004-seller-assignment-history.md) records the seller history but leaves revenue with the current seller, so a portfolio transfer also moves the spreadsheet revenue of past weeks. Task S2-21 (former seller's history and revenue by the seller of the time) changes that for both sources.
+
 The historical seller of `history_orders` is not used. Using it would change that requirement, and S2-10 left unresolved sellers in quarantine.
 
 ### 5. Contract and documentation
 
 - Route, query schema, response schema and `reason` enum stay the same.
-- The operation description drops "Weeks are available from 2026-10-12". The `not_covered` description says the week ends before the first loaded receivable.
+- The operation description drops "Weeks are available from 2026-10-12". It and the `not_covered` description state both cases: with the history, the week ends before the first spreadsheet receivable; without it, the week or its previous week starts before 2026-10-01.
 - `openapi.json` is regenerated with `pnpm openapi:generate`.
 
 ### ADR evaluation
@@ -96,9 +100,8 @@ ADR-0008 (Recife business calendar) is unchanged.
 ## Risks / Trade-offs
 
 - **Partial first week.** The week that contains the first loaded receivable compares with a previous week of zero. This was accepted in D1; the web says `sem faturamento na semana anterior` instead of a percentage.
-- **Before the production load.**
-  - Until Antonio loads the history in production, coverage starts on 2026-10-01.
-  - The weeks of 2026-09-28 and 2026-10-05 now answer 200 with partial or zero comparisons, where they answered 400 before. This follows D1 and D2, and the web reaches them only by going back.
+- **Residue with the history loaded.** When the first spreadsheet receivable does not fall on a Monday, the second week compares with a partial first week (January 2025 in the current files). This is recorded, not handled.
+- **Before the production load.** Until Antonio loads the history in production, and in the staging database, no spreadsheet receivable is loaded: the first week stays 2026-10-12, and 2026-09-28 and 2026-10-05 answer 400 `not_covered` as before this change (review of 2026-12-06).
 - **Spreadsheet rows left out.** Quarantined or pending spreadsheet titles, and titles of customers missing from the local copy, are not in the sums. Old weeks can therefore be lower than the spreadsheet's raw total; the history load report (S2-11) lists those rows.
 - **Two reads per request.** Coverage and revenue are separate reads, so a load that commits between them can make one request see the old coverage with the new sums. The result is still a valid answer for one of the two states. It is read only, and the next request sees the new state.
 - **Cost.** Without an index on `issued_on`, both the union and the minimum date scan the history table, a few thousand rows. The PRD's 3 s dashboard target leaves room; there is no index change.

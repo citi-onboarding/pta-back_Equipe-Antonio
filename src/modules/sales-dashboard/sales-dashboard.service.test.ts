@@ -80,22 +80,15 @@ describe("weekly revenue week selection", () => {
     expect(repository.readWeeklyRevenue).toHaveBeenCalledWith(weeks);
   });
 
-  it.each([
-    ["2026-10-12", "2026-10-05"],
-    ["2026-10-05", "2026-09-28"],
-    ["2026-09-28", "2026-09-21"],
-  ])(
-    "accepts %s without spreadsheet history, since its week ends on or after 2026-10-01",
-    async (weekStart, previousStart) => {
-      const { service, repository } = serviceAt(MONDAY_00H_RECIFE);
+  it("accepts 2026-10-12 without spreadsheet history, the first week whose previous week is all ERP", async () => {
+    const { service, repository } = serviceAt(MONDAY_00H_RECIFE);
 
-      await expect(service.weeklyRevenue(weekStart)).resolves.toMatchObject({
-        week: { start: weekStart },
-        previousWeek: { start: previousStart },
-      });
-      expect(repository.readWeeklyRevenue).toHaveBeenCalledOnce();
-    },
-  );
+    await expect(service.weeklyRevenue("2026-10-12")).resolves.toMatchObject({
+      week: { start: "2026-10-12" },
+      previousWeek: { start: "2026-10-05" },
+    });
+    expect(repository.readWeeklyRevenue).toHaveBeenCalledOnce();
+  });
 
   async function refusal(
     service: ReturnType<typeof serviceAt>["service"],
@@ -107,19 +100,31 @@ describe("weekly revenue week selection", () => {
     );
   }
 
-  it("refuses a week that ends before 2026-10-01 without spreadsheet history, naming that date", async () => {
-    const { service, repository } = serviceAt(MONDAY_00H_RECIFE);
+  // Without spreadsheet history a week before 2026-10-12 would sum or compare
+  // with a partial week that starts on Thursday 2026-10-01.
+  it.each(["2026-10-05", "2026-09-28", "2026-09-21"])(
+    "refuses %s without spreadsheet history, naming 2026-10-12",
+    async (weekStart) => {
+      const { service, repository } = serviceAt(MONDAY_00H_RECIFE);
 
-    const failure = await refusal(service, "2026-09-21");
+      const failure = await refusal(service, weekStart);
 
-    expect(failure).toBeInstanceOf(WeekNotAvailableError);
-    expect(failure).toMatchObject({ reason: "not_covered" });
-    expect((failure as Error).message).toContain("2026-10-01");
-    expect((failure as Error).message).not.toContain("2026-10-12");
-    expect(repository.readWeeklyRevenue).not.toHaveBeenCalled();
+      expect(failure).toBeInstanceOf(WeekNotAvailableError);
+      expect(failure).toMatchObject({ reason: "not_covered" });
+      expect((failure as Error).message).toContain("2026-10-12");
+      expect(repository.readWeeklyRevenue).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses 2026-10-05 when the only spreadsheet receivables start on or after 2026-10-01", async () => {
+    const { service } = serviceAt(MONDAY_00H_RECIFE, "2026-10-02");
+
+    await expect(refusal(service, "2026-10-05")).resolves.toMatchObject({
+      reason: "not_covered",
+    });
   });
 
-  it.each(["2026-09-21", "2025-01-06"])(
+  it.each(["2026-10-05", "2026-09-28", "2026-09-21", "2025-01-06"])(
     "accepts %s when the spreadsheet history starts on Monday 2025-01-06",
     async (weekStart) => {
       const { service } = serviceAt(MONDAY_00H_RECIFE, "2025-01-06");

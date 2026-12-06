@@ -377,10 +377,12 @@ export function createErpSyncRepository(
         select: { updatedSince: true, nextPage: true },
       });
     },
+    // The lease is required: a customer page is written only by the round
+    // that holds the turn ("One round at a time").
     async saveCustomers(
       customers: readonly ErpCustomer[],
-      checkpoint?: PageCheckpoint,
-      lease?: Lease,
+      checkpoint: PageCheckpoint | undefined,
+      lease: Lease,
       deadlineMs?: number,
       runId?: number,
     ): Promise<void> {

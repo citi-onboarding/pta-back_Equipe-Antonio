@@ -20,20 +20,28 @@ that establishes historical billing dates and status availability.
 ## Decision
 
 Publish the handoff as UTF-8 CSV at `analysis/data/churn/churn-scores.csv`. The
-header is `customerCode,band,mainReason,scoredOn`, in that order.
+header is `customer_code,band,reason,reason_text,computed_on`, in that order
+(S3-01, 2026-12-06). The list has no seller: the consumer joins the current
+seller by `customer_code`, so a former seller never sees the customer through
+the list (ADR-0004, RN-08).
 
-- `customerCode` is the canonical buyer identifier. The spreadsheet adapter
+- `customer_code` is the canonical buyer identifier. The spreadsheet adapter
   recognizes a capital C followed by four digits. Each confirmed active buyer
   with a prior billed order appears once, except buyers already 90 or more days
   without a billed order: RN-18 counts them as lost, so they leave the risk list
   and the training report counts them. Whether F27 shows them as lost is part
   of the handoff confirmation.
-- `band` uses `high`, `medium`, or `low` and the cutoffs frozen before final validation.
-- `mainReason` is a nonempty explanation in Brazilian Portuguese. It states a
-  fact that points to risk (a drop in spend or orders, no order in a window,
-  overdue titles) or the days since the last billed order.
-- `scoredOn` is the ISO date of the scoring snapshot, drawn from the verified
-  observation cutoff for that calculation.
+- `band` is `high` for the K highest scores of the calculation, `medium` for
+  the next K, and `low` for the rest; ties go by customer code. K is a
+  parameter, global or per current seller, provisionally 10 until the client
+  confirms it.
+- `reason` is a fixed code for the strongest signal that points to risk
+  (`days_without_order`, `no_recent_order`, `gap_above_usual`,
+  `interval_growing`, `spend_drop`, `order_count_drop`, `overdue_titles`,
+  `overdue_growing`), and `reason_text` says it in Brazilian Portuguese for
+  the screen.
+- `computed_on` is the ISO calculation date. It is separate from the model's
+  verified observation cutoff and at most 35 days after it.
 
 Source and customer-level files live under the ignored `analysis/data/` tree.
 The training command publishes a model only for a verified source with a usable
@@ -54,14 +62,17 @@ with the F27 owner.
 
 - Scoring requires verified billing semantics and a coverage cutoff. The current
   workbook supports an exploratory result.
-- With the frozen legacy spreadsheets, the real list never becomes current.
-  Scoring requires the scoring date to equal the model's observation cutoff,
-  and the cutoff cannot pass the title file coverage (2026-11-05). The RN-20
-  calculation date would always lag by more than a month.
+- With the frozen legacy history, the real list never becomes current: the
+  features are computed at the model's cutoff, which cannot pass the data, and
+  the 35-day model age limit refuses an older list. A current list needs a
+  current verified source and a retrained model.
 - The S2-12 study did not confirm a gain over a simple rule: at the same
   number of flagged customers, a rule of 12 days or more without a billed order
-  matched the model's high band. F27 should not assume the model before Sprint 3
-  settles the comparison.
+  matched the model's high band. The S3-01 retraining compared both at the
+  same weekly list size on the clean S2-10 history with K = 10: the model
+  warned 16 lost customers at least 30 days ahead and the days rule 17, a tie
+  by the margin fixed before the run. Until a rerun with the client's K says
+  otherwise, the S3-02 list uses the days rule as its high band.
 - F27 needs an explicit ingestion decision for the private file. The initial
   handoff is a local batch operation.
 
