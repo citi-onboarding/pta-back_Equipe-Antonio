@@ -403,13 +403,15 @@ export function createErpClient(options: {
   return {
     // The ERP has no filter by reference and no documented order, so every
     // page is read. An empty result is returned only when that proves the
-    // order does not exist; anything doubtful is a failure.
+    // order does not exist; anything doubtful is a failure. `pages` counts
+    // the listing pages read, so the cost of the search can be watched.
     async findOrdersByReference(
       reference: string,
       { deadlineMs }: { deadlineMs: number },
-    ): Promise<ErpListedOrder[]> {
+    ): Promise<{ orders: ErpListedOrder[]; pages: number }> {
       const operation = "order listing";
       const found: ErpListedOrder[] = [];
+      let pages = 0;
       const readPage = async (page: number) => {
         const result = await listOrders({
           page,
@@ -419,6 +421,7 @@ export function createErpClient(options: {
         if (result.pagina !== page || result.tamanho !== orderSearchPageSize) {
           throw invalidPageError(operation, page);
         }
+        pages += 1;
         // Only an order with the reference must describe its content (8.7).
         for (const row of result.dados) {
           if (row.referenciaPortal !== reference) continue;
@@ -434,7 +437,7 @@ export function createErpClient(options: {
         first: await readPage(1),
         readPage,
       });
-      return found;
+      return { orders: found, pages };
     },
     // One request per call, never repeated here: a repetition is only safe
     // after the caller checked the ERP (ADR-0003).

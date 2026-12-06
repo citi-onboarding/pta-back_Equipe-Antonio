@@ -27,7 +27,17 @@ server refuses to start with `on` and any of `ERP_API_URL`, `ERP_API_KEY` or
 `ORDER_PRICE_QUOTE_SECRET` missing, and logs at startup, at `info` with
 `code: "ERP_ORDER_WRITES"`, whether the writes are on. With `off`, submit and
 retry answer `503` and nothing reaches the ERP. Each retry also reads every page
-of `GET /v1/pedidos` from the same quota as the synchronization.
+of `GET /v1/pedidos` from the same quota as the synchronization. Each search
+that ends logs, at `info`, `code: "ORDER_ERP_SEARCH_PAGES"` with `pages` and
+`durationMs` (no reference, no body): it shows the search growing toward its
+15-second deadline.
+
+**Do not set `ERP_ORDER_WRITES=on` in production** until the search reads from
+the end with the anchor of the order (review item 35.1(b), wired in part 2 of
+the review fixes) and until the ERP owner has confirmed the default order of
+`GET /v1/pedidos` and a full read of several pages has been made as proof.
+Before that, the full search stops fitting its deadline as the ERP grows, and
+every retry then ends in `SEND_ERROR`.
 
 With `ERP_API_URL` or `ERP_API_KEY` missing, the run route answers `503` and the
 local command exits with code 1 without contacting the ERP. With
