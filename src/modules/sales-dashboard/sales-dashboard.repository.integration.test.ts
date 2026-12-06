@@ -78,6 +78,54 @@ async function addReceivable(
   });
 }
 
+/** A spreadsheet receivable as S2-10 stores it, with synthetic values only. */
+async function addHistoryReceivable(
+  number: number,
+  customerCode: string,
+  amountCents: number,
+  issuedOn: string,
+) {
+  await connected().historyReceivable.create({
+    data: {
+      number,
+      customerCode,
+      orderNumber: `H-${String(number)}`,
+      installment: "1/1",
+      amountCents,
+      issuedOn: date(issuedOn),
+      dueOn: date(issuedOn),
+      paidOn: null,
+      status: "EM_ABERTO",
+      sourceFile: "titulos.csv",
+      sourceLine: number + 1,
+      payloadDigest: "0".repeat(64),
+    },
+  });
+}
+
+/** An ERP receivable with a chosen title number. */
+async function addErpReceivable(
+  erpNumber: number,
+  customerCode: string,
+  amountCents: number,
+  issuedOn: string,
+) {
+  await connected().receivable.create({
+    data: {
+      erpNumber,
+      customerCode,
+      erpOrderNumber: erpNumber,
+      installment: "1/1",
+      amountCents,
+      issuedOn: date(issuedOn),
+      dueOn: date("2026-12-31"),
+      paidOn: null,
+      status: "EM_ABERTO",
+      erpUpdatedAt: new Date("2026-11-01T12:00:00Z"),
+    },
+  });
+}
+
 function bySellerAndState(rows: RevenueRow[]): RevenueRow[] {
   return [...rows].sort((a, b) =>
     `${a.seller}|${a.state}`.localeCompare(`${b.seller}|${b.state}`),
@@ -175,6 +223,241 @@ describe("weekly revenue repository", () => {
       previousTotalCents: 2_000,
     });
     expect(rows.map((row) => row.seller)).not.toContain("Carla Menezes");
+  });
+});
+
+describe("weekly revenue across the spreadsheet history (RN-17)", () => {
+  beforeEach(async () => {
+    await connected()
+      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, orders, receivables, history_receivables, customers`;
+    await addCustomer("C0001", "Juliana Freitas", "PE");
+    await addCustomer("C0002", "Juliana Freitas", "PB");
+    await addCustomer("C0003", "Carla Menezes", "PE");
+  });
+
+  function read(weekStart: string, weekEnd: string, previous: string[]) {
+    return createSalesDashboardRepository(connected()).readWeeklyRevenue({
+      week: { start: weekStart, end: weekEnd },
+      previousWeek: { start: previous[0] ?? "", end: previous[1] ?? "" },
+    });
+  }
+
+  it("sums a week before 2026-10-01 and its previous week from the spreadsheet, without orphans", async () => {
+    await addHistoryReceivable(101, "C0001", 10_000_000, "2026-09-21");
+    await addHistoryReceivable(102, "C0003", 5_230_000, "2026-09-27");
+    await addHistoryReceivable(103, "C0001", 4_000_000, "2026-09-14");
+    await addHistoryReceivable(104, "C0001", 9_999, "2026-09-13");
+    await addHistoryReceivable(105, "C9999", 50_000, "2026-09-22");
+
+    const rows = await read("2026-09-21", "2026-09-27", [
+      "2026-09-14",
+      "2026-09-20",
+    ]);
+
+    expect(bySellerAndState(rows)).toEqual([
+      {
+        seller: "Carla Menezes",
+        state: "PE",
+        totalCents: 5_230_000,
+        previousTotalCents: 0,
+      },
+      {
+        seller: "Juliana Freitas",
+        state: "PE",
+        totalCents: 10_000_000,
+        previousTotalCents: 4_000_000,
+      },
+    ]);
+  });
+
+  it("joins the spreadsheet before 2026-10-01 and the ERP from that day in the same week", async () => {
+    await addHistoryReceivable(201, "C0001", 1_000, "2026-09-28");
+    await addHistoryReceivable(202, "C0002", 2_000, "2026-09-30");
+    await addErpReceivable(301, "C0001", 3_000, "2026-10-01");
+    await addErpReceivable(302, "C0003", 4_000, "2026-10-04");
+
+    const rows = await read("2026-09-28", "2026-10-04", [
+      "2026-09-21",
+      "2026-09-27",
+    ]);
+
+    expect(bySellerAndState(rows)).toEqual([
+      {
+        seller: "Carla Menezes",
+        state: "PE",
+        totalCents: 4_000,
+        previousTotalCents: 0,
+      },
+      {
+        seller: "Juliana Freitas",
+        state: "PB",
+        totalCents: 2_000,
+        previousTotalCents: 0,
+      },
+      {
+        seller: "Juliana Freitas",
+        state: "PE",
+        totalCents: 4_000,
+        previousTotalCents: 0,
+      },
+    ]);
+  });
+
+  it("counts a title held by both sources once, with the ERP amount", async () => {
+    await addHistoryReceivable(5001, "C0001", 70_000, "2026-09-30");
+    await addErpReceivable(5001, "C0001", 72_000, "2026-10-01");
+
+    const rows = await read("2026-09-28", "2026-10-04", [
+      "2026-09-21",
+      "2026-09-27",
+    ]);
+
+    expect(rows).toEqual([
+      {
+        seller: "Juliana Freitas",
+        state: "PE",
+        totalCents: 72_000,
+        previousTotalCents: 0,
+      },
+    ]);
+  });
+
+  it("leaves out the spreadsheet copy of an ERP title even in an earlier week", async () => {
+    await addHistoryReceivable(5002, "C0003", 80_000, "2026-09-22");
+    await addErpReceivable(5002, "C0003", 81_000, "2026-10-01");
+
+    const spreadsheetWeek = await read("2026-09-21", "2026-09-27", [
+      "2026-09-14",
+      "2026-09-20",
+    ]);
+    const erpWeek = await read("2026-09-28", "2026-10-04", [
+      "2026-09-21",
+      "2026-09-27",
+    ]);
+
+    expect(spreadsheetWeek).toEqual([]);
+    expect(erpWeek).toEqual([
+      {
+        seller: "Carla Menezes",
+        state: "PE",
+        totalCents: 81_000,
+        previousTotalCents: 0,
+      },
+    ]);
+  });
+
+  it("keeps a spreadsheet title whose number the ERP reuses for another customer", async () => {
+    await addHistoryReceivable(5005, "C0001", 60_000, "2026-09-30");
+    await addErpReceivable(5005, "C0003", 65_000, "2026-10-01");
+
+    const rows = await read("2026-09-28", "2026-10-04", [
+      "2026-09-21",
+      "2026-09-27",
+    ]);
+
+    expect(bySellerAndState(rows)).toEqual([
+      {
+        seller: "Carla Menezes",
+        state: "PE",
+        totalCents: 65_000,
+        previousTotalCents: 0,
+      },
+      {
+        seller: "Juliana Freitas",
+        state: "PE",
+        totalCents: 60_000,
+        previousTotalCents: 0,
+      },
+    ]);
+  });
+
+  it("never counts an ERP row issued before 2026-10-01, and keeps its spreadsheet copy once", async () => {
+    await addErpReceivable(5003, "C0001", 90_000, "2026-09-30");
+    await addHistoryReceivable(5003, "C0001", 91_000, "2026-09-30");
+    await addErpReceivable(5004, "C0001", 50_000, "2026-09-29");
+
+    const rows = await read("2026-09-28", "2026-10-04", [
+      "2026-09-21",
+      "2026-09-27",
+    ]);
+
+    expect(rows).toEqual([
+      {
+        seller: "Juliana Freitas",
+        state: "PE",
+        totalCents: 91_000,
+        previousTotalCents: 0,
+      },
+    ]);
+  });
+
+  it("attributes a spreadsheet receivable to the customer's current seller and state", async () => {
+    await addHistoryReceivable(401, "C0003", 6_000, "2026-09-22");
+    await connected().customer.update({
+      where: { erpCode: "C0003" },
+      data: { sellerCode: "Marcos Viana", state: "PB" },
+    });
+
+    const rows = await read("2026-09-21", "2026-09-27", [
+      "2026-09-14",
+      "2026-09-20",
+    ]);
+
+    expect(rows).toEqual([
+      {
+        seller: "Marcos Viana",
+        state: "PB",
+        totalCents: 6_000,
+        previousTotalCents: 0,
+      },
+    ]);
+  });
+
+  it("reports zero for the previous week of the first loaded receivable", async () => {
+    await addHistoryReceivable(501, "C0001", 5_000, "2025-01-06");
+
+    const rows = await read("2025-01-06", "2025-01-12", [
+      "2024-12-30",
+      "2025-01-05",
+    ]);
+
+    expect(rows).toEqual([
+      {
+        seller: "Juliana Freitas",
+        state: "PE",
+        totalCents: 5_000,
+        previousTotalCents: 0,
+      },
+    ]);
+  });
+});
+
+describe("earliest spreadsheet issue date", () => {
+  beforeEach(async () => {
+    await connected()
+      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, orders, receivables, history_receivables, customers`;
+  });
+
+  it("is null when no spreadsheet receivable is loaded, whatever the ERP holds", async () => {
+    await addErpReceivable(601, "C0001", 1_000, "2026-10-02");
+
+    await expect(
+      createSalesDashboardRepository(
+        connected(),
+      ).readEarliestHistoryIssueDate(),
+    ).resolves.toBeNull();
+  });
+
+  it("is the earliest issue date of the loaded spreadsheet receivables", async () => {
+    await addHistoryReceivable(701, "C0001", 1_000, "2026-09-22");
+    await addHistoryReceivable(702, "C0002", 1_000, "2025-01-06");
+    await addErpReceivable(703, "C0001", 1_000, "2026-10-02");
+
+    await expect(
+      createSalesDashboardRepository(
+        connected(),
+      ).readEarliestHistoryIssueDate(),
+    ).resolves.toBe("2025-01-06");
   });
 });
 
