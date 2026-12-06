@@ -1,11 +1,11 @@
 ---
 change_id: include-history-in-weekly-revenue
 date: 2026-12-05
-status: in-progress
+status: done
 owners: [Kaio]
 tags: [sales-dashboard, revenue, history]
 related_adrs: []
-openspec_change: openspec/changes/include-history-in-weekly-revenue/
+openspec_change: openspec/changes/archive/2026-12-06-include-history-in-weekly-revenue/
 ---
 
 # Spreadsheet history in the weekly revenue
@@ -61,10 +61,11 @@ Run on 2026-12-05 with Node 22 (logs in the task folder, `tasks/S2-22/`):
 
 ## Related artifacts
 
-- Proposal: `openspec/changes/include-history-in-weekly-revenue/proposal.md`
-- Design: `openspec/changes/include-history-in-weekly-revenue/design.md`
-- Specs: `openspec/changes/include-history-in-weekly-revenue/specs/sales-dashboard/spec.md`
-- Tasks: `openspec/changes/include-history-in-weekly-revenue/tasks.md`
+- Proposal: `openspec/changes/archive/2026-12-06-include-history-in-weekly-revenue/proposal.md`
+- Design: `openspec/changes/archive/2026-12-06-include-history-in-weekly-revenue/design.md`
+- Specs: `openspec/changes/archive/2026-12-06-include-history-in-weekly-revenue/specs/sales-dashboard/spec.md`, merged into `openspec/specs/sales-dashboard/spec.md`
+- Tasks: `openspec/changes/archive/2026-12-06-include-history-in-weekly-revenue/tasks.md`
+- Archived with Antonio's confirmation (review of the release from `develop` to `main`, 2026-12-06).
 - ADR: not applicable. The change applies RN-17 inside the sales-dashboard module, reuses the S2-10 table without changing it, and is reversible (design, "ADR evaluation").
 
 ## Usage

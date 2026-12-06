@@ -23,4 +23,4 @@
 - [x] 5.1 Run `pnpm format:check`, `pnpm verify` (includes typecheck), `pnpm test:coverage` and `pnpm build`
 - [x] 5.2 Run `pnpm exec openspec validate --all --strict --no-interactive`
 - [x] 5.3 Write `docs/changes/expose-order-submission-switch.md`, update the index and `docs/erp-sync-operations.md`
-- [ ] 5.4 Archive the change after explicit user confirmation
+- [x] 5.4 Archive the change after explicit user confirmation (Antonio confirmed on 2026-12-06, in the review of the release from `develop` to `main`)

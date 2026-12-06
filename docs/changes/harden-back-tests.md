@@ -1,11 +1,11 @@
 ---
 change_id: harden-back-tests
 date: 2026-12-05
-status: in-progress
+status: done
 owners: [Kaio]
 tags: [tests, delivery, database, erp-sync]
 related_adrs: []
-openspec_change: openspec/changes/harden-back-tests/
+openspec_change: openspec/changes/archive/2026-12-06-harden-back-tests/
 ---
 
 # S2-23 Firmer back-end tests
@@ -71,9 +71,10 @@ Node v22.23.2. The outputs were observed on 2026-12-05; logs are kept with the t
 
 ## Related artifacts
 
-- Proposal: `openspec/changes/harden-back-tests/proposal.md`
-- Design: `openspec/changes/harden-back-tests/design.md`
-- Tasks: `openspec/changes/harden-back-tests/tasks.md`
+- Proposal: `openspec/changes/archive/2026-12-06-harden-back-tests/proposal.md`
+- Design: `openspec/changes/archive/2026-12-06-harden-back-tests/design.md`
+- Tasks: `openspec/changes/archive/2026-12-06-harden-back-tests/tasks.md`
+- Archived with Antonio's confirmation (review of the release from `develop` to `main`, 2026-12-06).
 - Specifications: Not applicable. The change sets `skip_specs: true` because no spec-level behaviour changes.
 - Earlier change whose follow-up this closes: `docs/changes/bound-container-smoke-requests.md`
 - ADR: Not applicable. Test hardening and a stricter internal parameter type are local and reversible.
