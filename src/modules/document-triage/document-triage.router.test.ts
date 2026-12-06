@@ -62,7 +62,9 @@ it("answers a generic 500 and logs nothing of the document when a triage result 
           searchByName: vi.fn().mockResolvedValue([]),
         },
       },
-      uploadLimiter: (_req, _res, next) => { next(); },
+      uploadLimiter: (_req, _res, next) => {
+        next();
+      },
       now: () => new Date("2026-12-06T12:00:00.000Z"),
       logger: log.logger,
     }),
