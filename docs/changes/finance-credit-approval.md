@@ -1,7 +1,7 @@
 ---
 change_id: finance-credit-approval
 date: 2026-12-05
-status: in-progress
+status: shipped
 owners: [Bruno Rodrigues]
 tags: [orders, credit, authorization, erp, security]
 related_adrs: [ADR-0022, ADR-0017, ADR-0019, ADR-0021]
@@ -19,7 +19,7 @@ Let a seller ask finance to approve an order blocked by the credit limit, and le
 - Four routes in the `orders` module, with their use cases and persistence in `orders-approval.*`.
 - Approval records `APPROVED` and `SENDING` in one transaction and delivers through the S2-05 sender. Submission and approval share the seller and customer row locks.
 - The internal approved send (`sendApprovedOrder`), its `APPROVED` claim and the `order-not-approved` problem are removed; the claim of the delivery repository is now only the retry's.
-- The finance queue and the submission share the definition of the orders in transit.
+- The finance queue and the submission share the definition of the orders in transit and count only the unpaid titles issued since the receivables coverage start.
 - No migration and no new environment variable.
 
 ## Resulting behavior
