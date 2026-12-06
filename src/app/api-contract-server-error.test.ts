@@ -28,6 +28,8 @@ const validatedRoutes = [
   ["post", "/api/v1/orders/{id}/submit"],
   ["post", "/api/v1/orders/{id}/retry"],
   ["get", "/api/v1/sales-dashboard/weekly-revenue"],
+  ["get", "/api/v1/sales-dashboard/monthly-revenue"],
+  ["get", "/api/v1/sales-dashboard/monthly-revenue/{month}"],
   ["get", "/api/v1/sales-dashboard/overdue-customers"],
   ["get", "/api/v1/history-load/report"],
   ["get", "/api/v1/history-load/issues"],

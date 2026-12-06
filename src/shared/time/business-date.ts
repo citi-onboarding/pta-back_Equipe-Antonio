@@ -63,3 +63,32 @@ export function isCivilDate(value: string): boolean {
 export function databaseDateToIsoDay(value: Date): string {
   return value.toISOString().slice(0, 10);
 }
+
+/** A month on Recife's calendar, formatted as `YYYY-MM`. */
+export type YearMonth = string;
+
+export interface MonthBounds {
+  start: CivilDate;
+  end: CivilDate;
+}
+
+export function monthOf(date: CivilDate): YearMonth {
+  return date.slice(0, 7);
+}
+
+export function addMonths(month: YearMonth, months: number): YearMonth {
+  const [year = 0, monthNumber = 0] = month.split("-").map(Number);
+  const index = year * 12 + (monthNumber - 1) + months;
+  const nextYear = Math.floor(index / 12);
+  const nextMonth = index - nextYear * 12 + 1;
+  return `${String(nextYear).padStart(4, "0")}-${String(nextMonth).padStart(2, "0")}`;
+}
+
+export function monthBounds(month: YearMonth): MonthBounds {
+  const start = `${month}-01`;
+  return { start, end: addDays(`${addMonths(month, 1)}-01`, -1) };
+}
+
+export function isYearMonth(value: string): boolean {
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+}
