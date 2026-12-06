@@ -1,0 +1,121 @@
+---
+change_id: add-monthly-revenue
+date: 2026-12-06
+status: in-progress
+owners: [Kaio]
+tags: [sales-dashboard, revenue, history]
+related_adrs: []
+openspec_change: openspec/changes/add-monthly-revenue/
+---
+
+# Monthly revenue since January 2025
+
+## Objective
+
+Give the sales manager and finance the revenue month by month from January 2025, beside the same month of the year before, and the detail of a month by seller and by product category (US-015, task S2-28).
+
+## Change made
+
+- **Shared revenue set** (`sales-dashboard.repository.ts`):
+  - the S2-22 union of `receivables` (from 2026-10-01) and `history_receivables` (before it, without the numbers the ERP holds) moved into one `Prisma.sql` fragment, `revenueReceivables`;
+  - the fragment also holds the join to `customers`, so the orphan rule and the current-seller attribution live in one place;
+  - the weekly query and the three new revenue reads all select from it.
+- **New repository reads:**
+  - monthly totals grouped by `to_char(issued_on, 'YYYY-MM')`;
+  - seller sums of a month;
+  - per-receivable category rows. Spreadsheet order items are grouped by product category through `history_receivables.order_number`. A missing product or a receivable without items gives a `NULL` category;
+  - the pending lines of the latest completed history load (highest `id`, the S2-11 rule), summed over its files, or `null`.
+- **Service** (`sales-dashboard.service.ts`):
+  - `monthlyRevenue()` builds every month from `MONTHLY_REVENUE_START` (2025-01) to the current month in Recife and fills `previousYearCents`;
+  - `monthlyRevenueDetail(month)` refuses months outside that range with `MonthNotAvailableError` (`not_covered`);
+  - for months that end before `ERP_RECEIVABLES_START`, it splits each receivable among its categories with `BigInt`. The rounding cents go to the receivable's largest category, the first by name on a tie;
+  - it throws when the category sum differs from the seller sum.
+- **Month helpers:** `monthOf`, `addMonths`, `monthBounds` and `isYearMonth` in `src/shared/time/business-date.ts`.
+- **HTTP:**
+  - routes `GET /api/v1/sales-dashboard/monthly-revenue` and `GET /api/v1/sales-dashboard/monthly-revenue/{month}` on the existing router, behind `requireRevenueRole`;
+  - Zod schemas for the `month` parameter and both bodies, sent through `sendValidated`;
+  - OpenAPI registration with 400 (detail only), 401, 403 and 500; `openapi.json` regenerated.
+- The week and the month share the mapping of a refused period to 400 with its `reason`.
+
+## Resulting behavior
+
+- The series answers one entry per month from 2025-01 to the current month in Recife, months without revenue included as 0:
+  - `previousYearCents` is `null` for 2025 months;
+  - `currentMonthPartial` is always `true`;
+  - `historyPending` is the latest completed load's pending lines, or `null`.
+- A title in both sources counts once, in its ERP month with the ERP amount. Receivables without a local customer are left out. Revenue follows the customer's current seller.
+- The detail of a month before 2026-10:
+  - `bySeller` and `byCategory` both add up exactly to `totalCents`;
+  - receivables of cancelled spreadsheet orders keep counting;
+  - receivables without items or with products missing from the copy count under `Sem categoria`.
+- The detail of a month from 2026-10 has `byCategory: null`.
+- `2026-13` or another malformed month answers 400 with validation errors; a month before 2025-01 or after the current month answers 400 with `reason: "not_covered"`.
+- MANAGER and FINANCE read the same figures; SELLER and ADMIN get 403; an anonymous caller gets 401.
+
+## Impact
+
+- API: two new read-only operations; existing operations and bodies unchanged. The web screen (S2-29) consumes the new contract once this change is merged.
+- No migration and no index. Measured on synthetic data of the spreadsheet volume (8,300 history titles, 14,400 items, 300 ERP titles, PostgreSQL in Testcontainers, 7 runs after a warm-up), median and slowest run:
+
+  | Read                 | Median | Slowest |
+  | -------------------- | ------ | ------- |
+  | series               | 9 ms   | 13 ms   |
+  | detail of March 2026 | 14 ms  | 15 ms   |
+  | category rows        | 13 ms  | 15 ms   |
+  | weekly revenue       | 5 ms   | 6 ms    |
+
+- This change is built on the unmerged S2-22 branch (back #39) and merges after it.
+- Back #41 adds a documented 500 to every validated route and lists them in `src/app/api-contract-server-error.test.ts`. Whoever merges second should switch the two monthly 500 responses to `unexpectedErrorResponse` and add both routes to that list.
+
+## Validations executed
+
+Run on 2026-12-06 with Node 22.23.2 (logs in the task folder, `tasks/S2-28/logs/` and `tasks/S2-28/gates/`):
+
+- **Refactor of the shared set:**
+  - weekly repository and access integration tests 43 passed, unchanged;
+  - mutation without the title-number exclusion: 2 weekly tests fail.
+- **Month helpers:** Red 13 failed on assertions; Green 46 passed.
+- **Series:**
+  - service Red 6 failed on assertions;
+  - repository Red 5 failed on assertions. The first Green run failed once, because the test used an ERP row issued before 2026-10-01, which never counts; the test data was corrected;
+  - Green 20 integration tests passed.
+- **Detail:**
+  - service Red 14 failed on assertions, plus 1 for zero-revenue entries; repository Red 2 failed on assertions;
+  - Green 73 unit tests and 22 integration tests passed;
+  - mutations: the remainder given to the first category by name fails 1 test; `Number` arithmetic instead of `BigInt` fails 1 test.
+- **HTTP:**
+  - router Red 16 failed (routes missing); OpenAPI Red 1 failed on its assertion;
+  - Green 192 unit tests and 66 dashboard integration tests passed;
+  - mutation without the revenue guard on the monthly routes: 4 access tests fail;
+  - mutation without the title-number exclusion: 4 weekly and monthly tests fail.
+- **Gates on `81e64f4`:**
+  - `pnpm format:check` exit 0;
+  - `pnpm verify` exit 0 (65 files, 1456 tests; architecture, `spec:validate` 21 passed, `openapi:check`, skills);
+  - `pnpm test:coverage` exit 0 (95.8% of lines);
+  - `pnpm build` exit 0;
+  - `pnpm test:integration`: pending. The full run was stopped by the workstation for low memory before it finished; the dashboard and access integration files passed 66 tests on `81e64f4`.
+- `openspec validate add-monthly-revenue --strict`: `Change 'add-monthly-revenue' is valid`.
+
+## Related artifacts
+
+- Proposal: `openspec/changes/add-monthly-revenue/proposal.md`
+- Design: `openspec/changes/add-monthly-revenue/design.md`
+- Specs: `openspec/changes/add-monthly-revenue/specs/sales-dashboard/spec.md`
+- Tasks: `openspec/changes/add-monthly-revenue/tasks.md`
+- ADR: not applicable. The change is local to the sales-dashboard module, reuses RN-17 as S2-22 applied it, and is reversible (design, "ADR evaluation").
+
+## Usage
+
+- `GET /api/v1/sales-dashboard/monthly-revenue` with a MANAGER or FINANCE session.
+- `GET /api/v1/sales-dashboard/monthly-revenue/2026-03` for the detail of March 2026.
+- Clients read `reason`, never `detail`, to tell a refused month from a malformed one.
+
+## Implementation notes
+
+- TDD ran without a pause between phases while every test passed, as Kaio authorized for this task on 2026-12-06.
+- Categories come from the current product copy. A product whose category changed in the ERP moves its old sales too (RN-09).
+- `historyPending` counts pending lines of every spreadsheet file, as the task card defines, so it can exceed the number of pending titles.
+- Open questions owned by others:
+  - whether titles of cancelled orders count (Fernanda; they count until she answers);
+  - categories for ERP months (Antonio);
+  - the seller of revenue (S2-21).
