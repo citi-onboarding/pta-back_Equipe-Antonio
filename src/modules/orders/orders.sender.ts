@@ -29,7 +29,7 @@ export interface OrderSenderDependencies {
   /** The sender never claims: it works on an order already in SENDING. */
   repository: Omit<OrderDeliveryRepository, "claimForSending">;
   /** Gets only fixed codes, the order id, the failure kind and the status. */
-  logger: Pick<Logger, "warn" | "error">;
+  logger: Pick<Logger, "info" | "warn" | "error">;
   now: () => Date;
 }
 
@@ -54,7 +54,9 @@ function refusalReason({ productCodes, customer }: ErpOrderRefusal): string {
 /**
  * Lists the ERP orders carrying the reference within the search deadline.
  * Only an ERP failure becomes `failed`, with a warning of fixed fields; any
- * other error is a bug and is thrown.
+ * other error is a bug and is thrown. A search that ends logs how many pages
+ * it read and how long it took (35.1), with neither the reference nor a body,
+ * so the growth of the listing shows before it no longer fits the deadline.
  */
 export async function searchErpOrders(
   erp: Pick<OrderSenderErp, "findOrdersByReference">,
@@ -62,10 +64,19 @@ export async function searchErpOrders(
   logger: OrderSenderDependencies["logger"],
   now: () => Date,
 ): Promise<ErpSearch> {
+  const startedAt = now().getTime();
   try {
-    const orders = await erp.findOrdersByReference(orderId, {
-      deadlineMs: now().getTime() + searchBudgetMs,
+    const { orders, pages } = await erp.findOrdersByReference(orderId, {
+      deadlineMs: startedAt + searchBudgetMs,
     });
+    logger.info(
+      {
+        code: "ORDER_ERP_SEARCH_PAGES",
+        pages,
+        durationMs: Math.max(0, now().getTime() - startedAt),
+      },
+      "The ERP orders were searched.",
+    );
     return { kind: "listed", orders };
   } catch (error) {
     if (

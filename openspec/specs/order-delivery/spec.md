@@ -47,7 +47,7 @@ Every delivery attempt of an order SHALL send `POST /v1/pedidos` with `Idempoten
 
 ### Requirement: One delivery at a time
 
-An order SHALL enter SENDING only from DRAFT, SEND_ERROR, APPROVED or a stale SENDING, through a conditional transition recorded atomically with its history. A request that loses this transition SHALL change nothing, SHALL not call the ERP and SHALL receive 409 of type `order-being-sent` with the detail `Este pedido já está sendo enviado.`.
+An order SHALL enter SENDING only from DRAFT, SEND_ERROR, AWAITING_FINANCE (through APPROVED, by a financial approval) or a stale SENDING, through a conditional transition recorded atomically with its history. A request that loses this transition SHALL change nothing and SHALL not call the ERP; a submission or retry that loses it SHALL receive 409 of type `order-being-sent` with the detail `Este pedido já está sendo enviado.`.
 
 #### Scenario: Two submissions at the same time
 
@@ -98,7 +98,7 @@ A success answer SHALL be accepted only when it is valid and names the same cust
 
 ### Requirement: Uncertain outcomes are checked in the ERP
 
-A delivery SHALL be uncertain after a 503, 502, 504, 500, any other unexpected status, a deadline, a transport failure or abort, or a success answer that is invalid or does not match the request. The portal SHALL then search the ERP orders by the reference once and SHALL not post again in that request. Exactly one order with the reference and the same content SHALL make the order SENT with its number; anything else SHALL leave it in SEND_ERROR. When an order has entered SENDING more than once, the search SHALL run before the order request: one matching order SHALL be adopted without posting; a conclusive absence SHALL allow the post; a failed or inconclusive search, a different content or more than one match SHALL leave SEND_ERROR without posting, and the last two SHALL write an error log. The search SHALL read every page of 50 within a 15-second deadline; absence is conclusive only when every page was read with consistent page data and an unchanged total. A listed order of others SHALL be read only for its number and reference, so one without the reference, the items or the totals SHALL not fail the search; an order with the searched reference SHALL be complete, or the search fails.
+A delivery SHALL be uncertain after a 503, 502, 504, 500, any other unexpected status, a deadline, a transport failure or abort, or a success answer that is invalid or does not match the request. The portal SHALL then search the ERP orders by the reference once and SHALL not post again in that request. Exactly one order with the reference and the same content SHALL make the order SENT with its number; anything else SHALL leave it in SEND_ERROR. When an order has entered SENDING more than once, the search SHALL run before the order request: one matching order SHALL be adopted without posting; a conclusive absence SHALL allow the post; a failed or inconclusive search, a different content or more than one match SHALL leave SEND_ERROR without posting, and the last two SHALL write an error log. The search SHALL read every page of 50 within a 15-second deadline; absence is conclusive only when every page was read with consistent page data and an unchanged total. A search that ends SHALL log `ORDER_ERP_SEARCH_PAGES` at info with the number of pages read and its duration, and neither the reference nor any body. A listed order of others SHALL be read only for its number and reference, so one without the reference, the items or the totals SHALL not fail the search; an order with the searched reference SHALL be complete, or the search fails.
 
 #### Scenario: Timed-out order found in the ERP
 
@@ -206,12 +206,12 @@ When the ERP unit prices or total differ from the portal's, the order SHALL be S
 
 ### Requirement: Approved orders use the same delivery
 
-The system SHALL offer an internal operation that delivers an APPROVED order on behalf of an initiating user under the same single-delivery and outcome rules, for the financial approval. It SHALL change nothing for an order in another state and SHALL then fail with 409 of type `order-not-approved`.
+A financial approval SHALL deliver the order, on behalf of the approver, under the same single-delivery and outcome rules as a submission. The approval and the entry into SENDING SHALL be one atomic step, so no order is left APPROVED waiting to be sent.
 
 #### Scenario: Deliver an approved order once
 
-- **WHEN** the operation is invoked twice at the same time for an APPROVED order
-- **THEN** one order request is made and history records APPROVED to SENDING to SENT with the initiating user
+- **WHEN** an AWAITING_FINANCE order is approved twice at the same time
+- **THEN** one order request is made and history records AWAITING_FINANCE to APPROVED to SENDING to SENT with the approver
 
 ### Requirement: Delivery never exposes the ERP key or bodies
 

@@ -2,6 +2,7 @@ import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 
 import { problemSchema } from "../../shared/http/problem.js";
 import { contractListResponseSchema } from "./contracts.schemas.js";
+import { unexpectedErrorResponse } from "../../shared/http/openapi.js";
 
 /**
  * Documents the contract list. `sessionScheme` names the security scheme the
@@ -33,6 +34,7 @@ export function registerContractsOpenApi(
       },
       401: problem("A valid session is required."),
       403: problem("Only a manager may read the contracts."),
+      500: unexpectedErrorResponse,
     },
   });
 }

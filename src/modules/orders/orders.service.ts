@@ -25,6 +25,8 @@ import {
   createDeliveryUseCases,
   submitUnavailable,
 } from "./orders-delivery.service.js";
+import { createApprovalUseCases } from "./orders-approval.service.js";
+import type { OrderApprovalRepository } from "./orders-approval.js";
 import type { ErpSearch, OrderDeliveryRepository } from "./orders-delivery.js";
 import {
   customerNotEligibleType,
@@ -117,6 +119,8 @@ export interface StoredStatusChange {
 export interface StoredOrderDetail {
   id: string;
   status: OrderStatus;
+  /** Decides the ownership; never part of an answer. */
+  createdByUserId: string;
   totalCents: number;
   /** Set when the ERP accepted the order (8.2). */
   erpOrderNumber: number | null;
@@ -138,6 +142,8 @@ export interface OrderDetailView extends Omit<OrderView, "credit"> {
     changedAt: string;
     note: string | null;
   }[];
+  /** The ownership that submitting, retrying and replacing items require. */
+  isOwner: boolean;
 }
 
 export interface ProductForOrder {
@@ -239,13 +245,13 @@ export interface OrderSubmissionDependencies {
   sender: OrderSender;
   quoteSecret: string;
   /** Never gets an ERP body, URL query, key or customer data. */
-  logger: Pick<Logger, "warn" | "error">;
+  logger: Pick<Logger, "info" | "warn" | "error">;
 }
 
-export interface OrdersRepository extends Pick<
-  OrderDeliveryRepository,
-  "claimForSending" | "markSendFailed"
-> {
+export interface OrdersRepository
+  extends
+    Pick<OrderDeliveryRepository, "claimForSending" | "markSendFailed">,
+    OrderApprovalRepository {
   findSellerCode(userId: string): Promise<string | null>;
   findCustomer(code: string, portfolio: string): Promise<OrderCustomer | null>;
   customerExists(code: string): Promise<boolean>;
@@ -349,8 +355,8 @@ export function createOrdersService(
   }
 
   // The customer and its titles as the ERP has them now, read within one
-  // deadline; null when the ERP no longer has the customer, and 403 before
-  // the titles when the ERP gives it to another seller.
+  // deadline; null when the ERP no longer has the customer, and "reassigned",
+  // without reading the titles, when the ERP gives it to another seller.
   async function readLiveCustomer(
     order: StoredOrder,
     sellerCode: string,
@@ -371,22 +377,25 @@ export function createOrdersService(
       }
     });
     if (liveCustomer === null) return null;
-    if (liveCustomer.vendedor !== sellerCode) throw forbidden();
+    if (liveCustomer.vendedor !== sellerCode) return "reassigned";
     const titles = await readErp("receivables", () =>
       erp.listCustomerReceivables(order.customerCode, readOptions),
     );
     return { liveCustomer, titles };
   }
 
-  // D68: a retry checks the customer again, as the submission does (RN-02).
+  // D68: a retry and an approval check the customer again, as the submission
+  // does (RN-02).
   // Not the limit: the order is already discounted from it (ADR-0019).
   async function recheckCustomer(
     order: StoredOrder,
     customer: OrderCustomer,
     submission: OrderSubmissionDependencies,
+    reassigned: () => HttpProblem = forbidden,
   ): Promise<void> {
     const live = await readLiveCustomer(order, customer.sellerCode, submission);
     if (live === null) throw notEligible(["CUSTOMER_NOT_FOUND"]);
+    if (live === "reassigned") throw reassigned();
     const { liveCustomer, titles } = live;
     const credit = liveCreditOf(
       liveCustomer.limiteCreditoCentavos,
@@ -408,11 +417,36 @@ export function createOrdersService(
     recheckCustomer,
   });
 
+  async function loadOrder(id: string) {
+    const order = await repository.findOrder(id);
+    if (order === null) throw orderNotFound();
+    return order;
+  }
+
+  const approval = createApprovalUseCases({
+    repository,
+    now,
+    loadOwnOrder,
+    loadOrder,
+    submission,
+    recheckCustomer,
+    transferred: () => notEligible(["CUSTOMER_TRANSFERRED"]),
+    deliver: delivery.deliver,
+  });
+
   return {
+    listFinanceQueue: () => approval.listFinanceQueue(),
+    approveOrder: (
+      id: string,
+      session: OrderSession,
+      authorizedBy: string | undefined,
+    ) => approval.approveOrder(id, session, authorizedBy),
+    rejectOrder: (id: string, session: OrderSession, reason: string) =>
+      approval.rejectOrder(id, session, reason),
+    forwardOrder: (id: string, session: OrderSession, justification: string) =>
+      approval.forwardOrder(id, session, justification),
     retryOrder: (id: string, session: OrderSession) =>
       delivery.retryOrder(id, session),
-    sendApprovedOrder: (id: string, initiatingUserId: string) =>
-      delivery.sendApprovedOrder(id, initiatingUserId),
 
     async submitOrder(
       id: string,
@@ -440,6 +474,7 @@ export function createOrdersService(
         submission,
       );
       if (live === null) return customerNotFound();
+      if (live === "reassigned") throw forbidden();
       const { liveCustomer, titles } = live;
       const changedAt = now();
       // Without the orders in transit, which only the transaction can sum.
@@ -578,8 +613,9 @@ export function createOrdersService(
       // A seller who sees an order only as its creator gets no credit figure of
       // a customer of another portfolio, and its receivables are not read.
       const { customer } = order;
-      const showsCredit =
-        scope === null || customer.sellerCode === scope.sellerCode;
+      const inPortfolio =
+        scope !== null && customer.sellerCode === scope.sellerCode;
+      const showsCredit = scope === null || inPortfolio;
       const credit = showsCredit
         ? creditPosition(
             (await creditOf(customer, now())).availableCents,
@@ -591,6 +627,7 @@ export function createOrdersService(
         erpOrderNumber: order.erpOrderNumber,
         credit,
         history: order.history.map(toHistoryEntry),
+        isOwner: inPortfolio && order.createdByUserId === scope.userId,
       };
     },
 

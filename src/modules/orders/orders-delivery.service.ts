@@ -7,7 +7,6 @@ import {
 import { searchErpOrders } from "./orders.sender.js";
 import {
   orderBeingSentType,
-  orderNotApprovedType,
   orderNotRetryableType,
   orderRefusedByErpType,
   orderSendFailedType,
@@ -21,7 +20,7 @@ import type {
   StoredOrder,
 } from "./orders.service.js";
 
-/** Submit, retry and the approved send share one delivery to the ERP. */
+/** Submit, retry and the financial approval share one delivery to the ERP. */
 export function createDeliveryUseCases({
   repository,
   now,
@@ -44,7 +43,7 @@ export function createDeliveryUseCases({
     submission: OrderSubmissionDependencies,
   ) => Promise<void>;
 }) {
-  // The single handoff of submit, retry and the approved send. The sender
+  // The single handoff of submit, retry and approval. The sender
   // already stored the state of every outcome it returns.
   async function deliver(
     { sender, logger }: OrderSubmissionDependencies,
@@ -99,25 +98,6 @@ export function createDeliveryUseCases({
     throw sendFailed();
   }
 
-  async function claimAndDeliver(
-    dependencies: OrderSubmissionDependencies,
-    orderId: string,
-    source: "retry" | "approved",
-    userId: string,
-    lostClaim: () => HttpProblem,
-    searched?: ErpSearch,
-  ) {
-    const claimedAt = now();
-    const claimed = await repository.claimForSending({
-      orderId,
-      source,
-      changedByUserId: userId,
-      changedAt: claimedAt,
-    });
-    if (!claimed) throw lostClaim();
-    return deliver(dependencies, orderId, userId, claimedAt, searched);
-  }
-
   return {
     deliver,
 
@@ -151,26 +131,14 @@ export function createDeliveryUseCases({
       if (searched.kind === "listed" && searched.orders.length === 0) {
         await recheckCustomer(order, customer, submission);
       }
-      return claimAndDeliver(
-        submission,
-        order.id,
-        "retry",
-        session.id,
-        beingSent,
-        searched,
-      );
-    },
-
-    // For the financial approval, which authorizes the caller itself.
-    async sendApprovedOrder(id: string, initiatingUserId: string) {
-      if (!submission) throw submitUnavailable();
-      return claimAndDeliver(
-        submission,
-        id,
-        "approved",
-        initiatingUserId,
-        notApproved,
-      );
+      const claimedAt = now();
+      const claimed = await repository.claimForSending({
+        orderId: order.id,
+        changedByUserId: session.id,
+        changedAt: claimedAt,
+      });
+      if (!claimed) throw beingSent();
+      return deliver(submission, order.id, session.id, claimedAt, searched);
     },
   };
 }
@@ -198,15 +166,6 @@ function notRetryable(): HttpProblem {
     "Conflict",
     "Only an order in SEND_ERROR, or stuck in SENDING, can be sent again.",
     orderNotRetryableType,
-  );
-}
-
-function notApproved(): HttpProblem {
-  return new HttpProblem(
-    409,
-    "Conflict",
-    "Only an APPROVED order can be sent after an approval.",
-    orderNotApprovedType,
   );
 }
 

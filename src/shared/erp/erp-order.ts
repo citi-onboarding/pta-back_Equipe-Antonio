@@ -29,12 +29,18 @@ export const listedOrderSchema = orderSchema.extend({
 /**
  * 8.7: a listing row is first read only for its number and reference, so an
  * order of others without the reference, the items or the totals cannot fail
- * the search; only a row with the searched reference must be complete.
+ * the search; only a row with the searched reference must be complete. A
+ * search that reads from the end (35.1) also reads `criadoEm`, with
+ * `orderCreatedAtSchema`, on the rows it uses to decide where to stop; a row
+ * without it only sends that search back to every page.
  */
 export const listingRowSchema = z.looseObject({
   numero: int4.positive(),
   referenciaPortal: z.string().nullish(),
 });
+
+/** Creation time of a listed order, with an offset: `2026-12-04T00:00:00Z`. */
+export const orderCreatedAtSchema = z.iso.datetime({ offset: true });
 
 export type ErpListedOrder = z.output<typeof listedOrderSchema>;
 
