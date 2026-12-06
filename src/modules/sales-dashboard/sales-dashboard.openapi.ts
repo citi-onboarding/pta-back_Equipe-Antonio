@@ -10,6 +10,7 @@ import {
   weeklyRevenueQuerySchema,
   weeklyRevenueResponseSchema,
 } from "./sales-dashboard.schemas.js";
+import { unexpectedErrorResponse } from "../../shared/http/openapi.js";
 
 const weekNotAvailableProblemSchema = problemSchema
   .extend({
@@ -61,6 +62,7 @@ export function registerSalesDashboardOpenApi(
       },
       401: problem("A valid session is required."),
       403: problem("The signed-in user is not a manager or finance user."),
+      500: unexpectedErrorResponse,
     },
   });
   registry.registerPath({
@@ -80,6 +82,7 @@ export function registerSalesDashboardOpenApi(
       },
       401: problem("A valid session is required."),
       403: problem("The signed-in user is an administrator."),
+      500: unexpectedErrorResponse,
     },
   });
 }

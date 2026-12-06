@@ -104,8 +104,9 @@ describe("registerOrdersOpenApi", () => {
       "409",
       "413",
       "415",
+      "500",
     ]);
-    expect(statuses(read)).toEqual(["200", "400", "401", "403", "404"]);
+    expect(statuses(read)).toEqual(["200", "400", "401", "403", "404", "500"]);
     expect(statuses(replace)).toEqual([
       "200",
       "400",
@@ -116,6 +117,7 @@ describe("registerOrdersOpenApi", () => {
       "413",
       "415",
       "422",
+      "500",
     ]);
   });
 
@@ -194,7 +196,7 @@ describe("registerOrdersOpenApi", () => {
     const { list } = generate();
 
     expect(list?.security).toEqual([{ sessionScheme: [] }]);
-    expect(statuses(list)).toEqual(["200", "400", "401", "403"]);
+    expect(statuses(list)).toEqual(["200", "400", "401", "403", "500"]);
   });
 
   it("documents the four optional query parameters of the list and their limits", () => {

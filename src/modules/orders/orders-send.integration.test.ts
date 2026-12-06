@@ -71,7 +71,7 @@ const users = {} as Record<
 let session: { id: string; role: Role } | undefined;
 let at = start;
 let erp = fakeErp();
-const logger = { warn: vi.fn(), error: vi.fn() };
+const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 const requestLog = vi.fn();
 
 const advance = (ms: number) => {

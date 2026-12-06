@@ -13,7 +13,11 @@ import type {
   OrderDeliveryRepository,
   SendSnapshot,
 } from "./orders-delivery.js";
-import { createOrderSender, type OrderSenderErp } from "./orders.sender.js";
+import {
+  createOrderSender,
+  searchErpOrders,
+  type OrderSenderErp,
+} from "./orders.sender.js";
 
 const orderId = "0b6f3f0e-3c57-4a52-9d2e-7a2b9f1c6d10";
 const userId = "11111111-1111-4111-8111-111111111111";
@@ -74,7 +78,7 @@ function setup(stored: Partial<SendSnapshot> = {}) {
     .mockResolvedValue(erpOrder);
   const findOrdersByReference = vi
     .fn<OrderSenderErp["findOrdersByReference"]>()
-    .mockResolvedValue([]);
+    .mockResolvedValue({ orders: [], pages: 1 });
   const repository = {
     readSendSnapshot: vi
       .fn<OrderDeliveryRepository["readSendSnapshot"]>()
@@ -89,7 +93,7 @@ function setup(stored: Partial<SendSnapshot> = {}) {
       .fn<OrderDeliveryRepository["markSendFailed"]>()
       .mockResolvedValue(true),
   };
-  const logger = { warn: vi.fn(), error: vi.fn() };
+  const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const sender = createOrderSender({
     erp: { createOrder, findOrdersByReference },
     repository,
@@ -249,7 +253,7 @@ describe("a new attempt checks the ERP first", () => {
   it("adopts a matching order without posting", async () => {
     const { send, createOrder, findOrdersByReference, repository } =
       setup(retried);
-    findOrdersByReference.mockResolvedValue([listed()]);
+    findOrdersByReference.mockResolvedValue({ orders: [listed()], pages: 1 });
 
     await expect(send()).resolves.toEqual({
       kind: "sent",
@@ -307,7 +311,7 @@ describe("a new attempt checks the ERP first", () => {
   ])("does not post when the ERP holds %s", async (_case, found, code) => {
     const { send, createOrder, findOrdersByReference, repository, codes } =
       setup(retried);
-    findOrdersByReference.mockResolvedValue(found);
+    findOrdersByReference.mockResolvedValue({ orders: found, pages: 1 });
 
     await expect(send()).resolves.toEqual({ kind: "failed" });
 
@@ -392,7 +396,7 @@ describe("outcome of the post", () => {
     async (status) => {
       const { send, createOrder, findOrdersByReference, repository } = setup();
       createOrder.mockRejectedValue(erpError("uncertain", status));
-      findOrdersByReference.mockResolvedValue([listed()]);
+      findOrdersByReference.mockResolvedValue({ orders: [listed()], pages: 1 });
 
       await expect(send()).resolves.toEqual({
         kind: "sent",
@@ -411,11 +415,18 @@ describe("outcome of the post", () => {
   );
 
   it.each([
-    ["nothing", () => Promise.resolve([])],
-    ["different content", () => Promise.resolve([otherContent])],
+    ["nothing", () => Promise.resolve({ orders: [], pages: 1 })],
+    [
+      "different content",
+      () => Promise.resolve({ orders: [otherContent], pages: 1 }),
+    ],
     [
       "two orders",
-      () => Promise.resolve([listed(), listed({ numero: 70_003 })]),
+      () =>
+        Promise.resolve({
+          orders: [listed(), listed({ numero: 70_003 })],
+          pages: 1,
+        }),
     ],
     ["a failure", () => Promise.reject(erpError("timeout"))],
   ])(
@@ -544,6 +555,31 @@ describe("storing the outcome", () => {
 });
 
 describe("logs", () => {
+  it("tell how many pages a search read and how long it took, without the reference", async () => {
+    const times = [at, new Date(at.getTime() + 1_250)];
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const findOrdersByReference = vi
+      .fn<OrderSenderErp["findOrdersByReference"]>()
+      .mockResolvedValue({ orders: [listed()], pages: 4 });
+
+    await expect(
+      searchErpOrders(
+        { findOrdersByReference },
+        orderId,
+        logger,
+        () => times.shift() ?? at,
+      ),
+    ).resolves.toEqual({ kind: "listed", orders: [listed()] });
+
+    expect(logger.info).toHaveBeenCalledExactlyOnceWith(
+      { code: "ORDER_ERP_SEARCH_PAGES", pages: 4, durationMs: 1_250 },
+      expect.any(String),
+    );
+    expect(JSON.stringify(logger.info.mock.calls)).not.toMatch(
+      new RegExp(`${orderId}|C0010|P000|1890|4280`),
+    );
+  });
+
   it.each([
     ["uncertain", 503],
     ["key_conflict", 409],

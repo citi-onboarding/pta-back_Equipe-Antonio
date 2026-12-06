@@ -8,6 +8,7 @@ import {
   productSearchResponseSchema,
   searchQuerySchema,
 } from "./products.schemas.js";
+import { unexpectedErrorResponse } from "../../shared/http/openapi.js";
 
 /**
  * Documents the product search. `sessionScheme` names the security scheme the
@@ -46,6 +47,7 @@ export function registerProductsOpenApi(
       },
       401: problem("A valid session is required."),
       403: problem("The signed-in user may not search products."),
+      500: unexpectedErrorResponse,
     },
   });
 }

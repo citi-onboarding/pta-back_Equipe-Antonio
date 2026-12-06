@@ -206,14 +206,14 @@ describe("orders service submitOrder", () => {
         .mockResolvedValue([]),
       findOrdersByReference: vi
         .fn<OrderSubmissionDependencies["erp"]["findOrdersByReference"]>()
-        .mockResolvedValue([]),
+        .mockResolvedValue({ orders: [], pages: 1 }),
     };
     const sender = {
       send: vi
         .fn<OrderSubmissionDependencies["sender"]["send"]>()
         .mockResolvedValue(sent),
     };
-    const logger = { warn: vi.fn(), error: vi.fn() };
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
     const dependencies = {
       erp,
       sender,
@@ -923,7 +923,10 @@ describe("orders service submitOrder", () => {
     [
       "the ERP holds the order",
       (erp: ReturnType<typeof setupDelivery>["erp"]) => {
-        erp.findOrdersByReference.mockResolvedValue([listedInErp]);
+        erp.findOrdersByReference.mockResolvedValue({
+          orders: [listedInErp],
+          pages: 1,
+        });
       },
       { kind: "listed", orders: [listedInErp] },
     ],

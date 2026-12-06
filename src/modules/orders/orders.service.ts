@@ -245,7 +245,7 @@ export interface OrderSubmissionDependencies {
   sender: OrderSender;
   quoteSecret: string;
   /** Never gets an ERP body, URL query, key or customer data. */
-  logger: Pick<Logger, "warn" | "error">;
+  logger: Pick<Logger, "info" | "warn" | "error">;
 }
 
 export interface OrdersRepository
