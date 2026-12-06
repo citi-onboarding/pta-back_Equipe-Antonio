@@ -520,6 +520,23 @@
         ]
       },
       "CustomerRecord": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/CustomerRecordFull"
+          },
+          {
+            "$ref": "#/components/schemas/CustomerRecordFormerSeller"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "access",
+          "mapping": {
+            "FULL": "#/components/schemas/CustomerRecordFull",
+            "FORMER_SELLER": "#/components/schemas/CustomerRecordFormerSeller"
+          }
+        }
+      },
+      "CustomerRecordFull": {
         "type": "object",
         "properties": {
           "code": {
@@ -549,8 +566,7 @@
           "access": {
             "type": "string",
             "enum": [
-              "FULL",
-              "FORMER_SELLER"
+              "FULL"
             ]
           },
           "titles": {
@@ -560,47 +576,25 @@
             }
           },
           "creditLimitCents": {
-            "type": [
-              "integer",
-              "null"
-            ]
+            "type": "integer"
           },
           "openCents": {
-            "type": [
-              "integer",
-              "null"
-            ]
+            "type": "integer"
           },
           "overdueCents": {
-            "type": [
-              "integer",
-              "null"
-            ]
+            "type": "integer"
           },
           "availableCents": {
-            "type": [
-              "integer",
-              "null"
-            ]
+            "type": "integer"
           },
           "overdueReceivables": {
-            "type": [
-              "array",
-              "null"
-            ],
+            "type": "array",
             "items": {
               "$ref": "#/components/schemas/OverdueReceivable"
             }
           },
           "newOrder": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CustomerNewOrder"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/CustomerNewOrder"
           },
           "asOf": {
             "type": "string",
@@ -625,7 +619,8 @@
           "overdueReceivables",
           "newOrder",
           "asOf"
-        ]
+        ],
+        "description": "The current seller, managers and finance: every ERP title and the credit position."
       },
       "CustomerTitle": {
         "type": "object",
@@ -707,6 +702,89 @@
           "allowed",
           "reasons"
         ]
+      },
+      "CustomerRecordFormerSeller": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "companyName": {
+            "type": "string"
+          },
+          "cnpj": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "segment": {
+            "type": "string"
+          },
+          "seller": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerStatus"
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "FORMER_SELLER"
+            ]
+          },
+          "titles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerTitle"
+            }
+          },
+          "creditLimitCents": {
+            "type": "null"
+          },
+          "openCents": {
+            "type": "null"
+          },
+          "overdueCents": {
+            "type": "null"
+          },
+          "availableCents": {
+            "type": "null"
+          },
+          "overdueReceivables": {
+            "type": "null"
+          },
+          "newOrder": {
+            "type": "null"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": [
+          "code",
+          "companyName",
+          "cnpj",
+          "city",
+          "state",
+          "segment",
+          "seller",
+          "status",
+          "access",
+          "titles",
+          "creditLimitCents",
+          "openCents",
+          "overdueCents",
+          "availableCents",
+          "overdueReceivables",
+          "newOrder",
+          "asOf"
+        ],
+        "description": "A former seller: the ERP titles of the periods they served, without the credit position (six null fields)."
       },
       "ContractList": {
         "type": "object",

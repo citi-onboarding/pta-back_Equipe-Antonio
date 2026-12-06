@@ -111,9 +111,53 @@ describe("registerCustomersOpenApi", () => {
     }
   });
 
+  it("documents the record as one schema per access mode, discriminated by access", () => {
+    const { schemas } = generate();
+    expect(schemas?.CustomerRecord).toEqual({
+      oneOf: [
+        { $ref: "#/components/schemas/CustomerRecordFull" },
+        { $ref: "#/components/schemas/CustomerRecordFormerSeller" },
+      ],
+      discriminator: {
+        propertyName: "access",
+        mapping: {
+          FULL: "#/components/schemas/CustomerRecordFull",
+          FORMER_SELLER: "#/components/schemas/CustomerRecordFormerSeller",
+        },
+      },
+    });
+    const creditFields = [
+      "creditLimitCents",
+      "openCents",
+      "overdueCents",
+      "availableCents",
+      "overdueReceivables",
+      "newOrder",
+    ];
+    const full = schemas?.CustomerRecordFull?.properties as
+      Record<string, unknown> | undefined;
+    const former = schemas?.CustomerRecordFormerSeller?.properties as
+      Record<string, unknown> | undefined;
+    expect(full?.access).toMatchObject({ enum: ["FULL"] });
+    expect(former?.access).toMatchObject({ enum: ["FORMER_SELLER"] });
+    for (const field of creditFields) {
+      expect(JSON.stringify(full?.[field])).not.toMatch(/"null"/);
+      expect(former?.[field]).toEqual({ type: "null" });
+    }
+    for (const variant of ["CustomerRecordFull", "CustomerRecordFormerSeller"])
+      expect(
+        [
+          ...((schemas?.[variant]?.required as string[] | undefined) ?? []),
+        ].sort(),
+      ).toEqual(Object.keys(full ?? {}).sort());
+    expect(Object.keys(former ?? {}).sort()).toEqual(
+      Object.keys(full ?? {}).sort(),
+    );
+  });
+
   it("documents the complete record, titles and nullable credit contract", () => {
     const { schemas } = generate();
-    const properties = schemas?.CustomerRecord?.properties as
+    const properties = schemas?.CustomerRecordFull?.properties as
       Record<string, unknown> | undefined;
     expect(Object.keys(properties ?? {}).sort()).toEqual([
       "access",
@@ -134,20 +178,7 @@ describe("registerCustomersOpenApi", () => {
       "status",
       "titles",
     ]);
-    expect(properties?.access).toMatchObject({
-      enum: ["FULL", "FORMER_SELLER"],
-    });
     expect(properties?.titles).toMatchObject({ type: "array" });
-    for (const field of [
-      "creditLimitCents",
-      "openCents",
-      "overdueCents",
-      "availableCents",
-      "overdueReceivables",
-      "newOrder",
-    ]) {
-      expect(JSON.stringify(properties?.[field])).toMatch(/"null"/);
-    }
     const items = (properties?.titles as { items: Record<string, unknown> })
       .items;
     const ref = items.$ref;
