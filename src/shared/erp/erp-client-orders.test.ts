@@ -591,7 +591,7 @@ it("shares one deadline across the order pages", async () => {
 });
 
 // 35.1(b): with `notBefore`, the search reads from the last page back and
-// stops at the first page whose oldest row was created before that instant.
+// stops after a page whose rows were all created before that instant.
 const createdBase = Date.parse("2026-12-06T12:00:00.000Z");
 
 function createdAt(index: number): string {
@@ -639,7 +639,7 @@ const fromEnd = (notBefore: Date) => ({
   notBefore,
 });
 
-it("reads the last page after the first and stops when it reaches back before the anchor", async () => {
+it("reads back past the page of the order and stops after a page older than the anchor", async () => {
   const ours = datedRow(249, searchedReference);
   const { client, pagesRead } = listing((page) =>
     datedPage(page, 250, (rows) =>
@@ -654,18 +654,18 @@ it("reads the last page after the first and stops when it reaches back before th
     ),
   ).resolves.toEqual({
     orders: [listedOrder(70_249, searchedReference)],
-    pages: 2,
+    pages: 3,
   });
-  expect(pagesRead()).toEqual([1, 5]);
+  expect(pagesRead()).toEqual([1, 5, 4]);
 });
 
-it("proves an absence by reading back to the page that reaches before the anchor", async () => {
+it("proves an absence by reading back to the first page older than the anchor", async () => {
   const { client, pagesRead } = listing((page) => datedPage(page, 250));
 
   await expect(
     client.findOrdersByReference(
       searchedReference,
-      fromEnd(new Date(createdAt(140))),
+      fromEnd(new Date(createdAt(150))),
     ),
   ).resolves.toEqual({ orders: [], pages: 4 });
   expect(pagesRead()).toEqual([1, 5, 4, 3]);
@@ -784,8 +784,8 @@ it("restarts once when the total changes during the search", async () => {
       searchedReference,
       fromEnd(new Date(createdAt(160))),
     ),
-  ).resolves.toEqual({ orders: [], pages: 5 });
-  expect(pagesRead()).toEqual([1, 5, 1, 5, 4]);
+  ).resolves.toEqual({ orders: [], pages: 6 });
+  expect(pagesRead()).toEqual([1, 5, 1, 5, 4, 3]);
 });
 
 it("fails when the total changes again after the restart", async () => {
