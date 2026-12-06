@@ -11,9 +11,15 @@ import {
 const SUNDAY_22H_RECIFE = Date.parse("2026-11-30T01:00:00Z");
 const MONDAY_00H_RECIFE = Date.parse("2026-11-30T03:00:00Z");
 
-function serviceAt(instant: number) {
+function serviceAt(
+  instant: number,
+  earliestHistoryIssue: string | null = null,
+) {
   const repository: SalesDashboardRepository = {
     readWeeklyRevenue: vi.fn().mockResolvedValue([]),
+    readEarliestHistoryIssueDate: vi
+      .fn()
+      .mockResolvedValue(earliestHistoryIssue),
     readOverdueReceivables: vi.fn().mockResolvedValue([]),
   };
   const service = createSalesDashboardService({
@@ -59,31 +65,93 @@ describe("weekly revenue week selection", () => {
     expect(repository.readWeeklyRevenue).toHaveBeenCalledWith(weeks);
   });
 
-  it("accepts the earliest week whose comparison is covered by the ERP", async () => {
-    const { service } = serviceAt(MONDAY_00H_RECIFE);
+  it.each([
+    ["2026-10-12", "2026-10-05"],
+    ["2026-10-05", "2026-09-28"],
+    ["2026-09-28", "2026-09-21"],
+  ])(
+    "accepts %s without spreadsheet history, since its week ends on or after 2026-10-01",
+    async (weekStart, previousStart) => {
+      const { service, repository } = serviceAt(MONDAY_00H_RECIFE);
 
-    await expect(service.weeklyRevenue("2026-10-12")).resolves.toMatchObject({
-      week: { start: "2026-10-12", end: "2026-10-18" },
-      previousWeek: { start: "2026-10-05", end: "2026-10-11" },
+      await expect(service.weeklyRevenue(weekStart)).resolves.toMatchObject({
+        week: { start: weekStart },
+        previousWeek: { start: previousStart },
+      });
+      expect(repository.readWeeklyRevenue).toHaveBeenCalledOnce();
+    },
+  );
+
+  async function refusal(
+    service: ReturnType<typeof serviceAt>["service"],
+    weekStart: string,
+  ) {
+    return service.weeklyRevenue(weekStart).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+  }
+
+  it("refuses a week that ends before 2026-10-01 without spreadsheet history, naming that date", async () => {
+    const { service, repository } = serviceAt(MONDAY_00H_RECIFE);
+
+    const failure = await refusal(service, "2026-09-21");
+
+    expect(failure).toBeInstanceOf(WeekNotAvailableError);
+    expect(failure).toMatchObject({ reason: "not_covered" });
+    expect((failure as Error).message).toContain("2026-10-01");
+    expect((failure as Error).message).not.toContain("2026-10-12");
+    expect(repository.readWeeklyRevenue).not.toHaveBeenCalled();
+  });
+
+  it.each(["2026-09-21", "2025-01-06"])(
+    "accepts %s when the spreadsheet history starts on Monday 2025-01-06",
+    async (weekStart) => {
+      const { service } = serviceAt(MONDAY_00H_RECIFE, "2025-01-06");
+
+      await expect(service.weeklyRevenue(weekStart)).resolves.toMatchObject({
+        week: { start: weekStart },
+      });
+    },
+  );
+
+  it("refuses the week that ends the day before the history starts, naming its first day", async () => {
+    const { service, repository } = serviceAt(MONDAY_00H_RECIFE, "2025-01-06");
+
+    const failure = await refusal(service, "2024-12-30");
+
+    expect(failure).toBeInstanceOf(WeekNotAvailableError);
+    expect(failure).toMatchObject({ reason: "not_covered" });
+    expect((failure as Error).message).toContain("2025-01-06");
+    expect(repository.readWeeklyRevenue).not.toHaveBeenCalled();
+  });
+
+  it("accepts the week that contains a mid-week history start and refuses the one before", async () => {
+    const { service } = serviceAt(MONDAY_00H_RECIFE, "2025-01-02");
+
+    await expect(service.weeklyRevenue("2024-12-30")).resolves.toMatchObject({
+      week: { start: "2024-12-30", end: "2025-01-05" },
+      previousWeek: { start: "2024-12-23", end: "2024-12-29" },
+    });
+    await expect(refusal(service, "2024-12-23")).resolves.toMatchObject({
+      reason: "not_covered",
     });
   });
 
-  it.each(["2026-10-05", "2026-09-28"])(
-    "rejects %s because the ERP does not cover the comparison",
-    async (weekStart) => {
-      const { service, repository } = serviceAt(MONDAY_00H_RECIFE);
+  it("follows a history load made between two requests", async () => {
+    const { service, repository } = serviceAt(MONDAY_00H_RECIFE);
 
-      const failure = await service.weeklyRevenue(weekStart).then(
-        () => undefined,
-        (error: unknown) => error,
-      );
+    await expect(refusal(service, "2026-09-14")).resolves.toMatchObject({
+      reason: "not_covered",
+    });
+    vi.mocked(repository.readEarliestHistoryIssueDate).mockResolvedValue(
+      "2026-09-15",
+    );
 
-      expect(failure).toBeInstanceOf(WeekNotAvailableError);
-      expect(failure).toMatchObject({ reason: "not_covered" });
-      expect((failure as Error).message).toContain("2026-10-12");
-      expect(repository.readWeeklyRevenue).not.toHaveBeenCalled();
-    },
-  );
+    await expect(service.weeklyRevenue("2026-09-14")).resolves.toMatchObject({
+      week: { start: "2026-09-14" },
+    });
+  });
 
   it.each([
     ["the week still open on Sunday night", SUNDAY_22H_RECIFE, "2026-11-23"],
@@ -100,6 +168,7 @@ describe("weekly revenue week selection", () => {
     expect(failure).toBeInstanceOf(WeekNotAvailableError);
     expect(failure).toMatchObject({ reason: "open" });
     expect(repository.readWeeklyRevenue).not.toHaveBeenCalled();
+    expect(repository.readEarliestHistoryIssueDate).not.toHaveBeenCalled();
   });
 });
 
@@ -107,6 +176,7 @@ describe("weekly revenue aggregation", () => {
   function serviceWith(rows: RevenueRow[]) {
     const repository: SalesDashboardRepository = {
       readWeeklyRevenue: vi.fn().mockResolvedValue(rows),
+      readEarliestHistoryIssueDate: vi.fn().mockResolvedValue(null),
       readOverdueReceivables: vi.fn().mockResolvedValue([]),
     };
     return createSalesDashboardService({
@@ -244,6 +314,7 @@ describe("overdue customers", () => {
   function serviceWith(rows: OverdueRow[], instant = MONDAY_00H_RECIFE) {
     const repository: SalesDashboardRepository = {
       readWeeklyRevenue: vi.fn().mockResolvedValue([]),
+      readEarliestHistoryIssueDate: vi.fn().mockResolvedValue(null),
       readOverdueReceivables: vi.fn().mockResolvedValue(rows),
     };
     const service = createSalesDashboardService({
@@ -368,6 +439,7 @@ describe("overdue portfolio scope", () => {
   function serviceWithRepository() {
     const repository: SalesDashboardRepository = {
       readWeeklyRevenue: vi.fn().mockResolvedValue([]),
+      readEarliestHistoryIssueDate: vi.fn().mockResolvedValue(null),
       readOverdueReceivables: vi.fn().mockResolvedValue([]),
     };
     const service = createSalesDashboardService({

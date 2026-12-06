@@ -1,9 +1,10 @@
 import type { Database } from "../../shared/database/create-database.js";
 import { Prisma } from "../../shared/database/generated/client.js";
-import type {
-  OverdueRow,
-  RevenueRow,
-  SalesDashboardRepository,
+import {
+  ERP_RECEIVABLES_START,
+  type OverdueRow,
+  type RevenueRow,
+  type SalesDashboardRepository,
 } from "./sales-dashboard.service.js";
 
 function toCents(value: bigint): number {
@@ -18,6 +19,9 @@ export function createSalesDashboardRepository(
 ): SalesDashboardRepository {
   return {
     async readWeeklyRevenue({ week, previousWeek }) {
+      // RN-17: spreadsheet titles before the ERP start, ERP titles from it.
+      // A spreadsheet title whose number the ERP holds in its own period is
+      // left out, so each title counts once and the ERP prevails (RN-09).
       // The inner join leaves out receivables whose customer is not copied yet.
       const rows = await database.$queryRaw<
         {
@@ -35,7 +39,21 @@ export function createSalesDashboardRepository(
                COALESCE(SUM(r.amount_cents) FILTER (
                  WHERE r.issued_on BETWEEN ${previousWeek.start}::date AND ${previousWeek.end}::date
                ), 0)::bigint AS previous_total_cents
-          FROM receivables r
+          FROM (
+                SELECT e.customer_code, e.amount_cents, e.issued_on
+                  FROM receivables e
+                 WHERE e.issued_on >= ${ERP_RECEIVABLES_START}::date
+                UNION ALL
+                SELECT h.customer_code, h.amount_cents, h.issued_on
+                  FROM history_receivables h
+                 WHERE h.issued_on < ${ERP_RECEIVABLES_START}::date
+                   AND NOT EXISTS (
+                         SELECT 1
+                           FROM receivables e
+                          WHERE e.erp_number = h.number
+                            AND e.issued_on >= ${ERP_RECEIVABLES_START}::date
+                       )
+               ) r
           JOIN customers c ON c.erp_code = r.customer_code
          WHERE r.issued_on BETWEEN ${previousWeek.start}::date AND ${week.end}::date
          GROUP BY c.seller_code, c.state`;
@@ -45,6 +63,12 @@ export function createSalesDashboardRepository(
         totalCents: toCents(row.total_cents),
         previousTotalCents: toCents(row.previous_total_cents),
       }));
+    },
+    async readEarliestHistoryIssueDate() {
+      const [row] = await database.$queryRaw<{ earliest: string | null }[]>`
+        SELECT to_char(MIN(h.issued_on), 'YYYY-MM-DD') AS earliest
+          FROM history_receivables h`;
+      return row?.earliest ?? null;
     },
     async readOverdueReceivables({ asOf, sellerUserId }) {
       // A user without a seller code matches no customer, so the list is empty.

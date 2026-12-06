@@ -288,19 +288,33 @@ describe("Recife calendar through HTTP", () => {
 });
 
 describe("chosen week through HTTP", () => {
-  it.each(["2026-10-05", "2026-09-28"])(
-    "refuses %s, naming the earliest covered week",
-    async (weekStart) => {
+  // No spreadsheet receivable is loaded here: coverage starts on 2026-10-01.
+  it.each([
+    ["2026-10-05", "2026-09-28"],
+    ["2026-09-28", "2026-09-21"],
+  ])(
+    "accepts %s without spreadsheet history, since its week reaches 2026-10-01",
+    async (weekStart, previousStart) => {
       const response = await get(
         `/api/v1/sales-dashboard/weekly-revenue?weekStart=${weekStart}`,
         "MANAGER",
-      ).expect(400);
+      ).expect(200);
 
-      expect(response.type).toBe("application/problem+json");
-      expect(response.body.detail).toContain("2026-10-12");
-      expect(response.body.reason).toBe("not_covered");
+      expect(response.body.previousWeek.start).toBe(previousStart);
     },
   );
+
+  it("refuses a week that ends before 2026-10-01 without spreadsheet history, naming that date", async () => {
+    const response = await get(
+      "/api/v1/sales-dashboard/weekly-revenue?weekStart=2026-09-21",
+      "MANAGER",
+    ).expect(400);
+
+    expect(response.type).toBe("application/problem+json");
+    expect(response.body.detail).toContain("2026-10-01");
+    expect(response.body.detail).not.toContain("2026-10-12");
+    expect(response.body.reason).toBe("not_covered");
+  });
 
   it.each([
     ["the week still open", "2026-11-23", SUNDAY_22H_RECIFE, "open"],
@@ -328,6 +342,96 @@ describe("chosen week through HTTP", () => {
       end: "2026-10-11",
     });
   });
+});
+
+describe("weeks from the spreadsheet history through HTTP", () => {
+  // Synthetic spreadsheet receivables, removed afterwards so the other
+  // blocks keep the coverage that starts on 2026-10-01.
+  beforeAll(async () => {
+    const history = [
+      {
+        number: 8001,
+        customerCode: "C0001",
+        amountCents: 15_230_000,
+        issuedOn: "2026-09-22",
+      },
+      {
+        number: 8002,
+        customerCode: "C0002",
+        amountCents: 1_000_000,
+        issuedOn: "2026-09-15",
+      },
+    ];
+    for (const row of history)
+      await connected().historyReceivable.create({
+        data: {
+          number: row.number,
+          customerCode: row.customerCode,
+          orderNumber: `H-${String(row.number)}`,
+          installment: "1/1",
+          amountCents: row.amountCents,
+          issuedOn: new Date(`${row.issuedOn}T00:00:00Z`),
+          dueOn: new Date(`${row.issuedOn}T00:00:00Z`),
+          paidOn: null,
+          status: "PAGO",
+          sourceFile: "titulos.csv",
+          sourceLine: row.number,
+          payloadDigest: "0".repeat(64),
+        },
+      });
+  });
+
+  afterAll(async () => {
+    await connected().historyReceivable.deleteMany({});
+  });
+
+  it("answers a week before 2026-10-12 with the spreadsheet figures", async () => {
+    const response = await get(
+      "/api/v1/sales-dashboard/weekly-revenue?weekStart=2026-09-21",
+      "FINANCE",
+    ).expect(200);
+
+    expect(response.body).toMatchObject({
+      week: { start: "2026-09-21", end: "2026-09-27" },
+      previousWeek: { start: "2026-09-14", end: "2026-09-20" },
+      totalCents: 15_230_000,
+      previousTotalCents: 1_000_000,
+    });
+    expect(response.body.bySeller).toEqual([
+      {
+        seller: "Juliana Freitas",
+        totalCents: 15_230_000,
+        previousTotalCents: 0,
+      },
+      { seller: "Carla Menezes", totalCents: 0, previousTotalCents: 1_000_000 },
+    ]);
+  });
+
+  it("accepts the week of the first loaded receivable and refuses the week before, naming its date", async () => {
+    await get(
+      "/api/v1/sales-dashboard/weekly-revenue?weekStart=2026-09-14",
+      "MANAGER",
+    ).expect(200);
+    const refused = await get(
+      "/api/v1/sales-dashboard/weekly-revenue?weekStart=2026-09-07",
+      "MANAGER",
+    ).expect(400);
+
+    expect(refused.body.reason).toBe("not_covered");
+    expect(refused.body.detail).toContain("2026-09-15");
+  });
+
+  it.each(["SELLER_A", "ADMIN"])(
+    "still refuses %s before reading any revenue",
+    async (name) => {
+      const response = await get(
+        "/api/v1/sales-dashboard/weekly-revenue?weekStart=2026-09-21",
+        name,
+      ).expect(403);
+
+      expect(JSON.stringify(response.body)).not.toContain("15230000");
+    },
+  );
 });
 
 describe("request logs", () => {

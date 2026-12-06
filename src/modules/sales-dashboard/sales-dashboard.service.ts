@@ -9,10 +9,11 @@ import {
   weekStartingOn,
 } from "../../shared/time/business-date.js";
 
-/** First day of receivables published by the ERP. */
-const ERP_RECEIVABLES_START: CivilDate = "2026-10-01";
-/** First Monday whose week and previous week both start on or after the ERP start. */
-const EARLIEST_WEEK_START: CivilDate = "2026-10-12";
+/**
+ * First day of receivables published by the ERP. Revenue takes earlier issue
+ * dates from the spreadsheet history and later ones from the ERP (RN-17).
+ */
+export const ERP_RECEIVABLES_START: CivilDate = "2026-10-01";
 
 export interface RevenueRow {
   seller: string;
@@ -36,6 +37,8 @@ export interface SalesDashboardRepository {
     week: BusinessWeek;
     previousWeek: BusinessWeek;
   }): Promise<RevenueRow[]>;
+  /** Earliest issue date among the loaded spreadsheet receivables, or null when none is loaded. */
+  readEarliestHistoryIssueDate(): Promise<CivilDate | null>;
   /** Unpaid receivables due before `asOf`; with `sellerUserId`, only that seller's portfolio. */
   readOverdueReceivables(query: {
     asOf: CivilDate;
@@ -163,7 +166,17 @@ export function createSalesDashboardService({
   repository: SalesDashboardRepository;
   now: () => number;
 }) {
-  function selectWeek(weekStart: CivilDate | undefined): BusinessWeek {
+  /** The first loaded spreadsheet receivable, or the ERP start without one. */
+  async function coverageStart(): Promise<CivilDate> {
+    const earliest = await repository.readEarliestHistoryIssueDate();
+    return earliest !== null && earliest < ERP_RECEIVABLES_START
+      ? earliest
+      : ERP_RECEIVABLES_START;
+  }
+
+  async function selectWeek(
+    weekStart: CivilDate | undefined,
+  ): Promise<BusinessWeek> {
     const today = todayInRecife(new Date(now()));
     const week =
       weekStart === undefined
@@ -174,10 +187,11 @@ export function createSalesDashboardService({
         "open",
         "The chosen week has not closed yet in Recife time.",
       );
-    if (previousWeek(week).start < ERP_RECEIVABLES_START)
+    const start = await coverageStart();
+    if (week.end < start)
       throw new WeekNotAvailableError(
         "not_covered",
-        `Revenue is available only for weeks starting on or after ${EARLIEST_WEEK_START}.`,
+        `Revenue is available only for weeks that end on or after ${start}.`,
       );
     return week;
   }
@@ -196,7 +210,7 @@ export function createSalesDashboardService({
 
   return {
     async weeklyRevenue(weekStart?: CivilDate): Promise<WeeklyRevenue> {
-      const week = selectWeek(weekStart);
+      const week = await selectWeek(weekStart);
       const weeks = { week, previousWeek: previousWeek(week) };
       const rows = await repository.readWeeklyRevenue(weeks);
       const bySeller = breakdown(rows, (row) => row.seller).map(

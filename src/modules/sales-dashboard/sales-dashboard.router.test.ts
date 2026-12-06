@@ -107,22 +107,22 @@ describe("weekly revenue route", () => {
     expect(weeklyRevenue).not.toHaveBeenCalled();
   });
 
-  it("refuses a week the ERP does not cover, naming the earliest week", async () => {
+  it("refuses a week before the first loaded receivable, naming its date", async () => {
     const weeklyRevenue = vi
       .fn()
       .mockRejectedValue(
         new WeekNotAvailableError(
           "not_covered",
-          "Revenue is available only for weeks starting on or after 2026-10-12.",
+          "Revenue is available only for weeks that end on or after 2025-01-06.",
         ),
       );
 
     const response = await request(appWith({ weeklyRevenue }))
-      .get("/api/v1/sales-dashboard/weekly-revenue?weekStart=2026-10-05")
+      .get("/api/v1/sales-dashboard/weekly-revenue?weekStart=2024-12-30")
       .expect(400);
 
     expect(response.type).toBe("application/problem+json");
-    expect(response.body.detail).toContain("2026-10-12");
+    expect(response.body.detail).toContain("2025-01-06");
     expect(response.body.reason).toBe("not_covered");
   });
 
