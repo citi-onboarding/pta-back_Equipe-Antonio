@@ -20,18 +20,24 @@ A body that is not valid JSON was answered 500 and the shared error handler logg
 - These errors are not logged, so the error object and its `body` never reach the log. The request log of the HTTP layer still records the path and the status, without body or query string.
 - Any other error keeps its behavior: 500 with a generic detail, logged. A body reader type with a status that does not match (for example `entity.parse.failed` with 500) and an unrelated error that carries a client `status` also stay 500.
 - The main spec `backend-foundation` is updated through a MODIFIED delta of "Executable HTTP contract" and "Safe observability".
+- Follow-up of 2026-12-06 (review of the release from `develop` to `main`, findings B1, B2 and B10), without a new OpenSpec change, as the other review corrections; the main spec `backend-foundation` was edited directly:
+  - `src/app/create-app.ts`: `express.json` runs with `inflate: false`. A body with any content encoding other than `identity` raises `encoding.unsupported`, already mapped to 415, before zlib reads a byte. No client of the API compresses a request body.
+  - `src/app/create-app.ts`: the global limiter (100 requests a minute per client, outside the test environment) moved before `express.json`, so a body that cannot be read also counts against the limit.
+  - `pnpm-workspace.yaml`: `body-parser` is pinned to 2.4.0 (GHSA-27r3-jxmh-p828, a compressed body followed by extra bytes), which also brings `qs` 6.17.1.
 
 ## Resulting behavior
 
 - A login body cut in the middle answers 400 with Problem Details and the fixed detail; the answer and the log contain neither the password nor the e-mail.
 - A body above 1 MB answers 413; an unsupported charset or content encoding answers 415.
 - An unknown error still answers 500 with a generic detail and is logged.
+- A compressed body (`gzip`, `deflate`, `br`, valid, corrupted or followed by extra bytes) answers 415 with the same fixed detail, is never decompressed and is not logged. Before 2026-12-06, a valid compressed body was inflated, and a corrupted gzip body answered 500 with an `Unhandled request error` log.
+- Outside the test environment, a client that has spent its 100 requests of the minute gets 429 even for a body that cannot be read, and 100 unreadable bodies spend the limit.
 
 ## Impact
 
 - **API**: the status of an unreadable body changes from 500 to 400, 413 or 415 with Problem Details; `POST /api/v1/orders`, `PUT /api/v1/orders/{id}/items` and `POST /api/v1/auth/login` document the 413 and the 415, and their 400 accepts a problem without `errors` (a body that is not valid JSON) as well as the validation problem. **Security**: closes the leak of credentials and personal data that arrive in a malformed body, login first. **Operations**: fewer 500s caused by client mistakes; no new log line.
 - **Risk: high** (login logs). The change is carried by the PR of S2-02 (#21), so Antonio reviews it there.
-- Not covered: redacting free text in logs in general, the size limit, rate limiting. A future parser error with another `type` would still be a 500 with the body in the log; a follow-up can redact `err.body` in the logger for every error.
+- Not covered: redacting free text in logs in general and the size limit. The order of the global limiter was settled on 2026-12-06 (above). A future parser error with another `type` would still be a 500 with the body in the log; a follow-up can redact `err.body` in the logger for every error.
 
 ## Validations executed
 
