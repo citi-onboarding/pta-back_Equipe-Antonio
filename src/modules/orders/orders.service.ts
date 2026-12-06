@@ -9,7 +9,7 @@ import type {
 } from "../../shared/database/generated/enums.js";
 import type { Logger } from "pino";
 
-import { receivablesCoverageStart } from "../../shared/erp/erp-client.js";
+import { ERP_RECEIVABLES_START } from "../../shared/erp/erp-receivables-start.js";
 import type {
   createErpClient,
   ErpReceivable,
@@ -939,7 +939,7 @@ function liveCreditOf(limitCents: number, titles: ErpReceivable[], at: Date) {
     titles
       .filter(
         (title) =>
-          title.pagamento === null && title.emissao >= receivablesCoverageStart,
+          title.pagamento === null && title.emissao >= ERP_RECEIVABLES_START,
       )
       .map((title) => ({
         number: title.numero,

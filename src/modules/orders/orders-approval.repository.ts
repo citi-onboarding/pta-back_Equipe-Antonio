@@ -1,6 +1,6 @@
 import type { Database } from "../../shared/database/create-database.js";
 import type { OrderStatus } from "../../shared/database/generated/enums.js";
-import { receivablesCoverageStart } from "../../shared/erp/erp-client.js";
+import { ERP_RECEIVABLES_START } from "../../shared/erp/erp-receivables-start.js";
 import type { OrderApprovalRepository } from "./orders-approval.js";
 import type { StatusWrite } from "./orders-delivery.js";
 import {
@@ -135,7 +135,7 @@ export function createOrdersApprovalRepository(
                 customerCode: { in: codes },
                 paidOn: null,
                 issuedOn: {
-                  gte: new Date(`${receivablesCoverageStart}T00:00:00Z`),
+                  gte: new Date(`${ERP_RECEIVABLES_START}T00:00:00Z`),
                 },
               },
               select: {

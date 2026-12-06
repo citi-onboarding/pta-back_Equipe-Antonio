@@ -20,18 +20,24 @@ A body that is not valid JSON was answered 500 and the shared error handler logg
 - These errors are not logged, so the error object and its `body` never reach the log. The request log of the HTTP layer still records the path and the status, without body or query string.
 - Any other error keeps its behavior: 500 with a generic detail, logged. A body reader type with a status that does not match (for example `entity.parse.failed` with 500) and an unrelated error that carries a client `status` also stay 500.
 - The main spec `backend-foundation` is updated through a MODIFIED delta of "Executable HTTP contract" and "Safe observability".
+- Follow-up of 2026-12-06 (review of the release from `develop` to `main`, findings B1, B2 and B10), without a new OpenSpec change, as the other review corrections; the main spec `backend-foundation` was edited directly:
+  - `src/app/create-app.ts`: `express.json` runs with `inflate: false`. A body with any content encoding other than `identity` raises `encoding.unsupported`, already mapped to 415, before zlib reads a byte. No client of the API compresses a request body.
+  - `src/app/create-app.ts`: the global limiter (100 requests a minute per client, outside the test environment) moved before `express.json`, so a body that cannot be read also counts against the limit.
+  - `pnpm-workspace.yaml`: `body-parser` is pinned to 2.4.0 (GHSA-27r3-jxmh-p828, a compressed body followed by extra bytes), which also brings `qs` 6.17.1.
 
 ## Resulting behavior
 
 - A login body cut in the middle answers 400 with Problem Details and the fixed detail; the answer and the log contain neither the password nor the e-mail.
 - A body above 1 MB answers 413; an unsupported charset or content encoding answers 415.
 - An unknown error still answers 500 with a generic detail and is logged.
+- A compressed body (`gzip`, `deflate`, `br`, valid, corrupted or followed by extra bytes) answers 415 with the same fixed detail, is never decompressed and is not logged. Before 2026-12-06, a valid compressed body was inflated, and a corrupted gzip body answered 500 with an `Unhandled request error` log.
+- Outside the test environment, a client that has spent its 100 requests of the minute gets 429 even for a body that cannot be read, and 100 unreadable bodies spend the limit.
 
 ## Impact
 
 - **API**: the status of an unreadable body changes from 500 to 400, 413 or 415 with Problem Details; `POST /api/v1/orders`, `PUT /api/v1/orders/{id}/items` and `POST /api/v1/auth/login` document the 413 and the 415, and their 400 accepts a problem without `errors` (a body that is not valid JSON) as well as the validation problem. **Security**: closes the leak of credentials and personal data that arrive in a malformed body, login first. **Operations**: fewer 500s caused by client mistakes; no new log line.
 - **Risk: high** (login logs). The change is carried by the PR of S2-02 (#21), so Antonio reviews it there.
-- Not covered: redacting free text in logs in general, the size limit, rate limiting. A future parser error with another `type` would still be a 500 with the body in the log; a follow-up can redact `err.body` in the logger for every error.
+- Not covered: redacting free text in logs in general and the size limit. The order of the global limiter was settled on 2026-12-06 (above). A future parser error with another `type` would still be a 500 with the body in the log; a follow-up can redact `err.body` in the logger for every error.
 
 ## Validations executed
 
@@ -48,6 +54,8 @@ Node.js v24.12.0, on 2026-12-02, on the S2-02 branch after merging `develop` (`c
 | `pnpm test:container`   | exit 0: `Production container smoke test passed.` (the branch has the orders migration, so the container check applies)                                            |
 
 Red evidence: `vitest run src/shared/http/problem src/app/create-app.test.ts` before the code: 6 failed, 45 passed (`expected 500 to be 400`, `expected 500 to be 413`, `expected "vi.fn()" to be called with arguments: [ 400 ]`). Green: 51 passed. A defect of the first version (an error without `type` crashed the guard) was caught by the existing test "logs and hides unexpected errors" and by `tsc`. Mutation checks: with the new branch disabled, the two app tests fail; with the 400 kept but the error still logged, six tests fail, among them `expected '{"level":50,…' not to contain 'segredo123'`, which shows that the log of the previous behavior contained the password.
+
+Follow-up of 2026-12-06 (B1, B2, B10), Node.js v22, on the branch `fix/release-security` at `7b8d75c`: `pnpm format:check` passes; `pnpm verify` exit 0 (`Test Files 69 passed (69)`, `Tests 1601 passed (1601)`, `spec:validate` `20 passed, 0 failed`, `openapi:check`); `pnpm test:coverage` exit 0 (lines 94.5%, branches 90.45%); `pnpm build` exit 0; `pnpm test:integration` exit 0 (`Test Files 33 passed (33)`, `Tests 816 passed (816)`); `pnpm test:container` exit 0 (`Production container smoke test passed.`); `pnpm audit --prod` from 18 advisories to 5, all in the Prisma CLI chain. Red evidence: `vitest run src/app/create-app.test.ts -t "compressed body|request limit"` before the code, 9 failed (`expected 500 to be 415`, `expected 400 to be 429`, `expected 429 "Too Many Requests", got 200 "OK"`); with `inflate: false` only, 3 failed (`expected 415 to be 429`); with the limiter moved, 68 of 68 passed. A probe against the production image (`body-parser` 2.4.0, `qs` 6.17.1): a gzip bomb and compressed bodies followed by extra bytes answered 415 with the API alive, and once the limit was spent an invalid JSON body and a gzip body answered 429; no error log, no restart.
 
 ## Related artifacts
 

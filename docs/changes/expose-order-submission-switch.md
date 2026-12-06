@@ -1,11 +1,11 @@
 ---
 change_id: expose-order-submission-switch
 date: 2026-12-06
-status: in-progress
+status: done
 owners: [Antonio]
 tags: [orders, erp, api-contract]
 related_adrs: [ADR-0021]
-openspec_change: openspec/changes/expose-order-submission-switch/
+openspec_change: openspec/changes/archive/2026-12-06-expose-order-submission-switch/
 ---
 
 # S2-06 order submission switch in the order detail
@@ -75,10 +75,11 @@ Full gates:
 
 ## Related artifacts
 
-- [Proposal](../../openspec/changes/expose-order-submission-switch/proposal.md)
-- [Delta spec](../../openspec/changes/expose-order-submission-switch/specs/order-tracking/spec.md)
-- [Design](../../openspec/changes/expose-order-submission-switch/design.md)
-- [Tasks](../../openspec/changes/expose-order-submission-switch/tasks.md)
+- [Proposal](../../openspec/changes/archive/2026-12-06-expose-order-submission-switch/proposal.md)
+- [Delta spec](../../openspec/changes/archive/2026-12-06-expose-order-submission-switch/specs/order-tracking/spec.md), merged into [the order-tracking spec](../../openspec/specs/order-tracking/spec.md)
+- [Design](../../openspec/changes/archive/2026-12-06-expose-order-submission-switch/design.md)
+- [Tasks](../../openspec/changes/archive/2026-12-06-expose-order-submission-switch/tasks.md)
+- Archived by the session that reviewed the release from `develop` to `main`, on a decision Antonio delegated to it on 2026-12-06 ("decide, see if it makes sense").
 - [ADR-0021](../adr/0021-erp-order-write-boundary.md)
 
 ## Usage

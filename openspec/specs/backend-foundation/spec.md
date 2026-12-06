@@ -22,7 +22,7 @@ The service SHALL expose liveness independently from dependencies and readiness 
 
 ### Requirement: Executable HTTP contract
 
-The service SHALL validate requests and responses with Zod schemas that also generate the OpenAPI 3.1 contract. A request body that cannot be read SHALL be answered as a client error with RFC 9457 Problem Details and a fixed detail that repeats no part of the body: status `400` when it is not valid JSON, `413` when it is above the size limit and `415` when its charset or content encoding is not supported.
+The service SHALL validate requests and responses with Zod schemas that also generate the OpenAPI 3.1 contract. A request body that cannot be read SHALL be answered as a client error with RFC 9457 Problem Details and a fixed detail that repeats no part of the body: status `400` when it is not valid JSON, `413` when it is above the size limit and `415` when its charset or content encoding is not supported. The service SHALL NOT inflate a compressed request body: every content encoding other than `identity` SHALL be unsupported.
 
 #### Scenario: Request violates the contract
 
@@ -38,6 +38,26 @@ The service SHALL validate requests and responses with Zod schemas that also gen
 
 - **WHEN** a client sends a body above the size limit, or with a charset or content encoding that the service does not support
 - **THEN** the service responds with status `413` or `415`, with Problem Details and a fixed detail, never `500`
+
+#### Scenario: Request body is compressed
+
+- **WHEN** a client sends a JSON body with the content encoding `gzip`, `deflate` or `br`, whether the compressed data is valid, corrupted or followed by extra bytes
+- **THEN** the service responds with status `415` and the fixed detail of an unsupported content encoding, without decompressing the body and without an error log
+- **AND** a JSON body without a content encoding, or with `identity`, is still read
+
+### Requirement: Request limit per client
+
+Outside the test environment, the service SHALL count every request of a client against a limit of 100 requests per minute before it reads the request body, so that a body that cannot be read also counts, and SHALL answer `429` to the requests beyond the limit.
+
+#### Scenario: An unreadable body after the limit is spent
+
+- **WHEN** a client that has already sent 100 requests in the minute sends a body that is not valid JSON, or a compressed body
+- **THEN** the service responds with status `429`, not `400` or `415`
+
+#### Scenario: Unreadable bodies spend the limit
+
+- **WHEN** a client sends 100 bodies that are not valid JSON within one minute
+- **THEN** each one is answered `400`, and the next request of that client is answered `429`
 
 ### Requirement: Safe observability
 

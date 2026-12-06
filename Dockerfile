@@ -29,6 +29,8 @@ COPY tests/support ./tests/support
 RUN pnpm rebuild && pnpm db:generate && pnpm build
 
 FROM build AS migration
+# The migrations need only to read the build; they do not run as root.
+USER node
 CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
 
 FROM base AS production-dependencies

@@ -23,7 +23,7 @@ Skip it for routine implementation details, formatting choices, or a local and r
 
 | Number | Title                                                                                                                                                | Status   | Superseded by |
 | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------- |
-| 0022   | [Only FINANCE or MANAGER sends an order above the limit, in one recorded step](0022-financial-approval-of-credit-blocked-orders.md)                  | Proposed | —             |
+| 0022   | [Only FINANCE or MANAGER sends an order above the limit, in one recorded step](0022-financial-approval-of-credit-blocked-orders.md)                  | Accepted | —             |
 | 0021   | [One portal order creates at most one ERP order](0021-erp-order-write-boundary.md)                                                                   | Accepted | —             |
 | 0020   | [Private churn scores handoff to F27](0020-private-churn-scores-handoff-to-f27.md)                                                                   | Proposed | —             |
 | 0019   | [Confirm prices before order handoff](0019-confirm-prices-before-order-handoff.md)                                                                   | Proposed | —             |
