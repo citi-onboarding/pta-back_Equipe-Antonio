@@ -64,6 +64,7 @@ signed-in role gets `403`.
 | `401` | Problem Details          | Missing or wrong secret, and no valid session       |
 | `403` | Problem Details          | Signed-in user without the `ADMIN` role, no secret  |
 | `503` | Problem Details          | ERP address or key missing                          |
+| `500` | Problem Details          | Unexpected fault; see Logs for the `requestId`      |
 
 Failure kinds: `rate_limited`, `unavailable`, `rejected_credentials`,
 `invalid_request`, `invalid_payload`, `timeout`, `unexpected` and `lease_lost`.
@@ -93,6 +94,10 @@ record data and database error messages are never written in these events. One
 limit: when a round raises before it has a result (`round_error`), the API's
 global error handler also logs the original error of the `POST /run` request,
 message included.
+
+A `500` with a `requestId` on any of these routes: search the log for that
+`requestId` and the fixed message `A response did not match its schema.` (the
+body broke its schema; the log line carries no body).
 
 A `SIGTERM` from Railway can cut a round short. This is safe: the page in
 progress rolls back and the next round resumes.

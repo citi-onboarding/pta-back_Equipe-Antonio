@@ -25,6 +25,7 @@ import {
   submitOrderConflictSchema,
   submitOrderSentSchema,
 } from "./orders.schemas.js";
+import { unexpectedErrorResponse } from "../../shared/http/openapi.js";
 
 const notEligibleProblemSchema = problemSchema
   .extend({
@@ -110,6 +111,7 @@ export function registerOrdersOpenApi(
         },
       },
       ...unreadableBodyResponses,
+      500: unexpectedErrorResponse,
     },
   });
   registry.registerPath({
@@ -136,6 +138,7 @@ export function registerOrdersOpenApi(
       },
       401: problem("A valid session is required."),
       403: problem("An ADMIN, or a seller without a seller code."),
+      500: unexpectedErrorResponse,
     },
   });
   registry.registerPath({
@@ -160,6 +163,7 @@ export function registerOrdersOpenApi(
       401: problem("A valid session is required."),
       403: problem("An ADMIN, or a seller without a seller code."),
       404: problem("No order has this id, or the user may not see it."),
+      500: unexpectedErrorResponse,
     },
   });
   registry.registerPath({
@@ -208,6 +212,7 @@ export function registerOrdersOpenApi(
           "application/problem+json": { schema: orderRuleProblemSchema },
         },
       },
+      500: unexpectedErrorResponse,
     },
   });
   registry.registerPath({
@@ -288,7 +293,7 @@ export function registerOrdersOpenApi(
       429: problem(
         "The seller sent more than 10 submissions in a minute; nothing was read or changed.",
       ),
-      500: problem("An unexpected error occurred."),
+      500: unexpectedErrorResponse,
       503: problem(
         "Order submission or reliable ERP data is temporarily unavailable, and the order stays DRAFT; or the delivery failed after the commit (type order-send-failed), and the order is SEND_ERROR (or still SENDING when even that could not be stored).",
       ),
@@ -349,7 +354,7 @@ export function registerOrdersOpenApi(
       429: problem(
         "The seller sent more than 10 submissions or retries in a minute; nothing was read or changed.",
       ),
-      500: problem("An unexpected error occurred."),
+      500: unexpectedErrorResponse,
       503: problem(
         "Delivery is not configured (ERP_ORDER_WRITES is off) or the customer could not be read from the ERP, without a type, and the order is unchanged; or the delivery failed (type order-send-failed), and the order is SEND_ERROR (or still SENDING when even that could not be stored).",
       ),
