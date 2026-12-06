@@ -178,7 +178,7 @@ async function failingHistory(run: () => Promise<void>) {
 }
 
 describe("send snapshot", () => {
-  it("reads the stored content, the claim time and how often it was sent", async () => {
+  it("reads the stored content, the claim time and how often a send failed", async () => {
     const id = await insertOrder("SENDING", {
       history: ["DRAFT", "SENDING", "SEND_ERROR", "SENDING"],
     });
@@ -193,7 +193,18 @@ describe("send snapshot", () => {
       ],
       totalCents: 4_280,
       claimedAt,
-      sendingCount: 2,
+      sendErrorCount: 1,
+    });
+  });
+
+  // 35.2: a refusal created nothing in the ERP, so it is not counted.
+  it("counts no failure for an order sent again after a refusal", async () => {
+    const id = await insertOrder("SENDING", {
+      history: ["DRAFT", "SENDING", "DRAFT", "SENDING"],
+    });
+
+    await expect(repository().readSendSnapshot(id)).resolves.toMatchObject({
+      sendErrorCount: 0,
     });
   });
 

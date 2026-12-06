@@ -34,7 +34,7 @@ const snapshot: SendSnapshot = {
   ],
   totalCents: 4_280,
   claimedAt,
-  sendingCount: 1,
+  sendErrorCount: 0,
 };
 
 const erpOrder: ErpOrder = {
@@ -202,7 +202,20 @@ describe("first attempt", () => {
 });
 
 describe("a new attempt checks the ERP first", () => {
-  const retried = { sendingCount: 2 };
+  // 35.2: an earlier attempt may have created the order only if it ended
+  // without an answer, which the history shows as SEND_ERROR.
+  const retried = { sendErrorCount: 1 };
+
+  it("posts without a search when the earlier attempts were only refused", async () => {
+    const { send, createOrder, findOrdersByReference } = setup({
+      sendErrorCount: 0,
+    });
+
+    await expect(send()).resolves.toMatchObject({ kind: "sent" });
+
+    expect(findOrdersByReference).not.toHaveBeenCalled();
+    expect(createOrder).toHaveBeenCalledOnce();
+  });
 
   // D68: the retry searched before checking the customer; the sender uses
   // that search instead of reading the ERP orders again.

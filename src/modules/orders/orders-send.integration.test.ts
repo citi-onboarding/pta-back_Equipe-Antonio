@@ -420,6 +420,66 @@ describe("submitting to the ERP", () => {
       .expect(200);
   });
 
+  // 35.2: a refusal created nothing, so a corrected draft posts at once.
+  it("sends a corrected draft after a refusal without searching the ERP", async () => {
+    const id = await insertOrder();
+    erp.posts.push(() => upstreamProblem(422));
+    expect((await submit(id)).status).toBe(422);
+    await request(server())
+      .put(`/orders/${id}/items`)
+      .send({ items: [{ productCode: "P00012", quantity: 1 }] })
+      .expect(200);
+
+    const response = await submit(id);
+
+    expect(response.status).toBe(200);
+    expect(
+      erp.calls
+        .filter((call) => call.path === "/v1/pedidos")
+        .map((call) => call.method),
+    ).toEqual(["POST", "POST"]);
+    expect((await read(id)).path).toEqual([
+      "DRAFT>SENDING",
+      "SENDING>DRAFT",
+      "DRAFT>SENDING",
+      "SENDING>SENT",
+    ]);
+  });
+
+  // 35.2: an attempt that ended without an answer may have created the
+  // order, so every later send searches first, even after a refusal.
+  it("searches the ERP before sending a corrected draft once a send has failed", async () => {
+    const id = await insertOrder();
+    erp.posts.push(() => upstreamProblem(503));
+    expect((await submit(id)).status).toBe(503);
+    advance(30_000);
+    erp.posts.push(() => upstreamProblem(422));
+    expect((await retry(id)).status).toBe(422);
+    await request(server())
+      .put(`/orders/${id}/items`)
+      .send({ items: [{ productCode: "P00012", quantity: 1 }] })
+      .expect(200);
+    const before = erp.calls.length;
+
+    const response = await submit(id);
+
+    expect(response.status).toBe(200);
+    expect(
+      erp.calls
+        .slice(before)
+        .filter((call) => call.path === "/v1/pedidos")
+        .map((call) => call.method),
+    ).toEqual(["GET", "POST"]);
+    expect((await read(id)).path).toEqual([
+      "DRAFT>SENDING",
+      "SENDING>SEND_ERROR",
+      "SEND_ERROR>SENDING",
+      "SENDING>DRAFT",
+      "DRAFT>SENDING",
+      "SENDING>SENT",
+    ]);
+  });
+
   it.each([429, 401, 400])(
     "keeps SEND_ERROR after one request answered %i, without a search",
     async (status) => {
