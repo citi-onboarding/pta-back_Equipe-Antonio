@@ -129,6 +129,17 @@ function appAt(instant: number) {
   });
 }
 
+/**
+ * Neutralizes the fields pino adds to every line (clock, process, host,
+ * duration and request id), whose digits could contain a figure by chance.
+ */
+function withoutLogNoise(output: string): string {
+  return output.replace(
+    /"(time|pid|hostname|responseTime|id)":("[^"]*"|\d+)/g,
+    '"$1":0',
+  );
+}
+
 function get(path: string, user?: string, target = app) {
   const call = request(target).get(path).timeout(5_000);
   return user === undefined
@@ -667,7 +678,9 @@ describe("monthly revenue through HTTP", () => {
     "/api/v1/sales-dashboard/monthly-revenue",
     "/api/v1/sales-dashboard/monthly-revenue/2026-03",
   ])("refuses an anonymous caller with 401 on %s", async (path) => {
-    await get(path).expect(401);
+    const response = await get(path).expect(401);
+
+    expect(response.type).toBe("application/problem+json");
   });
 
   it("refuses a malformed month with validation Problem Details", async () => {
@@ -714,6 +727,64 @@ describe("monthly revenue through HTTP", () => {
       totalCents: 30_000,
       byCategory: null,
     });
+  });
+
+  it("keeps the month figures, seller and category names and the token out of the request log", async () => {
+    let output = "";
+    const destination = new Writable({
+      write(chunk, _encoding, callback) {
+        output += String(chunk);
+        callback();
+      },
+    });
+    const logger = logging.createLogger({ LOG_LEVEL: "info" }, destination);
+    const spy = vi.spyOn(logging, "createLogger").mockReturnValue(logger);
+    try {
+      const loggedApp = appAt(MONDAY_00H_RECIFE);
+      const series = await get(
+        "/api/v1/sales-dashboard/monthly-revenue",
+        "MANAGER",
+        loggedApp,
+      ).expect(200);
+      const march = await get(
+        "/api/v1/sales-dashboard/monthly-revenue/2026-03",
+        "MANAGER",
+        loggedApp,
+      ).expect(200);
+
+      expect(JSON.stringify(series.body)).toContain("15001");
+      expect(march.body.bySeller).toContainEqual({
+        seller: "Juliana Freitas",
+        totalCents: 10_001,
+      });
+      expect(march.body.byCategory).toEqual(
+        expect.arrayContaining([
+          { category: "Cabos", totalCents: 6_001 },
+          { category: "Disjuntores", totalCents: 4_000 },
+          { category: "Sem categoria", totalCents: 5_000 },
+        ]),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(output).toContain("/api/v1/sales-dashboard/monthly-revenue/2026-03");
+    expect(output).toContain('"method":"GET"');
+    expect(output).toContain('"statusCode":200');
+    for (const secret of [
+      "15001",
+      "10001",
+      "6001",
+      "4000",
+      "5000",
+      "Juliana Freitas",
+      "Carla Menezes",
+      "Cabos",
+      "Disjuntores",
+      "Sem categoria",
+      tokens.MANAGER ?? "missing-token",
+    ])
+      expect(withoutLogNoise(output)).not.toContain(secret);
   });
 });
 
@@ -792,7 +863,7 @@ describe("request logs", () => {
       "20000",
       tokens.MANAGER ?? "missing-token",
     ])
-      expect(output).not.toContain(secret);
+      expect(withoutLogNoise(output)).not.toContain(secret);
   });
 });
 
