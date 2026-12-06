@@ -65,7 +65,11 @@ const users = {} as Record<
 let session: { id: string; role: Role } | undefined;
 let at = start;
 let erp = fakeErp();
-const logger = { warn: () => undefined, error: () => undefined };
+const logger = {
+  info: () => undefined,
+  warn: () => undefined,
+  error: () => undefined,
+};
 
 const advance = (ms: number) => {
   at = new Date(at.getTime() + ms);
