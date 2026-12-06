@@ -197,9 +197,23 @@ it("copies every page of all resources in the initial round", async () => {
 });
 
 it("ends a round while a later customer page waits on a PostgreSQL lock", async () => {
-  await createErpSyncRepository(database).saveCustomers([
-    { ...customer, codigo: "C0099", status: "ATIVO" },
-  ]);
+  // Seed the stored customer under a lease of its own, then free the lease
+  // so the round below takes its turn as it would in production.
+  const seeder = createErpSyncRepository(database);
+  const seedAt = new Date();
+  expect(
+    await seeder.acquireLease(
+      "seed",
+      seedAt,
+      new Date(seedAt.getTime() + 60_000),
+    ),
+  ).toBe(true);
+  await seeder.saveCustomers(
+    [{ ...customer, codigo: "C0099", status: "ATIVO" }],
+    undefined,
+    { owner: "seed", at: seedAt },
+  );
+  await seeder.releaseLease("seed");
   const blocker = new Client({ connectionString: postgres.url });
   await blocker.connect();
   await blocker.query("BEGIN");
