@@ -126,14 +126,19 @@ export const monthlyRevenueDetailResponseSchema = z
   .object({
     month: yearMonthSchema,
     totalCents: centsSchema,
-    bySeller: z.array(
-      z.object({
-        seller: z.string().openapi({
-          description: "The customer's seller as copied from the ERP.",
+    bySeller: z
+      .array(
+        z.object({
+          seller: z.string().openapi({
+            description: "The customer's seller as copied from the ERP.",
+          }),
+          totalCents: centsSchema,
         }),
-        totalCents: centsSchema,
+      )
+      .openapi({
+        description:
+          "Sellers whose receivables in the month add up to a non-zero amount, by amount descending and then by name, adding up to totalCents. An entry can be negative when an ERP reversal outweighs the month's receivables.",
       }),
-    ),
     byCategory: z
       .array(
         z.object({

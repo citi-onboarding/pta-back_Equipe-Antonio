@@ -2135,7 +2135,8 @@
                 "seller",
                 "totalCents"
               ]
-            }
+            },
+            "description": "Sellers whose receivables in the month add up to a non-zero amount, by amount descending and then by name, adding up to totalCents. An entry can be negative when an ERP reversal outweighs the month's receivables."
           },
           "byCategory": {
             "type": [

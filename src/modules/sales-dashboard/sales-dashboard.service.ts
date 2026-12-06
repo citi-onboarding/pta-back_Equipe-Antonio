@@ -172,13 +172,16 @@ function exactCents(value: bigint): number {
   return cents;
 }
 
-/** Entries with revenue, by amount descending and then by name. */
+/**
+ * Entries with a non-zero sum, by amount descending and then by name. A
+ * negative sum (an ERP reversal) is kept, so the entries add up to the month.
+ */
 function withRevenueByAmount<Entry extends { totalCents: number }>(
   entries: Entry[],
   nameOf: (entry: Entry) => string,
 ): Entry[] {
   return entries
-    .filter((entry) => entry.totalCents > 0)
+    .filter((entry) => entry.totalCents !== 0)
     .sort(
       (a, b) =>
         b.totalCents - a.totalCents || compareNames(nameOf(a), nameOf(b)),

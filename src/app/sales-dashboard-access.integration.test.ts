@@ -729,6 +729,48 @@ describe("monthly revenue through HTTP", () => {
     });
   });
 
+  it("keeps a seller whose month turns negative after an ERP reversal, matching the series", async () => {
+    // C0002 (Carla Menezes) holds 20000 cents in 2026-11; the reversal makes
+    // her month -5000 while Juliana Freitas keeps 10000.
+    await connected().receivable.create({
+      data: {
+        erpNumber: 990,
+        customerCode: "C0002",
+        erpOrderNumber: 990,
+        installment: "1/1",
+        amountCents: -25_000,
+        issuedOn: new Date("2026-11-20T00:00:00Z"),
+        dueOn: new Date("2026-12-31T00:00:00Z"),
+        paidOn: null,
+        status: "EM_ABERTO",
+        erpUpdatedAt: new Date("2026-11-21T12:00:00Z"),
+      },
+    });
+    try {
+      const series = await get(
+        "/api/v1/sales-dashboard/monthly-revenue",
+        "MANAGER",
+      ).expect(200);
+      const november = await get(
+        "/api/v1/sales-dashboard/monthly-revenue/2026-11",
+        "MANAGER",
+      ).expect(200);
+
+      expect(monthOf(series.body, "2026-11")?.totalCents).toBe(5_000);
+      expect(november.body).toEqual({
+        month: "2026-11",
+        totalCents: 5_000,
+        bySeller: [
+          { seller: "Juliana Freitas", totalCents: 10_000 },
+          { seller: "Carla Menezes", totalCents: -5_000 },
+        ],
+        byCategory: null,
+      });
+    } finally {
+      await connected().receivable.delete({ where: { erpNumber: 990 } });
+    }
+  });
+
   it("keeps the month figures, seller and category names and the token out of the request log", async () => {
     let output = "";
     const destination = new Writable({

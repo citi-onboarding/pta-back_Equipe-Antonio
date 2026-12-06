@@ -746,6 +746,26 @@ describe("month detail by seller", () => {
     });
     expect(repository.readCategoryShares).not.toHaveBeenCalled();
   });
+
+  it("keeps a seller whose month adds up to a negative amount, so the total matches the series", async () => {
+    const { service } = detailServiceAt(SUNDAY_06_DEC_RECIFE, [
+      { seller: "Carla Menezes", totalCents: -200 },
+      { seller: "Patrícia Lins", totalCents: 0 },
+      { seller: "Juliana Freitas", totalCents: 1_000 },
+    ]);
+
+    const detail = await service.monthlyRevenueDetail("2026-11");
+
+    expect(detail).toEqual({
+      month: "2026-11",
+      totalCents: 800,
+      bySeller: [
+        { seller: "Juliana Freitas", totalCents: 1_000 },
+        { seller: "Carla Menezes", totalCents: -200 },
+      ],
+      byCategory: null,
+    });
+  });
 });
 
 describe("month detail by product category", () => {
@@ -862,6 +882,23 @@ describe("month detail by product category", () => {
       { category: "Cabos", totalCents: 1_147_483_263 },
       { category: "Disjuntores", totalCents: 1_000_000_384 },
     ]);
+  });
+
+  it("refuses a category sum beyond the exact integer range instead of rounding it", async () => {
+    const { service } = detailServiceAt(
+      SUNDAY_06_DEC_RECIFE,
+      [{ seller: "Juliana Freitas", totalCents: Number.MAX_SAFE_INTEGER }],
+      [1, 2].map((number) => ({
+        number,
+        amountCents: Number.MAX_SAFE_INTEGER,
+        category: "Cabos",
+        itemCents: 1,
+      })),
+    );
+
+    await expect(service.monthlyRevenueDetail("2026-03")).rejects.toThrow(
+      RangeError,
+    );
   });
 
   it("refuses breakdowns that do not add up to the same total", async () => {

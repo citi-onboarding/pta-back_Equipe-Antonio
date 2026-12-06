@@ -350,6 +350,9 @@ describe("createApp", () => {
     expect(
       JSON.stringify(schemas.MonthlyRevenueDetail.properties.byCategory),
     ).toContain("Null for months from 2026-10");
+    expect(
+      JSON.stringify(schemas.MonthlyRevenueDetail.properties.bySeller),
+    ).toContain("can be negative");
     for (const operation of [series, detail])
       expect(
         operation?.responses["500"].content["application/problem+json"],
