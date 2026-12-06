@@ -55,8 +55,9 @@ Run on 2026-12-05 with Node 22 (logs in the task folder, `tasks/S2-22/`):
 - Mutation of the service that ignores the history: 2 access integration tests fail.
 - Red, OpenAPI test: 1 failed on its assertion. Green: 107 unit tests passed; `pnpm openapi:check` passed.
 - After the refactor: 107 unit tests and 43 integration tests passed; `pnpm typecheck` and `pnpm lint` passed.
-- Gates on `a6c4daa`: `pnpm format:check`, `pnpm verify` and `pnpm test:coverage` exited 0. `pnpm test:integration` and `pnpm build` are recorded in the pull request.
-- `openspec validate include-history-in-weekly-revenue --strict`: recorded in the pull request.
+- Gates on `a6c4daa`: `pnpm format:check`, `pnpm verify` and `pnpm test:coverage` exited 0; `pnpm test:integration` passed 653 tests in 32 files.
+- On `3770861` (documentation only after `a6c4daa`): `pnpm format:check` and `pnpm build` exited 0.
+- `openspec validate include-history-in-weekly-revenue --strict`: `Change 'include-history-in-weekly-revenue' is valid`.
 
 ## Related artifacts
 
@@ -76,3 +77,5 @@ Run on 2026-12-05 with Node 22 (logs in the task folder, `tasks/S2-22/`):
 - TDD ran without a pause between phases while every test passed, as Kaio authorized for this task on 2026-12-05.
 - The spreadsheet and the ERP use the same title numbering (S2-10 stores the spreadsheet `id_titulo` as `history_receivables.number`), which the exclusion relies on.
 - Monthly revenue (F15) is out of scope.
+- The coverage start is the earliest spreadsheet issue date, including a receivable whose customer is not copied yet or whose number the ERP also holds. In that case the first covered week can show zero.
+- `docs/changes/add-sales-dashboard.md` still describes the S1-16 limit of 2026-10-12. This change supersedes that part.
