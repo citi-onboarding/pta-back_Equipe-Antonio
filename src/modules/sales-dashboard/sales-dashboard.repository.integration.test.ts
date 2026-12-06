@@ -9,7 +9,7 @@ import {
   type Database,
 } from "../../shared/database/create-database.js";
 import { createSalesDashboardRepository } from "./sales-dashboard.repository.js";
-import type { RevenueRow } from "./sales-dashboard.service.js";
+import type { MonthRevenueRow, RevenueRow } from "./sales-dashboard.service.js";
 
 let postgres: TestPostgres | undefined;
 let database: Database | undefined;
@@ -27,6 +27,52 @@ afterAll(async () => {
 function connected(): Database {
   if (database === undefined) throw new Error("Database was not started.");
   return database;
+}
+
+type RawQuery = (...args: unknown[]) => Promise<unknown>;
+type Transaction = (work: unknown, options?: unknown) => Promise<unknown>;
+
+/**
+ * A database whose first raw query, made directly or inside a transaction it
+ * opens, runs `afterFirstRead` before returning its rows. The hook commits
+ * through another connection, so it lands between two reads of the
+ * repository.
+ */
+function interleaved(
+  client: Database,
+  afterFirstRead: () => Promise<void>,
+): Database {
+  let pending: (() => Promise<void>) | undefined = afterFirstRead;
+  const wrap = <Client extends object>(target: Client): Client =>
+    new Proxy(target, {
+      get(object, property) {
+        const value: unknown = Reflect.get(object, property);
+        if (property === "$queryRaw") {
+          const query = value as RawQuery;
+          return async (...args: unknown[]) => {
+            const rows = await query.apply(object, args);
+            const hook = pending;
+            pending = undefined;
+            if (hook !== undefined) await hook();
+            return rows;
+          };
+        }
+        if (property === "$transaction") {
+          const transaction = value as Transaction;
+          return (work: unknown, options?: unknown) =>
+            transaction.call(
+              object,
+              typeof work === "function"
+                ? (inner: object) =>
+                    (work as (inner: object) => unknown)(wrap(inner))
+                : work,
+              options,
+            );
+        }
+        return value;
+      },
+    });
+  return wrap(client);
 }
 
 function date(value: string): Date {
@@ -84,12 +130,13 @@ async function addHistoryReceivable(
   customerCode: string,
   amountCents: number,
   issuedOn: string,
+  orderNumber = `H-${String(number)}`,
 ) {
   await connected().historyReceivable.create({
     data: {
       number,
       customerCode,
-      orderNumber: `H-${String(number)}`,
+      orderNumber,
       installment: "1/1",
       amountCents,
       issuedOn: date(issuedOn),
@@ -458,6 +505,351 @@ describe("earliest spreadsheet issue date", () => {
         connected(),
       ).readEarliestHistoryIssueDate(),
     ).resolves.toBe("2025-01-06");
+  });
+});
+
+describe("monthly revenue repository (RN-17)", () => {
+  beforeEach(async () => {
+    await connected()
+      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, orders, receivables, history_receivables, customers`;
+    await addCustomer("C0001", "Juliana Freitas", "PE");
+    await addCustomer("C0002", "Carla Menezes", "PB");
+  });
+
+  function byMonth(rows: MonthRevenueRow[]): MonthRevenueRow[] {
+    return [...rows].sort((a, b) => a.month.localeCompare(b.month));
+  }
+
+  it("sums each month of both sources inside the period, at the month edges, without orphans", async () => {
+    await addHistoryReceivable(1_001, "C0001", 10_000, "2026-03-01");
+    await addHistoryReceivable(1_002, "C0002", 20_000, "2026-03-31");
+    await addHistoryReceivable(1_003, "C0001", 4_000, "2026-02-28");
+    await addHistoryReceivable(1_004, "C9999", 99_000, "2026-03-15");
+    await addHistoryReceivable(1_005, "C0001", 7_000, "2024-12-31");
+    await addHistoryReceivable(1_007, "C0001", 8_000, "2026-04-01");
+    await addErpReceivable(9_002, "C9999", 55_000, "2026-10-05");
+    await addErpReceivable(9_003, "C0002", 1_000, "2026-10-31");
+    await addErpReceivable(9_004, "C0001", 6_000, "2027-01-01");
+
+    const rows = await createSalesDashboardRepository(
+      connected(),
+    ).readMonthlyRevenue({ start: "2025-01-01", end: "2026-12-31" });
+
+    expect(byMonth(rows)).toEqual([
+      { month: "2026-02", totalCents: 4_000 },
+      { month: "2026-03", totalCents: 30_000 },
+      { month: "2026-04", totalCents: 8_000 },
+      { month: "2026-10", totalCents: 1_000 },
+    ]);
+  });
+
+  it("counts title 51234 once, in the ERP month with the ERP amount", async () => {
+    await addHistoryReceivable(51_234, "C0001", 70_000, "2026-09-30");
+    await addHistoryReceivable(1_006, "C0001", 3_000, "2026-09-10");
+    await addErpReceivable(51_234, "C0001", 72_000, "2026-10-02");
+
+    const rows = await createSalesDashboardRepository(
+      connected(),
+    ).readMonthlyRevenue({ start: "2025-01-01", end: "2026-12-31" });
+
+    expect(byMonth(rows)).toEqual([
+      { month: "2026-09", totalCents: 3_000 },
+      { month: "2026-10", totalCents: 72_000 },
+    ]);
+  });
+
+  it("keeps a spreadsheet title whose number the ERP reuses for another customer, in its own month", async () => {
+    await addHistoryReceivable(5005, "C0001", 60_000, "2026-09-30");
+    await addErpReceivable(5005, "C0002", 65_000, "2026-10-01");
+
+    const rows = await createSalesDashboardRepository(
+      connected(),
+    ).readMonthlyRevenue({ start: "2025-01-01", end: "2026-12-31" });
+
+    expect(byMonth(rows)).toEqual([
+      { month: "2026-09", totalCents: 60_000 },
+      { month: "2026-10", totalCents: 65_000 },
+    ]);
+  });
+
+  it("keeps both titles when the ERP reuses a spreadsheet number for another customer", async () => {
+    await addHistoryReceivable(51_234, "C0001", 70_000, "2026-09-30");
+    await addErpReceivable(51_234, "C0002", 72_000, "2026-10-02");
+
+    const rows = await createSalesDashboardRepository(
+      connected(),
+    ).readMonthlyRevenue({ start: "2025-01-01", end: "2026-12-31" });
+
+    expect(byMonth(rows)).toEqual([
+      { month: "2026-09", totalCents: 70_000 },
+      { month: "2026-10", totalCents: 72_000 },
+    ]);
+  });
+});
+
+async function addProduct(erpCode: string, category: string) {
+  await connected().product.create({
+    data: {
+      erpCode,
+      description: `Synthetic ${erpCode}`,
+      category,
+      unit: "UN",
+      listPriceCents: 100,
+      active: true,
+      erpUpdatedAt: new Date("2026-11-01T12:00:00Z"),
+    },
+  });
+}
+
+let nextItemLine = 1;
+
+/** A spreadsheet order as S2-10 stores it, with synthetic items [product, quantity, unit price]. */
+async function addHistoryOrder(
+  orderNumber: string,
+  sellerCode: string,
+  items: [productCode: string, quantity: number, unitPriceCents: number][],
+  cancelled = false,
+) {
+  await connected().historyOrder.create({
+    data: {
+      orderNumber,
+      orderedOn: date("2026-03-02"),
+      customerCode: "C0001",
+      sellerCode,
+      cancelled,
+      payloadDigest: "0".repeat(64),
+    },
+  });
+  for (const [productCode, quantity, unitPriceCents] of items) {
+    const sourceLine = nextItemLine++;
+    await connected().historyOrderItem.create({
+      data: {
+        sourceFile: "Pedidos 2025-2026 - Comercial.xlsx",
+        sourceLine,
+        orderNumber,
+        productCode,
+        quantity,
+        unit: "UN",
+        unitPriceCents,
+        totalCents: quantity * unitPriceCents,
+        identityDigest: sourceLine.toString(16).padStart(64, "0"),
+        payloadDigest: "0".repeat(64),
+      },
+    });
+  }
+}
+
+describe("month detail repository", () => {
+  const march = { start: "2026-03-01", end: "2026-03-31" };
+
+  beforeEach(async () => {
+    await connected()
+      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, orders, products, receivables, history_order_items, history_orders, history_receivables, customers`;
+    await addCustomer("C0001", "Juliana Freitas", "PE");
+    await addCustomer("C0002", "Carla Menezes", "PB");
+    await addProduct("P00001", "Cabos");
+    await addProduct("P00002", "Disjuntores");
+    await addHistoryOrder("40480", "Patricia Lins", [
+      ["P00001", 2, 3_000],
+      ["P00002", 4, 1_000],
+    ]);
+    await addHistoryOrder("40481", "Juliana Freitas", []);
+    await addHistoryOrder("40482", "Juliana Freitas", [
+      ["P00001", 1, 2_000],
+      ["P09999", 1, 1_000],
+    ]);
+    await addHistoryOrder("40483", "Carla Menezes", [["P00002", 5, 100]], true);
+    await addHistoryReceivable(2_001, "C0001", 10_001, "2026-03-05", "40480");
+    await addHistoryReceivable(2_002, "C0001", 700, "2026-03-06", "40481");
+    await addHistoryReceivable(2_003, "C0002", 3_000, "2026-03-31", "40482");
+    await addHistoryReceivable(2_004, "C0002", 500, "2026-03-01", "40483");
+    await addHistoryReceivable(2_005, "C9999", 9_000, "2026-03-10", "40480");
+    await addHistoryReceivable(2_006, "C0001", 8_000, "2026-02-28", "40480");
+    await addHistoryReceivable(2_007, "C0001", 400, "2026-03-20", "49999");
+  });
+
+  it("sums the month by the customer's current seller, cancelled orders included, without orphans", async () => {
+    const { sellers: rows } = await createSalesDashboardRepository(
+      connected(),
+    ).readMonthDetail(march, { categories: true });
+
+    expect([...rows].sort((a, b) => a.seller.localeCompare(b.seller))).toEqual([
+      { seller: "Carla Menezes", totalCents: 3_500 },
+      { seller: "Juliana Freitas", totalCents: 11_101 },
+    ]);
+  });
+
+  it("reads each receivable of the month with the item total of each category of its order", async () => {
+    const { shares } = await createSalesDashboardRepository(
+      connected(),
+    ).readMonthDetail(march, { categories: true });
+
+    expect(
+      [...(shares ?? [])].sort(
+        (a, b) =>
+          a.number - b.number ||
+          String(a.category).localeCompare(String(b.category)),
+      ),
+    ).toEqual([
+      {
+        number: 2_001,
+        amountCents: 10_001,
+        category: "Cabos",
+        itemCents: 6_000,
+      },
+      {
+        number: 2_001,
+        amountCents: 10_001,
+        category: "Disjuntores",
+        itemCents: 4_000,
+      },
+      { number: 2_002, amountCents: 700, category: null, itemCents: 0 },
+      {
+        number: 2_003,
+        amountCents: 3_000,
+        category: "Cabos",
+        itemCents: 2_000,
+      },
+      { number: 2_003, amountCents: 3_000, category: null, itemCents: 1_000 },
+      {
+        number: 2_004,
+        amountCents: 500,
+        category: "Disjuntores",
+        itemCents: 500,
+      },
+      { number: 2_007, amountCents: 400, category: null, itemCents: 0 },
+    ]);
+  });
+
+  it("reads only the seller rows when categories are not asked for", async () => {
+    const { sellers, shares } = await createSalesDashboardRepository(
+      connected(),
+    ).readMonthDetail(march, { categories: false });
+
+    expect(sellers.reduce((sum, row) => sum + row.totalCents, 0)).toBe(14_601);
+    expect(shares).toBeNull();
+  });
+
+  it("reads the sellers and the categories from one snapshot when a receivable commits between them", async () => {
+    const repository = createSalesDashboardRepository(
+      interleaved(connected(), async () => {
+        await addHistoryReceivable(
+          2_008,
+          "C0001",
+          5_000,
+          "2026-03-15",
+          "40480",
+        );
+      }),
+    );
+
+    const { sellers, shares } = await repository.readMonthDetail(march, {
+      categories: true,
+    });
+
+    const receivables = new Map(
+      (shares ?? []).map((share) => [share.number, share.amountCents]),
+    );
+    expect(receivables.has(2_008)).toBe(false);
+    expect(sellers.reduce((sum, row) => sum + row.totalCents, 0)).toBe(14_601);
+    expect([...receivables.values()].reduce((a, b) => a + b, 0)).toBe(14_601);
+    // The receivable did commit: the next read sees it.
+    const after = await createSalesDashboardRepository(
+      connected(),
+    ).readMonthDetail(march, { categories: false });
+    expect(after.sellers.reduce((sum, row) => sum + row.totalCents, 0)).toBe(
+      19_601,
+    );
+  });
+});
+
+describe("history load pending count", () => {
+  const generation = "1".repeat(64);
+  /** The three sources the history load records, in its order. */
+  const SOURCE_FILES = [
+    "Clientes - Comercial.xlsx",
+    "Pedidos 2025-2026 - Comercial.xlsx",
+    "titulos.csv",
+  ];
+
+  beforeEach(async () => {
+    await connected()
+      .$executeRaw`TRUNCATE history_load_counts, history_load_issues, sync_runs RESTART IDENTITY`;
+  });
+
+  async function addRun(
+    result: "running" | "completed" | "interrupted" | "failed",
+    pendingByFile: number[],
+  ): Promise<number> {
+    const run = await connected().syncRun.create({
+      data: {
+        kind: "history_load",
+        startedAt: new Date("2026-12-01T10:00:00Z"),
+        endedAt: result === "running" ? null : new Date("2026-12-01T10:05:00Z"),
+        result,
+      },
+      select: { id: true },
+    });
+    await connected().historyLoadCount.createMany({
+      data: pendingByFile.map((pending, index) => ({
+        runId: run.id,
+        generationDigest: generation,
+        sourceFile: SOURCE_FILES[index] ?? `extra-${String(index)}.csv`,
+        read: 10 + pending,
+        loaded: 10,
+        discarded: 0,
+        pending,
+        corrected: 0,
+      })),
+    });
+    return run.id;
+  }
+
+  function pending() {
+    return createSalesDashboardRepository(connected()).readHistoryPending();
+  }
+
+  it("counts the pending titles of the latest completed load, not the other files", async () => {
+    await addRun("completed", [9, 9, 9]);
+    await addRun("completed", [3, 5, 4]);
+
+    await expect(pending()).resolves.toBe(4);
+  });
+
+  it("is zero for a completed load whose titles file has no pending line", async () => {
+    await addRun("completed", [3, 5, 0]);
+
+    await expect(pending()).resolves.toBe(0);
+  });
+
+  it("ignores a later load that is still running, failed or was interrupted", async () => {
+    await addRun("completed", [3, 5, 4]);
+    await addRun("running", [0, 0, 100]);
+    await addRun("failed", [0, 0, 200]);
+    await addRun("interrupted", [0, 0, 300]);
+
+    await expect(pending()).resolves.toBe(4);
+  });
+
+  it("is zero for a completed load without count rows", async () => {
+    await addRun("completed", [3, 5, 4]);
+    await addRun("completed", []);
+
+    await expect(pending()).resolves.toBe(0);
+  });
+
+  it("is null when no history load has completed", async () => {
+    await addRun("failed", [7]);
+    await connected().syncRun.create({
+      data: {
+        kind: "erp_sync",
+        startedAt: new Date("2026-12-01T11:00:00Z"),
+        endedAt: new Date("2026-12-01T11:01:00Z"),
+        result: "completed",
+      },
+    });
+
+    await expect(pending()).resolves.toBeNull();
   });
 });
 
