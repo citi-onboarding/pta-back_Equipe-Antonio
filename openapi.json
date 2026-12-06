@@ -2336,6 +2336,12 @@
             "type": "boolean",
             "description": "Always true: the current month has not closed yet, so its total grows until it ends."
           },
+          "coverageStart": {
+            "type": "string",
+            "format": "date",
+            "example": "2025-01-06",
+            "description": "The first day the loaded receivables cover: the issue date of the earliest loaded spreadsheet receivable before 2026-10-01, or 2026-10-01 without spreadsheet history, never before 2025-01-01. The weekly revenue applies the same date. A month is covered when it ends on or after this date; the month that holds it sums only the days from it on."
+          },
           "historyPending": {
             "type": [
               "integer",
@@ -2356,14 +2362,18 @@
                   "example": "2026-03"
                 },
                 "totalCents": {
-                  "type": "integer"
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "Revenue of the month. Null for a month before coverageStart (one that ends before it), whose receivables are not loaded; 0 for a covered month without receivables."
                 },
                 "previousYearCents": {
                   "type": [
                     "integer",
                     "null"
                   ],
-                  "description": "Revenue of the same month one year earlier, or null when that month is before 2025-01."
+                  "description": "Revenue of the same month one year earlier, or null when that month is before 2025-01 or is not covered."
                 }
               },
               "required": [
@@ -2377,6 +2387,7 @@
         "required": [
           "currentMonth",
           "currentMonthPartial",
+          "coverageStart",
           "historyPending",
           "months"
         ]
@@ -2469,7 +2480,7 @@
             "enum": [
               "not_covered"
             ],
-            "description": "not_covered: the month is before 2025-01 or after the current month in Recife."
+            "description": "not_covered: the month is before 2025-01, after the current month in Recife, or ends before the first day the loaded receivables cover (coverageStart of the series: the first spreadsheet receivable, or 2026-10-01 without spreadsheet history). The detail names the first covered month."
           }
         },
         "required": [
@@ -9926,7 +9937,7 @@
     "/api/v1/sales-dashboard/monthly-revenue": {
       "get": {
         "summary": "Read the revenue of each month since January 2025",
-        "description": "MANAGER and FINANCE only. Revenue is the sum of the receivables issued in each month on Recife's calendar, in cents, under the weekly revenue rule: receivables issued before 2026-10-01 come from the loaded spreadsheet history and later ones from the ERP copy, each title (number and customer) counted once with the ERP prevailing, attributed to the customer's current seller, and without receivables whose customer is not in the local copy. One entry per month from 2025-01 to the current month, with the same month one year earlier beside it.",
+        "description": "MANAGER and FINANCE only. Revenue is the sum of the receivables issued in each month on Recife's calendar, in cents, under the weekly revenue rule: receivables issued before 2026-10-01 come from the loaded spreadsheet history and later ones from the ERP copy, each title (number and customer) counted once with the ERP prevailing, attributed to the customer's current seller, and without receivables whose customer is not in the local copy. One entry per month from 2025-01 to the current month, with the same month one year earlier beside it. Months before coverageStart, whose receivables are not loaded, carry null instead of 0.",
         "security": [
           {
             "bearerAuth": []
@@ -10075,10 +10086,10 @@
               "type": "string",
               "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
               "example": "2026-03",
-              "description": "Month on Recife's calendar, from 2025-01 to the current month."
+              "description": "Month on Recife's calendar, from the first covered month (see coverageStart in the series) to the current month."
             },
             "required": true,
-            "description": "Month on Recife's calendar, from 2025-01 to the current month.",
+            "description": "Month on Recife's calendar, from the first covered month (see coverageStart in the series) to the current month.",
             "name": "month",
             "in": "path"
           }
@@ -10095,7 +10106,7 @@
             }
           },
           "400": {
-            "description": "month is not a YYYY-MM month from 01 to 12, or it is before 2025-01 or after the current month.",
+            "description": "month is not a YYYY-MM month from 01 to 12, or it is not covered (reason not_covered): before 2025-01, after the current month, or ending before the first day the loaded receivables cover.",
             "content": {
               "application/problem+json": {
                 "schema": {

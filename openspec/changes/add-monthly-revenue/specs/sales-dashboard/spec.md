@@ -21,7 +21,7 @@ The monthly revenue series and the month detail SHALL be available only to signe
 
 ### Requirement: Monthly revenue series
 
-The series response SHALL contain `currentMonth` (the current month on Recife's civil calendar, as `YYYY-MM`), `currentMonthPartial` set to `true` because the current month has not closed, `historyPending`, and `months`: one entry for every month from `2025-01` to the current month, in ascending order, including months without revenue. Each entry SHALL carry `month` (`YYYY-MM`), `totalCents` and `previousYearCents`. `totalCents` SHALL be the integer sum of the receivables issued in that month under the same rule as the weekly revenue: receivables before 2026-10-01 from the loaded spreadsheet history and from 2026-10-01 from the ERP copy (RN-17), each title, identified by its number and its customer, at most once with the ERP prevailing (RN-09), so a number the ERP reuses for another customer keeps both titles, whatever the payment state, and without receivables whose customer is not in the local customer copy. `previousYearCents` SHALL be the `totalCents` of the same month one year earlier, and SHALL be `null` when that month is before `2025-01`.
+The series response SHALL contain `currentMonth` (the current month on Recife's civil calendar, as `YYYY-MM`), `currentMonthPartial` set to `true` because the current month has not closed, `coverageStart`, `historyPending`, and `months`: one entry for every month from `2025-01` to the current month, in ascending order, including months without revenue. `coverageStart` SHALL be the first day the loaded receivables cover, as `YYYY-MM-DD`, the same date the weekly revenue applies: the issue date of the earliest loaded spreadsheet receivable when it is before 2026-10-01, or 2026-10-01 when no spreadsheet receivable before that date is loaded, and never before 2025-01-01. A month SHALL be covered when its last day is on or after `coverageStart`. Each entry SHALL carry `month` (`YYYY-MM`), `totalCents` and `previousYearCents`. For a month that is not covered, `totalCents` SHALL be `null`, so a history that is not loaded never reads as zero revenue. For a covered month, `totalCents` SHALL be the integer sum of the receivables issued in that month under the same rule as the weekly revenue: receivables before 2026-10-01 from the loaded spreadsheet history and from 2026-10-01 from the ERP copy (RN-17), each title, identified by its number and its customer, at most once with the ERP prevailing (RN-09), so a number the ERP reuses for another customer keeps both titles, whatever the payment state, and without receivables whose customer is not in the local customer copy; a covered month without receivables SHALL answer 0. The month that holds `coverageStart` SHALL answer the sum of its covered days, with `coverageStart` as its only mark, as the weekly revenue keeps the week of the first loaded receivable. `previousYearCents` SHALL be the `totalCents` of the same month one year earlier, and SHALL be `null` when that month is before `2025-01` or is not covered.
 
 #### Scenario: Months from January 2025 to the current month
 
@@ -30,13 +30,28 @@ The series response SHALL contain `currentMonth` (the current month on Recife's 
 
 #### Scenario: Previous year beside each month
 
-- **WHEN** receivables of 41230000 cents were issued in October 2025 and of 39815000 cents in October 2026
+- **WHEN** the spreadsheet history is loaded from 2025-01-06, and receivables of 41230000 cents were issued in October 2025 and of 39815000 cents in October 2026
 - **THEN** the `2025-10` entry has `totalCents` 41230000 and `previousYearCents` `null`, and the `2026-10` entry has `totalCents` 39815000 and `previousYearCents` 41230000
 
 #### Scenario: Month without revenue
 
-- **WHEN** no receivable was issued in a month of the range, and none in the same month one year earlier
-- **THEN** that month appears with `totalCents` 0, and with `previousYearCents` 0 when the earlier month is not before `2025-01`
+- **WHEN** no receivable was issued in a covered month of the range, and none in the same month one year earlier
+- **THEN** that month appears with `totalCents` 0, and with `previousYearCents` 0 when the earlier month is covered and not before `2025-01`
+
+#### Scenario: Series without spreadsheet history
+
+- **WHEN** no spreadsheet receivable is loaded, and ERP receivables of 39815000 cents were issued in October 2026
+- **THEN** `coverageStart` is `2026-10-01`, the months from `2025-01` to `2026-09` have `totalCents` `null` and `previousYearCents` `null`, and `2026-10` has `totalCents` 39815000 and `previousYearCents` `null`
+
+#### Scenario: Partial first month of the history
+
+- **WHEN** the earliest loaded spreadsheet receivable was issued on 2026-03-05
+- **THEN** `coverageStart` is `2026-03-05`, the months before `2026-03` have `totalCents` `null`, `2026-03` has the sum of its receivables, and `2026-03` has `previousYearCents` `null` because `2025-03` is not covered
+
+#### Scenario: History that starts before the series
+
+- **WHEN** the earliest loaded spreadsheet receivable was issued on 2024-12-31
+- **THEN** `coverageStart` is `2025-01-01` and every month of the series is covered
 
 #### Scenario: Month boundaries
 
@@ -147,7 +162,7 @@ For a month that ends before 2026-10-01, `byCategory` SHALL hold one entry per p
 
 ### Requirement: Chosen month
 
-The month detail route SHALL take `month` as `YYYY-MM` with a month from `01` to `12`. A malformed month SHALL answer 400 with validation Problem Details. A well-formed month before `2025-01` or after the current month in Recife SHALL answer 400 with Problem Details carrying `reason: "not_covered"`. The current month SHALL be answered with the revenue issued so far.
+The month detail route SHALL take `month` as `YYYY-MM` with a month from `01` to `12`. A malformed month SHALL answer 400 with validation Problem Details. A well-formed month before `2025-01`, after the current month in Recife, or whose last day is before `coverageStart` (the series rule) SHALL answer 400 with Problem Details carrying `reason: "not_covered"`, and its `detail` SHALL name the first covered month. The month that holds `coverageStart` SHALL be answered with the revenue of its covered days. The current month SHALL be answered with the revenue issued so far.
 
 #### Scenario: Malformed month
 
@@ -164,14 +179,24 @@ The month detail route SHALL take `month` as `YYYY-MM` with a month from `01` to
 - **WHEN** a manager requests `2027-01` on 2026-12-06 in Recife
 - **THEN** the server responds 400 with `reason: "not_covered"`
 
+#### Scenario: Month before the loaded history
+
+- **WHEN** no spreadsheet receivable is loaded and a manager requests `2026-03`
+- **THEN** the server responds 400 with `reason: "not_covered"`, a `detail` that names `2026-10`, and no revenue figures
+
+#### Scenario: First covered month
+
+- **WHEN** the earliest loaded spreadsheet receivable was issued on 2026-03-05 and a manager requests `2026-03`
+- **THEN** the server responds 200 with the detail of the receivables issued from 2026-03-05
+
 #### Scenario: First and current months
 
-- **WHEN** a manager requests `2025-01`, or `2026-12` on 2026-12-06 in Recife
+- **WHEN** the spreadsheet history is loaded from 2025-01-06 and a manager requests `2025-01`, or `2026-12` on 2026-12-06 in Recife
 - **THEN** the server responds 200 with that month's detail
 
 ### Requirement: Monthly revenue errors and published contract
 
-Both monthly routes SHALL only read data. Every error SHALL use Problem Details without internal details, and a database failure SHALL produce a 500 Problem Details response. A response body that does not match its published schema SHALL NOT be sent; the server SHALL answer a generic 500 Problem Details instead. A breakdown sum beyond 2^53 − 1 cents, the largest integer a JSON number carries exactly, SHALL produce a generic 500 Problem Details response rather than an inexact figure. Request logs of both routes SHALL NOT contain financial figures, seller names, category names or session tokens. The published OpenAPI document SHALL describe both operations, the `month` path parameter, the 200 bodies, why `byCategory` can be `null`, and the 400, 401, 403 and 500 responses as the server applies them.
+Both monthly routes SHALL only read data. Every error SHALL use Problem Details without internal details, and a database failure SHALL produce a 500 Problem Details response. A response body that does not match its published schema SHALL NOT be sent; the server SHALL answer a generic 500 Problem Details instead. A breakdown sum beyond 2^53 − 1 cents, the largest integer a JSON number carries exactly, SHALL produce a generic 500 Problem Details response rather than an inexact figure. Request logs of both routes SHALL NOT contain financial figures, seller names, category names or session tokens. The published OpenAPI document SHALL describe both operations, the `month` path parameter, the 200 bodies, what `coverageStart` means and why `totalCents` of a series month and `byCategory` can be `null`, and the 400, 401, 403 and 500 responses as the server applies them.
 
 #### Scenario: Database unavailable
 

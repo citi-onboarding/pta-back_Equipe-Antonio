@@ -352,6 +352,68 @@ describe("chosen week through HTTP", () => {
   });
 });
 
+describe("monthly revenue without spreadsheet history through HTTP", () => {
+  // No spreadsheet receivable is loaded here, so the coverage starts on
+  // 2026-10-01 and the earlier months are empty, not zero.
+  interface Month {
+    month: string;
+    totalCents: number | null;
+    previousYearCents: number | null;
+  }
+
+  function entry(body: unknown, month: string): Month | undefined {
+    return (body as { months: Month[] }).months.find(
+      (item) => item.month === month,
+    );
+  }
+
+  it("answers null before 2026-10 and no comparison with an uncovered year", async () => {
+    const response = await get(
+      "/api/v1/sales-dashboard/monthly-revenue",
+      "MANAGER",
+    ).expect(200);
+
+    expect(response.body).toMatchObject({
+      currentMonth: "2026-11",
+      coverageStart: "2026-10-01",
+      historyPending: null,
+    });
+    expect(response.body.months).toHaveLength(23);
+    for (const month of ["2025-01", "2026-03", "2026-09"])
+      expect(entry(response.body, month)).toEqual({
+        month,
+        totalCents: null,
+        previousYearCents: null,
+      });
+    expect(entry(response.body, "2026-10")).toEqual({
+      month: "2026-10",
+      totalCents: 0,
+      previousYearCents: null,
+    });
+    expect(entry(response.body, "2026-11")).toEqual({
+      month: "2026-11",
+      totalCents: 30_000,
+      previousYearCents: null,
+    });
+  });
+
+  it("refuses 2026-03 as not covered, naming 2026-10, and answers 2026-10", async () => {
+    const refused = await get(
+      "/api/v1/sales-dashboard/monthly-revenue/2026-03",
+      "MANAGER",
+    ).expect(400);
+    await get(
+      "/api/v1/sales-dashboard/monthly-revenue/2026-10",
+      "MANAGER",
+    ).expect(200);
+
+    expect(refused.type).toBe("application/problem+json");
+    expect(refused.body.reason).toBe("not_covered");
+    expect(refused.body.detail).toContain("2026-10");
+    expect(refused.body).not.toHaveProperty("totalCents");
+  });
+});
+
 describe("weeks from the spreadsheet history through HTTP", () => {
   // Synthetic spreadsheet receivables, removed afterwards so the other
   // blocks keep the coverage that starts on 2026-10-01.
@@ -504,6 +566,7 @@ describe("monthly revenue through HTTP", () => {
       })),
     });
     const history: [number, string, number, string, string][] = [
+      [8_100, "C0002", 2_500, "2025-01-06", "40479"],
       [8_101, "C0001", 10_001, "2026-03-05", "40480"],
       [8_102, "C0002", 5_000, "2026-03-20", "40481"],
       [51_234, "C0001", 70_000, "2026-09-30", "40482"],
@@ -581,7 +644,7 @@ describe("monthly revenue through HTTP", () => {
 
   interface Month {
     month: string;
-    totalCents: number;
+    totalCents: number | null;
     previousYearCents: number | null;
   }
 
@@ -600,9 +663,15 @@ describe("monthly revenue through HTTP", () => {
     expect(response.body).toMatchObject({
       currentMonth: "2026-11",
       currentMonthPartial: true,
+      coverageStart: "2025-01-06",
       historyPending: 12,
     });
     expect(response.body.months).toHaveLength(23);
+    expect(monthOf(response.body, "2025-01")).toEqual({
+      month: "2025-01",
+      totalCents: 2_500,
+      previousYearCents: null,
+    });
     expect(monthOf(response.body, "2025-03")).toEqual({
       month: "2025-03",
       totalCents: 0,
@@ -718,7 +787,7 @@ describe("monthly revenue through HTTP", () => {
     },
   );
 
-  it("answers the first month of the series and the current month", async () => {
+  it("answers the first month of the series, partial from the first loaded receivable, and the current month", async () => {
     const first = await get(
       "/api/v1/sales-dashboard/monthly-revenue/2025-01",
       "MANAGER",
@@ -730,9 +799,9 @@ describe("monthly revenue through HTTP", () => {
 
     expect(first.body).toEqual({
       month: "2025-01",
-      totalCents: 0,
-      bySeller: [],
-      byCategory: [],
+      totalCents: 2_500,
+      bySeller: [{ seller: "Carla Menezes", totalCents: 2_500 }],
+      byCategory: [{ category: "Sem categoria", totalCents: 2_500 }],
     });
     expect(current.body).toMatchObject({
       month: "2026-11",

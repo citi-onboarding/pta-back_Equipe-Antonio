@@ -28,7 +28,7 @@ const monthNotAvailableProblemSchema = problemSchema
   .extend({
     reason: z.enum(["not_covered"]).openapi({
       description:
-        "not_covered: the month is before 2025-01 or after the current month in Recife.",
+        "not_covered: the month is before 2025-01, after the current month in Recife, or ends before the first day the loaded receivables cover (coverageStart of the series: the first spreadsheet receivable, or 2026-10-01 without spreadsheet history). The detail names the first covered month.",
     }),
   })
   .openapi("MonthNotAvailableProblem");
@@ -83,7 +83,7 @@ export function registerSalesDashboardOpenApi(
     method: "get",
     path: "/api/v1/sales-dashboard/monthly-revenue",
     summary: "Read the revenue of each month since January 2025",
-    description: `${monthlyDescription} One entry per month from 2025-01 to the current month, with the same month one year earlier beside it.`,
+    description: `${monthlyDescription} One entry per month from 2025-01 to the current month, with the same month one year earlier beside it. Months before coverageStart, whose receivables are not loaded, carry null instead of 0.`,
     security: [session],
     responses: {
       200: {
@@ -114,7 +114,7 @@ export function registerSalesDashboardOpenApi(
       },
       400: {
         description:
-          "month is not a YYYY-MM month from 01 to 12, or it is before 2025-01 or after the current month.",
+          "month is not a YYYY-MM month from 01 to 12, or it is not covered (reason not_covered): before 2025-01, after the current month, or ending before the first day the loaded receivables cover.",
         content: {
           "application/problem+json": {
             schema: validationProblemSchema.or(monthNotAvailableProblemSchema),

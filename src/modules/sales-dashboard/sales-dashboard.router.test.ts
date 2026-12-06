@@ -52,6 +52,7 @@ const overdue: OverdueCustomers = {
 const monthly: MonthlyRevenue = {
   currentMonth: "2026-12",
   currentMonthPartial: true,
+  coverageStart: "2025-01-06",
   historyPending: 12,
   months: [
     { month: "2025-01", totalCents: 41_230_000, previousYearCents: null },
@@ -255,6 +256,43 @@ describe("monthly revenue routes", () => {
 
     expect(response.body).toEqual(monthly);
     expect(monthlyRevenue).toHaveBeenCalledOnce();
+  });
+
+  it("answers a series whose months before the coverage are empty", async () => {
+    const withoutHistory: MonthlyRevenue = {
+      ...monthly,
+      coverageStart: "2026-10-01",
+      historyPending: null,
+      months: [
+        { month: "2026-09", totalCents: null, previousYearCents: null },
+        { month: "2026-10", totalCents: 39_815_000, previousYearCents: null },
+      ],
+    };
+    const monthlyRevenue = vi.fn().mockResolvedValue(withoutHistory);
+
+    const response = await request(appWith({ monthlyRevenue }))
+      .get("/api/v1/sales-dashboard/monthly-revenue")
+      .expect(200);
+
+    expect(response.body).toEqual(withoutHistory);
+  });
+
+  it("refuses a month before the loaded history with reason not_covered", async () => {
+    const monthlyRevenueDetail = vi
+      .fn()
+      .mockRejectedValue(
+        new MonthNotAvailableError(
+          "Revenue is available only for months from 2026-10 to 2026-12.",
+        ),
+      );
+
+    const response = await request(appWith({ monthlyRevenueDetail }))
+      .get("/api/v1/sales-dashboard/monthly-revenue/2026-03")
+      .expect(400);
+
+    expect(response.body.reason).toBe("not_covered");
+    expect(response.body.detail).toContain("2026-10");
+    expect(response.body).not.toHaveProperty("totalCents");
   });
 
   it("answers the detail of the chosen month", async () => {

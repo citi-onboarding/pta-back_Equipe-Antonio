@@ -130,10 +130,14 @@ export interface OverdueCustomers {
 export interface MonthlyRevenue {
   currentMonth: YearMonth;
   currentMonthPartial: boolean;
+  /** First day the loaded receivables cover; earlier months are not covered. */
+  coverageStart: CivilDate;
   historyPending: number | null;
   months: {
     month: YearMonth;
-    totalCents: number;
+    /** Null for a month that ends before `coverageStart`. */
+    totalCents: number | null;
+    /** Null before 2025-01 or for a month that is not covered. */
     previousYearCents: number | null;
   }[];
 }
@@ -341,6 +345,19 @@ export function createSalesDashboardService({
       : null;
   }
 
+  /**
+   * First day the loaded receivables cover, the date the weekly revenue
+   * applies: the first spreadsheet receivable, or the ERP start without
+   * history, never before the series starts. A month is covered when its
+   * last day is on or after it, so the month that holds it shows a partial
+   * sum, like the week of the first loaded receivable.
+   */
+  async function monthlyCoverageStart(): Promise<CivilDate> {
+    const seriesStart = monthBounds(MONTHLY_REVENUE_START).start;
+    const start = (await historyStart()) ?? ERP_RECEIVABLES_START;
+    return start < seriesStart ? seriesStart : start;
+  }
+
   async function selectWeek(
     weekStart: CivilDate | undefined,
   ): Promise<BusinessWeek> {
@@ -405,34 +422,37 @@ export function createSalesDashboardService({
     },
     async monthlyRevenue(): Promise<MonthlyRevenue> {
       const currentMonth = monthOf(todayInRecife(new Date(now())));
-      const [rows, historyPending] = await Promise.all([
+      const [rows, historyPending, coverageStart] = await Promise.all([
         repository.readMonthlyRevenue({
           start: monthBounds(MONTHLY_REVENUE_START).start,
           end: monthBounds(currentMonth).end,
         }),
         repository.readHistoryPending(),
+        monthlyCoverageStart(),
       ]);
       const totals = new Map(rows.map((row) => [row.month, row.totalCents]));
+      // A month without loaded receivables is null, never a zero revenue.
+      const totalOf = (month: YearMonth): number | null =>
+        month >= MONTHLY_REVENUE_START &&
+        monthBounds(month).end >= coverageStart
+          ? (totals.get(month) ?? 0)
+          : null;
       const months: MonthlyRevenue["months"] = [];
       for (
         let month = MONTHLY_REVENUE_START;
         month <= currentMonth;
         month = addMonths(month, 1)
-      ) {
-        const previousYear = addMonths(month, -12);
+      )
         months.push({
           month,
-          totalCents: totals.get(month) ?? 0,
-          previousYearCents:
-            previousYear < MONTHLY_REVENUE_START
-              ? null
-              : (totals.get(previousYear) ?? 0),
+          totalCents: totalOf(month),
+          previousYearCents: totalOf(addMonths(month, -12)),
         });
-      }
       // The current month is still running, so it is always partial.
       return {
         currentMonth,
         currentMonthPartial: true,
+        coverageStart,
         historyPending,
         months,
       };
@@ -441,11 +461,14 @@ export function createSalesDashboardService({
       month: YearMonth,
     ): Promise<MonthlyRevenueDetail> {
       const currentMonth = monthOf(todayInRecife(new Date(now())));
-      if (month < MONTHLY_REVENUE_START || month > currentMonth)
-        throw new MonthNotAvailableError(
-          `Revenue is available only for months from ${MONTHLY_REVENUE_START} to ${currentMonth}.`,
-        );
+      const coverageStart = await monthlyCoverageStart();
       const period = monthBounds(month);
+      // The coverage never starts before 2025-01-01, so this also refuses
+      // the months before the series.
+      if (month > currentMonth || period.end < coverageStart)
+        throw new MonthNotAvailableError(
+          `Revenue is available only for months from ${monthOf(coverageStart)} to ${currentMonth}.`,
+        );
       // Categories come from spreadsheet order items; ERP items are not copied.
       const fromHistory = period.end < ERP_RECEIVABLES_START;
       const { sellers: sellerRows, shares } = await repository.readMonthDetail(

@@ -499,14 +499,20 @@ describe("overdue portfolio scope", () => {
 
 const SUNDAY_06_DEC_RECIFE = Date.parse("2026-12-06T15:00:00Z");
 
+/** A spreadsheet history that covers every month of the series. */
+const HISTORY_FROM_JANUARY_2025 = "2025-01-02";
+
 function monthlyServiceAt(
   instant: number,
   rows: MonthRevenueRow[] = [],
   historyPending: number | null = null,
+  earliestHistoryIssue: string | null = HISTORY_FROM_JANUARY_2025,
 ) {
   const repository: SalesDashboardRepository = {
     readWeeklyRevenue: vi.fn().mockResolvedValue([]),
-    readEarliestHistoryIssueDate: vi.fn().mockResolvedValue(null),
+    readEarliestHistoryIssueDate: vi
+      .fn()
+      .mockResolvedValue(earliestHistoryIssue),
     readOverdueReceivables: vi.fn().mockResolvedValue([]),
     readMonthlyRevenue: vi.fn().mockResolvedValue(rows),
     readMonthDetail: vi.fn().mockResolvedValue({ sellers: [], shares: null }),
@@ -613,14 +619,118 @@ describe("monthly revenue series", () => {
   );
 });
 
+describe("monthly revenue coverage", () => {
+  function entry(months: { month: string }[], month: string) {
+    return months.find((item) => item.month === month);
+  }
+
+  it("starts the coverage on the first loaded spreadsheet receivable", async () => {
+    const { service } = monthlyServiceAt(SUNDAY_06_DEC_RECIFE);
+
+    await expect(service.monthlyRevenue()).resolves.toMatchObject({
+      coverageStart: "2025-01-02",
+    });
+  });
+
+  it.each([null, "2026-10-02"])(
+    "leaves the months before 2026-10 empty, not zero, when the spreadsheet history before 2026-10-01 is %s",
+    async (earliest) => {
+      const { service } = monthlyServiceAt(
+        SUNDAY_06_DEC_RECIFE,
+        [{ month: "2026-10", totalCents: 39_815_000 }],
+        null,
+        earliest,
+      );
+
+      const result = await service.monthlyRevenue();
+
+      expect(result.coverageStart).toBe("2026-10-01");
+      expect(result.months).toHaveLength(24);
+      expect(entry(result.months, "2025-01")).toEqual({
+        month: "2025-01",
+        totalCents: null,
+        previousYearCents: null,
+      });
+      expect(entry(result.months, "2026-09")).toEqual({
+        month: "2026-09",
+        totalCents: null,
+        previousYearCents: null,
+      });
+      expect(entry(result.months, "2026-10")).toEqual({
+        month: "2026-10",
+        totalCents: 39_815_000,
+        previousYearCents: null,
+      });
+      expect(entry(result.months, "2026-11")).toEqual({
+        month: "2026-11",
+        totalCents: 0,
+        previousYearCents: null,
+      });
+    },
+  );
+
+  it("shows the partial sum of the month that holds the first loaded receivable", async () => {
+    const { service } = monthlyServiceAt(
+      SUNDAY_06_DEC_RECIFE,
+      [
+        { month: "2026-03", totalCents: 15_001 },
+        { month: "2026-04", totalCents: 100 },
+      ],
+      null,
+      "2026-03-05",
+    );
+
+    const result = await service.monthlyRevenue();
+
+    expect(result.coverageStart).toBe("2026-03-05");
+    expect(entry(result.months, "2026-02")).toEqual({
+      month: "2026-02",
+      totalCents: null,
+      previousYearCents: null,
+    });
+    expect(entry(result.months, "2026-03")).toEqual({
+      month: "2026-03",
+      totalCents: 15_001,
+      previousYearCents: null,
+    });
+    expect(entry(result.months, "2026-05")).toEqual({
+      month: "2026-05",
+      totalCents: 0,
+      previousYearCents: null,
+    });
+  });
+
+  it("floors the coverage at 2025-01-01 when the history starts earlier", async () => {
+    const { service } = monthlyServiceAt(
+      SUNDAY_06_DEC_RECIFE,
+      [{ month: "2025-01", totalCents: 700 }],
+      null,
+      "2024-12-31",
+    );
+
+    const result = await service.monthlyRevenue();
+
+    expect(result.coverageStart).toBe("2025-01-01");
+    expect(result.months.every((item) => item.totalCents !== null)).toBe(true);
+    expect(entry(result.months, "2026-01")).toEqual({
+      month: "2026-01",
+      totalCents: 0,
+      previousYearCents: 700,
+    });
+  });
+});
+
 function detailServiceAt(
   instant: number,
   sellers: SellerRevenueRow[] = [],
   shares: CategoryShareRow[] = [],
+  earliestHistoryIssue: string | null = HISTORY_FROM_JANUARY_2025,
 ) {
   const repository: SalesDashboardRepository = {
     readWeeklyRevenue: vi.fn().mockResolvedValue([]),
-    readEarliestHistoryIssueDate: vi.fn().mockResolvedValue(null),
+    readEarliestHistoryIssueDate: vi
+      .fn()
+      .mockResolvedValue(earliestHistoryIssue),
     readOverdueReceivables: vi.fn().mockResolvedValue([]),
     readMonthlyRevenue: vi.fn().mockResolvedValue([]),
     readMonthDetail: vi.fn(
@@ -689,6 +799,45 @@ describe("month detail coverage", () => {
       { start: "2025-01-01", end: "2025-01-31" },
       { categories: true },
     );
+  });
+
+  it("refuses a month before 2026-10 without spreadsheet history, naming 2026-10, without reading revenue", async () => {
+    const { service, repository } = detailServiceAt(
+      SUNDAY_06_DEC_RECIFE,
+      [],
+      [],
+      null,
+    );
+
+    const failure: unknown = await service
+      .monthlyRevenueDetail("2026-09")
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(MonthNotAvailableError);
+    expect((failure as Error).message).toBe(
+      "Revenue is available only for months from 2026-10 to 2026-12.",
+    );
+    expect(repository.readMonthDetail).not.toHaveBeenCalled();
+  });
+
+  it("refuses the month before the first loaded receivable and answers the month that holds it", async () => {
+    const { service, repository } = detailServiceAt(
+      SUNDAY_06_DEC_RECIFE,
+      [],
+      [],
+      "2026-03-05",
+    );
+
+    await expect(service.monthlyRevenueDetail("2026-02")).rejects.toThrow(
+      "Revenue is available only for months from 2026-03 to 2026-12.",
+    );
+    await expect(service.monthlyRevenueDetail("2026-03")).resolves.toEqual({
+      month: "2026-03",
+      totalCents: 0,
+      bySeller: [],
+      byCategory: [],
+    });
+    expect(repository.readMonthDetail).toHaveBeenCalledOnce();
   });
 
   it("answers the current month, which is in the ERP period, without categories", async () => {

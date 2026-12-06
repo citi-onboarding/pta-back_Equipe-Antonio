@@ -323,6 +323,15 @@ describe("createApp", () => {
     expect(
       schemas.MonthlyRevenue.properties.currentMonthPartial.description,
     ).toContain("Always true");
+    expect(schemas.MonthlyRevenue.required).toContain("coverageStart");
+    expect(
+      schemas.MonthlyRevenue.properties.coverageStart.description,
+    ).toContain("first day the loaded receivables cover");
+    expect(
+      JSON.stringify(
+        schemas.MonthlyRevenue.properties.months.items.properties.totalCents,
+      ),
+    ).toContain("Null for a month before coverageStart");
 
     expect(detail?.security).toEqual([{ bearerAuth: [] }]);
     expect(

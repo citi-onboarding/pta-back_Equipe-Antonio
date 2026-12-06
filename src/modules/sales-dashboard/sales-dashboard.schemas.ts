@@ -89,7 +89,7 @@ const yearMonthSchema = z
 export const monthlyRevenueParamsSchema = z.object({
   month: yearMonthSchema.openapi({
     description:
-      "Month on Recife's calendar, from 2025-01 to the current month.",
+      "Month on Recife's calendar, from the first covered month (see coverageStart in the series) to the current month.",
     example: "2026-03",
   }),
 });
@@ -104,6 +104,11 @@ export const monthlyRevenueResponseSchema = z
       description:
         "Always true: the current month has not closed yet, so its total grows until it ends.",
     }),
+    coverageStart: civilDateSchema.openapi({
+      description:
+        "The first day the loaded receivables cover: the issue date of the earliest loaded spreadsheet receivable before 2026-10-01, or 2026-10-01 without spreadsheet history, never before 2025-01-01. The weekly revenue applies the same date. A month is covered when it ends on or after this date; the month that holds it sums only the days from it on.",
+      example: "2025-01-06",
+    }),
     historyPending: z.number().int().nonnegative().nullable().openapi({
       description:
         "Lines left pending in every spreadsheet file by the latest completed history load, or null when no load has completed. Months before 2026-10 can be lower than the spreadsheets while lines are pending.",
@@ -112,10 +117,13 @@ export const monthlyRevenueResponseSchema = z
     months: z.array(
       z.object({
         month: yearMonthSchema,
-        totalCents: centsSchema,
+        totalCents: centsSchema.nullable().openapi({
+          description:
+            "Revenue of the month. Null for a month before coverageStart (one that ends before it), whose receivables are not loaded; 0 for a covered month without receivables.",
+        }),
         previousYearCents: centsSchema.nullable().openapi({
           description:
-            "Revenue of the same month one year earlier, or null when that month is before 2025-01.",
+            "Revenue of the same month one year earlier, or null when that month is before 2025-01 or is not covered.",
         }),
       }),
     ),
