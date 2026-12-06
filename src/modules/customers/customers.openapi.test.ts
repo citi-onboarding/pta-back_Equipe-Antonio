@@ -111,6 +111,64 @@ describe("registerCustomersOpenApi", () => {
     }
   });
 
+  it("documents the complete record, titles and nullable credit contract", () => {
+    const { schemas } = generate();
+    const properties = schemas?.CustomerRecord?.properties as
+      Record<string, unknown> | undefined;
+    expect(Object.keys(properties ?? {}).sort()).toEqual([
+      "access",
+      "asOf",
+      "availableCents",
+      "city",
+      "cnpj",
+      "code",
+      "companyName",
+      "creditLimitCents",
+      "newOrder",
+      "openCents",
+      "overdueCents",
+      "overdueReceivables",
+      "segment",
+      "seller",
+      "state",
+      "status",
+      "titles",
+    ]);
+    expect(properties?.access).toMatchObject({
+      enum: ["FULL", "FORMER_SELLER"],
+    });
+    expect(properties?.titles).toMatchObject({ type: "array" });
+    for (const field of [
+      "creditLimitCents",
+      "openCents",
+      "overdueCents",
+      "availableCents",
+      "overdueReceivables",
+      "newOrder",
+    ]) {
+      expect(JSON.stringify(properties?.[field])).toMatch(/"null"/);
+    }
+    const items = (properties?.titles as { items: Record<string, unknown> })
+      .items;
+    const ref = items.$ref;
+    const title =
+      typeof ref === "string" ? schemas?.[ref.split("/").at(-1) ?? ""] : items;
+    expect(title?.properties).toMatchObject({
+      number: { type: "integer" },
+      amountCents: { type: "integer" },
+      issuedOn: { type: "string", format: "date" },
+      dueOn: { type: "string", format: "date" },
+      paidOn: { type: ["string", "null"], format: "date" },
+    });
+    expect(Object.keys(title?.properties ?? {}).sort()).toEqual([
+      "amountCents",
+      "dueOn",
+      "issuedOn",
+      "number",
+      "paidOn",
+    ]);
+  });
+
   it("registers the schemas with the status and the new-order reasons", () => {
     const { schemas } = generate();
 

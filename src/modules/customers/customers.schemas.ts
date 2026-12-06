@@ -59,6 +59,16 @@ const newOrderSchema = z
   })
   .openapi("CustomerNewOrder");
 
+const customerTitleSchema = z
+  .object({
+    number: z.int(),
+    amountCents: z.int(),
+    issuedOn: z.iso.date(),
+    dueOn: z.iso.date(),
+    paidOn: z.iso.date().nullable(),
+  })
+  .openapi("CustomerTitle");
+
 export const customerRecordResponseSchema = z
   .object({
     code: z.string(),
@@ -69,12 +79,28 @@ export const customerRecordResponseSchema = z
     segment: z.string(),
     seller: z.string(),
     status: customerStatusSchema,
-    creditLimitCents: z.int(),
-    openCents: z.int(),
-    overdueCents: z.int(),
-    availableCents: z.int(),
-    overdueReceivables: z.array(overdueReceivableSchema),
-    newOrder: newOrderSchema,
+    access: z.enum(["FULL", "FORMER_SELLER"]),
+    titles: z.array(customerTitleSchema),
+    creditLimitCents: z.int().nullable(),
+    openCents: z.int().nullable(),
+    overdueCents: z.int().nullable(),
+    availableCents: z.int().nullable(),
+    overdueReceivables: z.array(overdueReceivableSchema).nullable(),
+    newOrder: z.union([newOrderSchema, z.null()]),
     asOf: z.iso.date(),
   })
+  .refine(
+    (record) =>
+      [
+        record.creditLimitCents,
+        record.openCents,
+        record.overdueCents,
+        record.availableCents,
+        record.overdueReceivables,
+        record.newOrder,
+      ].every(
+        (value) => (value === null) === (record.access === "FORMER_SELLER"),
+      ),
+    { message: "Credit fields must match the access mode." },
+  )
   .openapi("CustomerRecord");

@@ -40,7 +40,7 @@ export function registerCustomersOpenApi(
     path: "/api/v1/customers",
     summary: "Search customers",
     description:
-      "Finds customers by part of the company name or of the code, ignoring case and accents, or by CNPJ digits when the text is numeric. A seller only finds the customers of the own portfolio. At most 20 results, in alphabetical order.",
+      "Finds customers by part of the company name or of the code, ignoring case and accents, or by CNPJ digits when the text is numeric. A seller finds customers in the current portfolio or with a recorded transfer from that seller. At most 20 results, in alphabetical order.",
     security: [session],
     request: { query: searchQuerySchema },
     responses: {
@@ -63,7 +63,7 @@ export function registerCustomersOpenApi(
     path: "/api/v1/customers/{code}",
     summary: "Read a customer record",
     description:
-      "Returns the credit figures in cents, the overdue receivables and whether a new order is allowed, with every reason when it is not. A seller only opens the customers of the own portfolio.",
+      "Returns ERP titles ordered by issue date and title number descending. The current seller, managers and finance receive FULL access with all titles, credit figures in cents, overdue receivables and new-order eligibility. A former seller receives FORMER_SELLER access with titles from periods they served and null for all six credit fields.",
     security: [session],
     request: { params: customerCodeParamSchema },
     responses: {
@@ -76,7 +76,7 @@ export function registerCustomersOpenApi(
       400: invalidInput("The customer code is not 1 to 64 characters."),
       401: unauthorized,
       403: problem(
-        "The signed-in user may not open this customer, for example a seller asking for a customer of another seller.",
+        "The signed-in user may not open this customer, for example a seller asking for a customer they have never served.",
       ),
       404: problem("No customer has this code."),
       500: unexpectedErrorResponse,

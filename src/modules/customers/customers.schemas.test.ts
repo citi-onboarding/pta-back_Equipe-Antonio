@@ -20,6 +20,8 @@ const summary = {
 const record = {
   ...summary,
   segment: "Construtoras",
+  access: "FULL",
+  titles: [],
   creditLimitCents: 5_000_000,
   openCents: 1_800_000,
   overdueCents: 600_000,
@@ -109,6 +111,45 @@ describe("customerRecordResponseSchema", () => {
     });
 
     expect(parsed).toEqual(record);
+  });
+
+  it("serializes only the documented title fields and exposes nullable credit for former sellers", () => {
+    const title = {
+      number: 7,
+      amountCents: 75_000,
+      issuedOn: "2026-10-12",
+      dueOn: "2026-10-20",
+      paidOn: null,
+    };
+    const historical = {
+      ...record,
+      access: "FORMER_SELLER",
+      titles: [title],
+      creditLimitCents: null,
+      openCents: null,
+      overdueCents: null,
+      availableCents: null,
+      overdueReceivables: null,
+      newOrder: null,
+    };
+    expect(
+      customerRecordResponseSchema.parse({
+        ...historical,
+        titles: [{ ...title, status: "VENCIDO" }],
+      }),
+    ).toEqual(historical);
+    expect(
+      customerRecordResponseSchema.safeParse({
+        ...historical,
+        creditLimitCents: 0,
+      }).success,
+    ).toBe(false);
+    expect(
+      customerRecordResponseSchema.safeParse({
+        ...historical,
+        access: "FULL",
+      }).success,
+    ).toBe(false);
   });
 
   it("accepts a negative available credit", () => {
