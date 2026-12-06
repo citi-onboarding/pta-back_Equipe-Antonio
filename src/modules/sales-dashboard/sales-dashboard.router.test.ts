@@ -65,6 +65,7 @@ function appWith(service: Partial<Service>, logError = vi.fn()) {
       service: {
         weeklyRevenue: vi.fn().mockResolvedValue(revenue),
         monthlyRevenue: vi.fn(),
+        monthlyRevenueDetail: vi.fn(),
         overdueCustomers: vi.fn().mockResolvedValue(overdue),
         ...service,
       },

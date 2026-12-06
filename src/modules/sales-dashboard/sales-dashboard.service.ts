@@ -28,6 +28,24 @@ export interface MonthRevenueRow {
   totalCents: number;
 }
 
+/** Category of a receivable without items or with a product missing from the local copy. */
+export const UNCATEGORIZED = "Sem categoria";
+
+export interface SellerRevenueRow {
+  seller: string;
+  totalCents: number;
+}
+
+/** One receivable of a spreadsheet month and one category of its order items. */
+export interface CategoryShareRow {
+  number: number;
+  amountCents: number;
+  /** Null without items or for a product missing from the local copy. */
+  category: string | null;
+  /** The order items total in that category; 0 without items. */
+  itemCents: number;
+}
+
 export interface RevenueRow {
   seller: string;
   state: string;
@@ -54,6 +72,10 @@ export interface SalesDashboardRepository {
   readEarliestHistoryIssueDate(): Promise<CivilDate | null>;
   /** Revenue of each month with receivables inside the period, under the weekly rule. */
   readMonthlyRevenue(period: MonthBounds): Promise<MonthRevenueRow[]>;
+  /** Revenue by the customer's current seller inside the period, under the weekly rule. */
+  readMonthlyRevenueBySeller(period: MonthBounds): Promise<SellerRevenueRow[]>;
+  /** The receivables of the period with the categories of their spreadsheet order items. */
+  readCategoryShares(period: MonthBounds): Promise<CategoryShareRow[]>;
   /** Pending lines of the latest completed history load, or null without one. */
   readHistoryPending(): Promise<number | null>;
   /** Unpaid receivables due before `asOf`; with `sellerUserId`, only that seller's portfolio. */
@@ -90,6 +112,14 @@ export interface MonthlyRevenue {
     totalCents: number;
     previousYearCents: number | null;
   }[];
+}
+
+export interface MonthlyRevenueDetail {
+  month: YearMonth;
+  totalCents: number;
+  bySeller: { seller: string; totalCents: number }[];
+  /** Null for a month that does not end before the ERP start. */
+  byCategory: { category: string; totalCents: number }[] | null;
 }
 
 export interface WeeklyRevenue {
@@ -133,6 +163,75 @@ function breakdown(
     ([nameA, a], [nameB, b]) =>
       b.totalCents - a.totalCents || compareNames(nameA, nameB),
   );
+}
+
+function exactCents(value: bigint): number {
+  const cents = Number(value);
+  if (!Number.isSafeInteger(cents))
+    throw new RangeError("A revenue sum exceeds the safe integer range.");
+  return cents;
+}
+
+/** Entries with revenue, by amount descending and then by name. */
+function withRevenueByAmount<Entry extends { totalCents: number }>(
+  entries: Entry[],
+  nameOf: (entry: Entry) => string,
+): Entry[] {
+  return entries
+    .filter((entry) => entry.totalCents > 0)
+    .sort(
+      (a, b) =>
+        b.totalCents - a.totalCents || compareNames(nameOf(a), nameOf(b)),
+    );
+}
+
+/**
+ * Splits each receivable among the categories of its order items, in
+ * proportion to each category's item total and in whole cents. The cents left
+ * by rounding down go to the receivable's largest category (the first by name
+ * on a tie), so the parts of each receivable add up to its amount. A
+ * receivable without items, or whose items total zero, is uncategorized.
+ * BigInt keeps amount × items exact beyond 2^53.
+ */
+function splitByCategory(shares: CategoryShareRow[]): Map<string, bigint> {
+  const receivables = new Map<
+    number,
+    { amountCents: bigint; items: Map<string, bigint> }
+  >();
+  for (const share of shares) {
+    const receivable = receivables.get(share.number) ?? {
+      amountCents: BigInt(share.amountCents),
+      items: new Map<string, bigint>(),
+    };
+    const category = share.category ?? UNCATEGORIZED;
+    receivable.items.set(
+      category,
+      (receivable.items.get(category) ?? 0n) + BigInt(share.itemCents),
+    );
+    receivables.set(share.number, receivable);
+  }
+  const totals = new Map<string, bigint>();
+  const add = (category: string, cents: bigint) => {
+    totals.set(category, (totals.get(category) ?? 0n) + cents);
+  };
+  for (const { amountCents, items } of receivables.values()) {
+    const itemsTotal = [...items.values()].reduce((sum, c) => sum + c, 0n);
+    const [largest] = [...items.entries()].sort(([nameA, a], [nameB, b]) =>
+      a === b ? compareNames(nameA, nameB) : a > b ? -1 : 1,
+    );
+    if (itemsTotal <= 0n || largest === undefined) {
+      add(UNCATEGORIZED, amountCents);
+      continue;
+    }
+    let allocated = 0n;
+    for (const [category, cents] of items) {
+      const part = (amountCents * cents) / itemsTotal;
+      allocated += part;
+      add(category, part);
+    }
+    add(largest[0], amountCents - allocated);
+  }
+  return totals;
 }
 
 type OverdueCustomer = OverdueCustomers["customers"][number];
@@ -185,6 +284,10 @@ export class WeekNotAvailableError extends Error {
   ) {
     super(message);
   }
+}
+
+export class MonthNotAvailableError extends Error {
+  readonly reason = "not_covered";
 }
 
 export function createSalesDashboardService({
@@ -291,6 +394,48 @@ export function createSalesDashboardService({
         historyPending,
         months,
       };
+    },
+    async monthlyRevenueDetail(
+      month: YearMonth,
+    ): Promise<MonthlyRevenueDetail> {
+      const currentMonth = monthOf(todayInRecife(new Date(now())));
+      if (month < MONTHLY_REVENUE_START || month > currentMonth)
+        throw new MonthNotAvailableError(
+          `Revenue is available only for months from ${MONTHLY_REVENUE_START} to ${currentMonth}.`,
+        );
+      const period = monthBounds(month);
+      // Categories come from spreadsheet order items; ERP items are not copied.
+      const fromHistory = period.end < ERP_RECEIVABLES_START;
+      const [sellerRows, shares] = await Promise.all([
+        repository.readMonthlyRevenueBySeller(period),
+        fromHistory ? repository.readCategoryShares(period) : null,
+      ]);
+      const bySeller = withRevenueByAmount(
+        sellerRows.map(({ seller, totalCents }) => ({ seller, totalCents })),
+        (entry) => entry.seller,
+      );
+      const totalCents = bySeller.reduce(
+        (sum, entry) => sum + entry.totalCents,
+        0,
+      );
+      if (shares === null)
+        return { month, totalCents, bySeller, byCategory: null };
+      const byCategory = withRevenueByAmount(
+        [...splitByCategory(shares)].map(([category, cents]) => ({
+          category,
+          totalCents: exactCents(cents),
+        })),
+        (entry) => entry.category,
+      );
+      // Two reads can see different data if a load commits between them.
+      if (
+        byCategory.reduce((sum, entry) => sum + entry.totalCents, 0) !==
+        totalCents
+      )
+        throw new Error(
+          "The month breakdowns do not add up to the same total.",
+        );
+      return { month, totalCents, bySeller, byCategory };
     },
     overdueCustomers,
   };

@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  type CategoryShareRow,
   createSalesDashboardService,
+  MonthNotAvailableError,
   type MonthRevenueRow,
+  type SellerRevenueRow,
   type OverdueRow,
   type RevenueRow,
   type SalesDashboardRepository,
@@ -13,6 +16,8 @@ import {
 function unusedMonthlyReads() {
   return {
     readMonthlyRevenue: vi.fn().mockResolvedValue([]),
+    readMonthlyRevenueBySeller: vi.fn().mockResolvedValue([]),
+    readCategoryShares: vi.fn().mockResolvedValue([]),
     readHistoryPending: vi.fn().mockResolvedValue(null),
   };
 }
@@ -499,6 +504,8 @@ function monthlyServiceAt(
     readEarliestHistoryIssueDate: vi.fn().mockResolvedValue(null),
     readOverdueReceivables: vi.fn().mockResolvedValue([]),
     readMonthlyRevenue: vi.fn().mockResolvedValue(rows),
+    readMonthlyRevenueBySeller: vi.fn().mockResolvedValue([]),
+    readCategoryShares: vi.fn().mockResolvedValue([]),
     readHistoryPending: vi.fn().mockResolvedValue(historyPending),
   };
   const service = createSalesDashboardService({
@@ -600,4 +607,272 @@ describe("monthly revenue series", () => {
       });
     },
   );
+});
+
+function detailServiceAt(
+  instant: number,
+  sellers: SellerRevenueRow[] = [],
+  shares: CategoryShareRow[] = [],
+) {
+  const repository: SalesDashboardRepository = {
+    readWeeklyRevenue: vi.fn().mockResolvedValue([]),
+    readEarliestHistoryIssueDate: vi.fn().mockResolvedValue(null),
+    readOverdueReceivables: vi.fn().mockResolvedValue([]),
+    readMonthlyRevenue: vi.fn().mockResolvedValue([]),
+    readMonthlyRevenueBySeller: vi.fn().mockResolvedValue(sellers),
+    readCategoryShares: vi.fn().mockResolvedValue(shares),
+    readHistoryPending: vi.fn().mockResolvedValue(null),
+  };
+  const service = createSalesDashboardService({
+    repository,
+    now: () => instant,
+  });
+  return { service, repository };
+}
+
+/** One seller that holds the whole month, so the two breakdowns agree. */
+function marchDetail(shares: CategoryShareRow[]) {
+  const totalCents = new Map(
+    shares.map((share) => [share.number, share.amountCents]),
+  );
+  const sum = [...totalCents.values()].reduce((a, b) => a + b, 0);
+  return detailServiceAt(
+    SUNDAY_06_DEC_RECIFE,
+    [{ seller: "Juliana Freitas", totalCents: sum }],
+    shares,
+  ).service.monthlyRevenueDetail("2026-03");
+}
+
+describe("month detail coverage", () => {
+  it.each(["2024-12", "2027-01"])(
+    "refuses %s as not covered without reading revenue",
+    async (month) => {
+      const { service, repository } = detailServiceAt(SUNDAY_06_DEC_RECIFE);
+
+      const failure: unknown = await service
+        .monthlyRevenueDetail(month)
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(MonthNotAvailableError);
+      expect((failure as MonthNotAvailableError).reason).toBe("not_covered");
+      expect((failure as Error).message).toBe(
+        "Revenue is available only for months from 2025-01 to 2026-12.",
+      );
+      expect(repository.readMonthlyRevenueBySeller).not.toHaveBeenCalled();
+      expect(repository.readCategoryShares).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses the month after the current one on the last night of November in Recife", async () => {
+    const { service } = detailServiceAt(Date.parse("2026-12-01T02:00:00Z"));
+
+    await expect(
+      service.monthlyRevenueDetail("2026-12"),
+    ).rejects.toBeInstanceOf(MonthNotAvailableError);
+  });
+
+  it("answers the first month of the series with its categories", async () => {
+    const { service, repository } = detailServiceAt(SUNDAY_06_DEC_RECIFE);
+
+    await expect(service.monthlyRevenueDetail("2025-01")).resolves.toEqual({
+      month: "2025-01",
+      totalCents: 0,
+      bySeller: [],
+      byCategory: [],
+    });
+    expect(repository.readMonthlyRevenueBySeller).toHaveBeenCalledWith({
+      start: "2025-01-01",
+      end: "2025-01-31",
+    });
+    expect(repository.readCategoryShares).toHaveBeenCalledWith({
+      start: "2025-01-01",
+      end: "2025-01-31",
+    });
+  });
+
+  it("answers the current month, which is in the ERP period, without categories", async () => {
+    const { service, repository } = detailServiceAt(SUNDAY_06_DEC_RECIFE, [
+      { seller: "Carla Menezes", totalCents: 1_500 },
+    ]);
+
+    await expect(service.monthlyRevenueDetail("2026-12")).resolves.toEqual({
+      month: "2026-12",
+      totalCents: 1_500,
+      bySeller: [{ seller: "Carla Menezes", totalCents: 1_500 }],
+      byCategory: null,
+    });
+    expect(repository.readCategoryShares).not.toHaveBeenCalled();
+  });
+});
+
+describe("month detail by seller", () => {
+  it("orders the sellers by amount and then by name, adding up to the total", async () => {
+    const { service, repository } = detailServiceAt(
+      SUNDAY_06_DEC_RECIFE,
+      [
+        { seller: "Patrícia Lins", totalCents: 8_120_000 },
+        { seller: "Juliana Freitas", totalCents: 9_640_000 },
+        { seller: "Carla Menezes", totalCents: 8_120_000 },
+      ],
+      [{ number: 1, amountCents: 25_880_000, category: "Cabos", itemCents: 1 }],
+    );
+
+    const detail = await service.monthlyRevenueDetail("2026-03");
+
+    expect(detail.totalCents).toBe(25_880_000);
+    expect(detail.bySeller).toEqual([
+      { seller: "Juliana Freitas", totalCents: 9_640_000 },
+      { seller: "Carla Menezes", totalCents: 8_120_000 },
+      { seller: "Patrícia Lins", totalCents: 8_120_000 },
+    ]);
+    expect(repository.readMonthlyRevenueBySeller).toHaveBeenCalledWith({
+      start: "2026-03-01",
+      end: "2026-03-31",
+    });
+  });
+
+  it("answers the ERP month of October 2026 with sellers and without categories", async () => {
+    const { service, repository } = detailServiceAt(SUNDAY_06_DEC_RECIFE, [
+      { seller: "Juliana Freitas", totalCents: 39_815_000 },
+    ]);
+
+    const detail = await service.monthlyRevenueDetail("2026-10");
+
+    expect(detail).toEqual({
+      month: "2026-10",
+      totalCents: 39_815_000,
+      bySeller: [{ seller: "Juliana Freitas", totalCents: 39_815_000 }],
+      byCategory: null,
+    });
+    expect(repository.readCategoryShares).not.toHaveBeenCalled();
+  });
+});
+
+describe("month detail by product category", () => {
+  it("splits a receivable among its order categories in whole cents", async () => {
+    const detail = await marchDetail([
+      { number: 1, amountCents: 10_001, category: "Cabos", itemCents: 6_000 },
+      {
+        number: 1,
+        amountCents: 10_001,
+        category: "Disjuntores",
+        itemCents: 4_000,
+      },
+    ]);
+
+    expect(detail.byCategory).toEqual([
+      { category: "Cabos", totalCents: 6_001 },
+      { category: "Disjuntores", totalCents: 4_000 },
+    ]);
+  });
+
+  it("gives the rounding cent to the first category by name on a tie", async () => {
+    const detail = await marchDetail([
+      { number: 1, amountCents: 100, category: "Tomadas", itemCents: 1 },
+      { number: 1, amountCents: 100, category: "Cabos", itemCents: 1 },
+      { number: 1, amountCents: 100, category: "Disjuntores", itemCents: 1 },
+    ]);
+
+    expect(detail.byCategory).toEqual([
+      { category: "Cabos", totalCents: 34 },
+      { category: "Disjuntores", totalCents: 33 },
+      { category: "Tomadas", totalCents: 33 },
+    ]);
+  });
+
+  it("gives the rounding cent to the largest category, not the first by name", async () => {
+    const detail = await marchDetail([
+      { number: 1, amountCents: 1_000, category: "Cabos", itemCents: 1 },
+      { number: 1, amountCents: 1_000, category: "Tomadas", itemCents: 2 },
+    ]);
+
+    expect(detail.byCategory).toEqual([
+      { category: "Tomadas", totalCents: 667 },
+      { category: "Cabos", totalCents: 333 },
+    ]);
+  });
+
+  it("counts under Sem categoria a receivable without items, an unknown product and items worth zero", async () => {
+    const detail = await marchDetail([
+      { number: 1, amountCents: 500, category: null, itemCents: 0 },
+      { number: 2, amountCents: 1_000, category: "Cabos", itemCents: 300 },
+      { number: 2, amountCents: 1_000, category: null, itemCents: 100 },
+      { number: 3, amountCents: 200, category: "Cabos", itemCents: 0 },
+    ]);
+
+    expect(detail.byCategory).toEqual([
+      { category: "Sem categoria", totalCents: 950 },
+      { category: "Cabos", totalCents: 750 },
+    ]);
+    expect(detail.totalCents).toBe(1_700);
+  });
+
+  it("adds the parts of several receivables and orders equal categories by name", async () => {
+    const detail = await marchDetail([
+      { number: 1, amountCents: 300, category: "Disjuntores", itemCents: 10 },
+      { number: 2, amountCents: 200, category: "Cabos", itemCents: 10 },
+      { number: 3, amountCents: 100, category: "Cabos", itemCents: 10 },
+    ]);
+
+    expect(detail.byCategory).toEqual([
+      { category: "Cabos", totalCents: 300 },
+      { category: "Disjuntores", totalCents: 300 },
+    ]);
+  });
+
+  it("leaves out sellers and categories without revenue in the month", async () => {
+    const { service } = detailServiceAt(
+      SUNDAY_06_DEC_RECIFE,
+      [
+        { seller: "Juliana Freitas", totalCents: 300 },
+        { seller: "Carla Menezes", totalCents: 0 },
+      ],
+      [
+        { number: 1, amountCents: 300, category: "Cabos", itemCents: 10 },
+        { number: 1, amountCents: 300, category: "Disjuntores", itemCents: 0 },
+        { number: 2, amountCents: 0, category: "Tomadas", itemCents: 10 },
+      ],
+    );
+
+    const detail = await service.monthlyRevenueDetail("2026-03");
+
+    expect(detail.bySeller).toEqual([
+      { seller: "Juliana Freitas", totalCents: 300 },
+    ]);
+    expect(detail.byCategory).toEqual([{ category: "Cabos", totalCents: 300 }]);
+  });
+
+  it("keeps large amounts exact", async () => {
+    const detail = await marchDetail([
+      {
+        number: 1,
+        amountCents: 2_147_483_647,
+        category: "Disjuntores",
+        itemCents: 1_000_000_384,
+      },
+      {
+        number: 1,
+        amountCents: 2_147_483_647,
+        category: "Cabos",
+        itemCents: 1_147_483_263,
+      },
+    ]);
+
+    expect(detail.byCategory).toEqual([
+      { category: "Cabos", totalCents: 1_147_483_263 },
+      { category: "Disjuntores", totalCents: 1_000_000_384 },
+    ]);
+  });
+
+  it("refuses breakdowns that do not add up to the same total", async () => {
+    const { service } = detailServiceAt(
+      SUNDAY_06_DEC_RECIFE,
+      [{ seller: "Juliana Freitas", totalCents: 1_000 }],
+      [{ number: 1, amountCents: 900, category: "Cabos", itemCents: 1 }],
+    );
+
+    await expect(service.monthlyRevenueDetail("2026-03")).rejects.toThrow(
+      "The month breakdowns do not add up to the same total.",
+    );
+  });
 });

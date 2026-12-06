@@ -84,12 +84,13 @@ async function addHistoryReceivable(
   customerCode: string,
   amountCents: number,
   issuedOn: string,
+  orderNumber = `H-${String(number)}`,
 ) {
   await connected().historyReceivable.create({
     data: {
       number,
       customerCode,
-      orderNumber: `H-${String(number)}`,
+      orderNumber,
       installment: "1/1",
       amountCents,
       issuedOn: date(issuedOn),
@@ -483,6 +484,143 @@ describe("monthly revenue repository (RN-17)", () => {
     expect(byMonth(rows)).toEqual([
       { month: "2026-09", totalCents: 3_000 },
       { month: "2026-10", totalCents: 72_000 },
+    ]);
+  });
+});
+
+async function addProduct(erpCode: string, category: string) {
+  await connected().product.create({
+    data: {
+      erpCode,
+      description: `Synthetic ${erpCode}`,
+      category,
+      unit: "UN",
+      listPriceCents: 100,
+      active: true,
+      erpUpdatedAt: new Date("2026-11-01T12:00:00Z"),
+    },
+  });
+}
+
+let nextItemLine = 1;
+
+/** A spreadsheet order as S2-10 stores it, with synthetic items [product, quantity, unit price]. */
+async function addHistoryOrder(
+  orderNumber: string,
+  sellerCode: string,
+  items: [productCode: string, quantity: number, unitPriceCents: number][],
+  cancelled = false,
+) {
+  await connected().historyOrder.create({
+    data: {
+      orderNumber,
+      orderedOn: date("2026-03-02"),
+      customerCode: "C0001",
+      sellerCode,
+      cancelled,
+      payloadDigest: "0".repeat(64),
+    },
+  });
+  for (const [productCode, quantity, unitPriceCents] of items) {
+    const sourceLine = nextItemLine++;
+    await connected().historyOrderItem.create({
+      data: {
+        sourceFile: "Pedidos 2025-2026 - Comercial.xlsx",
+        sourceLine,
+        orderNumber,
+        productCode,
+        quantity,
+        unit: "UN",
+        unitPriceCents,
+        totalCents: quantity * unitPriceCents,
+        identityDigest: sourceLine.toString(16).padStart(64, "0"),
+        payloadDigest: "0".repeat(64),
+      },
+    });
+  }
+}
+
+describe("month detail repository", () => {
+  const march = { start: "2026-03-01", end: "2026-03-31" };
+
+  beforeEach(async () => {
+    await connected()
+      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, orders, products, receivables, history_order_items, history_orders, history_receivables, customers`;
+    await addCustomer("C0001", "Juliana Freitas", "PE");
+    await addCustomer("C0002", "Carla Menezes", "PB");
+    await addProduct("P00001", "Cabos");
+    await addProduct("P00002", "Disjuntores");
+    await addHistoryOrder("40480", "Patricia Lins", [
+      ["P00001", 2, 3_000],
+      ["P00002", 4, 1_000],
+    ]);
+    await addHistoryOrder("40481", "Juliana Freitas", []);
+    await addHistoryOrder("40482", "Juliana Freitas", [
+      ["P00001", 1, 2_000],
+      ["P09999", 1, 1_000],
+    ]);
+    await addHistoryOrder("40483", "Carla Menezes", [["P00002", 5, 100]], true);
+    await addHistoryReceivable(2_001, "C0001", 10_001, "2026-03-05", "40480");
+    await addHistoryReceivable(2_002, "C0001", 700, "2026-03-06", "40481");
+    await addHistoryReceivable(2_003, "C0002", 3_000, "2026-03-31", "40482");
+    await addHistoryReceivable(2_004, "C0002", 500, "2026-03-01", "40483");
+    await addHistoryReceivable(2_005, "C9999", 9_000, "2026-03-10", "40480");
+    await addHistoryReceivable(2_006, "C0001", 8_000, "2026-02-28", "40480");
+    await addHistoryReceivable(2_007, "C0001", 400, "2026-03-20", "49999");
+  });
+
+  it("sums the month by the customer's current seller, cancelled orders included, without orphans", async () => {
+    const rows =
+      await createSalesDashboardRepository(
+        connected(),
+      ).readMonthlyRevenueBySeller(march);
+
+    expect([...rows].sort((a, b) => a.seller.localeCompare(b.seller))).toEqual([
+      { seller: "Carla Menezes", totalCents: 3_500 },
+      { seller: "Juliana Freitas", totalCents: 11_101 },
+    ]);
+  });
+
+  it("reads each receivable of the month with the item total of each category of its order", async () => {
+    const rows =
+      await createSalesDashboardRepository(connected()).readCategoryShares(
+        march,
+      );
+
+    expect(
+      [...rows].sort(
+        (a, b) =>
+          a.number - b.number ||
+          String(a.category).localeCompare(String(b.category)),
+      ),
+    ).toEqual([
+      {
+        number: 2_001,
+        amountCents: 10_001,
+        category: "Cabos",
+        itemCents: 6_000,
+      },
+      {
+        number: 2_001,
+        amountCents: 10_001,
+        category: "Disjuntores",
+        itemCents: 4_000,
+      },
+      { number: 2_002, amountCents: 700, category: null, itemCents: 0 },
+      {
+        number: 2_003,
+        amountCents: 3_000,
+        category: "Cabos",
+        itemCents: 2_000,
+      },
+      { number: 2_003, amountCents: 3_000, category: null, itemCents: 1_000 },
+      {
+        number: 2_004,
+        amountCents: 500,
+        category: "Disjuntores",
+        itemCents: 500,
+      },
+      { number: 2_007, amountCents: 400, category: null, itemCents: 0 },
     ]);
   });
 });
