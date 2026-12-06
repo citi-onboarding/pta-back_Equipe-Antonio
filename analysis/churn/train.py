@@ -732,7 +732,10 @@ def main(argv=None):
         split = {
             "verified": args.billing_dates_verified and not known_billing_gaps,
             "billing_date_source": date_source,
-            "titles_observed_through": titles.attrs["observed_through"],
+            "titles_observed_through": (
+                None if pd.isna(titles.attrs["observed_through"])
+                else pd.Timestamp(titles.attrs["observed_through"]).date().isoformat()
+            ),
             "customer_mapping_used": "customer-mapping.csv" in fingerprint,
             "history_generation": history_dir is not None,
             "known_billing_gaps": known_billing_gaps,
