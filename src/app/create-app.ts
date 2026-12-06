@@ -132,7 +132,8 @@ export function createApp({
   app.use(
     cors({
       credentials: true,
-      exposedHeaders: [orderPriceQuoteHeader],
+      // 35.3: Retry-After says how long to wait before a retry.
+      exposedHeaders: [orderPriceQuoteHeader, "Retry-After"],
       origin(origin, callback) {
         callback(null, !origin || environment.corsOrigins.includes(origin));
       },

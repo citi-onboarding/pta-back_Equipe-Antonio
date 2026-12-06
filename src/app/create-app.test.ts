@@ -56,7 +56,9 @@ describe("createApp", () => {
       .set("Origin", origin)
       .expect(401)
       .expect("Access-Control-Allow-Origin", origin)
-      .expect("Access-Control-Expose-Headers", /\border-price-quote\b/i);
+      .expect("Access-Control-Expose-Headers", /\border-price-quote\b/i)
+      // 35.3: the browser can read how long to wait before a retry.
+      .expect("Access-Control-Expose-Headers", /\bretry-after\b/i);
 
     const denied = await request(app)
       .post(path)

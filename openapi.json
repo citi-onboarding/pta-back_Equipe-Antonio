@@ -7953,7 +7953,16 @@
             }
           },
           "409": {
-            "description": "The order is already being sent, or failed less than 30 seconds ago (type order-being-sent); it is in a state that cannot be sent again (type order-not-retryable); or the ERP now has the customer blocked, inactive, overdue or missing (type customer-not-eligible, with reasons). The order keeps its status.",
+            "description": "The order is already being sent, or failed less than 30 seconds ago (type order-being-sent, with the detail `Aguarde alguns segundos para tentar de novo.` and Retry-After); it is in a state that cannot be sent again (type order-not-retryable); or the ERP now has the customer blocked, inactive, overdue or missing (type customer-not-eligible, with reasons). The order keeps its status.",
+            "headers": {
+              "Retry-After": {
+                "description": "Only after a failure less than 30 seconds ago: whole seconds, rounded up, until the retry is accepted.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {

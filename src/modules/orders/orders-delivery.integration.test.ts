@@ -178,7 +178,7 @@ async function failingHistory(run: () => Promise<void>) {
 }
 
 describe("send snapshot", () => {
-  it("reads the stored content, the claim time and how often it was sent", async () => {
+  it("reads the stored content, the claim time and how often a send failed", async () => {
     const id = await insertOrder("SENDING", {
       history: ["DRAFT", "SENDING", "SEND_ERROR", "SENDING"],
     });
@@ -193,7 +193,53 @@ describe("send snapshot", () => {
       ],
       totalCents: 4_280,
       claimedAt,
-      sendingCount: 2,
+      firstSendingAt: claimedAt,
+      sendErrorCount: 1,
+    });
+  });
+
+  // 35.1: the anchor of the ERP search is the first entry into SENDING,
+  // by time, whatever order the history lines were written in.
+  it("reads the first entry into SENDING", async () => {
+    const id = await insertOrder("SENDING");
+    const first = later(-3 * 60 * 60 * 1000);
+    for (const [toStatus, changedAt] of [
+      ["SENDING", later(-60_000)],
+      ["SENDING", first],
+      ["SEND_ERROR", later(-2 * 60 * 60 * 1000)],
+      ["DRAFT", later(-4 * 60 * 60 * 1000)],
+    ] as const) {
+      await db().orderStatusChange.create({
+        data: { orderId: id, toStatus, changedByUserId: sellerId, changedAt },
+      });
+    }
+
+    await expect(repository().readSendSnapshot(id)).resolves.toMatchObject({
+      firstSendingAt: first,
+    });
+    await expect(repository().readFirstSendingAt(id)).resolves.toEqual(first);
+  });
+
+  it("reads no first entry into SENDING for an order never sent", async () => {
+    const id = await insertOrder("SENDING", { history: ["DRAFT"] });
+
+    await expect(repository().readSendSnapshot(id)).resolves.toMatchObject({
+      firstSendingAt: null,
+    });
+    await expect(repository().readFirstSendingAt(id)).resolves.toBeNull();
+    await expect(
+      repository().readFirstSendingAt("99999999-9999-4999-8999-999999999999"),
+    ).resolves.toBeNull();
+  });
+
+  // 35.2: a refusal created nothing in the ERP, so it is not counted.
+  it("counts no failure for an order sent again after a refusal", async () => {
+    const id = await insertOrder("SENDING", {
+      history: ["DRAFT", "SENDING", "DRAFT", "SENDING"],
+    });
+
+    await expect(repository().readSendSnapshot(id)).resolves.toMatchObject({
+      sendErrorCount: 0,
     });
   });
 

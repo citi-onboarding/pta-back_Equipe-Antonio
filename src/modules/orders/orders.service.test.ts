@@ -19,6 +19,9 @@ import type {
 } from "./orders.service.js";
 
 const now = () => new Date("2026-11-29T15:00:00Z");
+// 35.1: the first entry into SENDING; the ERP search starts 10 minutes before.
+const firstSendingAt = new Date("2026-11-29T14:59:00Z");
+const searchAnchor = new Date("2026-11-29T14:49:00Z");
 const seller = { id: "user-patricia", role: "SELLER" } as const;
 
 function customer(overrides: Partial<OrderCustomer> = {}): OrderCustomer {
@@ -90,6 +93,7 @@ function fakeRepository(
     replaceItems: vi.fn(() => Promise.resolve(true)),
     claimForSending: vi.fn(() => Promise.resolve(true)),
     markSendFailed: vi.fn(() => Promise.resolve(true)),
+    readFirstSendingAt: vi.fn(() => Promise.resolve(firstSendingAt)),
     readFinanceQueue: vi.fn(() =>
       Promise.resolve({
         orders: [],
@@ -906,9 +910,13 @@ describe("orders service submitOrder", () => {
       });
       // The search before the customer check is handed to the sender, so
       // the ERP orders are read once.
+      // 35.1: from the first entry into SENDING, less 10 minutes.
+      expect(repository.readFirstSendingAt).toHaveBeenCalledExactlyOnceWith(
+        orderId,
+      );
       expect(erp.findOrdersByReference).toHaveBeenCalledExactlyOnceWith(
         orderId,
-        { deadlineMs: now().getTime() + 15_000 },
+        { deadlineMs: now().getTime() + 15_000, notBefore: searchAnchor },
       );
       expect(sender.send).toHaveBeenCalledExactlyOnceWith(orderId, seller.id, {
         kind: "listed",
@@ -966,6 +974,19 @@ describe("orders service submitOrder", () => {
       );
     },
   );
+
+  // 35.1, rule 3: without an entry into SENDING, every page is read.
+  it("searches every ERP page when the history has no entry into SENDING", async () => {
+    const { repository, erp, deliveries } = setupDelivery();
+    repository.findOrder.mockResolvedValue(failedOrder);
+    vi.mocked(repository.readFirstSendingAt).mockResolvedValue(null);
+
+    await expect(deliveries.retry()).resolves.toEqual(sent);
+
+    expect(erp.findOrdersByReference).toHaveBeenCalledExactlyOnceWith(orderId, {
+      deadlineMs: now().getTime() + 15_000,
+    });
+  });
 
   describe("customer checked again on a retry (D68)", () => {
     const overdue = {
@@ -1068,13 +1089,23 @@ describe("orders service submitOrder", () => {
     });
   });
 
-  it.each([0, 29_999])(
-    "says a failure of %i ms ago is still being sent, without reading the ERP",
-    async (ms) => {
+  // 35.3: the same type, a detail of its own and how long to wait.
+  it.each([
+    [0, "30"],
+    [10_000, "20"],
+    [29_999, "1"],
+  ])(
+    "asks to wait after a failure of %i ms ago, without reading the ERP",
+    async (ms, seconds) => {
       const { repository, erp, sender, deliveries } = setupDelivery();
       repository.findOrder.mockResolvedValue(failedSince(ms));
 
-      await expect(deliveries.retry()).rejects.toMatchObject(beingSent);
+      await expect(deliveries.retry()).rejects.toMatchObject({
+        status: 409,
+        type: problemType("order-being-sent"),
+        message: "Aguarde alguns segundos para tentar de novo.",
+        headers: { "Retry-After": seconds },
+      });
       expect(repository.claimForSending).not.toHaveBeenCalled();
       expect(erp.getCustomer).not.toHaveBeenCalled();
       expect(sender.send).not.toHaveBeenCalled();
@@ -1085,7 +1116,10 @@ describe("orders service submitOrder", () => {
     const { repository, sender, deliveries } = setupDelivery();
     repository.findOrder.mockResolvedValue(stuckSince(120_000));
 
-    await expect(deliveries.retry()).rejects.toMatchObject(beingSent);
+    await expect(deliveries.retry()).rejects.toMatchObject({
+      ...beingSent,
+      headers: {},
+    });
     expect(repository.claimForSending).not.toHaveBeenCalled();
     expect(sender.send).not.toHaveBeenCalled();
   });
