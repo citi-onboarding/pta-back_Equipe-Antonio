@@ -250,7 +250,10 @@ export interface OrderSubmissionDependencies {
 
 export interface OrdersRepository
   extends
-    Pick<OrderDeliveryRepository, "claimForSending" | "markSendFailed">,
+    Pick<
+      OrderDeliveryRepository,
+      "claimForSending" | "markSendFailed" | "readFirstSendingAt"
+    >,
     OrderApprovalRepository {
   findSellerCode(userId: string): Promise<string | null>;
   findCustomer(code: string, portfolio: string): Promise<OrderCustomer | null>;

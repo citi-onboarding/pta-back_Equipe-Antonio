@@ -104,6 +104,7 @@ export function createOrdersRepository(database: Database): OrdersRepository {
     rejectWaiting: (rejection) => approval.rejectWaiting(rejection),
     claimForSending: (claim) => delivery.claimForSending(claim),
     markSendFailed: (failure) => delivery.markSendFailed(failure),
+    readFirstSendingAt: (orderId) => delivery.readFirstSendingAt(orderId),
 
     findSellerCode: (userId) =>
       failSafely(async () => {

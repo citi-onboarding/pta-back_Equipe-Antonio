@@ -1,6 +1,7 @@
 import { HttpProblem } from "../../shared/http/problem.js";
 import {
   retryableFailureBefore,
+  searchAnchor,
   staleSendingBefore,
   type ErpSearch,
 } from "./orders-delivery.js";
@@ -28,7 +29,10 @@ export function createDeliveryUseCases({
   loadOwnOrder,
   recheckCustomer,
 }: {
-  repository: Pick<OrdersRepository, "claimForSending" | "markSendFailed">;
+  repository: Pick<
+    OrdersRepository,
+    "claimForSending" | "markSendFailed" | "readFirstSendingAt"
+  >;
   now: () => Date;
   submission: OrderSubmissionDependencies | undefined;
   /** The order, only when the seller may change it (RN-08). */
@@ -122,11 +126,13 @@ export function createDeliveryUseCases({
       if (!submission) throw submitUnavailable();
       // D68 bars only an order the ERP does not hold: one it already created
       // (or a doubt about it) goes to the sender, which records it or fails.
+      // 35.1: from the first entry into SENDING, like the sender's searches.
       const searched = await searchErpOrders(
         submission.erp,
         order.id,
         submission.logger,
         now,
+        searchAnchor(await repository.readFirstSendingAt(order.id)),
       );
       if (searched.kind === "listed" && searched.orders.length === 0) {
         await recheckCustomer(order, customer, submission);

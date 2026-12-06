@@ -25,6 +25,13 @@ function repricedItems(stored: UnitPrice[], erp: UnitPrice[]): UnitPrice[] {
   });
 }
 
+// 35.1: the first entry into SENDING by time; the id breaks a tie.
+const firstSending = {
+  where: { toStatus: "SENDING" as const },
+  orderBy: [{ changedAt: "asc" as const }, { id: "asc" as const }],
+  select: { changedAt: true },
+};
+
 function historyEntry(
   { orderId, changedByUserId, changedAt }: StatusWrite,
   fromStatus: OrderStatus,
@@ -83,13 +90,14 @@ export function createOrdersDeliveryRepository(
                 unitPriceCents: true,
               },
             },
+            statusChanges: { ...firstSending, take: 1 },
             _count: {
               select: { statusChanges: { where: { toStatus: "SEND_ERROR" } } },
             },
           },
         });
         if (order === null) return null;
-        const { updatedAt, _count, items, ...stored } = order;
+        const { updatedAt, _count, items, statusChanges, ...stored } = order;
         return {
           ...stored,
           // Code point order, whatever the database collation is.
@@ -97,8 +105,18 @@ export function createOrdersDeliveryRepository(
             left.productCode < right.productCode ? -1 : 1,
           ),
           claimedAt: updatedAt,
+          firstSendingAt: statusChanges[0]?.changedAt ?? null,
           sendErrorCount: _count.statusChanges,
         };
+      }),
+
+    readFirstSendingAt: (orderId) =>
+      failSafely(async () => {
+        const entry = await database.orderStatusChange.findFirst({
+          ...firstSending,
+          where: { ...firstSending.where, orderId },
+        });
+        return entry?.changedAt ?? null;
       }),
 
     // The conditional update is the lock: it takes the row until the commit,
