@@ -64,6 +64,7 @@ function appWith(service: Partial<Service>, logError = vi.fn()) {
     createSalesDashboardRouter({
       service: {
         weeklyRevenue: vi.fn().mockResolvedValue(revenue),
+        monthlyRevenue: vi.fn(),
         overdueCustomers: vi.fn().mockResolvedValue(overdue),
         ...service,
       },

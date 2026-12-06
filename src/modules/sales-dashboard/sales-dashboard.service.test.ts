@@ -2,11 +2,20 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   createSalesDashboardService,
+  type MonthRevenueRow,
   type OverdueRow,
   type RevenueRow,
   type SalesDashboardRepository,
   WeekNotAvailableError,
 } from "./sales-dashboard.service.js";
+
+/** Monthly reads the weekly and overdue tests never reach. */
+function unusedMonthlyReads() {
+  return {
+    readMonthlyRevenue: vi.fn().mockResolvedValue([]),
+    readHistoryPending: vi.fn().mockResolvedValue(null),
+  };
+}
 
 const SUNDAY_22H_RECIFE = Date.parse("2026-11-30T01:00:00Z");
 const MONDAY_00H_RECIFE = Date.parse("2026-11-30T03:00:00Z");
@@ -21,6 +30,7 @@ function serviceAt(
       .fn()
       .mockResolvedValue(earliestHistoryIssue),
     readOverdueReceivables: vi.fn().mockResolvedValue([]),
+    ...unusedMonthlyReads(),
   };
   const service = createSalesDashboardService({
     repository,
@@ -178,6 +188,7 @@ describe("weekly revenue aggregation", () => {
       readWeeklyRevenue: vi.fn().mockResolvedValue(rows),
       readEarliestHistoryIssueDate: vi.fn().mockResolvedValue(null),
       readOverdueReceivables: vi.fn().mockResolvedValue([]),
+      ...unusedMonthlyReads(),
     };
     return createSalesDashboardService({
       repository,
@@ -316,6 +327,7 @@ describe("overdue customers", () => {
       readWeeklyRevenue: vi.fn().mockResolvedValue([]),
       readEarliestHistoryIssueDate: vi.fn().mockResolvedValue(null),
       readOverdueReceivables: vi.fn().mockResolvedValue(rows),
+      ...unusedMonthlyReads(),
     };
     const service = createSalesDashboardService({
       repository,
@@ -441,6 +453,7 @@ describe("overdue portfolio scope", () => {
       readWeeklyRevenue: vi.fn().mockResolvedValue([]),
       readEarliestHistoryIssueDate: vi.fn().mockResolvedValue(null),
       readOverdueReceivables: vi.fn().mockResolvedValue([]),
+      ...unusedMonthlyReads(),
     };
     const service = createSalesDashboardService({
       repository,
@@ -469,6 +482,121 @@ describe("overdue portfolio scope", () => {
 
       expect(repository.readOverdueReceivables).toHaveBeenCalledWith({
         asOf: "2026-11-30",
+      });
+    },
+  );
+});
+
+const SUNDAY_06_DEC_RECIFE = Date.parse("2026-12-06T15:00:00Z");
+
+function monthlyServiceAt(
+  instant: number,
+  rows: MonthRevenueRow[] = [],
+  historyPending: number | null = null,
+) {
+  const repository: SalesDashboardRepository = {
+    readWeeklyRevenue: vi.fn().mockResolvedValue([]),
+    readEarliestHistoryIssueDate: vi.fn().mockResolvedValue(null),
+    readOverdueReceivables: vi.fn().mockResolvedValue([]),
+    readMonthlyRevenue: vi.fn().mockResolvedValue(rows),
+    readHistoryPending: vi.fn().mockResolvedValue(historyPending),
+  };
+  const service = createSalesDashboardService({
+    repository,
+    now: () => instant,
+  });
+  return { service, repository };
+}
+
+describe("monthly revenue series", () => {
+  it("lists every month from 2025-01 to the current month in Recife", async () => {
+    const { service, repository } = monthlyServiceAt(SUNDAY_06_DEC_RECIFE);
+
+    const result = await service.monthlyRevenue();
+
+    expect(result.currentMonth).toBe("2026-12");
+    expect(result.currentMonthPartial).toBe(true);
+    expect(result.months).toHaveLength(24);
+    expect(result.months[0]?.month).toBe("2025-01");
+    expect(result.months[12]?.month).toBe("2026-01");
+    expect(result.months[23]?.month).toBe("2026-12");
+    expect(repository.readMonthlyRevenue).toHaveBeenCalledWith({
+      start: "2025-01-01",
+      end: "2026-12-31",
+    });
+  });
+
+  it("puts the same month of the year before beside each month, null before 2026", async () => {
+    const { service } = monthlyServiceAt(SUNDAY_06_DEC_RECIFE, [
+      { month: "2025-10", totalCents: 41_230_000 },
+      { month: "2026-10", totalCents: 39_815_000 },
+    ]);
+
+    const { months } = await service.monthlyRevenue();
+
+    expect(months.find((entry) => entry.month === "2025-10")).toEqual({
+      month: "2025-10",
+      totalCents: 41_230_000,
+      previousYearCents: null,
+    });
+    expect(months.find((entry) => entry.month === "2026-10")).toEqual({
+      month: "2026-10",
+      totalCents: 39_815_000,
+      previousYearCents: 41_230_000,
+    });
+  });
+
+  it("answers zero for a month without revenue, and zero beside it in 2026", async () => {
+    const { service } = monthlyServiceAt(SUNDAY_06_DEC_RECIFE, [
+      { month: "2026-04", totalCents: 5_000 },
+    ]);
+
+    const { months } = await service.monthlyRevenue();
+
+    expect(months.find((entry) => entry.month === "2025-05")).toEqual({
+      month: "2025-05",
+      totalCents: 0,
+      previousYearCents: null,
+    });
+    expect(months.find((entry) => entry.month === "2026-05")).toEqual({
+      month: "2026-05",
+      totalCents: 0,
+      previousYearCents: 0,
+    });
+    expect(months.find((entry) => entry.month === "2026-04")).toEqual({
+      month: "2026-04",
+      totalCents: 5_000,
+      previousYearCents: 0,
+    });
+  });
+
+  it("keeps November as the current month on its last night in Recife", async () => {
+    const { service, repository } = monthlyServiceAt(
+      Date.parse("2026-12-01T02:00:00Z"),
+    );
+
+    const result = await service.monthlyRevenue();
+
+    expect(result.currentMonth).toBe("2026-11");
+    expect(result.months).toHaveLength(23);
+    expect(result.months.at(-1)?.month).toBe("2026-11");
+    expect(repository.readMonthlyRevenue).toHaveBeenCalledWith({
+      start: "2025-01-01",
+      end: "2026-11-30",
+    });
+  });
+
+  it.each([12, 0, null])(
+    "passes the history pending count %s through",
+    async (historyPending) => {
+      const { service } = monthlyServiceAt(
+        SUNDAY_06_DEC_RECIFE,
+        [],
+        historyPending,
+      );
+
+      await expect(service.monthlyRevenue()).resolves.toMatchObject({
+        historyPending,
       });
     },
   );

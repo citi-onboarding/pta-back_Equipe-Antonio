@@ -2,6 +2,7 @@ import type { Database } from "../../shared/database/create-database.js";
 import { Prisma } from "../../shared/database/generated/client.js";
 import {
   ERP_RECEIVABLES_START,
+  type MonthRevenueRow,
   type OverdueRow,
   type RevenueRow,
   type SalesDashboardRepository,
@@ -77,6 +78,37 @@ export function createSalesDashboardRepository(
         totalCents: toCents(row.total_cents),
         previousTotalCents: toCents(row.previous_total_cents),
       }));
+    },
+    async readMonthlyRevenue({ start, end }) {
+      const rows = await database.$queryRaw<
+        { month: string; total_cents: bigint }[]
+      >`
+        SELECT to_char(r.issued_on, 'YYYY-MM') AS month,
+               SUM(r.amount_cents)::bigint AS total_cents
+          FROM (${revenueReceivables}) r
+         WHERE r.issued_on BETWEEN ${start}::date AND ${end}::date
+         GROUP BY 1`;
+      return rows.map((row): MonthRevenueRow => ({
+        month: row.month,
+        totalCents: toCents(row.total_cents),
+      }));
+    },
+    async readHistoryPending() {
+      // The latest completed load is the one with the highest id, the choice
+      // of the history load report (S2-11); its files' pending lines add up.
+      const [row] = await database.$queryRaw<{ pending: bigint }[]>`
+        SELECT COALESCE(SUM(k.pending), 0)::bigint AS pending
+          FROM (
+                SELECT s.id
+                  FROM sync_runs s
+                 WHERE s.kind = 'history_load'
+                   AND s.result = 'completed'
+                 ORDER BY s.id DESC
+                 LIMIT 1
+               ) latest
+          LEFT JOIN history_load_counts k ON k.run_id = latest.id
+         GROUP BY latest.id`;
+      return row === undefined ? null : toCents(row.pending);
     },
     async readEarliestHistoryIssueDate() {
       const [row] = await database.$queryRaw<{ earliest: string | null }[]>`

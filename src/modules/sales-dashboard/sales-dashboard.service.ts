@@ -1,12 +1,17 @@
 import type { Role } from "../../shared/database/generated/enums.js";
 import {
+  addMonths,
   type BusinessWeek,
   type CivilDate,
   daysBetween,
   lastClosedWeek,
+  type MonthBounds,
+  monthBounds,
+  monthOf,
   previousWeek,
   todayInRecife,
   weekStartingOn,
+  type YearMonth,
 } from "../../shared/time/business-date.js";
 
 /**
@@ -14,6 +19,14 @@ import {
  * dates from the spreadsheet history and later ones from the ERP (RN-17).
  */
 export const ERP_RECEIVABLES_START: CivilDate = "2026-10-01";
+
+/** First month of the monthly revenue series (US-015: since January 2025). */
+export const MONTHLY_REVENUE_START: YearMonth = "2025-01";
+
+export interface MonthRevenueRow {
+  month: YearMonth;
+  totalCents: number;
+}
 
 export interface RevenueRow {
   seller: string;
@@ -39,6 +52,10 @@ export interface SalesDashboardRepository {
   }): Promise<RevenueRow[]>;
   /** Earliest issue date among the loaded spreadsheet receivables, or null when none is loaded. */
   readEarliestHistoryIssueDate(): Promise<CivilDate | null>;
+  /** Revenue of each month with receivables inside the period, under the weekly rule. */
+  readMonthlyRevenue(period: MonthBounds): Promise<MonthRevenueRow[]>;
+  /** Pending lines of the latest completed history load, or null without one. */
+  readHistoryPending(): Promise<number | null>;
   /** Unpaid receivables due before `asOf`; with `sellerUserId`, only that seller's portfolio. */
   readOverdueReceivables(query: {
     asOf: CivilDate;
@@ -61,6 +78,17 @@ export interface OverdueCustomers {
       dueOn: CivilDate;
       daysOverdue: number;
     }[];
+  }[];
+}
+
+export interface MonthlyRevenue {
+  currentMonth: YearMonth;
+  currentMonthPartial: boolean;
+  historyPending: number | null;
+  months: {
+    month: YearMonth;
+    totalCents: number;
+    previousYearCents: number | null;
   }[];
 }
 
@@ -228,6 +256,40 @@ export function createSalesDashboardService({
         ),
         bySeller,
         byState,
+      };
+    },
+    async monthlyRevenue(): Promise<MonthlyRevenue> {
+      const currentMonth = monthOf(todayInRecife(new Date(now())));
+      const [rows, historyPending] = await Promise.all([
+        repository.readMonthlyRevenue({
+          start: monthBounds(MONTHLY_REVENUE_START).start,
+          end: monthBounds(currentMonth).end,
+        }),
+        repository.readHistoryPending(),
+      ]);
+      const totals = new Map(rows.map((row) => [row.month, row.totalCents]));
+      const months: MonthlyRevenue["months"] = [];
+      for (
+        let month = MONTHLY_REVENUE_START;
+        month <= currentMonth;
+        month = addMonths(month, 1)
+      ) {
+        const previousYear = addMonths(month, -12);
+        months.push({
+          month,
+          totalCents: totals.get(month) ?? 0,
+          previousYearCents:
+            previousYear < MONTHLY_REVENUE_START
+              ? null
+              : (totals.get(previousYear) ?? 0),
+        });
+      }
+      // The current month is still running, so it is always partial.
+      return {
+        currentMonth,
+        currentMonthPartial: true,
+        historyPending,
+        months,
       };
     },
     overdueCustomers,
