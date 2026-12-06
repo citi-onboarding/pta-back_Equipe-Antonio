@@ -106,27 +106,23 @@ export function createOrdersDeliveryRepository(
     claimForSending: (claim) =>
       failSafely(() =>
         database.$transaction(async (transaction) => {
-          const { orderId, source, changedAt } = claim;
+          const { orderId, changedAt } = claim;
           const data = { status: "SENDING" as const, updatedAt: changedAt };
-          const from = source === "retry" ? "SEND_ERROR" : "APPROVED";
           const claimed = await transaction.order.updateMany({
             where: {
               id: orderId,
-              status: from,
+              status: "SEND_ERROR",
               // D65: SEND_ERROR only 30 seconds after the failure.
-              ...(source === "retry"
-                ? { updatedAt: { lte: retryableFailureBefore(changedAt) } }
-                : {}),
+              updatedAt: { lte: retryableFailureBefore(changedAt) },
             },
             data,
           });
           if (claimed.count === 1) {
             await transaction.orderStatusChange.create({
-              data: historyEntry(claim, from, "SENDING"),
+              data: historyEntry(claim, "SEND_ERROR", "SENDING"),
             });
             return true;
           }
-          if (source !== "retry") return false;
 
           const takenOver = await transaction.order.updateMany({
             where: {

@@ -207,16 +207,12 @@ describe("send snapshot", () => {
 describe("claiming an order for sending", () => {
   const changedAt = later(30_000);
 
-  it.each([
-    ["retry", "SEND_ERROR"],
-    ["approved", "APPROVED"],
-  ] as const)("lets a %s claim a %s order", async (source, status) => {
-    const id = await insertOrder(status);
+  it("lets a retry claim a SEND_ERROR order", async () => {
+    const id = await insertOrder("SEND_ERROR");
 
     await expect(
       repository().claimForSending({
         orderId: id,
-        source,
         changedByUserId: financeId,
         changedAt,
       }),
@@ -225,25 +221,24 @@ describe("claiming an order for sending", () => {
     expect(await read(id)).toMatchObject({
       status: "SENDING",
       updatedAt: changedAt,
-      history: [{ from: status, to: "SENDING", by: financeId, at: changedAt }],
+      history: [
+        { from: "SEND_ERROR", to: "SENDING", by: financeId, at: changedAt },
+      ],
     });
   });
 
   it.each([
-    ["retry", "DRAFT"],
-    ["retry", "APPROVED"],
-    ["retry", "SENT"],
-    ["retry", "CREDIT_BLOCKED"],
-    ["approved", "SEND_ERROR"],
-    ["approved", "DRAFT"],
-    ["approved", "SENDING"],
-  ] as const)("refuses a %s claim of a %s order", async (source, status) => {
+    "DRAFT",
+    "APPROVED",
+    "AWAITING_FINANCE",
+    "SENT",
+    "CREDIT_BLOCKED",
+  ] as const)("refuses a claim of a %s order", async (status) => {
     const id = await insertOrder(status);
 
     await expect(
       repository().claimForSending({
         orderId: id,
-        source,
         changedByUserId: sellerId,
         changedAt: later(600_000),
       }),
@@ -258,7 +253,6 @@ describe("claiming an order for sending", () => {
     await expect(
       repository().claimForSending({
         orderId: id,
-        source: "retry",
         changedByUserId: sellerId,
         changedAt: later(29_999),
       }),
@@ -277,7 +271,6 @@ describe("claiming an order for sending", () => {
     await expect(
       repository().claimForSending({
         orderId: id,
-        source: "retry",
         changedByUserId: sellerId,
         changedAt: later(120_000),
       }),
@@ -297,7 +290,6 @@ describe("claiming an order for sending", () => {
     await expect(
       repository().claimForSending({
         orderId: id,
-        source: "retry",
         changedByUserId: sellerId,
         changedAt: takenAt,
       }),
@@ -327,17 +319,15 @@ describe("claiming an order for sending", () => {
   });
 
   it.each([
-    ["retry", "SEND_ERROR", 1],
-    ["retry", "SENDING", 2],
-    ["approved", "APPROVED", 1],
+    ["SEND_ERROR", 1],
+    ["SENDING", 2],
   ] as const)(
-    "gives only one of two concurrent %s claims of a %s order",
-    async (source, status, rows) => {
+    "gives only one of two concurrent claims of a %s order",
+    async (status, rows) => {
       const id = await insertOrder(status);
       const claim = () =>
         repository().claimForSending({
           orderId: id,
-          source,
           changedByUserId: sellerId,
           changedAt: later(600_000),
         });
@@ -356,7 +346,6 @@ describe("claiming an order for sending", () => {
       await expect(
         repository().claimForSending({
           orderId: id,
-          source: "retry",
           changedByUserId: sellerId,
           changedAt,
         }),

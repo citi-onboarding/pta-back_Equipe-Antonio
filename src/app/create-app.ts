@@ -39,7 +39,10 @@ import {
 import { createHistoryLoadRepository } from "../modules/history-load/history-load.repository.js";
 import { createHistoryLoadRouter } from "../modules/history-load/history-load.router.js";
 import { createOrdersRepository } from "../modules/orders/orders.repository.js";
-import { createOrdersRouter } from "../modules/orders/orders.router.js";
+import {
+  createFinanceQueueRouter,
+  createOrdersRouter,
+} from "../modules/orders/orders.router.js";
 import { orderPriceQuoteHeader } from "../modules/orders/orders.schemas.js";
 import { createOrdersService } from "../modules/orders/orders.service.js";
 import { createProductsRepository } from "../modules/products/products.repository.js";
@@ -338,17 +341,16 @@ export function createApp({
       );
     },
   });
+  const ordersService = createOrdersService(
+    createOrdersRepository(database),
+    ordersNow,
+    orderDependencies,
+  );
   app.use(
     "/api/v1/orders",
-    createOrdersRouter(
-      createOrdersService(
-        createOrdersRepository(database),
-        ordersNow,
-        orderDependencies,
-      ),
-      { submitLimiter },
-    ),
+    createOrdersRouter(ordersService, { submitLimiter }),
   );
+  app.use("/api/v1/finance-queue", createFinanceQueueRouter(ordersService));
   app.use(
     "/api/v1/sales-dashboard",
     createSalesDashboardRouter(
