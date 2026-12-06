@@ -40,7 +40,7 @@ The review of the change (decisions D64 to D68 of Antonio, the manager, 2026-12-
 
 ### Negative
 
-- The search lists every ERP order. When that no longer fits in 15 seconds, retries stop posting until the ERP offers a filter. Each retry also spends up to 4 reads on the customer and its titles and one read per listing page from the team quota of 20 reads per minute, shared with the synchronization: a few retries can make reads wait or fail.
+- The search lists every ERP order. When that no longer fits in 15 seconds, retries stop posting until the ERP offers a filter. Each retry also spends up to 4 reads on the customer and its titles and one read per listing page from the team quota, shared with the synchronization. The quota is not published in the Swagger; 20 reads per minute per key is what the `ratelimit-limit` header showed in a measurement on 2026-11-30 (`docs/erp-api-contract.md`): a few retries can make reads wait or fail.
 - A request can take 50 to 65 seconds: 15 of ERP reads, up to 15 of search before a repeated post, 20 of post and 15 of search after it.
 - A retry right after a failure waits 30 seconds.
 - The guarantee depends on the ERP keeping the idempotency key; the search covers an order already listed.
