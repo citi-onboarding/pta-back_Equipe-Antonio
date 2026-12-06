@@ -520,6 +520,23 @@
         ]
       },
       "CustomerRecord": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/CustomerRecordFull"
+          },
+          {
+            "$ref": "#/components/schemas/CustomerRecordFormerSeller"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "access",
+          "mapping": {
+            "FULL": "#/components/schemas/CustomerRecordFull",
+            "FORMER_SELLER": "#/components/schemas/CustomerRecordFormerSeller"
+          }
+        }
+      },
+      "CustomerRecordFull": {
         "type": "object",
         "properties": {
           "code": {
@@ -545,6 +562,18 @@
           },
           "status": {
             "$ref": "#/components/schemas/CustomerStatus"
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "FULL"
+            ]
+          },
+          "titles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerTitle"
+            }
           },
           "creditLimitCents": {
             "type": "integer"
@@ -581,6 +610,8 @@
           "segment",
           "seller",
           "status",
+          "access",
+          "titles",
           "creditLimitCents",
           "openCents",
           "overdueCents",
@@ -588,6 +619,40 @@
           "overdueReceivables",
           "newOrder",
           "asOf"
+        ],
+        "description": "The current seller, managers and finance: every ERP title and the credit position."
+      },
+      "CustomerTitle": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "integer"
+          },
+          "amountCents": {
+            "type": "integer"
+          },
+          "issuedOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "dueOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "paidOn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        },
+        "required": [
+          "number",
+          "amountCents",
+          "issuedOn",
+          "dueOn",
+          "paidOn"
         ]
       },
       "OverdueReceivable": {
@@ -637,6 +702,89 @@
           "allowed",
           "reasons"
         ]
+      },
+      "CustomerRecordFormerSeller": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "companyName": {
+            "type": "string"
+          },
+          "cnpj": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "segment": {
+            "type": "string"
+          },
+          "seller": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerStatus"
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "FORMER_SELLER"
+            ]
+          },
+          "titles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerTitle"
+            }
+          },
+          "creditLimitCents": {
+            "type": "null"
+          },
+          "openCents": {
+            "type": "null"
+          },
+          "overdueCents": {
+            "type": "null"
+          },
+          "availableCents": {
+            "type": "null"
+          },
+          "overdueReceivables": {
+            "type": "null"
+          },
+          "newOrder": {
+            "type": "null"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": [
+          "code",
+          "companyName",
+          "cnpj",
+          "city",
+          "state",
+          "segment",
+          "seller",
+          "status",
+          "access",
+          "titles",
+          "creditLimitCents",
+          "openCents",
+          "overdueCents",
+          "availableCents",
+          "overdueReceivables",
+          "newOrder",
+          "asOf"
+        ],
+        "description": "A former seller: the ERP titles of the periods they served, without the credit position (six null fields)."
       },
       "ContractList": {
         "type": "object",
@@ -4298,7 +4446,7 @@
     "/api/v1/customers": {
       "get": {
         "summary": "Search customers",
-        "description": "Finds customers by part of the company name or of the code, ignoring case and accents, or by CNPJ digits when the text is numeric. A seller only finds the customers of the own portfolio. At most 20 results, in alphabetical order.",
+        "description": "Finds customers by part of the company name or of the code, ignoring case and accents, or by CNPJ digits when the text is numeric. A seller finds customers in the current portfolio or with a recorded transfer from that seller. At most 20 results, in alphabetical order.",
         "security": [
           {
             "bearerAuth": []
@@ -4507,7 +4655,7 @@
     "/api/v1/customers/{code}": {
       "get": {
         "summary": "Read a customer record",
-        "description": "Returns the credit figures in cents, the overdue receivables and whether a new order is allowed, with every reason when it is not. A seller only opens the customers of the own portfolio.",
+        "description": "Returns ERP titles ordered by issue date and title number descending. The current seller, managers and finance receive FULL access with all titles, credit figures in cents, overdue receivables and new-order eligibility. A former seller receives FORMER_SELLER access with titles from periods they served and null for all six credit fields.",
         "security": [
           {
             "bearerAuth": []
@@ -4635,7 +4783,7 @@
             }
           },
           "403": {
-            "description": "The signed-in user may not open this customer, for example a seller asking for a customer of another seller.",
+            "description": "The signed-in user may not open this customer, for example a seller asking for a customer they have never served.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9723,7 +9871,7 @@
     "/api/v1/sales-dashboard/weekly-revenue": {
       "get": {
         "summary": "Read the revenue of a closed week",
-        "description": "MANAGER and FINANCE only. Sums the receivables issued from Monday to Sunday in Recife time, compared with the previous week, by the customer's current seller and by state, in cents. Receivables issued before 2026-10-01 come from the loaded spreadsheet history and later ones from the ERP copy, each title counted once. With spreadsheet history, a week is available when it ends on or after the first spreadsheet receivable; without it, when the week and its previous week start on or after 2026-10-01.",
+        "description": "MANAGER and FINANCE only. Sums the receivables issued from Monday to Sunday in Recife time, compared with the previous week, by seller and state, in cents. Receivables issued before 2026-10-01 come from the loaded spreadsheet history and later ones from the ERP copy, each title counted once. Every title, from the spreadsheet history or the ERP copy, counts for the customer's seller on its Recife issue date, taken from the recorded seller transfers; a customer without a recorded transfer keeps its current seller. With spreadsheet history, a week is available when it ends on or after the first spreadsheet receivable; without it, when the week and its previous week start on or after 2026-10-01.",
         "security": [
           {
             "bearerAuth": []
@@ -9937,7 +10085,7 @@
     "/api/v1/sales-dashboard/monthly-revenue": {
       "get": {
         "summary": "Read the revenue of each month since January 2025",
-        "description": "MANAGER and FINANCE only. Revenue is the sum of the receivables issued in each month on Recife's calendar, in cents, under the weekly revenue rule: receivables issued before 2026-10-01 come from the loaded spreadsheet history and later ones from the ERP copy, each title (number and customer) counted once with the ERP prevailing, attributed to the customer's current seller, and without receivables whose customer is not in the local copy. One entry per month from 2025-01 to the current month, with the same month one year earlier beside it. Months before coverageStart, whose receivables are not loaded, carry null instead of 0.",
+        "description": "MANAGER and FINANCE only. Revenue is the sum of the receivables issued in each month on Recife's calendar, in cents, under the weekly revenue rule: receivables issued before 2026-10-01 come from the loaded spreadsheet history and later ones from the ERP copy, each title (number and customer) counted once with the ERP prevailing, and without receivables whose customer is not in the local copy. Every title, from the spreadsheet history or the ERP copy, counts for the customer's seller on its Recife issue date, taken from the recorded seller transfers; a customer without a recorded transfer keeps its current seller. One entry per month from 2025-01 to the current month, with the same month one year earlier beside it. Months before coverageStart, whose receivables are not loaded, carry null instead of 0.",
         "security": [
           {
             "bearerAuth": []
@@ -10074,7 +10222,7 @@
     "/api/v1/sales-dashboard/monthly-revenue/{month}": {
       "get": {
         "summary": "Read the revenue of a month by seller and by product category",
-        "description": "MANAGER and FINANCE only. Revenue is the sum of the receivables issued in each month on Recife's calendar, in cents, under the weekly revenue rule: receivables issued before 2026-10-01 come from the loaded spreadsheet history and later ones from the ERP copy, each title (number and customer) counted once with the ERP prevailing, attributed to the customer's current seller, and without receivables whose customer is not in the local copy. The sellers and, for months of the spreadsheet history, the categories add up exactly to totalCents.",
+        "description": "MANAGER and FINANCE only. Revenue is the sum of the receivables issued in each month on Recife's calendar, in cents, under the weekly revenue rule: receivables issued before 2026-10-01 come from the loaded spreadsheet history and later ones from the ERP copy, each title (number and customer) counted once with the ERP prevailing, and without receivables whose customer is not in the local copy. Every title, from the spreadsheet history or the ERP copy, counts for the customer's seller on its Recife issue date, taken from the recorded seller transfers; a customer without a recorded transfer keeps its current seller. The sellers and, for months of the spreadsheet history, the categories add up exactly to totalCents.",
         "security": [
           {
             "bearerAuth": []

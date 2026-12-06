@@ -28,6 +28,8 @@ const summary = {
 const record: CustomerRecord = {
   ...summary,
   segment: "Construtoras",
+  access: "FULL",
+  titles: [],
   creditLimitCents: 5_000_000,
   openCents: 1_800_000,
   overdueCents: 600_000,

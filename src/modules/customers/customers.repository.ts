@@ -1,6 +1,10 @@
 import type { Database } from "../../shared/database/create-database.js";
+import { Prisma } from "../../shared/database/generated/client.js";
+import { sellerAtIssue } from "../../shared/database/seller-at-issue.js";
+import { HttpProblem } from "../../shared/http/problem.js";
 import { databaseDateToIsoDay } from "../../shared/time/business-date.js";
 import type {
+  CustomerReads,
   CustomerSummary,
   CustomersRepository,
 } from "./customers.service.js";
@@ -14,6 +18,22 @@ const summarySelect = {
   sellerCode: true,
   status: true,
 } as const;
+
+const summaryColumns = Prisma.sql`
+  c.erp_code AS "erpCode", c.company_name AS "companyName", c.cnpj,
+  c.city, c.state, c.seller_code AS "sellerCode", c.status`;
+
+function sellerPortfolio(seller: string): Prisma.Sql {
+  return Prisma.sql`(
+    c.seller_code = ${seller}
+    OR EXISTS (
+      SELECT 1
+        FROM customer_seller_changes x
+       WHERE x.customer_code = c.erp_code
+         AND x.previous_seller_code = ${seller}
+    )
+  )`;
+}
 
 function toSummary(customer: {
   erpCode: string;
@@ -54,15 +74,10 @@ async function readOrFail<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
-export function createCustomersRepository(
-  database: Database,
-): CustomersRepository {
-  // A portfolio is the exact seller code. Without one, every customer is in
-  // scope. The condition is part of the query, never a filter afterwards.
-  const inPortfolio = (portfolio: string | undefined) =>
-    portfolio === undefined ? {} : { sellerCode: portfolio };
-
-  const reads: CustomersRepository = {
+function createCustomerReads(
+  database: Prisma.TransactionClient,
+): CustomerReads {
+  const reads: CustomerReads = {
     async findSellerCode(userId) {
       const user = await database.user.findUnique({
         where: { id: userId },
@@ -72,26 +87,58 @@ export function createCustomersRepository(
     },
 
     async listCustomers(portfolio) {
-      const customers = await database.customer.findMany({
-        where: inPortfolio(portfolio),
-        select: summarySelect,
-      });
+      const customers =
+        portfolio === undefined
+          ? await database.customer.findMany({ select: summarySelect })
+          : await database.$queryRaw<
+              Prisma.CustomerGetPayload<{ select: typeof summarySelect }>[]
+            >`
+              SELECT ${summaryColumns}
+                FROM customers c
+               WHERE ${sellerPortfolio(portfolio)}`;
       return customers.map(toSummary);
     },
 
     async findCustomer(code, portfolio) {
-      const customer = await database.customer.findFirst({
-        where: { erpCode: code, ...inPortfolio(portfolio) },
-        select: { ...summarySelect, segment: true, creditLimitCents: true },
-      });
-      if (customer === null) {
-        return null;
+      if (portfolio === undefined) {
+        const customer = await database.customer.findFirst({
+          where: { erpCode: code },
+          select: { ...summarySelect, segment: true, creditLimitCents: true },
+        });
+        return customer === null
+          ? null
+          : {
+              ...toSummary(customer),
+              segment: customer.segment,
+              access: "FULL",
+              creditLimitCents: customer.creditLimitCents,
+            };
       }
-      return {
-        ...toSummary(customer),
-        segment: customer.segment,
-        creditLimitCents: customer.creditLimitCents,
-      };
+
+      const [customer] = await database.$queryRaw<
+        (Prisma.CustomerGetPayload<{ select: typeof summarySelect }> & {
+          segment: string;
+          isCurrentSeller: boolean;
+          creditLimitCents: number | null;
+        })[]
+      >`
+        SELECT ${summaryColumns}, c.segment,
+               c.seller_code = ${portfolio} AS "isCurrentSeller",
+               CASE WHEN c.seller_code = ${portfolio} THEN c.credit_limit_cents
+               END AS "creditLimitCents"
+          FROM customers c
+         WHERE c.erp_code = ${code}
+           AND ${sellerPortfolio(portfolio)}`;
+      if (customer === undefined) return null;
+
+      const details = { ...toSummary(customer), segment: customer.segment };
+      return customer.isCurrentSeller && customer.creditLimitCents !== null
+        ? {
+            ...details,
+            access: "FULL",
+            creditLimitCents: customer.creditLimitCents,
+          }
+        : { ...details, access: "FORMER_SELLER", creditLimitCents: null };
     },
 
     async customerExists(code) {
@@ -101,13 +148,62 @@ export function createCustomersRepository(
       return count > 0;
     },
 
+    async listTitles(customerCode, portfolio) {
+      const allowed =
+        portfolio === undefined
+          ? Prisma.empty
+          : Prisma.sql`AND (c.seller_code = ${portfolio} OR ${sellerAtIssue({
+              customerCode: Prisma.sql`r.customer_code`,
+              issuedOn: Prisma.sql`r.issued_on`,
+              currentSeller: Prisma.sql`c.seller_code`,
+            })} = ${portfolio})`;
+      const titles = await database.$queryRaw<
+        {
+          number: number;
+          amountCents: number;
+          issuedOn: Date;
+          dueOn: Date;
+          paidOn: Date | null;
+        }[]
+      >`
+        SELECT r.erp_number AS number, r.amount_cents AS "amountCents",
+               r.issued_on AS "issuedOn", r.due_on AS "dueOn", r.paid_on AS "paidOn"
+          FROM receivables r
+          JOIN customers c ON c.erp_code = r.customer_code
+         WHERE r.customer_code = ${customerCode} ${allowed}
+         ORDER BY r.issued_on DESC, r.erp_number DESC`;
+      return titles.map(({ number, amountCents, issuedOn, dueOn, paidOn }) => ({
+        number,
+        amountCents,
+        issuedOn: databaseDateToIsoDay(issuedOn),
+        dueOn: databaseDateToIsoDay(dueOn),
+        paidOn: paidOn === null ? null : databaseDateToIsoDay(paidOn),
+      }));
+    },
+
     // The ERP status of a receivable can be stale, so only the paid date
     // decides whether it is unpaid.
-    async listUnpaidReceivables(customerCode) {
-      const receivables = await database.receivable.findMany({
-        where: { customerCode, paidOn: null },
-        select: { erpNumber: true, amountCents: true, dueOn: true },
-      });
+    async listUnpaidReceivables(customerCode, portfolio) {
+      const receivables =
+        portfolio === undefined
+          ? await database.receivable.findMany({
+              where: { customerCode, paidOn: null },
+              select: { erpNumber: true, amountCents: true, dueOn: true },
+            })
+          : await database.$queryRaw<
+              {
+                erpNumber: number;
+                amountCents: number;
+                dueOn: Date;
+              }[]
+            >`
+              SELECT r.erp_number AS "erpNumber",
+                     r.amount_cents AS "amountCents", r.due_on AS "dueOn"
+                FROM receivables r
+                JOIN customers c ON c.erp_code = r.customer_code
+               WHERE r.customer_code = ${customerCode}
+                 AND c.seller_code = ${portfolio}
+                 AND r.paid_on IS NULL`;
       return receivables.map((receivable) => ({
         number: receivable.erpNumber,
         amountCents: receivable.amountCents,
@@ -123,7 +219,34 @@ export function createCustomersRepository(
     findCustomer: (code, portfolio) =>
       readOrFail(() => reads.findCustomer(code, portfolio)),
     customerExists: (code) => readOrFail(() => reads.customerExists(code)),
-    listUnpaidReceivables: (customerCode) =>
-      readOrFail(() => reads.listUnpaidReceivables(customerCode)),
+    listTitles: (customerCode, portfolio) =>
+      readOrFail(() => reads.listTitles(customerCode, portfolio)),
+    listUnpaidReceivables: (customerCode, portfolio) =>
+      readOrFail(() => reads.listUnpaidReceivables(customerCode, portfolio)),
+  };
+}
+
+export function createCustomersRepository(
+  database: Database,
+): CustomersRepository {
+  return {
+    ...createCustomerReads(database),
+    async withRecordSnapshot(read) {
+      // A transfer can commit between reads. Authorization and data must share one snapshot.
+      try {
+        return await database.$transaction(
+          (transaction) => read(createCustomerReads(transaction)),
+          { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+        );
+      } catch (error) {
+        if (
+          error instanceof HttpProblem ||
+          error instanceof CustomersStorageError
+        ) {
+          throw error;
+        }
+        throw new CustomersStorageError();
+      }
+    },
   };
 }
