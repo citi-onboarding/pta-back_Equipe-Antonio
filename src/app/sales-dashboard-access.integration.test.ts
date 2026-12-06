@@ -535,7 +535,7 @@ describe("monthly revenue through HTTP", () => {
     await database.receivable.create({
       data: {
         erpNumber: 51_234,
-        customerCode: "C0002",
+        customerCode: "C0001",
         erpOrderNumber: 51_234,
         installment: "1/1",
         amountCents: 72_000,
@@ -636,7 +636,7 @@ describe("monthly revenue through HTTP", () => {
     expect(october.body).toEqual({
       month: "2026-10",
       totalCents: 72_000,
-      bySeller: [{ seller: "Carla Menezes", totalCents: 72_000 }],
+      bySeller: [{ seller: "Juliana Freitas", totalCents: 72_000 }],
       byCategory: null,
     });
   });

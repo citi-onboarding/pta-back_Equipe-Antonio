@@ -83,7 +83,7 @@ export function registerSalesDashboardOpenApi(
     "Unexpected error, or a body that does not match this contract. Generic Problem Details without internal details.",
   );
   const monthlyDescription =
-    "MANAGER and FINANCE only. Revenue is the sum of the receivables issued in each month on Recife's calendar, in cents, under the weekly revenue rule: receivables issued before 2026-10-01 come from the loaded spreadsheet history and later ones from the ERP copy, each title number counted once with the ERP prevailing, attributed to the customer's current seller, and without receivables whose customer is not in the local copy.";
+    "MANAGER and FINANCE only. Revenue is the sum of the receivables issued in each month on Recife's calendar, in cents, under the weekly revenue rule: receivables issued before 2026-10-01 come from the loaded spreadsheet history and later ones from the ERP copy, each title (number and customer) counted once with the ERP prevailing, attributed to the customer's current seller, and without receivables whose customer is not in the local copy.";
   registry.registerPath({
     method: "get",
     path: "/api/v1/sales-dashboard/monthly-revenue",

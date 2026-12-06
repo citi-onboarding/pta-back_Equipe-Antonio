@@ -21,7 +21,7 @@ The monthly revenue series and the month detail SHALL be available only to signe
 
 ### Requirement: Monthly revenue series
 
-The series response SHALL contain `currentMonth` (the current month on Recife's civil calendar, as `YYYY-MM`), `currentMonthPartial` set to `true` because the current month has not closed, `historyPending`, and `months`: one entry for every month from `2025-01` to the current month, in ascending order, including months without revenue. Each entry SHALL carry `month` (`YYYY-MM`), `totalCents` and `previousYearCents`. `totalCents` SHALL be the integer sum of the receivables issued in that month under the same rule as the weekly revenue: receivables before 2026-10-01 from the loaded spreadsheet history and from 2026-10-01 from the ERP copy (RN-17), each title number at most once with the ERP prevailing (RN-09), whatever the payment state, and without receivables whose customer is not in the local customer copy. `previousYearCents` SHALL be the `totalCents` of the same month one year earlier, and SHALL be `null` when that month is before `2025-01`.
+The series response SHALL contain `currentMonth` (the current month on Recife's civil calendar, as `YYYY-MM`), `currentMonthPartial` set to `true` because the current month has not closed, `historyPending`, and `months`: one entry for every month from `2025-01` to the current month, in ascending order, including months without revenue. Each entry SHALL carry `month` (`YYYY-MM`), `totalCents` and `previousYearCents`. `totalCents` SHALL be the integer sum of the receivables issued in that month under the same rule as the weekly revenue: receivables before 2026-10-01 from the loaded spreadsheet history and from 2026-10-01 from the ERP copy (RN-17), each title, identified by its number and its customer, at most once with the ERP prevailing (RN-09), so a number the ERP reuses for another customer keeps both titles, whatever the payment state, and without receivables whose customer is not in the local customer copy. `previousYearCents` SHALL be the `totalCents` of the same month one year earlier, and SHALL be `null` when that month is before `2025-01`.
 
 #### Scenario: Months from January 2025 to the current month
 
@@ -45,8 +45,13 @@ The series response SHALL contain `currentMonth` (the current month on Recife's 
 
 #### Scenario: A title in both sources counts once, from the ERP
 
-- **WHEN** title number 51234 is in the spreadsheet history issued on 2026-09-30 for 70000 cents and in the ERP copy issued on 2026-10-02 for 72000 cents
+- **WHEN** title number 51234 of the same customer is in the spreadsheet history issued on 2026-09-30 for 70000 cents and in the ERP copy issued on 2026-10-02 for 72000 cents
 - **THEN** `2026-10` includes 72000 cents for that title, and `2026-09` does not include the 70000 cents of the spreadsheet copy
+
+#### Scenario: A number reused for another customer
+
+- **WHEN** title number 5005 is in the spreadsheet history for customer C0001, issued on 2026-09-30 for 60000 cents, and in the ERP copy for customer C0002, issued on 2026-10-01 for 65000 cents
+- **THEN** `2026-09` includes the 60000 cents and `2026-10` includes the 65000 cents, because they are two titles
 
 #### Scenario: Receivable without a local customer
 

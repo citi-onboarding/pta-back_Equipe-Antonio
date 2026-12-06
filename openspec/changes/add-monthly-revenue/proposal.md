@@ -15,7 +15,7 @@ Fernanda wants the revenue month by month since January 2025, to compare each mo
   - a month outside 2025-01 to the current month answers 400 with `reason: "not_covered"`, like the weekly route;
   - a malformed month, such as `2026-13`, answers the usual 400 validation problem.
 - Both routes use the weekly revenue rule of S2-22 for which receivables count (RN-17, RN-09):
-  - spreadsheet receivables before 2026-10-01 and ERP receivables from that date, each title number once, the ERP winning;
+  - spreadsheet receivables before 2026-10-01 and ERP receivables from that date, each title (number and customer) once, the ERP winning; a number the ERP reuses for another customer keeps both titles;
   - the customer's current seller;
   - receivables without a local customer left out.
 

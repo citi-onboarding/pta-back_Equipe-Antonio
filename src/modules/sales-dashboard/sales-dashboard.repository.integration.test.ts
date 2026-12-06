@@ -546,7 +546,7 @@ describe("monthly revenue repository (RN-17)", () => {
   it("counts title 51234 once, in the ERP month with the ERP amount", async () => {
     await addHistoryReceivable(51_234, "C0001", 70_000, "2026-09-30");
     await addHistoryReceivable(1_006, "C0001", 3_000, "2026-09-10");
-    await addErpReceivable(51_234, "C0002", 72_000, "2026-10-02");
+    await addErpReceivable(51_234, "C0001", 72_000, "2026-10-02");
 
     const rows = await createSalesDashboardRepository(
       connected(),
@@ -555,6 +555,20 @@ describe("monthly revenue repository (RN-17)", () => {
     expect(byMonth(rows)).toEqual([
       { month: "2026-09", totalCents: 3_000 },
       { month: "2026-10", totalCents: 72_000 },
+    ]);
+  });
+
+  it("keeps a spreadsheet title whose number the ERP reuses for another customer, in its own month", async () => {
+    await addHistoryReceivable(5005, "C0001", 60_000, "2026-09-30");
+    await addErpReceivable(5005, "C0002", 65_000, "2026-10-01");
+
+    const rows = await createSalesDashboardRepository(
+      connected(),
+    ).readMonthlyRevenue({ start: "2025-01-01", end: "2026-12-31" });
+
+    expect(byMonth(rows)).toEqual([
+      { month: "2026-09", totalCents: 60_000 },
+      { month: "2026-10", totalCents: 65_000 },
     ]);
   });
 });
