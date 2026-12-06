@@ -115,3 +115,25 @@
 
 - `test-build-features.py` reported `Ran 13 tests` and `OK`; `test-train-score.py` reported `Ran 25 tests` and `OK`.
 - The full window and the September 30 window detected 10 of 13 events at a 30-day lead; the September 28 window detected 10 of 14. At the same number of flagged customers a rule of 12 days or more matched the model on customers flagged (112), correct customers (13), and median lead (71 days), with about 42% fewer weekly alerts (820 against 1,407).
+
+## 9. Retraining with synthetic history and a top-K high band (S3-01, 2026-12-06)
+
+- [x] 9.1 Fix the synthetic generator parameters, the five seeds, and the acceptance criteria before the first run: at the same weekly K, more lost customers warned at least 30 days ahead inside their inactivity spell than the days rule in at least four of five seeds, decline profile warned earlier, construction companies in a normal pause not flagged more than by the rule, and a negative control without any decline signal where the model does not meet that criterion (T16, T17).
+- [x] 9.2 Record Red evidence for the generator, the rhythm signals (T18), the clean S2-10 generation adapter and its gate (T19), the top-K bands, the rolling purged windows, the margin, the reason codes, and the calculation date (T16, T20).
+- [x] 9.3 Implement and run the affected suites.
+- [x] 9.4 Fix the real-run margin before the run (at least 3 more lost customers warned than the days rule over all windows, never losing in more than half of them; otherwise a tie and the S3-02 list uses the days rule), then run the clean generation with K = 10 and record the aggregate result.
+- [ ] 9.5 Set the final K, the scope (company or seller), and the deadline from the client's answers (Monday, 2026-12-07), and rerun.
+
+### Retraining Red evidence
+
+- `analysis/.venv/Scripts/python.exe -I analysis/churn/test-build-features.py` returned 1 with `Ran 21 tests` and `FAILED (errors=10)`: the rhythm features, `label_rows`, `load_generation`, and `pending_customers` were missing.
+- `analysis/.venv/Scripts/python.exe -I analysis/churn/test-train-score.py` returned 1 with `Ran 34 tests` and `FAILED (failures=34, errors=12)`, counting subtests: the top-K bands, the rolling windows, the margin, the reason codes, the new list header, the calculation date, and the generation input were missing.
+- `analysis/.venv/Scripts/python.exe -I analysis/churn/test-synthetic-history.py` returned 1 with `Ran 4 tests` and `FAILED (failures=4, errors=1)`: the generator was missing.
+
+### Retraining Green evidence
+
+- `test-build-features.py` reported `Ran 21 tests` and `OK`; `test-train-score.py` reported `Ran 34 tests` and `OK`; `test-synthetic-history.py` reported `Ran 8 tests` and `OK`. `test-clean-history.py` and `test-profile-orders.py` stayed `OK`.
+- Synthetic acceptance with K = 10 (lost customers warned 30 or more days ahead, model against the days rule): seed 11, 31 against 11 of 41 events; seed 23, 32 against 16 of 48; seed 37, 29 against 15 of 37; seed 41, 33 against 20 of 39; seed 53, 26 against 13 of 52. The model won in five of five seeds. Decline-profile events: 77 against 27 warned, median lead 58 against 27 days. Construction companies in a normal pause: 135 flagged customer-weeks for the model against 605 for the rule.
+- Negative control: 30 against 30, 32 against 30, 33 against 33, 34 against 34, and 36 against 36. The model was ahead in one seed out of five, by two, so it does not meet the winning criterion, and the real-run margin would call every seed a tie.
+- The synthetic result shows that the model learns the signals placed in the data. It does not show that it ranks DistriLux customers correctly; the acceptance comes from the real history.
+- Real run on the clean S2-10 generation (`--history-dir`, K = 10, one list for the company, provisional): 6 monthly windows from 2026-01-01 to 2026-06-01, 17 events counted once. The model warned 16 lost customers at least 30 days ahead and the days rule 17; the model lost in two windows and tied in four. Result: tie by the margin fixed before the run, so the S3-02 list uses the days rule. Correct flags were 95 of 260 for the model and 83 of 260 for the rule; median lead 48 and 45 days. 20 customers were left out by the pending-history gate and 11 were already lost at the cutoff. No model or scores were published, and the copied generation was deleted after the run.
