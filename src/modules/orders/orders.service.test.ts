@@ -1488,6 +1488,7 @@ describe("orders service getOrder", () => {
         },
       ],
       isOwner: true,
+      submissionEnabled: false,
     });
     expect(repository.findVisibleOrder).toHaveBeenCalledWith("order-1", {
       userId: "user-patricia",
@@ -1640,6 +1641,64 @@ describe("orders service getOrder", () => {
 
     expect(detail.isOwner).toBe(false);
   });
+
+  it("says that submission is off without the order delivery", async () => {
+    const detail = await createOrdersService(reading(), now).getOrder(
+      seller,
+      "order-1",
+    );
+
+    expect(detail.submissionEnabled).toBe(false);
+  });
+
+  it.each([
+    { name: "the owner", session: seller, order: {} },
+    {
+      name: "a seller reading a colleague's order",
+      session: seller,
+      order: { createdByUserId: "user-juliana" },
+    },
+    {
+      name: "a MANAGER",
+      session: { id: "user-marcos", role: "MANAGER" },
+      order: {},
+    },
+    {
+      name: "FINANCE",
+      session: { id: "user-fernanda", role: "FINANCE" },
+      order: {},
+    },
+  ] as const)(
+    "says that submission is on with the order delivery, for $name, without calling the ERP",
+    async ({ session, order }) => {
+      const erp = {
+        getCustomer: vi.fn<OrderSubmissionDependencies["erp"]["getCustomer"]>(),
+        listCustomerReceivables:
+          vi.fn<
+            OrderSubmissionDependencies["erp"]["listCustomerReceivables"]
+          >(),
+        findOrdersByReference:
+          vi.fn<OrderSubmissionDependencies["erp"]["findOrdersByReference"]>(),
+      };
+      const sender = {
+        send: vi.fn<OrderSubmissionDependencies["sender"]["send"]>(),
+      };
+      const service = createOrdersService(reading(order), now, {
+        erp,
+        sender,
+        quoteSecret: "synthetic-test-secret-for-order-quotes",
+        logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      });
+
+      const detail = await service.getOrder(session, "order-1");
+
+      expect(detail.submissionEnabled).toBe(true);
+      expect(erp.getCustomer).not.toHaveBeenCalled();
+      expect(erp.listCustomerReceivables).not.toHaveBeenCalled();
+      expect(erp.findOrdersByReference).not.toHaveBeenCalled();
+      expect(sender.send).not.toHaveBeenCalled();
+    },
+  );
 
   it("answers 404 for an order that is not visible, without reading receivables", async () => {
     const repository = fakeRepository({

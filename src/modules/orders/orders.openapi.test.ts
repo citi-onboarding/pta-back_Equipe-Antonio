@@ -276,6 +276,7 @@ describe("registerOrdersOpenApi", () => {
       "isOwner",
       "items",
       "status",
+      "submissionEnabled",
       "totalCents",
     ]);
     // 8.2: the screen shows "Enviado ao ERP" with the number after a reload.
@@ -318,6 +319,20 @@ describe("registerOrdersOpenApi", () => {
     expect(
       keys(component(schemas, "OrderList")?.properties?.orders?.items),
     ).not.toContain("isOwner");
+  });
+
+  it("documents submissionEnabled as a required boolean of the detail only", () => {
+    const { schemas } = generate();
+
+    const detail = component(schemas, "OrderDetail");
+    expect(detail?.properties?.submissionEnabled?.type).toBe("boolean");
+    expect(detail?.required).toContain("submissionEnabled");
+    expect(keys(component(schemas, "Order"))).not.toContain(
+      "submissionEnabled",
+    );
+    expect(
+      keys(component(schemas, "OrderList")?.properties?.orders?.items),
+    ).not.toContain("submissionEnabled");
   });
 
   it("keeps the body of creating and replacing without history and with a credit", () => {

@@ -155,7 +155,7 @@ export function registerOrdersOpenApi(
     path: "/api/v1/orders/{id}",
     summary: "Read an order",
     description:
-      "Returns the order with its lines ordered by product code, the total, the status history and the credit position of today. A SELLER may read the orders the seller created and those of customers currently in the seller's portfolio; MANAGER and FINANCE may read all. The credit position is null for a SELLER reading an order of a customer outside the own portfolio. Reading never checks whether the customer may still order. isOwner is true only for a SELLER who created the order while its customer is in the seller's current portfolio, the ownership that submitting, retrying and replacing items require; it does not say that a submission would succeed.",
+      "Returns the order with its lines ordered by product code, the total, the status history and the credit position of today. A SELLER may read the orders the seller created and those of customers currently in the seller's portfolio; MANAGER and FINANCE may read all. The credit position is null for a SELLER reading an order of a customer outside the own portfolio. Reading never checks whether the customer may still order. isOwner is true only for a SELLER who created the order while its customer is in the seller's current portfolio, the ownership that submitting, retrying and replacing items require; it does not say that a submission would succeed. submissionEnabled is true when the server delivers orders to the ERP (ERP_ORDER_WRITES is on) and false when submit and retry answer 503 because delivery is not configured; it is the same for every reader, and reading never calls the ERP.",
     security: [session],
     request: { params: orderIdParamSchema },
     responses: {

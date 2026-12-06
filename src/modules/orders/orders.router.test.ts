@@ -34,6 +34,7 @@ const detail = {
   erpOrderNumber: null,
   history: [],
   isOwner: true,
+  submissionEnabled: false,
 };
 
 function fakeService(overrides: Partial<Service> = {}): Service {
@@ -307,6 +308,41 @@ describe("orders router GET /:id", () => {
     // A deliberate cast: the type must keep requiring the field.
     const incomplete: Record<string, unknown> = { ...detail };
     delete incomplete.isOwner;
+    const service = fakeService({
+      getOrder: vi.fn(() =>
+        Promise.resolve(
+          incomplete as unknown as Awaited<ReturnType<Service["getOrder"]>>,
+        ),
+      ),
+    });
+
+    const response = await request(appWith(service, "SELLER")).get(
+      `/orders/${orderId}`,
+    );
+
+    expect(response.status).toBe(500);
+    expect(response.body.detail).toBe("An unexpected error occurred.");
+  });
+
+  it("sends submissionEnabled as the service answers it", async () => {
+    const service = fakeService({
+      getOrder: vi.fn(() =>
+        Promise.resolve({ ...detail, submissionEnabled: true }),
+      ),
+    });
+
+    const response = await request(appWith(service, "MANAGER")).get(
+      `/orders/${orderId}`,
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ ...detail, submissionEnabled: true });
+  });
+
+  it("answers 500 for a detail without submissionEnabled", async () => {
+    // A deliberate cast: the type must keep requiring the field.
+    const incomplete: Record<string, unknown> = { ...detail };
+    delete incomplete.submissionEnabled;
     const service = fakeService({
       getOrder: vi.fn(() =>
         Promise.resolve(

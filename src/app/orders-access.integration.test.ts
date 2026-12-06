@@ -668,6 +668,40 @@ describe("order submission composition", () => {
     },
   );
 
+  // S2-06: the web shows send and retry by the server switch, not its own.
+  it.each([
+    { writes: "on", configured: true, enabled: true },
+    { writes: "off", configured: true, enabled: false },
+    { writes: "unset", configured: true, enabled: false },
+    { writes: "unset", configured: false, enabled: false },
+  ] as const)(
+    "tells in the order detail whether submission is on (writes $writes, configured $configured)",
+    async ({ writes, configured, enabled }) => {
+      const global = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(acceptingErp);
+      try {
+        const { fetch, server } = await fixture({ writes, configured });
+
+        for (const session of [
+          sessions.patricia,
+          sessions.manager,
+          sessions.finance,
+        ]) {
+          const response = await request(server)
+            .get(`/api/v1/orders/${orderId}`)
+            .set(auth(session));
+          expect(response.status).toBe(200);
+          expect(response.body.submissionEnabled).toBe(enabled);
+        }
+        expect(fetch).not.toHaveBeenCalled();
+        expect(global).not.toHaveBeenCalled();
+      } finally {
+        global.mockRestore();
+      }
+    },
+  );
+
   it("takes over a stuck delivery according to the injected clock", async () => {
     const { fetch, read, server } = await fixture({
       sender: "real",
@@ -993,6 +1027,7 @@ describe("products and orders behind the session", () => {
     expect(read.body).toEqual({
       ...(filled.body as object),
       isOwner: true,
+      submissionEnabled: false,
       erpOrderNumber: null,
       history: [
         {

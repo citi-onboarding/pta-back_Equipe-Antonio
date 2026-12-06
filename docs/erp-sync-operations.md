@@ -26,7 +26,10 @@ orders in that ERP only with `ERP_ORDER_WRITES=on` (default `off`, ADR-0021). Th
 server refuses to start with `on` and any of `ERP_API_URL`, `ERP_API_KEY` or
 `ORDER_PRICE_QUOTE_SECRET` missing, and logs at startup, at `info` with
 `code: "ERP_ORDER_WRITES"`, whether the writes are on. With `off`, submit and
-retry answer `503` and nothing reaches the ERP. Each retry also reads pages of
+retry answer `503` and nothing reaches the ERP. The order detail
+(`GET /api/v1/orders/{id}`) states the switch in `submissionEnabled`, which the
+web uses to offer send and retry, so turning submission on needs only this
+variable and a restart. Each retry also reads pages of
 `GET /v1/pedidos` from the same quota as the synchronization: from the end,
 back to the first entry of the order into `SENDING` less 10 minutes, or every
 page when the pages read leave a doubt. Each search
