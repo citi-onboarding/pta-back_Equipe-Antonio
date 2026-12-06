@@ -200,11 +200,15 @@ function breakdown(
   );
 }
 
-function exactCents(value: bigint): number {
-  const cents = Number(value);
-  if (!Number.isSafeInteger(cents))
-    throw new RangeError("A revenue sum exceeds the safe integer range.");
-  return cents;
+/**
+ * A database or BigInt sum as a JSON number. A sum beyond 2^53 − 1 throws,
+ * so the client gets a generic 500 instead of an inexact figure.
+ */
+export function exactInteger(value: bigint): number {
+  const integer = Number(value);
+  if (!Number.isSafeInteger(integer))
+    throw new RangeError("A sum exceeds the safe integer range.");
+  return integer;
 }
 
 /**
@@ -495,7 +499,7 @@ export function createSalesDashboardService({
       const byCategory = withRevenueByAmount(
         [...splitByCategory(shares)].map(([category, cents]) => ({
           category,
-          totalCents: exactCents(cents),
+          totalCents: exactInteger(cents),
         })),
         (entry) => entry.category,
       );

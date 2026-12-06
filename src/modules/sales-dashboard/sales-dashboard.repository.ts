@@ -4,6 +4,7 @@ import type { MonthBounds } from "../../shared/time/business-date.js";
 import {
   type CategoryShareRow,
   ERP_RECEIVABLES_START,
+  exactInteger,
   HISTORY_RECEIVABLES_FILE,
   type MonthRevenueRow,
   type OverdueRow,
@@ -11,13 +12,6 @@ import {
   type SalesDashboardRepository,
   type SellerRevenueRow,
 } from "./sales-dashboard.service.js";
-
-function toCents(value: bigint): number {
-  const cents = Number(value);
-  if (!Number.isSafeInteger(cents))
-    throw new RangeError("A revenue sum exceeds the safe integer range.");
-  return cents;
-}
 
 /**
  * The receivables that count as revenue, shared by every revenue query so the
@@ -68,7 +62,7 @@ async function readSellerRows(
      GROUP BY r.seller`;
   return rows.map((row): SellerRevenueRow => ({
     seller: row.seller,
-    totalCents: toCents(row.total_cents),
+    totalCents: exactInteger(row.total_cents),
   }));
 }
 
@@ -105,7 +99,7 @@ async function readCategoryRows(
     number: row.number,
     amountCents: row.amount_cents,
     category: row.category,
-    itemCents: toCents(row.item_cents),
+    itemCents: exactInteger(row.item_cents),
   }));
 }
 
@@ -136,8 +130,8 @@ export function createSalesDashboardRepository(
       return rows.map((row): RevenueRow => ({
         seller: row.seller,
         state: row.state,
-        totalCents: toCents(row.total_cents),
-        previousTotalCents: toCents(row.previous_total_cents),
+        totalCents: exactInteger(row.total_cents),
+        previousTotalCents: exactInteger(row.previous_total_cents),
       }));
     },
     async readMonthlyRevenue({ start, end }) {
@@ -151,7 +145,7 @@ export function createSalesDashboardRepository(
          GROUP BY 1`;
       return rows.map((row): MonthRevenueRow => ({
         month: row.month,
-        totalCents: toCents(row.total_cents),
+        totalCents: exactInteger(row.total_cents),
       }));
     },
     async readMonthDetail(period, { categories }) {
@@ -188,7 +182,7 @@ export function createSalesDashboardRepository(
                  ON k.run_id = latest.id
                 AND k.source_file = ${HISTORY_RECEIVABLES_FILE}
          GROUP BY latest.id`;
-      return row === undefined ? null : toCents(row.pending);
+      return row === undefined ? null : exactInteger(row.pending);
     },
     async readEarliestHistoryIssueDate() {
       const [row] = await database.$queryRaw<{ earliest: string | null }[]>`
