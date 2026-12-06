@@ -69,4 +69,4 @@ Kaio asked to apply every non-blocking suggestion of gate 2. Spec and design wer
 - [x] 7.1 Keep a seller entry whose month sum is negative, so the detail matches the series (service unit test and access integration test with an ERP reversal).
 - [x] 7.2 Read the seller and category rows of a month in one `REPEATABLE READ` transaction (repository integration test that commits a receivable between the two reads).
 - [x] 7.3 Cover a category sum beyond 2^53 − 1 cents with a service unit test.
-- [ ] 7.4 Run the gates again and record the output lines.
+- [x] 7.4 Run the gates again and record the output lines.
