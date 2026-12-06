@@ -1,5 +1,6 @@
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 
+import { unexpectedErrorResponse } from "../../shared/http/openapi.js";
 import { z } from "../../shared/http/openapi-zod.js";
 import {
   problemSchema,
@@ -13,7 +14,6 @@ import {
   weeklyRevenueQuerySchema,
   weeklyRevenueResponseSchema,
 } from "./sales-dashboard.schemas.js";
-import { unexpectedErrorResponse } from "../../shared/http/openapi.js";
 
 const weekNotAvailableProblemSchema = problemSchema
   .extend({
@@ -77,11 +77,6 @@ export function registerSalesDashboardOpenApi(
       500: unexpectedErrorResponse,
     },
   });
-  // Back #41 documents this 500 on every validated route with its shared
-  // helper; once both are merged, the monthly routes can use it too.
-  const unexpectedError = problem(
-    "Unexpected error, or a body that does not match this contract. Generic Problem Details without internal details.",
-  );
   const monthlyDescription =
     "MANAGER and FINANCE only. Revenue is the sum of the receivables issued in each month on Recife's calendar, in cents, under the weekly revenue rule: receivables issued before 2026-10-01 come from the loaded spreadsheet history and later ones from the ERP copy, each title (number and customer) counted once with the ERP prevailing, attributed to the customer's current seller, and without receivables whose customer is not in the local copy.";
   registry.registerPath({
@@ -100,7 +95,7 @@ export function registerSalesDashboardOpenApi(
       },
       401: problem("A valid session is required."),
       403: problem("The signed-in user is not a manager or finance user."),
-      500: unexpectedError,
+      500: unexpectedErrorResponse,
     },
   });
   registry.registerPath({
@@ -128,7 +123,7 @@ export function registerSalesDashboardOpenApi(
       },
       401: problem("A valid session is required."),
       403: problem("The signed-in user is not a manager or finance user."),
-      500: unexpectedError,
+      500: unexpectedErrorResponse,
     },
   });
   registry.registerPath({

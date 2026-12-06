@@ -10020,7 +10020,7 @@
             }
           },
           "500": {
-            "description": "Unexpected error, or a body that does not match this contract. Generic Problem Details without internal details.",
+            "description": "An unexpected error occurred, such as a response that did not match its schema. The requestId leads to the log entry.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10235,7 +10235,7 @@
             }
           },
           "500": {
-            "description": "Unexpected error, or a body that does not match this contract. Generic Problem Details without internal details.",
+            "description": "An unexpected error occurred, such as a response that did not match its schema. The requestId leads to the log entry.",
             "content": {
               "application/problem+json": {
                 "schema": {
