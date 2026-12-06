@@ -119,6 +119,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  await db().customerSellerChange.deleteMany();
   await db().receivable.deleteMany();
   await db().customer.deleteMany();
 });
@@ -157,13 +158,19 @@ async function insertReceivable(
   customerCode: string,
   overrides: {
     amountCents?: number;
+    issuedOn?: string;
     dueOn?: string;
     paidOn?: string | null;
     status?: "PAGO" | "EM_ABERTO" | "VENCIDO";
   } = {},
 ) {
   sequence += 1;
-  const { dueOn = dayOffset(-12), paidOn = null, ...rest } = overrides;
+  const {
+    issuedOn = "2026-10-05",
+    dueOn = dayOffset(-12),
+    paidOn = null,
+    ...rest
+  } = overrides;
   return db().receivable.create({
     data: {
       erpNumber: 10_000 + sequence,
@@ -171,7 +178,7 @@ async function insertReceivable(
       erpOrderNumber: 1,
       installment: "1/1",
       amountCents: 600_000,
-      issuedOn: new Date("2026-10-05T00:00:00Z"),
+      issuedOn: new Date(`${issuedOn}T00:00:00Z`),
       dueOn: new Date(`${dueOn}T00:00:00Z`),
       paidOn: paidOn === null ? null : new Date(`${paidOn}T00:00:00Z`),
       status: "EM_ABERTO",
@@ -424,11 +431,11 @@ describe("record", () => {
       creditLimitCents: 5_000_000,
       segment: "Construtoras",
     });
-    await insertReceivable(customer.erpCode, {
+    const first = await insertReceivable(customer.erpCode, {
       amountCents: 1_200_000,
       dueOn: dayOffset(10),
     });
-    await insertReceivable(customer.erpCode, {
+    const second = await insertReceivable(customer.erpCode, {
       amountCents: 600_000,
       dueOn: dayOffset(20),
     });
@@ -448,6 +455,14 @@ describe("record", () => {
       segment: "Construtoras",
       seller: "Juliana Freitas",
       status: "ATIVO",
+      access: "FULL",
+      titles: [overdue, second, first].map((title) => ({
+        number: title.erpNumber,
+        amountCents: title.amountCents,
+        issuedOn: "2026-10-05",
+        dueOn: title.dueOn.toISOString().slice(0, 10),
+        paidOn: null,
+      })),
       creditLimitCents: 5_000_000,
       openCents: 1_800_000,
       overdueCents: 600_000,
@@ -756,6 +771,318 @@ describe("access", () => {
   });
 });
 
+describe("historical customer access", () => {
+  const juliana = "Juliana Freitas";
+  const patricia = "Patrícia";
+  const carla = "Carla Menezes";
+  const noCredit = {
+    creditLimitCents: null,
+    openCents: null,
+    overdueCents: null,
+    availableCents: null,
+    overdueReceivables: null,
+    newOrder: null,
+  };
+
+  function transfer(code: string, from: string, to: string, day: string) {
+    return db().customerSellerChange.create({
+      data: {
+        customerCode: code,
+        previousSellerCode: from,
+        newSellerCode: to,
+        erpChangedAt: new Date(`${day}T12:00:00Z`),
+        detectedAt: new Date(`${day}T13:00:00Z`),
+      },
+    });
+  }
+
+  async function title(
+    code: string,
+    issuedOn: string,
+    paidOn: string | null = null,
+  ) {
+    const dueOn = "2026-10-25";
+    const amountCents = 75_000;
+    const row = await insertReceivable(code, {
+      issuedOn,
+      dueOn,
+      paidOn,
+      amountCents,
+    });
+    return { number: row.erpNumber, amountCents, issuedOn, dueOn, paidOn };
+  }
+
+  it("lists Surubim in the same session after a recorded transfer and shows only the former seller's titles", async () => {
+    const code = "SURUBIM";
+    await insertCustomer({
+      erpCode: code,
+      companyName: "Comercial Surubim",
+      sellerCode: patricia,
+    });
+    const october = await title(code, "2026-10-12", "2026-10-24");
+    const november = await title(code, "2026-11-01");
+    const last = await title(code, "2026-11-19");
+    const lastHigherNumber = await title(code, "2026-11-19");
+    await title(code, "2026-11-20");
+    await title(code, "2026-11-21");
+
+    const { token } = sessions.juliana;
+    expect(found(await search(token, "Surubim").expect(200))).toEqual([]);
+    await record(token, code).expect(403);
+
+    await transfer(code, juliana, patricia, "2026-11-20");
+
+    expect(found(await search(token, "Surubim").expect(200))).toEqual([
+      {
+        code,
+        companyName: "Comercial Surubim",
+        cnpj: "12.345.678/0001-90",
+        city: "Recife",
+        state: "PE",
+        seller: patricia,
+        status: "ATIVO",
+      },
+    ]);
+    const response = await record(token, code).expect(200);
+    expect(response.body).toEqual({
+      code,
+      companyName: "Comercial Surubim",
+      cnpj: "12.345.678/0001-90",
+      city: "Recife",
+      state: "PE",
+      segment: "Construtoras",
+      seller: patricia,
+      status: "ATIVO",
+      asOf: todayInRecife(new Date()),
+      access: "FORMER_SELLER",
+      titles: [lastHigherNumber, last, november, october],
+      ...noCredit,
+    });
+  });
+
+  it("keeps exact former seller codes and rejects unrelated or unauthorized requests", async () => {
+    const code = "SURUBIM";
+    await insertCustomer({
+      erpCode: code,
+      companyName: "Comercial Surubim",
+      sellerCode: patricia,
+    });
+    await insertCustomer({
+      erpCode: "NEVER-HELD",
+      companyName: "Surubim Norte",
+      sellerCode: carla,
+    });
+    await transfer(code, juliana, patricia, "2026-11-20");
+
+    for (const { token } of [
+      sessions.lowerCase,
+      sessions.trailing,
+      sessions.noCode,
+    ]) {
+      expect(found(await search(token, "Surubim").expect(200))).toEqual([]);
+      await record(token, code).expect(403);
+    }
+    const denied = await record(sessions.juliana.token, "NEVER-HELD").expect(
+      403,
+    );
+    expect(JSON.stringify(denied.body)).not.toMatch(
+      /Surubim Norte|12\.345\.678|creditLimitCents/,
+    );
+    await record(sessions.juliana.token, "UNKNOWN").expect(404);
+    await record(sessions.admin.token, code).expect(403);
+    await search(sessions.admin.token, "Surubim").expect(403);
+    await record(undefined, code).expect(401);
+    await search(undefined, "Surubim").expect(401);
+    expect(
+      found(await search(sessions.juliana.token, "Surubim").expect(200)).map(
+        ({ code }) => code,
+      ),
+    ).toEqual(["SURUBIM"]);
+  });
+
+  it("shows all titles and existing credit figures to the current seller, manager and finance", async () => {
+    const code = "SURUBIM";
+    await insertCustomer({ erpCode: code, sellerCode: patricia });
+    await transfer(code, juliana, patricia, "2026-11-20");
+    const paid = await title(code, "2026-11-19", "2026-11-29");
+    const unpaid = await title(code, "2026-11-21");
+    const current = await createSession("SELLER", { sellerCode: patricia });
+    for (const { token } of [current, sessions.manager, sessions.finance]) {
+      const response = await record(token, code).expect(200);
+      expect(response.body).toMatchObject({
+        access: "FULL",
+        titles: [unpaid, paid],
+        creditLimitCents: 5_000_000,
+        openCents: 0,
+        overdueCents: 75_000,
+        availableCents: 4_925_000,
+        overdueReceivables: [{ number: unpaid.number, amountCents: 75_000 }],
+        newOrder: { allowed: false, reasons: ["OVERDUE_RECEIVABLES"] },
+      });
+    }
+  });
+
+  it("applies the current portfolio when there are no recorded transfers", async () => {
+    const code = "SURUBIM";
+    await insertCustomer({ erpCode: code, companyName: "Comercial Surubim" });
+    const current = await title(code, "2026-11-21");
+    expect(
+      found(await search(sessions.juliana.token, "Surubim").expect(200)),
+    ).toHaveLength(1);
+    const response = await record(sessions.juliana.token, code).expect(200);
+    expect(response.body).toMatchObject({
+      access: "FULL",
+      titles: [current],
+      creditLimitCents: 5_000_000,
+    });
+  });
+
+  it.each([
+    { first: juliana, second: patricia },
+    { first: patricia, second: juliana },
+  ])(
+    "shows the served titles after a transfer from $first to $second",
+    async ({ first, second }) => {
+      const code = "TRANSFER";
+      await insertCustomer({ erpCode: code, sellerCode: second });
+      await transfer(code, first, second, "2026-11-20");
+      const earlier = await title(code, "2026-11-19");
+      const later = await title(code, "2026-11-20");
+      const patriciaSession = await createSession("SELLER", {
+        sellerCode: patricia,
+      });
+      const sellerSession = (seller: string) =>
+        seller === juliana ? sessions.juliana : patriciaSession;
+      const former = await record(sellerSession(first).token, code).expect(200);
+      const current = await record(sellerSession(second).token, code).expect(
+        200,
+      );
+      expect(former.body).toMatchObject({
+        access: "FORMER_SELLER",
+        titles: [earlier],
+        ...noCredit,
+      });
+      expect(current.body).toMatchObject({
+        access: "FULL",
+        titles: [later, earlier],
+      });
+    },
+  );
+
+  it.each([juliana, carla])(
+    "isolates both former assignments when %s holds the final portfolio",
+    async (currentSeller) => {
+      const code = "MULTIPLE";
+      await insertCustomer({ erpCode: code, sellerCode: currentSeller });
+      await transfer(code, juliana, patricia, "2026-11-10");
+      await transfer(code, patricia, currentSeller, "2026-11-20");
+      const first = await title(code, "2026-11-09");
+      const middle = await title(code, "2026-11-10");
+      const last = await title(code, "2026-11-20");
+      const patriciaSession = await createSession("SELLER", {
+        sellerCode: patricia,
+      });
+      const former = await record(patriciaSession.token, code).expect(200);
+      expect(former.body).toMatchObject({
+        access: "FORMER_SELLER",
+        titles: [middle],
+      });
+
+      const firstSeller = await record(sessions.juliana.token, code).expect(
+        200,
+      );
+      if (currentSeller === juliana) {
+        expect(firstSeller.body).toMatchObject({
+          access: "FULL",
+          titles: [last, middle, first],
+        });
+      } else {
+        expect(firstSeller.body).toMatchObject({
+          access: "FORMER_SELLER",
+          titles: [first],
+        });
+        const carlaSession = await createSession("SELLER", {
+          sellerCode: carla,
+        });
+        const current = await record(carlaSession.token, code).expect(200);
+        expect(current.body).toMatchObject({
+          access: "FULL",
+          titles: [last, middle, first],
+        });
+      }
+    },
+  );
+
+  it("keeps one customer record snapshot when a former seller regains the customer mid-request", async () => {
+    const code = "SNAPSHOT";
+    await insertCustomer({ erpCode: code, sellerCode: patricia });
+    await transfer(code, juliana, patricia, "2026-11-20");
+    const earlier = await title(code, "2026-11-19");
+    const later = await title(code, "2026-11-21");
+    let transferred = false;
+    const instrumented = db().$extends({
+      query: {
+        async $queryRaw({ args, query }) {
+          const rows = await query(args);
+          if (!transferred && args.sql.includes('END AS "creditLimitCents"')) {
+            transferred = true;
+            await db().$transaction([
+              db().customerSellerChange.create({
+                data: {
+                  customerCode: code,
+                  previousSellerCode: patricia,
+                  newSellerCode: juliana,
+                  erpChangedAt: new Date("2026-11-22T12:00:00Z"),
+                  detectedAt: new Date("2026-11-22T13:00:00Z"),
+                },
+              }),
+              db().customer.update({
+                where: { erpCode: code },
+                data: { sellerCode: juliana },
+              }),
+            ]);
+          }
+          return rows;
+        },
+      },
+    });
+    const target = createApp({
+      database: instrumented as unknown as Database,
+      environment: environmentFor(postgres?.url ?? ""),
+    });
+
+    const before = await request(target)
+      .get(`/api/v1/customers/${code}`)
+      .set("Authorization", `Bearer ${sessions.juliana.token}`)
+      .expect(200);
+    expect(transferred).toBe(true);
+    expect(before.body).toMatchObject({
+      access: "FORMER_SELLER",
+      titles: [earlier],
+      ...noCredit,
+    });
+
+    const after = await record(sessions.juliana.token, code).expect(200);
+    expect(after.body).toMatchObject({
+      access: "FULL",
+      titles: [later, earlier],
+    });
+  });
+
+  it("opens an empty historical record for a former seller with no titles in the served period", async () => {
+    const code = "EMPTY";
+    await insertCustomer({ erpCode: code, sellerCode: patricia });
+    await transfer(code, juliana, patricia, "2026-11-20");
+    await title(code, "2026-11-20");
+    const response = await record(sessions.juliana.token, code).expect(200);
+    expect(response.body).toMatchObject({
+      access: "FORMER_SELLER",
+      titles: [],
+      ...noCredit,
+    });
+  });
+});
+
 describe("stored data only", () => {
   it("answers both routes without any outgoing network call", async () => {
     await insertCustomer({ erpCode: "C0001" });
@@ -827,20 +1154,44 @@ describe("logs and failures", () => {
   }
 
   function failingDatabase(real: Database, message: string): Database {
-    const failingCustomer = new Proxy(
-      {},
-      { get: () => () => Promise.reject(new Error(message)) },
-    );
-    return new Proxy(real, {
-      get(target, property) {
-        if (property === "customer") return failingCustomer;
-        const value: unknown = Reflect.get(target, property, target);
-        return typeof value === "function"
-          ? (value as (...args: unknown[]) => unknown).bind(target)
-          : value;
-      },
-    });
+    const fail = () => Promise.reject(new Error(message));
+    return real.$extends({
+      query: { customer: { findMany: fail, findFirst: fail } },
+    }) as unknown as Database;
   }
+  it("redacts a storage failure during the customer title query", async () => {
+    const code = "C0001";
+    await insertCustomer({ erpCode: code });
+    await insertReceivable(code);
+    const logs = captureLogs();
+    const failing = db().$extends({
+      query: {
+        async $queryRaw({ args, query }) {
+          if (/\bFROM\s+receivables\b/i.test(args.sql)) {
+            throw new Error(
+              "title read failed for Construtora Maracatu 12.345.678/0001-90",
+            );
+          }
+          return query(args);
+        },
+      },
+    }) as unknown as Database;
+    try {
+      const response = await request(appLoggingInfo(failing))
+        .get(`/api/v1/customers/${code}`)
+        .set(managerAuth())
+        .expect(500);
+      expect(response.type).toBe("application/problem+json");
+      expect(response.body).toMatchObject({
+        detail: "An unexpected error occurred.",
+      });
+      for (const text of [JSON.stringify(response.body), logs.output()]) {
+        expect(text).not.toMatch(/title read failed|maracatu|12\.345\.678/i);
+      }
+    } finally {
+      logs.stop();
+    }
+  });
 
   it("writes no search text, CNPJ or company name to the log on success", async () => {
     await insertCustomer({ erpCode: "C0001" });
@@ -914,45 +1265,162 @@ describe("logs and failures", () => {
   });
 });
 
-describe("speed", () => {
-  it("answers a search and a record in under 2 seconds with 150 customers and 600 receivables", async () => {
+describe("historical access guards", () => {
+  const former = "Juliana Freitas";
+  const current = "Patrícia";
+  const transferred = "SURUBIM";
+  const unrelated = "NEVER-HELD";
+
+  beforeEach(async () => {
+    await insertCustomer({ erpCode: transferred, sellerCode: current });
+    await insertCustomer({ erpCode: unrelated, sellerCode: current });
+    await db().customerSellerChange.create({
+      data: {
+        customerCode: transferred,
+        previousSellerCode: former,
+        newSellerCode: current,
+        erpChangedAt: new Date("2026-11-20T12:00:00Z"),
+        detectedAt: new Date("2026-11-20T13:00:00Z"),
+      },
+    });
+  });
+
+  it("keeps overdue customers in the current portfolio after a transfer", async () => {
+    const owned = "CURRENT";
+    await insertCustomer({ erpCode: owned, sellerCode: former });
+    await insertReceivable(owned);
+    const hidden = await insertReceivable(transferred);
+
+    const path = "/api/v1/sales-dashboard/overdue-customers";
+    const staff = await get(sessions.manager.token, path).expect(200);
+    expect(staff.body).toMatchObject({
+      customers: expect.arrayContaining([
+        expect.objectContaining({
+          customerCode: transferred,
+          receivables: [expect.objectContaining({ number: hidden.erpNumber })],
+        }),
+      ]),
+    });
+    const seller = await get(sessions.juliana.token, path).expect(200);
+    expect(seller.body).toMatchObject({
+      customers: [{ customerCode: owned, overdueCents: 600_000 }],
+    });
+    expect((seller.body as { customers: unknown[] }).customers).toHaveLength(1);
+  });
+
+  it("refuses a draft order for a transferred customer like any foreign customer", async () => {
+    await record(sessions.juliana.token, transferred).expect(200);
+    const createDraft = (customerCode: string) =>
+      request(app)
+        .post("/api/v1/orders")
+        .set("Authorization", `Bearer ${sessions.juliana.token}`)
+        .send({ customerCode })
+        .expect(403);
+    const historical = await createDraft(transferred);
+    const foreign = await createDraft(unrelated);
+
+    expect(historical.type).toBe("application/problem+json");
+    expect(historical.body).toEqual({
+      ...(foreign.body as Record<string, unknown>),
+      requestId: expect.any(String),
+    });
+    expect(
+      await db().order.count({
+        where: { customerCode: { in: [transferred, unrelated] } },
+      }),
+    ).toBe(0);
+  });
+});
+
+describe("historical access response time", () => {
+  it("answers seller search, historical record and weekly revenue in under 2 seconds with a seeded portfolio", async () => {
+    const customerCodes = Array.from(
+      { length: 150 },
+      (_, index) => `P${String(index).padStart(4, "0")}`,
+    );
+    const transferredCodes = customerCodes.slice(0, 50);
+    const issueDays = ["2026-11-09", "2026-11-15", "2026-11-16", "2026-11-22"];
+
     await db().customer.createMany({
-      data: Array.from({ length: 150 }, (_, index) => ({
-        erpCode: `P${String(index).padStart(4, "0")}`,
+      data: customerCodes.map((erpCode, index) => ({
+        erpCode,
         companyName: `Cliente ${String(index).padStart(3, "0")} Maracatu`,
         cnpj: `10.000.${String(index).padStart(3, "0")}/0001-00`,
         city: "Recife",
         state: "PE",
         segment: "Construtoras",
         creditLimitCents: 5_000_000,
-        sellerCode: index % 2 === 0 ? "Juliana Freitas" : "Carla Menezes",
+        sellerCode:
+          index >= transferredCodes.length && index % 2 === 0
+            ? "Juliana Freitas"
+            : "Carla Menezes",
         registeredOn: new Date("2026-10-01T00:00:00Z"),
         status: "ATIVO" as const,
         erpUpdatedAt: new Date("2026-11-24T13:00:00Z"),
       })),
     });
-    await db().receivable.createMany({
-      data: Array.from({ length: 600 }, (_, index) => ({
-        erpNumber: 50_000 + index,
-        customerCode: `P${String(index % 150).padStart(4, "0")}`,
-        erpOrderNumber: 1,
-        installment: "1/1",
-        amountCents: 100_000,
-        issuedOn: new Date("2026-10-05T00:00:00Z"),
-        dueOn: new Date(`${dayOffset((index % 40) - 20)}T00:00:00Z`),
-        status: "EM_ABERTO" as const,
-        erpUpdatedAt: new Date("2026-11-24T13:00:00Z"),
+    await db().customerSellerChange.createMany({
+      data: transferredCodes.map((customerCode) => ({
+        customerCode,
+        previousSellerCode: "Juliana Freitas",
+        newSellerCode: "Carla Menezes",
+        erpChangedAt: new Date("2026-11-20T12:00:00Z"),
+        detectedAt: new Date("2026-11-20T13:00:00Z"),
       })),
     });
-
+    await db().receivable.createMany({
+      data: issueDays.flatMap((issuedOn, weekDayIndex) =>
+        customerCodes.map((customerCode, customerIndex) => {
+          const index = weekDayIndex * customerCodes.length + customerIndex;
+          return {
+            erpNumber: 50_000 + index,
+            customerCode,
+            erpOrderNumber: 1,
+            installment: "1/1",
+            amountCents: 100_000,
+            issuedOn: new Date(`${issuedOn}T00:00:00Z`),
+            dueOn: new Date(`${dayOffset((index % 40) - 20)}T00:00:00Z`),
+            status: "EM_ABERTO" as const,
+            erpUpdatedAt: new Date("2026-11-24T13:00:00Z"),
+          };
+        }),
+      ),
+    });
     const searchStart = performance.now();
-    await search(sessions.manager.token, "maracatu").expect(200);
+    const listed = await search(sessions.juliana.token, "maracatu").expect(200);
     const searchMs = performance.now() - searchStart;
+
     const recordStart = performance.now();
-    await record(sessions.manager.token, "P0001").expect(200);
+    const historical = await record(sessions.juliana.token, "P0000").expect(
+      200,
+    );
     const recordMs = performance.now() - recordStart;
 
-    expect(searchMs).toBeLessThan(2_000);
-    expect(recordMs).toBeLessThan(2_000);
+    const revenueStart = performance.now();
+    const revenue = await get(
+      sessions.manager.token,
+      "/api/v1/sales-dashboard/weekly-revenue?weekStart=2026-11-16",
+    ).expect(200);
+    const revenueMs = performance.now() - revenueStart;
+
+    expect(found(listed)[0]).toMatchObject({
+      code: "P0000",
+      seller: "Carla Menezes",
+    });
+    expect(historical.body).toMatchObject({
+      access: "FORMER_SELLER",
+      titles: [
+        { issuedOn: "2026-11-16" },
+        { issuedOn: "2026-11-15" },
+        { issuedOn: "2026-11-09" },
+      ],
+    });
+    expect(revenue.body).toMatchObject({
+      totalCents: 30_000_000,
+      previousTotalCents: 30_000_000,
+    });
+    expect(searchMs, "seller search response time").toBeLessThan(2_000);
+    expect(recordMs, "former-seller record response time").toBeLessThan(2_000);
+    expect(revenueMs, "weekly revenue response time").toBeLessThan(2_000);
   });
 });

@@ -21,22 +21,42 @@ export interface CustomerSummary {
   status: CustomerStatus;
 }
 
-export interface CustomerRow extends CustomerSummary {
+export interface CustomerTitle extends UnpaidReceivable {
+  issuedOn: string;
+  paidOn: string | null;
+}
+
+interface CustomerDetails extends CustomerSummary {
   segment: string;
+}
+
+interface FullAccess {
+  access: "FULL";
   creditLimitCents: number;
 }
 
-export interface CustomerRecord extends CustomerRow, CustomerCredit {
-  newOrder: NewOrder;
-  asOf: string;
+interface FormerSellerAccess {
+  access: "FORMER_SELLER";
+  creditLimitCents: null;
 }
 
+export type CustomerRow = CustomerDetails & (FullAccess | FormerSellerAccess);
+
+type RecordCredit = CustomerCredit & { newOrder: NewOrder };
+
+export type CustomerRecord = CustomerDetails & {
+  asOf: string;
+  titles: CustomerTitle[];
+} & (
+    | (FullAccess & RecordCredit)
+    | (FormerSellerAccess & { [Key in keyof RecordCredit]: null })
+  );
 export interface CustomerSession {
   id: string;
   role: Role;
 }
 
-export interface CustomersRepository {
+export interface CustomerReads {
   findSellerCode(userId: string): Promise<string | null>;
   listCustomers(portfolio: string | undefined): Promise<CustomerSummary[]>;
   findCustomer(
@@ -44,7 +64,20 @@ export interface CustomersRepository {
     portfolio: string | undefined,
   ): Promise<CustomerRow | null>;
   customerExists(code: string): Promise<boolean>;
-  listUnpaidReceivables(customerCode: string): Promise<UnpaidReceivable[]>;
+  listTitles(
+    customerCode: string,
+    portfolio: string | undefined,
+  ): Promise<CustomerTitle[]>;
+  listUnpaidReceivables(
+    customerCode: string,
+    portfolio?: string,
+  ): Promise<UnpaidReceivable[]>;
+}
+
+export interface CustomersRepository extends CustomerReads {
+  withRecordSnapshot<T>(
+    read: (snapshot: CustomerReads) => Promise<T>,
+  ): Promise<T>;
 }
 
 const maxSearchResults = 20;
@@ -122,11 +155,12 @@ export function createCustomersService(
 ) {
   async function resolveScope(
     session: CustomerSession,
+    reads: CustomerReads,
   ): Promise<CustomerScope> {
     if (session.role !== "SELLER") {
       return { kind: "everyone" };
     }
-    const sellerCode = await repository.findSellerCode(session.id);
+    const sellerCode = await reads.findSellerCode(session.id);
     return sellerCode === null
       ? { kind: "nothing" }
       : { kind: "portfolio", sellerCode };
@@ -137,7 +171,7 @@ export function createCustomersService(
       session: CustomerSession,
       text: string,
     ): Promise<{ customers: CustomerSummary[] }> {
-      const scope = await resolveScope(session);
+      const scope = await resolveScope(session, repository);
       if (scope.kind === "nothing") {
         return { customers: [] };
       }
@@ -156,35 +190,52 @@ export function createCustomersService(
       session: CustomerSession,
       code: string,
     ): Promise<CustomerRecord> {
-      const scope = await resolveScope(session);
-      if (scope.kind === "nothing") {
-        throw forbidden();
-      }
-
-      const customer = await repository.findCustomer(code, portfolioOf(scope));
-      if (customer === null) {
-        if (await repository.customerExists(code)) {
+      return repository.withRecordSnapshot(async (snapshot) => {
+        const scope = await resolveScope(session, snapshot);
+        if (scope.kind === "nothing") {
           throw forbidden();
         }
-        throw notFound();
-      }
 
-      const asOf = todayInRecife(now());
-      const credit = calculateCredit(
-        customer.creditLimitCents,
-        await repository.listUnpaidReceivables(code),
-        asOf,
-      );
+        const portfolio = portfolioOf(scope);
+        const customer = await snapshot.findCustomer(code, portfolio);
+        if (customer === null) {
+          if (await snapshot.customerExists(code)) {
+            throw forbidden();
+          }
+          throw notFound();
+        }
 
-      return {
-        ...customer,
-        ...credit,
-        newOrder: decideNewOrder(
-          customer.status,
-          credit.overdueReceivables.length > 0,
-        ),
-        asOf,
-      };
+        const asOf = todayInRecife(now());
+        const titles = await snapshot.listTitles(code, portfolio);
+        if (customer.access === "FORMER_SELLER") {
+          return {
+            ...customer,
+            asOf,
+            titles,
+            openCents: null,
+            overdueCents: null,
+            availableCents: null,
+            overdueReceivables: null,
+            newOrder: null,
+          };
+        }
+        const credit = calculateCredit(
+          customer.creditLimitCents,
+          await snapshot.listUnpaidReceivables(code, portfolio),
+          asOf,
+        );
+
+        return {
+          ...customer,
+          ...credit,
+          titles,
+          newOrder: decideNewOrder(
+            customer.status,
+            credit.overdueReceivables.length > 0,
+          ),
+          asOf,
+        };
+      });
     },
   };
 }

@@ -19,7 +19,9 @@ function receivable(
   return { number, amountCents, dueOn };
 }
 
-function customerRow(overrides: Partial<CustomerRow> = {}): CustomerRow {
+function customerRow(
+  overrides: Partial<Extract<CustomerRow, { access: "FULL" }>> = {},
+): CustomerRow {
   return {
     code: "C0001",
     companyName: "Construtora Maracatu",
@@ -29,6 +31,7 @@ function customerRow(overrides: Partial<CustomerRow> = {}): CustomerRow {
     segment: "Construtoras",
     seller: "Juliana Freitas",
     status: "ATIVO",
+    access: "FULL",
     creditLimitCents: 5_000_000,
     ...overrides,
   };
@@ -37,14 +40,17 @@ function customerRow(overrides: Partial<CustomerRow> = {}): CustomerRow {
 function fakeRepository(
   overrides: Partial<CustomersRepository> = {},
 ): CustomersRepository {
-  return {
+  const repository: CustomersRepository = {
+    withRecordSnapshot: (read) => read(repository),
     findSellerCode: vi.fn(() => Promise.resolve("Juliana Freitas")),
     listCustomers: vi.fn(() => Promise.resolve([])),
     findCustomer: vi.fn(() => Promise.resolve(customerRow())),
     customerExists: vi.fn(() => Promise.resolve(true)),
+    listTitles: vi.fn(() => Promise.resolve([])),
     listUnpaidReceivables: vi.fn(() => Promise.resolve([])),
     ...overrides,
   };
+  return repository;
 }
 
 describe("customers service record", () => {
@@ -73,7 +79,9 @@ describe("customers service record", () => {
       segment: "Construtoras",
       seller: "Juliana Freitas",
       status: "ATIVO",
+      access: "FULL",
       creditLimitCents: 5_000_000,
+      titles: [],
       openCents: 1_800_000,
       overdueCents: 600_000,
       availableCents: 2_600_000,
@@ -88,9 +96,46 @@ describe("customers service record", () => {
       newOrder: { allowed: false, reasons: ["OVERDUE_RECEIVABLES"] },
       asOf: "2026-11-29",
     });
-    expect(repository.listUnpaidReceivables).toHaveBeenCalledWith("C0001");
+    expect(repository.listUnpaidReceivables).toHaveBeenCalledWith(
+      "C0001",
+      undefined,
+    );
   });
 
+  it("reads only scoped titles when the customer is outside the current portfolio", async () => {
+    const title = {
+      ...receivable(1, 600_000, "2026-11-17"),
+      issuedOn: "2026-11-01",
+      paidOn: null,
+    };
+    const repository = fakeRepository({
+      findCustomer: vi.fn<CustomersRepository["findCustomer"]>(() =>
+        Promise.resolve({
+          ...customerRow({ seller: "Patrícia" }),
+          access: "FORMER_SELLER",
+          creditLimitCents: null,
+        }),
+      ),
+      listTitles: vi.fn(() => Promise.resolve([title])),
+    });
+    const service = createCustomersService(repository, now);
+
+    await expect(service.getRecord(seller, "C0001")).resolves.toMatchObject({
+      access: "FORMER_SELLER",
+      titles: [title],
+      creditLimitCents: null,
+      openCents: null,
+      overdueCents: null,
+      availableCents: null,
+      overdueReceivables: null,
+      newOrder: null,
+    });
+    expect(repository.listTitles).toHaveBeenCalledWith(
+      "C0001",
+      "Juliana Freitas",
+    );
+    expect(repository.listUnpaidReceivables).not.toHaveBeenCalled();
+  });
   it("uses the Recife day at the 03:00 UTC boundary for asOf", async () => {
     const lateEvening = createCustomersService(
       fakeRepository({

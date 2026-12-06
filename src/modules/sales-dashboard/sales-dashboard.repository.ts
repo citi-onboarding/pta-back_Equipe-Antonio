@@ -1,5 +1,6 @@
 import type { Database } from "../../shared/database/create-database.js";
 import { Prisma } from "../../shared/database/generated/client.js";
+import { sellerAtIssue } from "../../shared/database/seller-at-issue.js";
 import {
   ERP_RECEIVABLES_START,
   type OverdueRow,
@@ -19,6 +20,12 @@ export function createSalesDashboardRepository(
 ): SalesDashboardRepository {
   return {
     async readWeeklyRevenue({ week, previousWeek }) {
+      const erpSeller = sellerAtIssue({
+        customerCode: Prisma.sql`r.customer_code`,
+        issuedOn: Prisma.sql`r.issued_on`,
+        currentSeller: Prisma.sql`c.seller_code`,
+      });
+
       // RN-17: spreadsheet titles before the ERP start, ERP titles from it.
       // A spreadsheet title whose number and customer the ERP holds in its own
       // period is left out, so each title counts once and the ERP prevails
@@ -32,7 +39,7 @@ export function createSalesDashboardRepository(
           previous_total_cents: bigint;
         }[]
       >`
-        SELECT c.seller_code AS seller,
+        SELECT CASE WHEN r.is_erp THEN ${erpSeller} ELSE c.seller_code END AS seller,
                c.state AS state,
                COALESCE(SUM(r.amount_cents) FILTER (
                  WHERE r.issued_on BETWEEN ${week.start}::date AND ${week.end}::date
@@ -41,11 +48,11 @@ export function createSalesDashboardRepository(
                  WHERE r.issued_on BETWEEN ${previousWeek.start}::date AND ${previousWeek.end}::date
                ), 0)::bigint AS previous_total_cents
           FROM (
-                SELECT e.customer_code, e.amount_cents, e.issued_on
+                SELECT e.customer_code, e.amount_cents, e.issued_on, TRUE AS is_erp
                   FROM receivables e
                  WHERE e.issued_on >= ${ERP_RECEIVABLES_START}::date
                 UNION ALL
-                SELECT h.customer_code, h.amount_cents, h.issued_on
+                SELECT h.customer_code, h.amount_cents, h.issued_on, FALSE AS is_erp
                   FROM history_receivables h
                  WHERE h.issued_on < ${ERP_RECEIVABLES_START}::date
                    AND NOT EXISTS (
@@ -58,7 +65,7 @@ export function createSalesDashboardRepository(
                ) r
           JOIN customers c ON c.erp_code = r.customer_code
          WHERE r.issued_on BETWEEN ${previousWeek.start}::date AND ${week.end}::date
-         GROUP BY c.seller_code, c.state`;
+         GROUP BY seller, c.state`;
       return rows.map((row): RevenueRow => ({
         seller: row.seller,
         state: row.state,

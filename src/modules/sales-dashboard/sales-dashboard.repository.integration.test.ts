@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
 
 import {
   startMigratedPostgres,
@@ -203,7 +211,7 @@ describe("weekly revenue repository", () => {
     ]);
   });
 
-  it("follows the customer's current seller code", async () => {
+  it("follows the customer's current seller code without a recorded transfer", async () => {
     await connected().customer.update({
       where: { erpCode: "C0003" },
       data: { sellerCode: "Marcos Viana" },
@@ -223,6 +231,142 @@ describe("weekly revenue repository", () => {
       previousTotalCents: 2_000,
     });
     expect(rows.map((row) => row.seller)).not.toContain("Carla Menezes");
+  });
+});
+
+describe("ERP revenue by seller at issue", () => {
+  beforeEach(async () => {
+    await connected()
+      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, orders, receivables, history_receivables, customer_seller_changes, customers`;
+  });
+
+  afterEach(async () => {
+    await connected().customerSellerChange.deleteMany();
+  });
+
+  function addTransfer(
+    customerCode: string,
+    previousSellerCode: string,
+    newSellerCode: string,
+    erpChangedAt: string,
+    detectedAt = "2026-11-21T12:00:00Z",
+  ) {
+    return connected().customerSellerChange.create({
+      data: {
+        customerCode,
+        previousSellerCode,
+        newSellerCode,
+        erpChangedAt: new Date(erpChangedAt),
+        detectedAt: new Date(detectedAt),
+      },
+    });
+  }
+
+  const november = {
+    week: { start: "2026-11-16", end: "2026-11-22" },
+    previousWeek: { start: "2026-11-09", end: "2026-11-15" },
+  };
+
+  it("uses the Recife transfer day in a non-UTC database session", async () => {
+    await addCustomer("BEFORE-MIDNIGHT", "Patricia", "PE");
+    await addCustomer("AT-MIDNIGHT", "Patricia", "PE");
+    await addTransfer(
+      "BEFORE-MIDNIGHT",
+      "Juliana",
+      "Patricia",
+      "2026-11-20T02:59:59Z",
+    );
+    await addTransfer(
+      "AT-MIDNIGHT",
+      "Juliana",
+      "Patricia",
+      "2026-11-20T03:00:00Z",
+    );
+    await addReceivable("BEFORE-MIDNIGHT", 1_000, "2026-11-19");
+    await addReceivable("AT-MIDNIGHT", 2_000, "2026-11-19");
+    await addReceivable("AT-MIDNIGHT", 4_000, "2026-11-20");
+
+    if (postgres === undefined) throw new Error("Database was not started.");
+    const url = new URL(postgres.url);
+    url.searchParams.set("options", "-c timezone=Asia/Tokyo");
+    const zonedDatabase = createDatabase(url.toString());
+    try {
+      const zone = await zonedDatabase.$queryRaw<
+        { zone: string }[]
+      >`SELECT current_setting('TimeZone') AS zone`;
+      expect(zone).toEqual([{ zone: "Asia/Tokyo" }]);
+      const rows =
+        await createSalesDashboardRepository(zonedDatabase).readWeeklyRevenue(
+          november,
+        );
+
+      expect(bySellerAndState(rows)).toEqual([
+        {
+          seller: "Juliana",
+          state: "PE",
+          totalCents: 2_000,
+          previousTotalCents: 0,
+        },
+        {
+          seller: "Patricia",
+          state: "PE",
+          totalCents: 5_000,
+          previousTotalCents: 0,
+        },
+      ]);
+    } finally {
+      await zonedDatabase.$disconnect();
+    }
+  });
+
+  it("orders equal ERP transfer timestamps by detection time and row ID", async () => {
+    await addCustomer("TIED", "D", "PE");
+    const erpChangedAt = "2026-11-20T12:00:00Z";
+    const lateDetection = "2026-11-21T13:00:00Z";
+    await addTransfer("TIED", "B", "C", erpChangedAt, lateDetection);
+    await addTransfer("TIED", "A", "B", erpChangedAt);
+    await addTransfer("TIED", "C", "D", erpChangedAt, lateDetection);
+    await addReceivable("TIED", 1_000, "2026-11-19");
+    await addReceivable("TIED", 2_000, "2026-11-20");
+
+    const rows =
+      await createSalesDashboardRepository(connected()).readWeeklyRevenue(
+        november,
+      );
+
+    expect(bySellerAndState(rows)).toEqual([
+      { seller: "A", state: "PE", totalCents: 1_000, previousTotalCents: 0 },
+      { seller: "D", state: "PE", totalCents: 2_000, previousTotalCents: 0 },
+    ]);
+  });
+
+  it("keeps spreadsheet revenue with the current seller across the ERP cutoff", async () => {
+    await addCustomer("MIXED", "Patricia", "PE");
+    await addTransfer("MIXED", "Juliana", "Patricia", "2026-10-05T12:00:00Z");
+    await addHistoryReceivable(501, "MIXED", 1_000, "2026-09-30");
+    await addReceivable("MIXED", 2_000, "2026-10-01");
+
+    const rows = await createSalesDashboardRepository(
+      connected(),
+    ).readWeeklyRevenue({
+      week: { start: "2026-09-28", end: "2026-10-04" },
+      previousWeek: { start: "2026-09-21", end: "2026-09-27" },
+    });
+
+    expect(bySellerAndState(rows)).toEqual([
+      {
+        seller: "Juliana",
+        state: "PE",
+        totalCents: 2_000,
+        previousTotalCents: 0,
+      },
+      {
+        seller: "Patricia",
+        state: "PE",
+        totalCents: 1_000,
+        previousTotalCents: 0,
+      },
+    ]);
   });
 });
 
