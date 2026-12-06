@@ -117,9 +117,10 @@ export function createDeliveryUseCases({
         }
       } else if (order.status === "SEND_ERROR") {
         // D65: the ERP may still be creating the order of the failed attempt.
-        if ((order.updatedAt ?? at) > retryableFailureBefore(at)) {
-          throw beingSent();
-        }
+        const waitMs =
+          (order.updatedAt ?? at).getTime() -
+          retryableFailureBefore(at).getTime();
+        if (waitMs > 0) throw retryTooEarly(waitMs);
       } else {
         throw notRetryable();
       }
@@ -163,6 +164,21 @@ export function beingSent(): HttpProblem {
     "Conflict",
     "Este pedido já está sendo enviado.",
     orderBeingSentType,
+  );
+}
+
+/**
+ * 35.3: the type of a delivery in progress, so the S2-06 contract holds, with
+ * a detail of its own and the whole seconds left until the retry is accepted.
+ */
+function retryTooEarly(waitMs: number): HttpProblem {
+  return new HttpProblem(
+    409,
+    "Conflict",
+    "Aguarde alguns segundos para tentar de novo.",
+    orderBeingSentType,
+    {},
+    { "Retry-After": String(Math.ceil(waitMs / 1000)) },
   );
 }
 
