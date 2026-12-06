@@ -71,7 +71,7 @@ The seller rows and the category rows are read one after the other inside one in
 
 Entries whose sum is 0 are left out of `bySeller` and `byCategory`, but negative ones are kept: the ERP schema (`valorCentavos`, a signed 32-bit integer) and the `receivables` table accept a negative amount, so a reversal can make a seller's month negative, and dropping it would make the detail differ from the series. Spreadsheet amounts cannot be negative (`history_receivables_amount_check`), so category entries are never negative.
 
-The category sums are `BigInt` in the service and are converted with a check against `Number.MAX_SAFE_INTEGER`, as the repository's `toCents` does for SQL sums; a larger sum throws and the client gets 500 instead of an inexact figure.
+The category sums are `BigInt` in the service and are converted with a check against `Number.MAX_SAFE_INTEGER`, with `exactInteger`, shared with the repository's SQL sums; a larger sum throws and the client gets 500 instead of an inexact figure.
 
 Alternatives considered:
 
@@ -86,7 +86,7 @@ For months from 2026-10, the service does not read category rows and answers `by
 
 Coverage follows the loaded history, like the week (review of back #43, Antonio's D1 on 2026-12-06). Without it, a database without the S2-10 load answered 0 from 2025-01 to 2026-09 and a false rise in 2026-10, the option C of `FLAG-semanas-antes-de-12-10.md` that the team refused for the week.
 
-- `coverageStart` is the date the weekly revenue already uses: the first loaded spreadsheet receivable before 2026-10-01 (`historyStart()`), or `ERP_RECEIVABLES_START` without it, floored at 2025-01-01. The series returns it, as `YYYY-MM-DD`, so the screen knows whether the edge month is whole.
+- `coverageStart` is the first loaded spreadsheet receivable before 2026-10-01 (`historyStart()`, the bound the weekly revenue uses with history), or `ERP_RECEIVABLES_START` without it, floored at 2025-01-01. The series returns it, as `YYYY-MM-DD`, so the screen knows whether the edge month is whole.
 - A month is covered when its last day is on or after `coverageStart`, the week's condition (`week.end < start` → 400).
 - In the series, a month that is not covered has `totalCents: null`, and `previousYearCents` is `null` when the month one year earlier is before 2025-01 or not covered. A covered month without receivables stays 0.
 - The month that holds `coverageStart` shows the sum of its covered days, with no other mark. This repeats the weekly decision B1 of back #39 (keep the partial week of the first loaded receivable). The residue is the same: twelve months later, that month is compared with a partial month.

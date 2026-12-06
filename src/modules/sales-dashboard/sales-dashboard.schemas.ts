@@ -106,7 +106,7 @@ export const monthlyRevenueResponseSchema = z
     }),
     coverageStart: civilDateSchema.openapi({
       description:
-        "The first day the loaded receivables cover: the issue date of the earliest loaded spreadsheet receivable before 2026-10-01, or 2026-10-01 without spreadsheet history, never before 2025-01-01. The weekly revenue applies the same date. A month is covered when it ends on or after this date; the month that holds it sums only the days from it on.",
+        "The first day the loaded receivables cover: the issue date of the earliest loaded spreadsheet receivable before 2026-10-01, or 2026-10-01 without spreadsheet history, never before 2025-01-01. With spreadsheet history it is the date that bounds the weekly revenue; without it, the week waits for 2026-10-12 to compare only ERP weeks, while the month starts on 2026-10-01, a first day. A month is covered when it ends on or after this date; the month that holds it sums only the days from it on.",
       example: "2025-01-06",
     }),
     historyPending: z.number().int().nonnegative().nullable().openapi({

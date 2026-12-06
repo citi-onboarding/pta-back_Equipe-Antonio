@@ -357,9 +357,10 @@ export function createSalesDashboardService({
   }
 
   /**
-   * First day the loaded receivables cover, the date the weekly revenue
-   * applies: the first spreadsheet receivable, or the ERP start without
-   * history, never before the series starts. A month is covered when its
+   * First day the loaded receivables cover: the first spreadsheet
+   * receivable (the weekly bound with history), or the ERP start without
+   * history, a first day, so no ERP-only offset like the week's is needed;
+   * never before the series starts. A month is covered when its
    * last day is on or after it, so the month that holds it shows a partial
    * sum, like the week of the first loaded receivable.
    */
