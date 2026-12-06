@@ -1500,6 +1500,7 @@ describe("PUT /orders/:id/items replacing the items", () => {
       erpOrderNumber: null,
       history: [],
       isOwner: true,
+      submissionEnabled: false,
     });
 
     const second = await put(id, {
@@ -2742,9 +2743,11 @@ describe("GET /orders/:id ownership", () => {
         "isOwner",
         "items",
         "status",
+        "submissionEnabled",
         "totalCents",
       ]);
       expect(typeof response.body.isOwner).toBe("boolean");
+      expect(response.body.submissionEnabled).toBe(false);
       expect(response.text).not.toContain(users.patricia);
       expect(response.text).not.toContain("@example.com");
     },
