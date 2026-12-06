@@ -362,8 +362,9 @@ it("reads every page of orders and returns all with the reference", async () => 
   ]);
   const { result, requests } = search(pages(first, second)());
 
-  const found = await result;
+  const { orders: found, pages: read } = await result;
 
+  expect(read).toBe(2);
   expect(found.map((order) => order.numero)).toEqual([70_003, 70_051]);
   expect(found[0]).toMatchObject({
     cliente: "C0010",
@@ -399,7 +400,7 @@ it("ignores orders of others that lack the reference, the items or the totals", 
     pages(orderPage(1, 3, [withoutReference, withoutContent, ours]))(),
   );
 
-  await expect(result).resolves.toEqual([ours]);
+  await expect(result).resolves.toEqual({ orders: [ours], pages: 1 });
   expect(_omitted).toBeNull();
 });
 
@@ -458,7 +459,7 @@ const erpListingSample = {
 it("reads a listing with the shape the team ERP answers", async () => {
   const { result } = search(pages(erpListingSample)());
 
-  const found = await result;
+  const { orders: found } = await result;
 
   expect(found).toHaveLength(1);
   expect(found[0]).toMatchObject({
@@ -470,6 +471,15 @@ it("reads a listing with the shape the team ERP answers", async () => {
   });
 });
 
+it("tells how many pages a full search read", async () => {
+  const { result, requests } = search(
+    pages(orderPage(1, 120), orderPage(2, 120), orderPage(3, 120))(),
+  );
+
+  await expect(result).resolves.toEqual({ orders: [], pages: 3 });
+  expect(requests).toHaveLength(3);
+});
+
 it.each([0, 1])(
   "concludes that nothing exists in an empty listing with %i pages",
   async (totalPaginas) => {
@@ -477,7 +487,7 @@ it.each([0, 1])(
       pages({ ...orderPage(1, 0), totalPaginas })(),
     );
 
-    await expect(result).resolves.toEqual([]);
+    await expect(result).resolves.toEqual({ orders: [], pages: 1 });
     expect(requests).toHaveLength(1);
   },
 );
@@ -537,7 +547,7 @@ it.each([429, 503])(
       () => Response.json(orderPage(1, 0)),
     ]);
 
-    await expect(result).resolves.toEqual([]);
+    await expect(result).resolves.toEqual({ orders: [], pages: 1 });
     expect(requests).toHaveLength(2);
     expect(waits).toEqual([1000]);
   },

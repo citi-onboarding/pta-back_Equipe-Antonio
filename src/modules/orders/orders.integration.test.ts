@@ -450,10 +450,12 @@ describe("POST /orders/:id/submit persistence", () => {
         erp: {
           getCustomer,
           listCustomerReceivables,
-          findOrdersByReference: vi.fn(() => Promise.resolve([])),
+          findOrdersByReference: vi.fn(() =>
+            Promise.resolve({ orders: [], pages: 1 }),
+          ),
         },
         sender: { send },
-        logger: { warn: vi.fn(), error: vi.fn() },
+        logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
       },
       now,
     );
