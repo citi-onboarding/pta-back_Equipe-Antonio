@@ -152,11 +152,20 @@ export function createSalesDashboardRepository(
       }));
     },
     async readMonthDetail(period, { categories }) {
-      const sellers = await readSellerRows(database, period);
-      return {
-        sellers,
-        shares: categories ? await readCategoryRows(database, period) : null,
-      };
+      if (!categories)
+        return {
+          sellers: await readSellerRows(database, period),
+          shares: null,
+        };
+      // One snapshot for both reads: PostgreSQL takes it at the first query,
+      // so a load that commits in between reaches neither breakdown.
+      return database.$transaction(
+        async (client) => ({
+          sellers: await readSellerRows(client, period),
+          shares: await readCategoryRows(client, period),
+        }),
+        { isolationLevel: "RepeatableRead" },
+      );
     },
     async readHistoryPending() {
       // The latest completed load is the one with the highest id, the choice

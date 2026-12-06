@@ -29,6 +29,52 @@ function connected(): Database {
   return database;
 }
 
+type RawQuery = (...args: unknown[]) => Promise<unknown>;
+type Transaction = (work: unknown, options?: unknown) => Promise<unknown>;
+
+/**
+ * A database whose first raw query, made directly or inside a transaction it
+ * opens, runs `afterFirstRead` before returning its rows. The hook commits
+ * through another connection, so it lands between two reads of the
+ * repository.
+ */
+function interleaved(
+  client: Database,
+  afterFirstRead: () => Promise<void>,
+): Database {
+  let pending: (() => Promise<void>) | undefined = afterFirstRead;
+  const wrap = <Client extends object>(target: Client): Client =>
+    new Proxy(target, {
+      get(object, property) {
+        const value: unknown = Reflect.get(object, property);
+        if (property === "$queryRaw") {
+          const query = value as RawQuery;
+          return async (...args: unknown[]) => {
+            const rows = await query.apply(object, args);
+            const hook = pending;
+            pending = undefined;
+            if (hook !== undefined) await hook();
+            return rows;
+          };
+        }
+        if (property === "$transaction") {
+          const transaction = value as Transaction;
+          return (work: unknown, options?: unknown) =>
+            transaction.call(
+              object,
+              typeof work === "function"
+                ? (inner: object) =>
+                    (work as (inner: object) => unknown)(wrap(inner))
+                : work,
+              options,
+            );
+        }
+        return value;
+      },
+    });
+  return wrap(client);
+}
+
 function date(value: string): Date {
   return new Date(`${value}T00:00:00Z`);
 }
@@ -620,6 +666,47 @@ describe("month detail repository", () => {
       },
       { number: 2_007, amountCents: 400, category: null, itemCents: 0 },
     ]);
+  });
+
+  it("reads only the seller rows when categories are not asked for", async () => {
+    const { sellers, shares } = await createSalesDashboardRepository(
+      connected(),
+    ).readMonthDetail(march, { categories: false });
+
+    expect(sellers.reduce((sum, row) => sum + row.totalCents, 0)).toBe(14_601);
+    expect(shares).toBeNull();
+  });
+
+  it("reads the sellers and the categories from one snapshot when a receivable commits between them", async () => {
+    const repository = createSalesDashboardRepository(
+      interleaved(connected(), async () => {
+        await addHistoryReceivable(
+          2_008,
+          "C0001",
+          5_000,
+          "2026-03-15",
+          "40480",
+        );
+      }),
+    );
+
+    const { sellers, shares } = await repository.readMonthDetail(march, {
+      categories: true,
+    });
+
+    const receivables = new Map(
+      (shares ?? []).map((share) => [share.number, share.amountCents]),
+    );
+    expect(receivables.has(2_008)).toBe(false);
+    expect(sellers.reduce((sum, row) => sum + row.totalCents, 0)).toBe(14_601);
+    expect([...receivables.values()].reduce((a, b) => a + b, 0)).toBe(14_601);
+    // The receivable did commit: the next read sees it.
+    const after = await createSalesDashboardRepository(
+      connected(),
+    ).readMonthDetail(march, { categories: false });
+    expect(after.sellers.reduce((sum, row) => sum + row.totalCents, 0)).toBe(
+      19_601,
+    );
   });
 });
 
