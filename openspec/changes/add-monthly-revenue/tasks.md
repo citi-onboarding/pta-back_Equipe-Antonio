@@ -57,7 +57,7 @@ TDD runs without a pause between phases when every test passes (Kaio, 2026-12-06
 ## 6. Consolidation
 
 - [x] 6.1 Time the monthly queries on synthetic data of the spreadsheet volume (about 8,300 history titles and 15,000 items), with a measurement outside the repository. Record the result, and propose an index only if needed.
-- [ ] 6.2 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, `pnpm test:integration` and `pnpm build`, and record the output lines.
+- [x] 6.2 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, `pnpm test:integration` and `pnpm build`, and record the output lines.
 - [x] 6.3 Run `openspec validate add-monthly-revenue --strict`.
 - [x] 6.4 Write `docs/changes/add-monthly-revenue.md` from `docs/templates/change.md`, with the ADR evaluation, and index it.
 - [ ] 6.5 Pass gate 2 (independent review of the diff), then prepare the pull request body with the research plan and the stacking on S2-22.

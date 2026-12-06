@@ -93,7 +93,7 @@ Run on 2026-12-06 with Node 22.23.2 (logs in the task folder, `tasks/S2-28/logs/
   - `pnpm verify` exit 0 (65 files, 1456 tests; architecture, `spec:validate` 21 passed, `openapi:check`, skills);
   - `pnpm test:coverage` exit 0 (95.8% of lines);
   - `pnpm build` exit 0;
-  - `pnpm test:integration`: pending. The full run was stopped by the workstation for low memory before it finished; the dashboard and access integration files passed 66 tests on `81e64f4`.
+  - `pnpm test:integration` exit 0 on `a783c1f` (documentation only after `81e64f4`): 676 tests in 32 files. An earlier run was stopped by the workstation for low memory, without a result.
 - `openspec validate add-monthly-revenue --strict`: `Change 'add-monthly-revenue' is valid`.
 
 ## Related artifacts
