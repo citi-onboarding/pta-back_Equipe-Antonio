@@ -4,6 +4,7 @@ import { Router } from "express";
 import type { RequestHandler } from "express";
 
 import { HttpProblem } from "../../shared/http/problem.js";
+import { sendValidated } from "../../shared/http/send-validated.js";
 import type { RunPaging, StoredSyncRun } from "./erp-sync.repository.js";
 import {
   SYNC_SECRET_HEADER,
@@ -105,14 +106,16 @@ export function createErpSyncRunRouter(
 
   router.post("/run", authorizeRun, async (_request, response) => {
     const result = await dependencies.runRound();
-    response.status(statusCodeByResult[result.status]).json(
-      syncRunResponseSchema.parse({
+    sendValidated(
+      response.status(statusCodeByResult[result.status]),
+      syncRunResponseSchema,
+      {
         status: result.status,
         ...(result.status === "failed" ? { kind: result.kind } : {}),
         ...(result.status === "cooling_down"
           ? { until: result.until.toISOString() }
           : {}),
-      }),
+      },
     );
   });
   return router;
@@ -127,15 +130,13 @@ export function createErpSyncStatusRouter(
     dependencies.requireSession,
     async (_request, response) => {
       const status = await dependencies.readStatus();
-      response.json(
-        syncStatusResponseSchema.parse({
-          lastSucceededAt: status?.lastSucceededAt?.toISOString() ?? null,
-          lastAttemptAt: status?.lastAttemptAt.toISOString() ?? null,
-          lastOutcome: status?.lastOutcome ?? null,
-          lastFailureKind: status?.lastFailureKind ?? null,
-          cooldownUntil: status?.cooldownUntil?.toISOString() ?? null,
-        }),
-      );
+      sendValidated(response, syncStatusResponseSchema, {
+        lastSucceededAt: status?.lastSucceededAt?.toISOString() ?? null,
+        lastAttemptAt: status?.lastAttemptAt.toISOString() ?? null,
+        lastOutcome: status?.lastOutcome ?? null,
+        lastFailureKind: status?.lastFailureKind ?? null,
+        cooldownUntil: status?.cooldownUntil?.toISOString() ?? null,
+      });
     },
   );
   router.get(
@@ -144,13 +145,11 @@ export function createErpSyncStatusRouter(
     async (request, response) => {
       const paging = syncRunsQuerySchema.parse(request.query);
       const { items, total } = await dependencies.readRuns(paging);
-      response.json(
-        syncRunListResponseSchema.parse({
-          items: items.map(runView),
-          ...paging,
-          total,
-        }),
-      );
+      sendValidated(response, syncRunListResponseSchema, {
+        items: items.map(runView),
+        ...paging,
+        total,
+      });
     },
   );
   return router;

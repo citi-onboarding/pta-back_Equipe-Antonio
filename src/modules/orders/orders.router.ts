@@ -1,18 +1,35 @@
 import { Router } from "express";
-import type { Response } from "express";
+import type { Request, RequestHandler, Response } from "express";
 
+import { HttpProblem } from "../../shared/http/problem.js";
 import { requireRole } from "../../shared/http/require-role.js";
 import { sendValidated } from "../../shared/http/send-validated.js";
 import {
   createOrderBodySchema,
+  listOrdersQuerySchema,
+  orderDetailResponseSchema,
   orderIdParamSchema,
+  orderListResponseSchema,
+  orderPriceQuoteHeader,
+  orderPricesChangedType,
   orderResponseSchema,
   orderSessionSchema,
+  type OrderSentResult,
+  orderSubmitBlockedType,
+  orderSentResultSchema,
   replaceItemsBodySchema,
+  retryOrderBodySchema,
+  submitOrderBodySchema,
+  submitOrderResultSchema,
+  submitOrderSentSchema,
 } from "./orders.schemas.js";
 import type { createOrdersService } from "./orders.service.js";
 
-type OrdersService = ReturnType<typeof createOrdersService>;
+type Service = ReturnType<typeof createOrdersService>;
+type Delivery = "submitOrder" | "retryOrder";
+// The approved send has no route here: the financial approval calls it.
+type OrdersService = Omit<Service, Delivery | "sendApprovedOrder"> &
+  Partial<Pick<Service, Delivery>>;
 
 // Only the id and the role reach the service; the e-mail is dropped. The
 // session was set by the server, so a mismatch is a server fault (500, logged
@@ -27,9 +44,71 @@ function sessionOf(response: Response) {
   return session.data;
 }
 
-export function createOrdersRouter(service: OrdersService): Router {
+export interface OrdersRouterOptions {
+  /** Per-user submission limit (D34), mounted after the role check. */
+  submitLimiter?: RequestHandler;
+}
+
+// A body is optional on the delivery routes, but never of another media type.
+function assertJsonIfPresent(request: Request) {
+  const carriesBody =
+    Number(request.get("Content-Length") ?? 0) > 0 ||
+    request.get("Transfer-Encoding") !== undefined;
+  if (carriesBody && !request.is("application/json")) {
+    throw new HttpProblem(
+      415,
+      "Unsupported Media Type",
+      "The order submission body must use application/json.",
+    );
+  }
+}
+
+function deliveryUnavailable() {
+  return new HttpProblem(
+    503,
+    "Service Unavailable",
+    "Order submission is temporarily unavailable.",
+  );
+}
+
+function sendSent(
+  response: Response,
+  { erpOrderNumber, valuesChanged }: OrderSentResult,
+) {
+  sendValidated(response, submitOrderSentSchema, {
+    status: "SENT",
+    erpOrderNumber,
+    valuesChanged,
+  });
+}
+
+const noLimit: RequestHandler = (_request, _response, next) => {
+  next();
+};
+
+export function createOrdersRouter(
+  service: OrdersService,
+  { submitLimiter = noLimit }: OrdersRouterOptions = {},
+): Router {
   const router = Router();
   const sellersOnly = requireRole("SELLER");
+  const readers = requireRole("SELLER", "MANAGER", "FINANCE");
+
+  router.get("/", readers, async (request, response) => {
+    const query = listOrdersQuerySchema.parse(request.query);
+    const session = sessionOf(response);
+    // The seller never chooses whose portfolio is read.
+    if (session.role === "SELLER" && query.seller !== undefined) {
+      throw new HttpProblem(
+        400,
+        "Bad Request",
+        "A seller cannot filter by seller.",
+      );
+    }
+    const list = await service.listOrders(session, query);
+
+    sendValidated(response, orderListResponseSchema, list);
+  });
 
   // The role check is a middleware, so it runs before the body is parsed:
   // another role gets 403 and never learns anything from a 400.
@@ -41,11 +120,11 @@ export function createOrdersRouter(service: OrdersService): Router {
     sendValidated(response, orderResponseSchema, order);
   });
 
-  router.get("/:id", sellersOnly, async (request, response) => {
+  router.get("/:id", readers, async (request, response) => {
     const { id } = orderIdParamSchema.parse(request.params);
     const order = await service.getOrder(sessionOf(response), id);
 
-    sendValidated(response, orderResponseSchema, order);
+    sendValidated(response, orderDetailResponseSchema, order);
   });
 
   router.put("/:id/items", sellersOnly, async (request, response) => {
@@ -55,6 +134,83 @@ export function createOrdersRouter(service: OrdersService): Router {
 
     sendValidated(response, orderResponseSchema, order);
   });
+
+  router.post(
+    "/:id/submit",
+    sellersOnly,
+    submitLimiter,
+    async (request, response) => {
+      const { id } = orderIdParamSchema.parse(request.params);
+      assertJsonIfPresent(request);
+      const { confirmPrices } = submitOrderBodySchema.parse(
+        request.body === undefined ? {} : request.body,
+      );
+      const user = sessionOf(response);
+      if (service.submitOrder === undefined) throw deliveryUnavailable();
+
+      const priceQuote = request.get(orderPriceQuoteHeader);
+      const result = submitOrderResultSchema.safeParse(
+        await service.submitOrder(id, user, {
+          ...(confirmPrices === undefined ? {} : { confirmPrices }),
+          ...(priceQuote === undefined ? {} : { priceQuote }),
+        }),
+      );
+      if (!result.success) {
+        throw new Error("An order submission result did not match its schema.");
+      }
+
+      switch (result.data.kind) {
+        case "sent":
+          sendSent(response, result.data);
+          return;
+        case "blocked": {
+          const { reasons, credit } = result.data;
+          throw new HttpProblem(
+            409,
+            "Order Blocked",
+            "The order cannot be submitted.",
+            orderSubmitBlockedType,
+            { reasons, credit },
+          );
+        }
+        case "prices_changed": {
+          const { items, newTotalCents, quote } = result.data;
+          response.set(orderPriceQuoteHeader, quote);
+          throw new HttpProblem(
+            409,
+            "Order Prices Changed",
+            "Confirm the current price quote to submit the order.",
+            orderPricesChangedType,
+            { items, newTotalCents },
+          );
+        }
+      }
+    },
+  );
+
+  // The same limiter instance: a seller has one budget for both routes.
+  router.post(
+    "/:id/retry",
+    sellersOnly,
+    submitLimiter,
+    async (request, response) => {
+      const { id } = orderIdParamSchema.parse(request.params);
+      assertJsonIfPresent(request);
+      retryOrderBodySchema.parse(
+        request.body === undefined ? {} : request.body,
+      );
+      const user = sessionOf(response);
+      if (service.retryOrder === undefined) throw deliveryUnavailable();
+
+      const result = orderSentResultSchema.safeParse(
+        await service.retryOrder(id, user),
+      );
+      if (!result.success) {
+        throw new Error("An order retry result did not match its schema.");
+      }
+      sendSent(response, result.data);
+    },
+  );
 
   return router;
 }

@@ -1,0 +1,218 @@
+import type { Database } from "../../shared/database/create-database.js";
+import type { OrderStatus } from "../../shared/database/generated/enums.js";
+import {
+  erpValuesAppliedNote,
+  retryableFailureBefore,
+  staleSendingBefore,
+  takeoverNote,
+  type FailedDelivery,
+  type OrderDeliveryRepository,
+  type StatusWrite,
+  type UnitPrice,
+} from "./orders-delivery.js";
+import { failSafely } from "./orders-storage.js";
+
+// D4: the ERP values win; products and quantities never change.
+function repricedItems(stored: UnitPrice[], erp: UnitPrice[]): UnitPrice[] {
+  const erpPrices = new Map(
+    erp.map((price) => [price.productCode, price.unitPriceCents]),
+  );
+  return stored.flatMap(({ productCode, unitPriceCents }) => {
+    const erpPrice = erpPrices.get(productCode);
+    return erpPrice === undefined || erpPrice === unitPriceCents
+      ? []
+      : [{ productCode, unitPriceCents: erpPrice }];
+  });
+}
+
+function historyEntry(
+  { orderId, changedByUserId, changedAt }: StatusWrite,
+  fromStatus: OrderStatus,
+  toStatus: OrderStatus,
+) {
+  return { orderId, fromStatus, toStatus, changedByUserId, changedAt };
+}
+
+export function createOrdersDeliveryRepository(
+  database: Database,
+): OrderDeliveryRepository {
+  // Leaves SENDING only for the claim that is still current, so a slow old
+  // attempt cannot overwrite a newer one.
+  function closeClaim(
+    { orderId, claimedAt, changedByUserId, changedAt }: FailedDelivery,
+    toStatus: OrderStatus,
+    note: string | null,
+  ) {
+    return failSafely(() =>
+      database.$transaction(async (transaction) => {
+        const updated = await transaction.order.updateMany({
+          where: { id: orderId, status: "SENDING", updatedAt: claimedAt },
+          data: { status: toStatus, updatedAt: changedAt },
+        });
+        if (updated.count !== 1) return false;
+        await transaction.orderStatusChange.create({
+          data: {
+            orderId,
+            fromStatus: "SENDING",
+            toStatus,
+            changedByUserId,
+            changedAt,
+            note,
+          },
+        });
+        return true;
+      }),
+    );
+  }
+
+  return {
+    readSendSnapshot: (orderId) =>
+      failSafely(async () => {
+        const order = await database.order.findUnique({
+          where: { id: orderId },
+          select: {
+            status: true,
+            customerCode: true,
+            erpOrderNumber: true,
+            totalCents: true,
+            updatedAt: true,
+            items: {
+              select: {
+                productCode: true,
+                quantity: true,
+                unitPriceCents: true,
+              },
+            },
+            _count: {
+              select: { statusChanges: { where: { toStatus: "SENDING" } } },
+            },
+          },
+        });
+        if (order === null) return null;
+        const { updatedAt, _count, items, ...stored } = order;
+        return {
+          ...stored,
+          // Code point order, whatever the database collation is.
+          items: items.sort((left, right) =>
+            left.productCode < right.productCode ? -1 : 1,
+          ),
+          claimedAt: updatedAt,
+          sendingCount: _count.statusChanges,
+        };
+      }),
+
+    // The conditional update is the lock: it takes the row until the commit,
+    // and a concurrent claim then finds the condition no longer true.
+    claimForSending: (claim) =>
+      failSafely(() =>
+        database.$transaction(async (transaction) => {
+          const { orderId, source, changedAt } = claim;
+          const data = { status: "SENDING" as const, updatedAt: changedAt };
+          const from = source === "retry" ? "SEND_ERROR" : "APPROVED";
+          const claimed = await transaction.order.updateMany({
+            where: {
+              id: orderId,
+              status: from,
+              // D65: SEND_ERROR only 30 seconds after the failure.
+              ...(source === "retry"
+                ? { updatedAt: { lte: retryableFailureBefore(changedAt) } }
+                : {}),
+            },
+            data,
+          });
+          if (claimed.count === 1) {
+            await transaction.orderStatusChange.create({
+              data: historyEntry(claim, from, "SENDING"),
+            });
+            return true;
+          }
+          if (source !== "retry") return false;
+
+          const takenOver = await transaction.order.updateMany({
+            where: {
+              id: orderId,
+              status: "SENDING",
+              updatedAt: { lt: staleSendingBefore(changedAt) },
+            },
+            data,
+          });
+          if (takenOver.count !== 1) return false;
+          await transaction.orderStatusChange.createMany({
+            data: [
+              {
+                ...historyEntry(claim, "SENDING", "SEND_ERROR"),
+                note: takeoverNote,
+              },
+              historyEntry(claim, "SEND_ERROR", "SENDING"),
+            ],
+          });
+          return true;
+        }),
+      ),
+
+    markSent: (delivery) =>
+      failSafely(() =>
+        database.$transaction(async (transaction) => {
+          const { orderId, erpOrderNumber, totalCents, changedAt } = delivery;
+          const [current] = await transaction.$queryRaw<
+            {
+              status: OrderStatus;
+              totalCents: number;
+              erpOrderNumber: number | null;
+            }[]
+          >`
+            SELECT status::text, total_cents AS "totalCents",
+                   erp_order_number AS "erpOrderNumber"
+            FROM orders WHERE id = ${orderId}::uuid FOR NO KEY UPDATE
+          `;
+          if (current?.status === "SENT" && current.erpOrderNumber !== null) {
+            return {
+              kind: "already_sent" as const,
+              erpOrderNumber: current.erpOrderNumber,
+            };
+          }
+          if (
+            current?.status !== "SENDING" &&
+            current?.status !== "SEND_ERROR"
+          ) {
+            return { kind: "stale" as const };
+          }
+
+          const stored = await transaction.orderItem.findMany({
+            where: { orderId },
+            select: { productCode: true, unitPriceCents: true },
+          });
+          const repriced = repricedItems(stored, delivery.unitPrices);
+          const valuesDiffer =
+            repriced.length > 0 || current.totalCents !== totalCents;
+
+          await transaction.order.update({
+            where: { id: orderId },
+            data: {
+              status: "SENT",
+              erpOrderNumber,
+              totalCents,
+              updatedAt: changedAt,
+            },
+          });
+          for (const { productCode, unitPriceCents } of repriced) {
+            await transaction.orderItem.update({
+              where: { orderId_productCode: { orderId, productCode } },
+              data: { unitPriceCents },
+            });
+          }
+          await transaction.orderStatusChange.create({
+            data: {
+              ...historyEntry(delivery, current.status, "SENT"),
+              note: valuesDiffer ? erpValuesAppliedNote : null,
+            },
+          });
+          return { kind: "stored" as const, valuesDiffer };
+        }),
+      ),
+
+    markRefused: (refusal) => closeClaim(refusal, "DRAFT", refusal.note),
+
+    markSendFailed: (failure) => closeClaim(failure, "SEND_ERROR", null),
+  };
+}

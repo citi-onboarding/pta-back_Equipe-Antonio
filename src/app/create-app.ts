@@ -21,6 +21,9 @@ import {
   createSessionRouter,
 } from "../modules/auth/auth.router.js";
 import { createAuthService } from "../modules/auth/auth.service.js";
+import { createContractsRepository } from "../modules/contracts/contracts.repository.js";
+import { createContractsRouter } from "../modules/contracts/contracts.router.js";
+import { createContractsService } from "../modules/contracts/contracts.service.js";
 import { createCustomersRepository } from "../modules/customers/customers.repository.js";
 import { createCustomersRouter } from "../modules/customers/customers.router.js";
 import { createCustomersService } from "../modules/customers/customers.service.js";
@@ -33,8 +36,11 @@ import {
   createErpSyncStatusRouter,
   type ErpSyncHttpDependencies,
 } from "../modules/erp-sync/erp-sync.router.js";
+import { createHistoryLoadRepository } from "../modules/history-load/history-load.repository.js";
+import { createHistoryLoadRouter } from "../modules/history-load/history-load.router.js";
 import { createOrdersRepository } from "../modules/orders/orders.repository.js";
 import { createOrdersRouter } from "../modules/orders/orders.router.js";
+import { orderPriceQuoteHeader } from "../modules/orders/orders.schemas.js";
 import { createOrdersService } from "../modules/orders/orders.service.js";
 import { createProductsRepository } from "../modules/products/products.repository.js";
 import { createProductsRouter } from "../modules/products/products.router.js";
@@ -53,6 +59,10 @@ import { createAiRunGovernance } from "../shared/ai/agent-run-recorder.js";
 import { resolveModelPrices } from "../shared/ai/model-prices.js";
 import { createApiContract } from "./create-api-contract.js";
 import { createDocumentTriageCustomers } from "./create-document-triage-customers.js";
+import {
+  createOrderSubmission,
+  type OrderSubmissionOverrides,
+} from "./create-order-submission.js";
 import { createErpSyncHttpDependencies } from "./create-erp-sync-http.js";
 import {
   createSalesDashboardHttpDependencies,
@@ -70,6 +80,7 @@ interface CreateAppOptions {
   database: Database;
   environment: Environment;
   erpSync?: Partial<ErpSyncHttpDependencies>;
+  orderSubmission?: OrderSubmissionOverrides;
   salesDashboard?: SalesDashboardOptions;
   documentTriage?: DocumentTriageOptions;
   logger?: ReturnType<typeof createLogger>;
@@ -79,6 +90,7 @@ export function createApp({
   database,
   environment,
   erpSync = {},
+  orderSubmission,
   salesDashboard = {},
   documentTriage,
   logger: suppliedLogger,
@@ -117,6 +129,7 @@ export function createApp({
   app.use(
     cors({
       credentials: true,
+      exposedHeaders: [orderPriceQuoteHeader],
       origin(origin, callback) {
         callback(null, !origin || environment.corsOrigins.includes(origin));
       },
@@ -181,11 +194,21 @@ export function createApp({
     ),
   );
   app.use("/api/v1/erp-sync", createErpSyncStatusRouter(erpSyncDependencies));
+  app.use(
+    "/api/v1/history-load",
+    createHistoryLoadRouter(createHistoryLoadRepository(database)),
+  );
   const customersService = createCustomersService(
     createCustomersRepository(database),
     () => new Date(),
   );
   app.use("/api/v1/customers", createCustomersRouter(customersService));
+  const contractsService = createContractsService(
+    createContractsRepository(database),
+    () => new Date(),
+    environment.CONTRACT_NOTICE_WARNING_DAYS,
+  );
+  app.use("/api/v1/contracts", createContractsRouter(contractsService));
   const aiModel = environment.AI_MODEL ?? "claude-opus-5-5";
   const aiPrices = resolveModelPrices(aiModel, {
     inputPerMtokMicros: environment.AI_PRICE_INPUT_PER_MTOK_MICROS,
@@ -273,10 +296,57 @@ export function createApp({
       createProductsService(createProductsRepository(database)),
     ),
   );
+  // D64: whoever starts the server sees whether it creates real ERP orders.
+  if (environment.ERP_ORDER_WRITES === "on") {
+    logger.info(
+      { code: "ERP_ORDER_WRITES", erpOrderWrites: "on" },
+      "ERP order writes are ON: every submitted order becomes a real order in the configured ERP.",
+    );
+  } else {
+    logger.info(
+      { code: "ERP_ORDER_WRITES", erpOrderWrites: "off" },
+      "ERP order writes are off: order submission answers 503.",
+    );
+  }
+  const ordersNow = orderSubmission?.now ?? (() => new Date());
+  const orderDependencies = createOrderSubmission(
+    database,
+    environment,
+    logger.child({ module: "orders" }),
+    ordersNow,
+    orderSubmission,
+  );
+  // D34: 10 submissions per minute per user, also in tests. Like the upload
+  // limiter, the count lives in the process memory.
+  const submitLimiter = rateLimit({
+    windowMs: 60_000,
+    limit: 10,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    keyGenerator: (_request, response) => {
+      const user = response.locals.authenticatedUser;
+      if (!user) throw invalidSession();
+      return user.id;
+    },
+    handler: (_request, _response, next) => {
+      next(
+        new HttpProblem(
+          429,
+          "Too Many Requests",
+          "Muitos envios em pouco tempo. Tente de novo em 1 minuto.",
+        ),
+      );
+    },
+  });
   app.use(
     "/api/v1/orders",
     createOrdersRouter(
-      createOrdersService(createOrdersRepository(database), () => new Date()),
+      createOrdersService(
+        createOrdersRepository(database),
+        ordersNow,
+        orderDependencies,
+      ),
+      { submitLimiter },
     ),
   );
   app.use(

@@ -23,7 +23,7 @@ function weekday(date: CivilDate): number {
   return new Date(toUtcMidnight(date)).getUTCDay();
 }
 
-function addDays(date: CivilDate, days: number): CivilDate {
+export function addDays(date: CivilDate, days: number): CivilDate {
   return formatUtcDate(toUtcMidnight(date) + days * DAY_MS);
 }
 
