@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { MonthBounds } from "../../shared/time/business-date.js";
 
 import {
   type CategoryShareRow,
@@ -16,8 +17,7 @@ import {
 function unusedMonthlyReads() {
   return {
     readMonthlyRevenue: vi.fn().mockResolvedValue([]),
-    readMonthlyRevenueBySeller: vi.fn().mockResolvedValue([]),
-    readCategoryShares: vi.fn().mockResolvedValue([]),
+    readMonthDetail: vi.fn().mockResolvedValue({ sellers: [], shares: null }),
     readHistoryPending: vi.fn().mockResolvedValue(null),
   };
 }
@@ -504,8 +504,7 @@ function monthlyServiceAt(
     readEarliestHistoryIssueDate: vi.fn().mockResolvedValue(null),
     readOverdueReceivables: vi.fn().mockResolvedValue([]),
     readMonthlyRevenue: vi.fn().mockResolvedValue(rows),
-    readMonthlyRevenueBySeller: vi.fn().mockResolvedValue([]),
-    readCategoryShares: vi.fn().mockResolvedValue([]),
+    readMonthDetail: vi.fn().mockResolvedValue({ sellers: [], shares: null }),
     readHistoryPending: vi.fn().mockResolvedValue(historyPending),
   };
   const service = createSalesDashboardService({
@@ -619,8 +618,10 @@ function detailServiceAt(
     readEarliestHistoryIssueDate: vi.fn().mockResolvedValue(null),
     readOverdueReceivables: vi.fn().mockResolvedValue([]),
     readMonthlyRevenue: vi.fn().mockResolvedValue([]),
-    readMonthlyRevenueBySeller: vi.fn().mockResolvedValue(sellers),
-    readCategoryShares: vi.fn().mockResolvedValue(shares),
+    readMonthDetail: vi.fn(
+      (_period: MonthBounds, { categories }: { categories: boolean }) =>
+        Promise.resolve({ sellers, shares: categories ? shares : null }),
+    ),
     readHistoryPending: vi.fn().mockResolvedValue(null),
   };
   const service = createSalesDashboardService({
@@ -658,8 +659,7 @@ describe("month detail coverage", () => {
       expect((failure as Error).message).toBe(
         "Revenue is available only for months from 2025-01 to 2026-12.",
       );
-      expect(repository.readMonthlyRevenueBySeller).not.toHaveBeenCalled();
-      expect(repository.readCategoryShares).not.toHaveBeenCalled();
+      expect(repository.readMonthDetail).not.toHaveBeenCalled();
     },
   );
 
@@ -680,14 +680,10 @@ describe("month detail coverage", () => {
       bySeller: [],
       byCategory: [],
     });
-    expect(repository.readMonthlyRevenueBySeller).toHaveBeenCalledWith({
-      start: "2025-01-01",
-      end: "2025-01-31",
-    });
-    expect(repository.readCategoryShares).toHaveBeenCalledWith({
-      start: "2025-01-01",
-      end: "2025-01-31",
-    });
+    expect(repository.readMonthDetail).toHaveBeenCalledWith(
+      { start: "2025-01-01", end: "2025-01-31" },
+      { categories: true },
+    );
   });
 
   it("answers the current month, which is in the ERP period, without categories", async () => {
@@ -701,7 +697,10 @@ describe("month detail coverage", () => {
       bySeller: [{ seller: "Carla Menezes", totalCents: 1_500 }],
       byCategory: null,
     });
-    expect(repository.readCategoryShares).not.toHaveBeenCalled();
+    expect(repository.readMonthDetail).toHaveBeenCalledWith(
+      { start: "2026-12-01", end: "2026-12-31" },
+      { categories: false },
+    );
   });
 });
 
@@ -725,10 +724,10 @@ describe("month detail by seller", () => {
       { seller: "Carla Menezes", totalCents: 8_120_000 },
       { seller: "Patrícia Lins", totalCents: 8_120_000 },
     ]);
-    expect(repository.readMonthlyRevenueBySeller).toHaveBeenCalledWith({
-      start: "2026-03-01",
-      end: "2026-03-31",
-    });
+    expect(repository.readMonthDetail).toHaveBeenCalledWith(
+      { start: "2026-03-01", end: "2026-03-31" },
+      { categories: true },
+    );
   });
 
   it("answers the ERP month of October 2026 with sellers and without categories", async () => {
@@ -744,7 +743,10 @@ describe("month detail by seller", () => {
       bySeller: [{ seller: "Juliana Freitas", totalCents: 39_815_000 }],
       byCategory: null,
     });
-    expect(repository.readCategoryShares).not.toHaveBeenCalled();
+    expect(repository.readMonthDetail).toHaveBeenCalledWith(
+      { start: "2026-10-01", end: "2026-10-31" },
+      { categories: false },
+    );
   });
 
   it("keeps a seller whose month adds up to a negative amount, so the total matches the series", async () => {

@@ -72,10 +72,15 @@ export interface SalesDashboardRepository {
   readEarliestHistoryIssueDate(): Promise<CivilDate | null>;
   /** Revenue of each month with receivables inside the period, under the weekly rule. */
   readMonthlyRevenue(period: MonthBounds): Promise<MonthRevenueRow[]>;
-  /** Revenue by the customer's current seller inside the period, under the weekly rule. */
-  readMonthlyRevenueBySeller(period: MonthBounds): Promise<SellerRevenueRow[]>;
-  /** The receivables of the period with the categories of their spreadsheet order items. */
-  readCategoryShares(period: MonthBounds): Promise<CategoryShareRow[]>;
+  /**
+   * Revenue by the customer's current seller inside the period and, with
+   * `categories`, the receivables of the period with the categories of their
+   * spreadsheet order items, both from the same data.
+   */
+  readMonthDetail(
+    period: MonthBounds,
+    options: { categories: boolean },
+  ): Promise<MonthDetailRows>;
   /** Pending lines of the latest completed history load, or null without one. */
   readHistoryPending(): Promise<number | null>;
   /** Unpaid receivables due before `asOf`; with `sellerUserId`, only that seller's portfolio. */
@@ -289,6 +294,12 @@ export class WeekNotAvailableError extends Error {
   }
 }
 
+export interface MonthDetailRows {
+  sellers: SellerRevenueRow[];
+  /** Null when categories were not asked for. */
+  shares: CategoryShareRow[] | null;
+}
+
 export class MonthNotAvailableError extends Error {
   readonly reason = "not_covered";
 }
@@ -409,10 +420,10 @@ export function createSalesDashboardService({
       const period = monthBounds(month);
       // Categories come from spreadsheet order items; ERP items are not copied.
       const fromHistory = period.end < ERP_RECEIVABLES_START;
-      const [sellerRows, shares] = await Promise.all([
-        repository.readMonthlyRevenueBySeller(period),
-        fromHistory ? repository.readCategoryShares(period) : null,
-      ]);
+      const { sellers: sellerRows, shares } = await repository.readMonthDetail(
+        period,
+        { categories: fromHistory },
+      );
       const bySeller = withRevenueByAmount(
         sellerRows.map(({ seller, totalCents }) => ({ seller, totalCents })),
         (entry) => entry.seller,

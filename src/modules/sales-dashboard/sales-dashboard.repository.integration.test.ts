@@ -570,10 +570,9 @@ describe("month detail repository", () => {
   });
 
   it("sums the month by the customer's current seller, cancelled orders included, without orphans", async () => {
-    const rows =
-      await createSalesDashboardRepository(
-        connected(),
-      ).readMonthlyRevenueBySeller(march);
+    const { sellers: rows } = await createSalesDashboardRepository(
+      connected(),
+    ).readMonthDetail(march, { categories: true });
 
     expect([...rows].sort((a, b) => a.seller.localeCompare(b.seller))).toEqual([
       { seller: "Carla Menezes", totalCents: 3_500 },
@@ -582,13 +581,12 @@ describe("month detail repository", () => {
   });
 
   it("reads each receivable of the month with the item total of each category of its order", async () => {
-    const rows =
-      await createSalesDashboardRepository(connected()).readCategoryShares(
-        march,
-      );
+    const { shares } = await createSalesDashboardRepository(
+      connected(),
+    ).readMonthDetail(march, { categories: true });
 
     expect(
-      [...rows].sort(
+      [...(shares ?? [])].sort(
         (a, b) =>
           a.number - b.number ||
           String(a.category).localeCompare(String(b.category)),

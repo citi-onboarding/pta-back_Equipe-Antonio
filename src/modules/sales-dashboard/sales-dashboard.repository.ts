@@ -1,5 +1,6 @@
 import type { Database } from "../../shared/database/create-database.js";
 import { Prisma } from "../../shared/database/generated/client.js";
+import type { MonthBounds } from "../../shared/time/business-date.js";
 import {
   type CategoryShareRow,
   ERP_RECEIVABLES_START,
@@ -50,6 +51,61 @@ const revenueReceivables = Prisma.sql`
          ) r
     JOIN customers c ON c.erp_code = r.customer_code`;
 
+async function readSellerRows(
+  client: Prisma.TransactionClient,
+  { start, end }: MonthBounds,
+): Promise<SellerRevenueRow[]> {
+  const rows = await client.$queryRaw<
+    { seller: string; total_cents: bigint }[]
+  >`
+    SELECT r.seller,
+           SUM(r.amount_cents)::bigint AS total_cents
+      FROM (${revenueReceivables}) r
+     WHERE r.issued_on BETWEEN ${start}::date AND ${end}::date
+     GROUP BY r.seller`;
+  return rows.map((row): SellerRevenueRow => ({
+    seller: row.seller,
+    totalCents: toCents(row.total_cents),
+  }));
+}
+
+async function readCategoryRows(
+  client: Prisma.TransactionClient,
+  { start, end }: MonthBounds,
+): Promise<CategoryShareRow[]> {
+  // Spreadsheet order items per category; a product missing from the local
+  // copy groups under a NULL category, and a receivable without items gets
+  // one row with a NULL category and zero item cents.
+  const rows = await client.$queryRaw<
+    {
+      number: number;
+      amount_cents: number;
+      category: string | null;
+      item_cents: bigint;
+    }[]
+  >`
+    SELECT r.number,
+           r.amount_cents,
+           i.category,
+           COALESCE(i.item_cents, 0)::bigint AS item_cents
+      FROM (${revenueReceivables}) r
+      LEFT JOIN (
+            SELECT oi.order_number,
+                   p.category,
+                   SUM(oi.total_cents)::bigint AS item_cents
+              FROM history_order_items oi
+              LEFT JOIN products p ON p.erp_code = oi.product_code
+             GROUP BY oi.order_number, p.category
+           ) i ON i.order_number = r.history_order_number
+     WHERE r.issued_on BETWEEN ${start}::date AND ${end}::date`;
+  return rows.map((row): CategoryShareRow => ({
+    number: row.number,
+    amountCents: row.amount_cents,
+    category: row.category,
+    itemCents: toCents(row.item_cents),
+  }));
+}
+
 export function createSalesDashboardRepository(
   database: Database,
 ): SalesDashboardRepository {
@@ -95,52 +151,12 @@ export function createSalesDashboardRepository(
         totalCents: toCents(row.total_cents),
       }));
     },
-    async readMonthlyRevenueBySeller({ start, end }) {
-      const rows = await database.$queryRaw<
-        { seller: string; total_cents: bigint }[]
-      >`
-        SELECT r.seller,
-               SUM(r.amount_cents)::bigint AS total_cents
-          FROM (${revenueReceivables}) r
-         WHERE r.issued_on BETWEEN ${start}::date AND ${end}::date
-         GROUP BY r.seller`;
-      return rows.map((row): SellerRevenueRow => ({
-        seller: row.seller,
-        totalCents: toCents(row.total_cents),
-      }));
-    },
-    async readCategoryShares({ start, end }) {
-      // Spreadsheet order items per category; a product missing from the local
-      // copy groups under a NULL category, and a receivable without items gets
-      // one row with a NULL category and zero item cents.
-      const rows = await database.$queryRaw<
-        {
-          number: number;
-          amount_cents: number;
-          category: string | null;
-          item_cents: bigint;
-        }[]
-      >`
-        SELECT r.number,
-               r.amount_cents,
-               i.category,
-               COALESCE(i.item_cents, 0)::bigint AS item_cents
-          FROM (${revenueReceivables}) r
-          LEFT JOIN (
-                SELECT oi.order_number,
-                       p.category,
-                       SUM(oi.total_cents)::bigint AS item_cents
-                  FROM history_order_items oi
-                  LEFT JOIN products p ON p.erp_code = oi.product_code
-                 GROUP BY oi.order_number, p.category
-               ) i ON i.order_number = r.history_order_number
-         WHERE r.issued_on BETWEEN ${start}::date AND ${end}::date`;
-      return rows.map((row): CategoryShareRow => ({
-        number: row.number,
-        amountCents: row.amount_cents,
-        category: row.category,
-        itemCents: toCents(row.item_cents),
-      }));
+    async readMonthDetail(period, { categories }) {
+      const sellers = await readSellerRows(database, period);
+      return {
+        sellers,
+        shares: categories ? await readCategoryRows(database, period) : null,
+      };
     },
     async readHistoryPending() {
       // The latest completed load is the one with the highest id, the choice
