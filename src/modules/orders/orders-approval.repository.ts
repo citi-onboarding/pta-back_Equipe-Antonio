@@ -1,5 +1,6 @@
 import type { Database } from "../../shared/database/create-database.js";
 import type { OrderStatus } from "../../shared/database/generated/enums.js";
+import { receivablesCoverageStart } from "../../shared/erp/erp-client.js";
 import type { OrderApprovalRepository } from "./orders-approval.js";
 import type { StatusWrite } from "./orders-delivery.js";
 import {
@@ -127,8 +128,16 @@ export function createOrdersApprovalRepository(
             const codes = [
               ...new Set(waiting.map((order) => order.customer.erpCode)),
             ];
+            // Only titles issued since the coverage start, as the submission
+            // counts them, so the queue shows the block the seller saw.
             const receivables = await transaction.receivable.findMany({
-              where: { customerCode: { in: codes }, paidOn: null },
+              where: {
+                customerCode: { in: codes },
+                paidOn: null,
+                issuedOn: {
+                  gte: new Date(`${receivablesCoverageStart}T00:00:00Z`),
+                },
+              },
               select: {
                 customerCode: true,
                 erpNumber: true,
