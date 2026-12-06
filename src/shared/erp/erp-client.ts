@@ -9,16 +9,16 @@ import {
 } from "./erp-request-error.js";
 import { int4 } from "./erp-int4.js";
 import {
+  createdOrderSchema,
   listedOrderSchema,
   listingRowSchema,
   matchesRequest,
   orderCreatedAtSchema,
   orderFailureKinds,
   orderRequestBody,
-  orderSchema,
   refusalOf,
+  type ErpCreatedOrder,
   type ErpListedOrder,
-  type ErpOrder,
   type ErpOrderRequest,
 } from "./erp-order.js";
 import { invalidPageError, readAllPages } from "./erp-pages.js";
@@ -566,7 +566,7 @@ export function createErpClient(options: {
     async createOrder(
       request: ErpOrderRequest,
       { deadlineMs }: { deadlineMs: number },
-    ): Promise<ErpOrder> {
+    ): Promise<ErpCreatedOrder> {
       const failure = (
         kind: ErpFailureKind,
         status?: number,
@@ -614,7 +614,7 @@ export function createErpClient(options: {
             status === 422 ? refusalOf(body, request) : undefined,
           );
         }
-        const order = orderSchema.safeParse(body);
+        const order = createdOrderSchema.safeParse(body);
         if (!order.success || !matchesRequest(order.data, request)) {
           throw failure("uncertain", response.status);
         }

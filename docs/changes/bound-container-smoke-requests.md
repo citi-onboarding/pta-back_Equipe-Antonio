@@ -110,7 +110,7 @@ Not applicable. `pnpm test:container` runs as before.
   referenced handle, right after the API container starts behind Docker
   Desktop's port publishing on Windows, is not known. The referenced deadline
   bounds the request either way.
-- **Not covered by a test:** the deadline timer is cleared when the request
-  settles, and errors other than the deadline are rethrown unchanged. Mutation
-  runs showed both could regress with the three tests still green. Left for a
-  follow-up.
+- **Timer cleanup and other errors:** the deadline timer is cleared when the
+  request settles, and errors other than the deadline are rethrown unchanged.
+  Mutation runs first showed both could regress with the three tests still
+  green; `harden-back-tests` (S2-23) added a test for each.

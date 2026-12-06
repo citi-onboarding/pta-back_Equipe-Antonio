@@ -71,19 +71,29 @@ const logger = {
   error: () => undefined,
 };
 
+// 35.1: the anchor of every ERP order search, in order.
+const anchors: (Date | undefined)[] = [];
+
 const advance = (ms: number) => {
   at = new Date(at.getTime() + ms);
 };
 
 function service() {
   const now = () => at;
-  const client = createErpClient({
+  const base = createErpClient({
     baseUrl: "https://erp.synthetic.test",
     apiKey: "synthetic-erp-key",
     fetch: erp.transport,
     now: () => at.getTime(),
     wait: () => Promise.resolve(),
   });
+  const client: typeof base = {
+    ...base,
+    findOrdersByReference: (reference, options) => {
+      anchors.push(options.notBefore);
+      return base.findOrdersByReference(reference, options);
+    },
+  };
   return createOrdersService(createOrdersRepository(db()), now, {
     erp: client,
     sender: createOrderSender({
@@ -154,6 +164,7 @@ function sign(key: keyof typeof users, role: Role) {
 beforeEach(async () => {
   at = start;
   erp = fakeErp();
+  anchors.length = 0;
   await db().$executeRawUnsafe(
     "TRUNCATE order_status_changes, order_items, orders, receivables, customers, products, users CASCADE",
   );
@@ -1260,9 +1271,57 @@ describe("an ERP that disagrees with an approved order", () => {
     const orderCalls = erp.calls
       .slice(calls)
       .filter((call) => call.path === "/v1/pedidos");
-    expect(orderCalls.map((call) => call.method)).toEqual(["GET", "POST"]);
+    // 35.2: the refusal created nothing, so the approval posts at once.
+    expect(orderCalls.map((call) => call.method)).toEqual(["POST"]);
     expect(
-      (JSON.parse(orderCalls[1]?.body ?? "{}") as SentBody).referenciaPortal,
+      (JSON.parse(orderCalls[0]?.body ?? "{}") as SentBody).referenciaPortal,
     ).toBe(id);
+  });
+
+  // 35.2: a send that ended without an answer may have created the order.
+  it("searches the ERP before sending an approval again once a send has failed", async () => {
+    const id = await awaitingFinance();
+    const firstSending = at;
+    erp.posts.push(() => upstreamProblem(503));
+    expect((await approve(id)).status).toBe(503);
+    advance(30_000);
+    sign("patricia", "SELLER");
+    erp.posts.push(() =>
+      upstreamProblem(422, {
+        erros: [{ campo: "itens.0.produto", mensagem: "produto inativo" }],
+      }),
+    );
+    expect((await retry(id)).status).toBe(422);
+    expect((await submit(id)).status).toBe(409);
+    expect((await forward(id)).status).toBe(200);
+    advance(60 * 60 * 1000);
+    sign("finance", "FINANCE");
+    const calls = erp.calls.length;
+
+    const approved = await approve(id);
+
+    expect(approved.status).toBe(200);
+    expect(
+      erp.calls
+        .slice(calls)
+        .filter((call) => call.path === "/v1/pedidos")
+        .map((call) => call.method),
+    ).toEqual(["GET", "POST"]);
+    // 35.1: after the 503, on the retry and on this approval, the search
+    // starts 10 minutes before the first entry into SENDING.
+    const anchor = new Date(firstSending.getTime() - 10 * 60 * 1000);
+    expect(anchors).toEqual([anchor, anchor, anchor]);
+    expect((await read(id)).path.slice(2)).toEqual([
+      "AWAITING_FINANCE>APPROVED",
+      "APPROVED>SENDING",
+      "SENDING>SEND_ERROR",
+      "SEND_ERROR>SENDING",
+      "SENDING>DRAFT",
+      "DRAFT>CREDIT_BLOCKED",
+      "CREDIT_BLOCKED>AWAITING_FINANCE",
+      "AWAITING_FINANCE>APPROVED",
+      "APPROVED>SENDING",
+      "SENDING>SENT",
+    ]);
   });
 });

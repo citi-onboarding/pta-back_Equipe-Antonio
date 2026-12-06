@@ -74,19 +74,31 @@ let erp = fakeErp();
 const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 const requestLog = vi.fn();
 
+// 35.1: the anchor of every ERP order search, in order.
+const anchors: (Date | undefined)[] = [];
+const tenMinutesBefore = (moment: Date) =>
+  new Date(moment.getTime() - 10 * 60 * 1000);
+
 const advance = (ms: number) => {
   at = new Date(at.getTime() + ms);
 };
 
 function service() {
   const now = () => at;
-  const client = createErpClient({
+  const base = createErpClient({
     baseUrl: erpUrl,
     apiKey,
     fetch: erp.transport,
     now: () => at.getTime(),
     wait: () => Promise.resolve(),
   });
+  const client: typeof base = {
+    ...base,
+    findOrdersByReference: (reference, options) => {
+      anchors.push(options.notBefore);
+      return base.findOrdersByReference(reference, options);
+    },
+  };
   return createOrdersService(createOrdersRepository(db()), now, {
     erp: client,
     sender: createOrderSender({
@@ -139,6 +151,7 @@ function sign(key: keyof typeof users, role: Role) {
 beforeEach(async () => {
   at = start;
   erp = fakeErp();
+  anchors.length = 0;
   logger.warn.mockClear();
   logger.error.mockClear();
   requestLog.mockClear();
@@ -420,6 +433,74 @@ describe("submitting to the ERP", () => {
       .expect(200);
   });
 
+  // 35.2: a refusal created nothing, so a corrected draft posts at once.
+  it("sends a corrected draft after a refusal without searching the ERP", async () => {
+    const id = await insertOrder();
+    erp.posts.push(() => upstreamProblem(422));
+    expect((await submit(id)).status).toBe(422);
+    await request(server())
+      .put(`/orders/${id}/items`)
+      .send({ items: [{ productCode: "P00012", quantity: 1 }] })
+      .expect(200);
+
+    const response = await submit(id);
+
+    expect(response.status).toBe(200);
+    expect(
+      erp.calls
+        .filter((call) => call.path === "/v1/pedidos")
+        .map((call) => call.method),
+    ).toEqual(["POST", "POST"]);
+    expect((await read(id)).path).toEqual([
+      "DRAFT>SENDING",
+      "SENDING>DRAFT",
+      "DRAFT>SENDING",
+      "SENDING>SENT",
+    ]);
+  });
+
+  // 35.2: an attempt that ended without an answer may have created the
+  // order, so every later send searches first, even after a refusal.
+  it("searches the ERP before sending a corrected draft once a send has failed", async () => {
+    const id = await insertOrder();
+    erp.posts.push(() => upstreamProblem(503));
+    expect((await submit(id)).status).toBe(503);
+    advance(30_000);
+    erp.posts.push(() => upstreamProblem(422));
+    expect((await retry(id)).status).toBe(422);
+    await request(server())
+      .put(`/orders/${id}/items`)
+      .send({ items: [{ productCode: "P00012", quantity: 1 }] })
+      .expect(200);
+    advance(60 * 60 * 1000);
+    const before = erp.calls.length;
+
+    const response = await submit(id);
+
+    expect(response.status).toBe(200);
+    expect(
+      erp.calls
+        .slice(before)
+        .filter((call) => call.path === "/v1/pedidos")
+        .map((call) => call.method),
+    ).toEqual(["GET", "POST"]);
+    // 35.1: every search, here the one after the 503, the retry's and this
+    // one, starts 10 minutes before the first entry into SENDING.
+    expect(anchors).toEqual([
+      tenMinutesBefore(start),
+      tenMinutesBefore(start),
+      tenMinutesBefore(start),
+    ]);
+    expect((await read(id)).path).toEqual([
+      "DRAFT>SENDING",
+      "SENDING>SEND_ERROR",
+      "SEND_ERROR>SENDING",
+      "SENDING>DRAFT",
+      "DRAFT>SENDING",
+      "SENDING>SENT",
+    ]);
+  });
+
   it.each([429, 401, 400])(
     "keeps SEND_ERROR after one request answered %i, without a search",
     async (status) => {
@@ -597,13 +678,20 @@ describe("repeating a delivery", () => {
     const calls = erp.calls.length;
     const failed = await read(id);
 
-    for (const waitMs of [0, 29_999]) {
+    // 35.3: how long to wait, in whole seconds rounded up.
+    for (const [waitMs, seconds] of [
+      [0, "30"],
+      [10_000, "20"],
+      [19_999, "1"],
+    ] as const) {
       advance(waitMs);
       const response = await retry(id);
 
       expect(response.status).toBe(409);
+      expect(response.headers["retry-after"]).toBe(seconds);
       expect(response.body).toMatchObject({
         type: problemType("order-being-sent"),
+        detail: "Aguarde alguns segundos para tentar de novo.",
       });
     }
     expect(erp.calls).toHaveLength(calls);
@@ -680,8 +768,10 @@ describe("repeating a delivery", () => {
     const response = await retry(id);
 
     expect(response.status).toBe(409);
+    expect(response.headers).not.toHaveProperty("retry-after");
     expect(response.body).toMatchObject({
       type: problemType("order-being-sent"),
+      detail: "Este pedido já está sendo enviado.",
     });
     expect(erp.calls).toEqual([]);
     expect((await read(id)).path).toEqual([]);
@@ -701,6 +791,7 @@ describe("repeating a delivery", () => {
     advance(120_001);
 
     expect((await retry(id)).status).toBe(200);
+    expect(anchors).toEqual([tenMinutesBefore(start)]);
 
     expect(erp.calls.map((call) => call.path)).toEqual([
       "/v1/pedidos",

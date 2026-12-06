@@ -516,6 +516,8 @@ describe("registerOrdersOpenApi order retry", () => {
     expect(conflict).toContain("/order-being-sent");
     expect(conflict).toContain("/order-not-retryable");
     expect(conflict).toContain("/order-refused-by-erp");
+    // 35.3: the wait after a failure of less than 30 seconds.
+    expect(retry?.responses["409"]?.headers).toHaveProperty("Retry-After");
     expect(retry?.requestBody?.required).not.toBe(true);
   });
 

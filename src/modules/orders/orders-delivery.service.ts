@@ -1,6 +1,7 @@
 import { HttpProblem } from "../../shared/http/problem.js";
 import {
   retryableFailureBefore,
+  searchAnchor,
   staleSendingBefore,
   type ErpSearch,
 } from "./orders-delivery.js";
@@ -28,7 +29,10 @@ export function createDeliveryUseCases({
   loadOwnOrder,
   recheckCustomer,
 }: {
-  repository: Pick<OrdersRepository, "claimForSending" | "markSendFailed">;
+  repository: Pick<
+    OrdersRepository,
+    "claimForSending" | "markSendFailed" | "readFirstSendingAt"
+  >;
   now: () => Date;
   submission: OrderSubmissionDependencies | undefined;
   /** The order, only when the seller may change it (RN-08). */
@@ -113,20 +117,23 @@ export function createDeliveryUseCases({
         }
       } else if (order.status === "SEND_ERROR") {
         // D65: the ERP may still be creating the order of the failed attempt.
-        if ((order.updatedAt ?? at) > retryableFailureBefore(at)) {
-          throw beingSent();
-        }
+        const waitMs =
+          (order.updatedAt ?? at).getTime() -
+          retryableFailureBefore(at).getTime();
+        if (waitMs > 0) throw retryTooEarly(waitMs);
       } else {
         throw notRetryable();
       }
       if (!submission) throw submitUnavailable();
       // D68 bars only an order the ERP does not hold: one it already created
       // (or a doubt about it) goes to the sender, which records it or fails.
+      // 35.1: from the first entry into SENDING, like the sender's searches.
       const searched = await searchErpOrders(
         submission.erp,
         order.id,
         submission.logger,
         now,
+        searchAnchor(await repository.readFirstSendingAt(order.id)),
       );
       if (searched.kind === "listed" && searched.orders.length === 0) {
         await recheckCustomer(order, customer, submission);
@@ -157,6 +164,21 @@ export function beingSent(): HttpProblem {
     "Conflict",
     "Este pedido já está sendo enviado.",
     orderBeingSentType,
+  );
+}
+
+/**
+ * 35.3: the type of a delivery in progress, so the S2-06 contract holds, with
+ * a detail of its own and the whole seconds left until the retry is accepted.
+ */
+function retryTooEarly(waitMs: number): HttpProblem {
+  return new HttpProblem(
+    409,
+    "Conflict",
+    "Aguarde alguns segundos para tentar de novo.",
+    orderBeingSentType,
+    {},
+    { "Retry-After": String(Math.ceil(waitMs / 1000)) },
   );
 }
 

@@ -30,7 +30,7 @@ The Swagger also publishes `GET /v1/clientes/{codigo}`, `GET /v1/produtos/{codig
 
 The search can also read from the end (review item 35.1, ADR-0021), and that mode relies on two things the Swagger does not publish:
 
-- **`criadoEm`.** The Swagger declares no format for it. The portal uses it only as an ISO date-time with an offset (`Z` or `±hh:mm`, such as `2026-12-04T00:00:00Z`). A row of a page read from the end without the field, without an offset or with only a date sends the search back to every page.
+- **`criadoEm`.** The Swagger declares no format for it. The portal uses it only as an ISO date-time with an offset (`Z` or `±hh:mm`, such as `2026-12-04T00:00:00Z`). A row of a page read from the end without the field, without an offset or with only a date sends the search back to every page. The `criadoEm` of a `201` is read the same way, only to log `ORDER_ERP_SEARCH_MISSED` when it is before the search anchor; a `201` without it, or without an offset, is still accepted.
 - **Order of the listing.** The probes saw the orders in ascending `numero` and `criadoEm`, one page at a time: an observation, not a guarantee. A search from the end checks on every page it reads, and across the page read before it, that `numero` strictly increases and `criadoEm` never decreases (ties allowed); anything else sends it back to every page. Before `ERP_ORDER_WRITES=on`, confirm the default order of `GET /v1/pedidos` with the ERP owner (a question, not a change to the ERP) and make one full read of several pages as proof.
 
 ### Probe of the team ERP, 2026-12-04

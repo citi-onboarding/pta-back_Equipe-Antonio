@@ -19,6 +19,17 @@ export const orderSchema = z.object({
 
 export type ErpOrder = z.output<typeof orderSchema>;
 
+/**
+ * The answer of a creation. `criadoEm` is read only to tell an order created
+ * before the search anchor (35.1); its format is checked where it is used,
+ * with `orderCreatedAtSchema`, so an answer without it is still the proof.
+ */
+export const createdOrderSchema = orderSchema.extend({
+  criadoEm: z.unknown().optional(),
+});
+
+export type ErpCreatedOrder = z.output<typeof createdOrderSchema>;
+
 // Free-text status: a state the ERP adds must not blind the reconciliation.
 // Orders created outside the portal have no reference.
 export const listedOrderSchema = orderSchema.extend({
