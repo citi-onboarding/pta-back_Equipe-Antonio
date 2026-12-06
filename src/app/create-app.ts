@@ -39,7 +39,10 @@ import {
 import { createHistoryLoadRepository } from "../modules/history-load/history-load.repository.js";
 import { createHistoryLoadRouter } from "../modules/history-load/history-load.router.js";
 import { createOrdersRepository } from "../modules/orders/orders.repository.js";
-import { createOrdersRouter } from "../modules/orders/orders.router.js";
+import {
+  createFinanceQueueRouter,
+  createOrdersRouter,
+} from "../modules/orders/orders.router.js";
 import { orderPriceQuoteHeader } from "../modules/orders/orders.schemas.js";
 import { createOrdersService } from "../modules/orders/orders.service.js";
 import { createProductsRepository } from "../modules/products/products.repository.js";
@@ -129,13 +132,15 @@ export function createApp({
   app.use(
     cors({
       credentials: true,
-      exposedHeaders: [orderPriceQuoteHeader],
+      // 35.3: Retry-After says how long to wait before a retry.
+      exposedHeaders: [orderPriceQuoteHeader, "Retry-After"],
       origin(origin, callback) {
         callback(null, !origin || environment.corsOrigins.includes(origin));
       },
     }),
   );
-  app.use(express.json({ limit: "1mb" }));
+  // The limiter comes before the body reader, so a body that cannot be read
+  // also counts against the limit.
   if (environment.NODE_ENV !== "test") {
     app.use(
       rateLimit({
@@ -146,6 +151,9 @@ export function createApp({
       }),
     );
   }
+  // No client compresses a request body. Refusing every content encoding but
+  // identity (415) keeps zlib away from bodies sent by anyone, before login.
+  app.use(express.json({ limit: "1mb", inflate: false }));
 
   app.get("/health/live", (_request, response) =>
     response.json({ status: "ok" }),
@@ -338,17 +346,16 @@ export function createApp({
       );
     },
   });
+  const ordersService = createOrdersService(
+    createOrdersRepository(database),
+    ordersNow,
+    orderDependencies,
+  );
   app.use(
     "/api/v1/orders",
-    createOrdersRouter(
-      createOrdersService(
-        createOrdersRepository(database),
-        ordersNow,
-        orderDependencies,
-      ),
-      { submitLimiter },
-    ),
+    createOrdersRouter(ordersService, { submitLimiter }),
   );
+  app.use("/api/v1/finance-queue", createFinanceQueueRouter(ordersService));
   app.use(
     "/api/v1/sales-dashboard",
     createSalesDashboardRouter(

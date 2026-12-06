@@ -9,6 +9,7 @@ import {
   historyLoadIssuesQuerySchema,
   historyLoadReportSchema,
 } from "./history-load.schemas.js";
+import { unexpectedErrorResponse } from "../../shared/http/openapi.js";
 
 export function registerHistoryLoadOpenApi(
   registry: OpenAPIRegistry,
@@ -32,6 +33,7 @@ export function registerHistoryLoadOpenApi(
       },
       401: problem("A valid session is required."),
       403: problem("Administrator access is required."),
+      500: unexpectedErrorResponse,
     },
   });
   registry.registerPath({
@@ -57,6 +59,7 @@ export function registerHistoryLoadOpenApi(
       },
       401: problem("A valid session is required."),
       403: problem("Administrator access is required."),
+      500: unexpectedErrorResponse,
     },
   });
 }

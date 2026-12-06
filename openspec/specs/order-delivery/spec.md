@@ -47,7 +47,7 @@ Every delivery attempt of an order SHALL send `POST /v1/pedidos` with `Idempoten
 
 ### Requirement: One delivery at a time
 
-An order SHALL enter SENDING only from DRAFT, SEND_ERROR, APPROVED or a stale SENDING, through a conditional transition recorded atomically with its history. A request that loses this transition SHALL change nothing, SHALL not call the ERP and SHALL receive 409 of type `order-being-sent` with the detail `Este pedido já está sendo enviado.`.
+An order SHALL enter SENDING only from DRAFT, SEND_ERROR, AWAITING_FINANCE (through APPROVED, by a financial approval) or a stale SENDING, through a conditional transition recorded atomically with its history. A request that loses this transition SHALL change nothing and SHALL not call the ERP; a submission or retry that loses it SHALL receive 409 of type `order-being-sent` with the detail `Este pedido já está sendo enviado.`.
 
 #### Scenario: Two submissions at the same time
 
@@ -98,7 +98,7 @@ A success answer SHALL be accepted only when it is valid and names the same cust
 
 ### Requirement: Uncertain outcomes are checked in the ERP
 
-A delivery SHALL be uncertain after a 503, 502, 504, 500, any other unexpected status, a deadline, a transport failure or abort, or a success answer that is invalid or does not match the request. The portal SHALL then search the ERP orders by the reference once and SHALL not post again in that request. Exactly one order with the reference and the same content SHALL make the order SENT with its number; anything else SHALL leave it in SEND_ERROR. When an order has entered SENDING more than once, the search SHALL run before the order request: one matching order SHALL be adopted without posting; a conclusive absence SHALL allow the post; a failed or inconclusive search, a different content or more than one match SHALL leave SEND_ERROR without posting, and the last two SHALL write an error log. The search SHALL read every page of 50 within a 15-second deadline; absence is conclusive only when every page was read with consistent page data and an unchanged total. A listed order of others SHALL be read only for its number and reference, so one without the reference, the items or the totals SHALL not fail the search; an order with the searched reference SHALL be complete, or the search fails.
+A delivery SHALL be uncertain after a 503, 502, 504, 500, any other unexpected status, a deadline, a transport failure or abort, or a success answer that is invalid or does not match the request. The portal SHALL then search the ERP orders by the reference once and SHALL not post again in that request. Exactly one order with the reference and the same content SHALL make the order SENT with its number; anything else SHALL leave it in SEND_ERROR. When the history of an order has any entry into SEND_ERROR, including the synthetic one of a take-over, the search SHALL run before the order request, whatever refusals came after it: one matching order SHALL be adopted without posting; a conclusive absence SHALL allow the post; a failed or inconclusive search, a different content or more than one match SHALL leave SEND_ERROR without posting, and the last two SHALL write an error log. An order whose earlier attempts were only refused SHALL be posted without a search. Every search SHALL pass as its anchor the first entry of the order into SENDING less 10 minutes, and SHALL read pages of 50 within a 15-second deadline: with the anchor, the first page and then from the last page back until a page whose rows were all created before the anchor, falling back to every page on any doubt; without an entry into SENDING, every page. Absence is conclusive only when the pages read had consistent page data and an unchanged total. A 201 whose creation time is before the anchor SHALL still make the order SENT and SHALL write one error log with code `ORDER_ERP_SEARCH_MISSED`, the order id and the ERP number only. A search that ends SHALL log `ORDER_ERP_SEARCH_PAGES` at info with the number of pages read and its duration, and neither the reference nor any body. A listed order of others SHALL be read only for its number and reference, so one without the reference, the items or the totals SHALL not fail the search; an order with the searched reference SHALL be complete, or the search fails.
 
 #### Scenario: Timed-out order found in the ERP
 
@@ -115,6 +115,26 @@ A delivery SHALL be uncertain after a 503, 502, 504, 500, any other unexpected s
 - **WHEN** a submission timed out and left SEND_ERROR, and the ERP lists the order before the retry
 - **THEN** the retry marks it SENT with that number, and only one order request was made across both calls
 
+#### Scenario: Corrected draft after a refusal
+
+- **WHEN** a submission was refused with 422, the seller edits the draft and submits it again
+- **THEN** one order request is made without listing the ERP orders
+
+#### Scenario: Corrected draft after a failure and a refusal
+
+- **WHEN** a submission left SEND_ERROR, its retry was refused with 422, and the seller edits the draft and submits it again an hour later
+- **THEN** the ERP orders are searched before the order request, from 10 minutes before the first entry into SENDING
+
+#### Scenario: Approval after a failure and a refusal
+
+- **WHEN** an approved order left SEND_ERROR, its retry was refused with 422, and finance approves it again after a new forward
+- **THEN** the ERP orders are searched before the order request, from 10 minutes before the first entry into SENDING; without the failure, the approval only posts
+
+#### Scenario: ERP answers an order created before the anchor
+
+- **WHEN** the ERP answers 201 with a creation time before the first entry into SENDING less 10 minutes
+- **THEN** the order is SENT with that number and one error log `ORDER_ERP_SEARCH_MISSED` carries only the order id and the ERP number
+
 #### Scenario: Ambiguous search before a new attempt
 
 - **WHEN** a retry cannot complete the search, or finds two orders with the reference, or one with different content
@@ -128,7 +148,7 @@ A delivery SHALL be uncertain after a 503, 502, 504, 500, any other unexpected s
 
 ### Requirement: Retry of a failed or stuck delivery
 
-`POST /api/v1/orders/{id}/retry` SHALL accept a UUID and no body field. Only the authenticated SELLER who owns the order, with the customer still in the seller's portfolio, SHALL use it. It SHALL accept an order in SEND_ERROR for at least 30 seconds since the failure, or in SENDING for more than 2 minutes, recording a take-over as SENDING to SEND_ERROR to SENDING, the first entry with the note `Registrado pelo sistema: o envio anterior ficou sem resposta e foi retomado.` and the second with a null note. A SEND_ERROR of less than 30 seconds SHALL answer 409 `order-being-sent` without calling the ERP. Before claiming the order, it SHALL search the ERP orders by the reference. Only when that search succeeds and lists no order with the reference SHALL it read the customer and its titles from the ERP as a submission does: a customer the ERP has blocked, inactive, with an overdue title or no longer has SHALL answer 409 `customer-not-eligible` with `reasons` (`CUSTOMER_BLOCKED`, `CUSTOMER_INACTIVE`, `OVERDUE_RECEIVABLES`, `CUSTOMER_NOT_FOUND`); a customer the ERP assigns to another seller SHALL answer 403; a failed read SHALL answer 503 without a type; in each case the order SHALL not change. When the search finds the order or fails, it SHALL not read the customer: it SHALL adopt the order found under the same rule as an uncertain answer, or record the failed search as SEND_ERROR. It SHALL not check the credit limit or the prices again. It SHALL then resend the stored content with the same key, without searching the ERP a second time, and answer like a submission. It SHALL share the submission limit of 10 calls per minute per user.
+`POST /api/v1/orders/{id}/retry` SHALL accept a UUID and no body field. Only the authenticated SELLER who owns the order, with the customer still in the seller's portfolio, SHALL use it. It SHALL accept an order in SEND_ERROR for at least 30 seconds since the failure, or in SENDING for more than 2 minutes, recording a take-over as SENDING to SEND_ERROR to SENDING, the first entry with the note `Registrado pelo sistema: o envio anterior ficou sem resposta e foi retomado.` and the second with a null note. A SEND_ERROR of less than 30 seconds SHALL answer 409 `order-being-sent` with the detail `Aguarde alguns segundos para tentar de novo.` and a `Retry-After` header with the whole seconds left, rounded up, without calling the ERP. Before claiming the order, it SHALL search the ERP orders by the reference. Only when that search succeeds and lists no order with the reference SHALL it read the customer and its titles from the ERP as a submission does: a customer the ERP has blocked, inactive, with an overdue title or no longer has SHALL answer 409 `customer-not-eligible` with `reasons` (`CUSTOMER_BLOCKED`, `CUSTOMER_INACTIVE`, `OVERDUE_RECEIVABLES`, `CUSTOMER_NOT_FOUND`); a customer the ERP assigns to another seller SHALL answer 403; a failed read SHALL answer 503 without a type; in each case the order SHALL not change. When the search finds the order or fails, it SHALL not read the customer: it SHALL adopt the order found under the same rule as an uncertain answer, or record the failed search as SEND_ERROR. It SHALL not check the credit limit or the prices again. It SHALL then resend the stored content with the same key, without searching the ERP a second time, and answer like a submission. It SHALL share the submission limit of 10 calls per minute per user.
 
 #### Scenario: Retry after an outage
 
@@ -137,8 +157,8 @@ A delivery SHALL be uncertain after a 503, 502, 504, 500, any other unexpected s
 
 #### Scenario: Wait after a failure
 
-- **WHEN** the owner retries a SEND_ERROR order 0 or 29.999 seconds after the failure
-- **THEN** the API returns 409 `order-being-sent`, the ERP is not called and the order is unchanged
+- **WHEN** the owner retries a SEND_ERROR order 0, 10 or 29.999 seconds after the failure
+- **THEN** the API returns 409 `order-being-sent` with `Retry-After` 30, 20 or 1, the ERP is not called and the order is unchanged
 - **AND** the same retry 30 seconds after the failure is accepted
 
 #### Scenario: Customer no longer eligible in the ERP
@@ -206,12 +226,12 @@ When the ERP unit prices or total differ from the portal's, the order SHALL be S
 
 ### Requirement: Approved orders use the same delivery
 
-The system SHALL offer an internal operation that delivers an APPROVED order on behalf of an initiating user under the same single-delivery and outcome rules, for the financial approval. It SHALL change nothing for an order in another state and SHALL then fail with 409 of type `order-not-approved`.
+A financial approval SHALL deliver the order, on behalf of the approver, under the same single-delivery and outcome rules as a submission. The approval and the entry into SENDING SHALL be one atomic step, so no order is left APPROVED waiting to be sent.
 
 #### Scenario: Deliver an approved order once
 
-- **WHEN** the operation is invoked twice at the same time for an APPROVED order
-- **THEN** one order request is made and history records APPROVED to SENDING to SENT with the initiating user
+- **WHEN** an AWAITING_FINANCE order is approved twice at the same time
+- **THEN** one order request is made and history records AWAITING_FINANCE to APPROVED to SENDING to SENT with the approver
 
 ### Requirement: Delivery never exposes the ERP key or bodies
 

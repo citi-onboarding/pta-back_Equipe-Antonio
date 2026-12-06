@@ -8,7 +8,15 @@ overrides:
   "brace-expansion@<2": 1.1.21
   "brace-expansion@>=2 <3": 2.1.7
   "brace-expansion@>=4 <6": 5.0.12
-  fast-uri: 3.1.8
+  # fast-uri < 3.1.9: GHSA-w74x-v6f9-j3xg, GHSA-wjr9-j795-jxcr and two low ones
+  # (Prisma CLI chain).
+  fast-uri: 3.1.9
+  # body-parser < 2.4.0: GHSA-27r3-jxmh-p828; 2.4.0 also brings qs >= 6.16.1.
+  # Remove once express requires ^2.4.0.
+  "body-parser@<2.4.0": 2.4.0
+  # ip-address <= 10.7.3 (express-rate-limit): GHSA-rxp7-6hxx-x8q5 and four
+  # older moderate ones.
+  "ip-address@<10.7.4": 10.7.4
   js-yaml@^4: 4.3.2
   mysql2: 3.24.5
   deepmerge-ts: 8.0.2

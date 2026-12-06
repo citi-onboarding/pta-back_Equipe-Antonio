@@ -25,7 +25,7 @@ export interface OrderSubmissionOverrides {
 export function createOrderSubmission(
   database: Database,
   environment: Environment,
-  logger: Pick<Logger, "warn" | "error">,
+  logger: Pick<Logger, "info" | "warn" | "error">,
   now: () => Date,
   overrides: OrderSubmissionOverrides = {},
 ): OrderSubmissionDependencies | undefined {

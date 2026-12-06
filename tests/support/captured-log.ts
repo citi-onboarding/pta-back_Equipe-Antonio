@@ -32,10 +32,12 @@ const machineFields = new Set(["hostname", "pid", "time"]);
  * by the real logger, with the fixed message, no cause and none of the given
  * fragments. The machine fields pino adds to every line (hostname, pid, time)
  * are left out of the search, so a host name cannot make the test flaky.
+ * Another fixed message can be given for a result checked before the router.
  */
 export function expectOneSafeResponseFault(
   log: CapturedLog,
   forbidden: readonly string[],
+  message: string = responseFault,
 ) {
   const entries = log
     .output()
@@ -56,10 +58,10 @@ export function expectOneSafeResponseFault(
   expect(entries).toHaveLength(1);
   expect(entries[0]).toMatchObject({
     level: 50,
-    err: { type: "Error", message: responseFault },
+    err: { type: "Error", message },
   });
   expect(log.error).toHaveBeenCalledOnce();
   const { err } = log.error.mock.calls[0]?.[0] as { err: Error };
-  expect(err.message).toBe(responseFault);
+  expect(err.message).toBe(message);
   expect(err.cause).toBeUndefined();
 }

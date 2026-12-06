@@ -7,3 +7,10 @@ dist
 coverage
 test-results
 *.log
+# Credentials and the client's data (personal data) never reach the build
+# context, even when they sit in the checkout. Same entries as .gitignore.
+secrets
+analysis/data
+analysis/.venv
+analysis/reports/.receivables-report-*
+analysis/reports/.churn-report-*

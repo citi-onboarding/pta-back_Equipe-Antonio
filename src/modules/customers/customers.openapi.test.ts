@@ -79,6 +79,7 @@ describe("registerCustomersOpenApi", () => {
       "400",
       "401",
       "403",
+      "500",
     ]);
     expect(Object.keys(record?.responses ?? {}).sort()).toEqual([
       "200",
@@ -86,6 +87,7 @@ describe("registerCustomersOpenApi", () => {
       "401",
       "403",
       "404",
+      "500",
     ]);
   });
 

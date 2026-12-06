@@ -19,6 +19,9 @@ import type {
 } from "./orders.service.js";
 
 const now = () => new Date("2026-11-29T15:00:00Z");
+// 35.1: the first entry into SENDING; the ERP search starts 10 minutes before.
+const firstSendingAt = new Date("2026-11-29T14:59:00Z");
+const searchAnchor = new Date("2026-11-29T14:49:00Z");
 const seller = { id: "user-patricia", role: "SELLER" } as const;
 
 function customer(overrides: Partial<OrderCustomer> = {}): OrderCustomer {
@@ -50,6 +53,7 @@ function visibleOrder(
   return {
     id: "order-1",
     status: "DRAFT",
+    createdByUserId: "user-patricia",
     totalCents: 0,
     erpOrderNumber: null,
     items: [],
@@ -89,6 +93,18 @@ function fakeRepository(
     replaceItems: vi.fn(() => Promise.resolve(true)),
     claimForSending: vi.fn(() => Promise.resolve(true)),
     markSendFailed: vi.fn(() => Promise.resolve(true)),
+    readFirstSendingAt: vi.fn(() => Promise.resolve(firstSendingAt)),
+    readFinanceQueue: vi.fn(() =>
+      Promise.resolve({
+        orders: [],
+        unpaidReceivables: [],
+        inTransitCents: new Map<string, number>(),
+      }),
+    ),
+    forwardToFinance: vi.fn(() => Promise.resolve(true)),
+    rejectWaiting: vi.fn(() => Promise.resolve(true)),
+    findSellerPortfolio: vi.fn(() => Promise.resolve("Patrícia Lins")),
+    approveWaiting: vi.fn(() => Promise.resolve("approved" as const)),
     commitSubmission: vi.fn(() => Promise.resolve("not_draft" as const)),
     listOrders: vi.fn(() => Promise.resolve({ orders: [], count: 0 })),
     findVisibleOrder: vi.fn(() => Promise.resolve(visibleOrder())),
@@ -194,14 +210,14 @@ describe("orders service submitOrder", () => {
         .mockResolvedValue([]),
       findOrdersByReference: vi
         .fn<OrderSubmissionDependencies["erp"]["findOrdersByReference"]>()
-        .mockResolvedValue([]),
+        .mockResolvedValue({ orders: [], pages: 1 }),
     };
     const sender = {
       send: vi
         .fn<OrderSubmissionDependencies["sender"]["send"]>()
         .mockResolvedValue(sent),
     };
-    const logger = { warn: vi.fn(), error: vi.fn() };
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
     const dependencies = {
       erp,
       sender,
@@ -889,15 +905,18 @@ describe("orders service submitOrder", () => {
       );
       expect(repository.claimForSending).toHaveBeenCalledExactlyOnceWith({
         orderId,
-        source: "retry",
         changedByUserId: seller.id,
         changedAt: now(),
       });
       // The search before the customer check is handed to the sender, so
       // the ERP orders are read once.
+      // 35.1: from the first entry into SENDING, less 10 minutes.
+      expect(repository.readFirstSendingAt).toHaveBeenCalledExactlyOnceWith(
+        orderId,
+      );
       expect(erp.findOrdersByReference).toHaveBeenCalledExactlyOnceWith(
         orderId,
-        { deadlineMs: now().getTime() + 15_000 },
+        { deadlineMs: now().getTime() + 15_000, notBefore: searchAnchor },
       );
       expect(sender.send).toHaveBeenCalledExactlyOnceWith(orderId, seller.id, {
         kind: "listed",
@@ -912,7 +931,10 @@ describe("orders service submitOrder", () => {
     [
       "the ERP holds the order",
       (erp: ReturnType<typeof setupDelivery>["erp"]) => {
-        erp.findOrdersByReference.mockResolvedValue([listedInErp]);
+        erp.findOrdersByReference.mockResolvedValue({
+          orders: [listedInErp],
+          pages: 1,
+        });
       },
       { kind: "listed", orders: [listedInErp] },
     ],
@@ -952,6 +974,19 @@ describe("orders service submitOrder", () => {
       );
     },
   );
+
+  // 35.1, rule 3: without an entry into SENDING, every page is read.
+  it("searches every ERP page when the history has no entry into SENDING", async () => {
+    const { repository, erp, deliveries } = setupDelivery();
+    repository.findOrder.mockResolvedValue(failedOrder);
+    vi.mocked(repository.readFirstSendingAt).mockResolvedValue(null);
+
+    await expect(deliveries.retry()).resolves.toEqual(sent);
+
+    expect(erp.findOrdersByReference).toHaveBeenCalledExactlyOnceWith(orderId, {
+      deadlineMs: now().getTime() + 15_000,
+    });
+  });
 
   describe("customer checked again on a retry (D68)", () => {
     const overdue = {
@@ -1054,13 +1089,23 @@ describe("orders service submitOrder", () => {
     });
   });
 
-  it.each([0, 29_999])(
-    "says a failure of %i ms ago is still being sent, without reading the ERP",
-    async (ms) => {
+  // 35.3: the same type, a detail of its own and how long to wait.
+  it.each([
+    [0, "30"],
+    [10_000, "20"],
+    [29_999, "1"],
+  ])(
+    "asks to wait after a failure of %i ms ago, without reading the ERP",
+    async (ms, seconds) => {
       const { repository, erp, sender, deliveries } = setupDelivery();
       repository.findOrder.mockResolvedValue(failedSince(ms));
 
-      await expect(deliveries.retry()).rejects.toMatchObject(beingSent);
+      await expect(deliveries.retry()).rejects.toMatchObject({
+        status: 409,
+        type: problemType("order-being-sent"),
+        message: "Aguarde alguns segundos para tentar de novo.",
+        headers: { "Retry-After": seconds },
+      });
       expect(repository.claimForSending).not.toHaveBeenCalled();
       expect(erp.getCustomer).not.toHaveBeenCalled();
       expect(sender.send).not.toHaveBeenCalled();
@@ -1071,7 +1116,10 @@ describe("orders service submitOrder", () => {
     const { repository, sender, deliveries } = setupDelivery();
     repository.findOrder.mockResolvedValue(stuckSince(120_000));
 
-    await expect(deliveries.retry()).rejects.toMatchObject(beingSent);
+    await expect(deliveries.retry()).rejects.toMatchObject({
+      ...beingSent,
+      headers: {},
+    });
     expect(repository.claimForSending).not.toHaveBeenCalled();
     expect(sender.send).not.toHaveBeenCalled();
   });
@@ -1127,37 +1175,70 @@ describe("orders service submitOrder", () => {
     expect(repository.claimForSending).not.toHaveBeenCalled();
   });
 
-  it("delivers an approved order for the approver without an ownership check", async () => {
-    const { repository, sender, service } = setupDelivery();
+  describe("approval", () => {
+    const waiting = storedOrder({ ...draft, status: "AWAITING_FINANCE" });
+    const finance = { id: "user-finance", role: "FINANCE" } as const;
 
-    await expect(
-      service.sendApprovedOrder(orderId, "user-finance"),
-    ).resolves.toEqual(sent);
+    function arrange() {
+      const context = setupDelivery();
+      context.repository.findOrder.mockResolvedValue(waiting);
+      return {
+        ...context,
+        approve: () =>
+          context.service.approveOrder(orderId, finance, "Diretoria"),
+      };
+    }
 
-    expect(repository.claimForSending).toHaveBeenCalledExactlyOnceWith({
-      orderId,
-      source: "approved",
-      changedByUserId: "user-finance",
-      changedAt: now(),
+    it("claims the order and hands it to the sender as the approver", async () => {
+      const { approve, repository, sender } = arrange();
+
+      await expect(approve()).resolves.toEqual(sent);
+
+      expect(repository.approveWaiting).toHaveBeenCalledExactlyOnceWith({
+        orderId,
+        creatorId: "user-patricia",
+        sellerCode: "Patrícia Lins",
+        changedByUserId: "user-finance",
+        changedAt: now(),
+        authorizedBy: "Diretoria",
+      });
+      expect(sender.send).toHaveBeenCalledExactlyOnceWith(
+        orderId,
+        "user-finance",
+      );
     });
-    expect(sender.send).toHaveBeenCalledExactlyOnceWith(
-      orderId,
-      "user-finance",
+
+    it.each([
+      { found: "SENDING", type: "order-being-sent" },
+      { found: "REJECTED", type: "order-not-awaiting-finance" },
+    ] as const)(
+      "sends nothing after losing the claim to $found",
+      async ({ found, type }) => {
+        const { approve, repository, sender } = arrange();
+        repository.findOrder
+          .mockResolvedValueOnce(waiting)
+          .mockResolvedValue({ ...waiting, status: found });
+        vi.mocked(repository.approveWaiting).mockResolvedValue("lost");
+
+        await expect(approve()).rejects.toMatchObject({
+          status: 409,
+          type: problemType(type),
+        });
+        expect(sender.send).not.toHaveBeenCalled();
+      },
     );
-    expect(repository.findSellerCode).not.toHaveBeenCalled();
-  });
 
-  it("does not deliver an order that cannot be claimed as approved", async () => {
-    const { repository, sender, service } = setupDelivery();
-    vi.mocked(repository.claimForSending).mockResolvedValue(false);
+    it("sends nothing when the customer moved before the commit", async () => {
+      const { approve, repository, sender } = arrange();
+      vi.mocked(repository.approveWaiting).mockResolvedValue("transferred");
 
-    await expect(
-      service.sendApprovedOrder(orderId, "user-finance"),
-    ).rejects.toMatchObject({
-      status: 409,
-      type: problemType("order-not-approved"),
+      await expect(approve()).rejects.toMatchObject({
+        status: 409,
+        type: problemType("customer-not-eligible"),
+        extensions: { reasons: ["CUSTOMER_TRANSFERRED"] },
+      });
+      expect(sender.send).not.toHaveBeenCalled();
     });
-    expect(sender.send).not.toHaveBeenCalled();
   });
 });
 
@@ -1406,6 +1487,8 @@ describe("orders service getOrder", () => {
           note: "Em análise",
         },
       ],
+      isOwner: true,
+      submissionEnabled: false,
     });
     expect(repository.findVisibleOrder).toHaveBeenCalledWith("order-1", {
       userId: "user-patricia",
@@ -1517,6 +1600,105 @@ describe("orders service getOrder", () => {
     expect(order.credit).toBeNull();
     expect(repository.listUnpaidReceivables).not.toHaveBeenCalled();
   });
+
+  it.each([
+    { name: "a SENT order", order: { status: "SENT" } },
+    { name: "an order in SEND_ERROR", order: { status: "SEND_ERROR" } },
+    {
+      name: "a draft of a blocked customer",
+      order: { customer: customer({ status: "BLOQUEADO" }) },
+    },
+  ] as const)("says that the seller owns $name", async ({ order }) => {
+    const detail = await createOrdersService(reading(order), now).getOrder(
+      seller,
+      "order-1",
+    );
+
+    expect(detail.isOwner).toBe(true);
+  });
+
+  it.each([
+    {
+      name: "the creator now reading as a MANAGER",
+      session: { id: "user-patricia", role: "MANAGER" },
+      order: {},
+    },
+    {
+      name: "a seller reading a colleague's order",
+      session: seller,
+      order: { createdByUserId: "user-juliana" },
+    },
+    {
+      name: "the creator whose portfolio lost the customer",
+      session: seller,
+      order: { customer: customer({ sellerCode: "Juliana Freitas" }) },
+    },
+  ] as const)("denies ownership to $name", async ({ session, order }) => {
+    const detail = await createOrdersService(reading(order), now).getOrder(
+      session,
+      "order-1",
+    );
+
+    expect(detail.isOwner).toBe(false);
+  });
+
+  it("says that submission is off without the order delivery", async () => {
+    const detail = await createOrdersService(reading(), now).getOrder(
+      seller,
+      "order-1",
+    );
+
+    expect(detail.submissionEnabled).toBe(false);
+  });
+
+  it.each([
+    { name: "the owner", session: seller, order: {} },
+    {
+      name: "a seller reading a colleague's order",
+      session: seller,
+      order: { createdByUserId: "user-juliana" },
+    },
+    {
+      name: "a MANAGER",
+      session: { id: "user-marcos", role: "MANAGER" },
+      order: {},
+    },
+    {
+      name: "FINANCE",
+      session: { id: "user-fernanda", role: "FINANCE" },
+      order: {},
+    },
+  ] as const)(
+    "says that submission is on with the order delivery, for $name, without calling the ERP",
+    async ({ session, order }) => {
+      const erp = {
+        getCustomer: vi.fn<OrderSubmissionDependencies["erp"]["getCustomer"]>(),
+        listCustomerReceivables:
+          vi.fn<
+            OrderSubmissionDependencies["erp"]["listCustomerReceivables"]
+          >(),
+        findOrdersByReference:
+          vi.fn<OrderSubmissionDependencies["erp"]["findOrdersByReference"]>(),
+      };
+      const sender = {
+        send: vi.fn<OrderSubmissionDependencies["sender"]["send"]>(),
+      };
+      const service = createOrdersService(reading(order), now, {
+        erp,
+        sender,
+        quoteSecret: "synthetic-test-secret-for-order-quotes",
+        logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      });
+
+      const detail = await service.getOrder(session, "order-1");
+
+      expect(detail.submissionEnabled).toBe(true);
+      expect(erp.getCustomer).not.toHaveBeenCalled();
+      expect(erp.listCustomerReceivables).not.toHaveBeenCalled();
+      expect(erp.findOrdersByReference).not.toHaveBeenCalled();
+      expect(sender.send).not.toHaveBeenCalled();
+    },
+  );
 
   it("answers 404 for an order that is not visible, without reading receivables", async () => {
     const repository = fakeRepository({
