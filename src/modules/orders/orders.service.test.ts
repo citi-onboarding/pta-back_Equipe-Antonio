@@ -19,6 +19,9 @@ import type {
 } from "./orders.service.js";
 
 const now = () => new Date("2026-11-29T15:00:00Z");
+// 35.1: the first entry into SENDING; the ERP search starts 10 minutes before.
+const firstSendingAt = new Date("2026-11-29T14:59:00Z");
+const searchAnchor = new Date("2026-11-29T14:49:00Z");
 const seller = { id: "user-patricia", role: "SELLER" } as const;
 
 function customer(overrides: Partial<OrderCustomer> = {}): OrderCustomer {
@@ -90,6 +93,7 @@ function fakeRepository(
     replaceItems: vi.fn(() => Promise.resolve(true)),
     claimForSending: vi.fn(() => Promise.resolve(true)),
     markSendFailed: vi.fn(() => Promise.resolve(true)),
+    readFirstSendingAt: vi.fn(() => Promise.resolve(firstSendingAt)),
     readFinanceQueue: vi.fn(() =>
       Promise.resolve({
         orders: [],
@@ -906,9 +910,13 @@ describe("orders service submitOrder", () => {
       });
       // The search before the customer check is handed to the sender, so
       // the ERP orders are read once.
+      // 35.1: from the first entry into SENDING, less 10 minutes.
+      expect(repository.readFirstSendingAt).toHaveBeenCalledExactlyOnceWith(
+        orderId,
+      );
       expect(erp.findOrdersByReference).toHaveBeenCalledExactlyOnceWith(
         orderId,
-        { deadlineMs: now().getTime() + 15_000 },
+        { deadlineMs: now().getTime() + 15_000, notBefore: searchAnchor },
       );
       expect(sender.send).toHaveBeenCalledExactlyOnceWith(orderId, seller.id, {
         kind: "listed",
@@ -966,6 +974,19 @@ describe("orders service submitOrder", () => {
       );
     },
   );
+
+  // 35.1, rule 3: without an entry into SENDING, every page is read.
+  it("searches every ERP page when the history has no entry into SENDING", async () => {
+    const { repository, erp, deliveries } = setupDelivery();
+    repository.findOrder.mockResolvedValue(failedOrder);
+    vi.mocked(repository.readFirstSendingAt).mockResolvedValue(null);
+
+    await expect(deliveries.retry()).resolves.toEqual(sent);
+
+    expect(erp.findOrdersByReference).toHaveBeenCalledExactlyOnceWith(orderId, {
+      deadlineMs: now().getTime() + 15_000,
+    });
+  });
 
   describe("customer checked again on a retry (D68)", () => {
     const overdue = {

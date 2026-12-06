@@ -71,19 +71,29 @@ const logger = {
   error: () => undefined,
 };
 
+// 35.1: the anchor of every ERP order search, in order.
+const anchors: (Date | undefined)[] = [];
+
 const advance = (ms: number) => {
   at = new Date(at.getTime() + ms);
 };
 
 function service() {
   const now = () => at;
-  const client = createErpClient({
+  const base = createErpClient({
     baseUrl: "https://erp.synthetic.test",
     apiKey: "synthetic-erp-key",
     fetch: erp.transport,
     now: () => at.getTime(),
     wait: () => Promise.resolve(),
   });
+  const client: typeof base = {
+    ...base,
+    findOrdersByReference: (reference, options) => {
+      anchors.push(options.notBefore);
+      return base.findOrdersByReference(reference, options);
+    },
+  };
   return createOrdersService(createOrdersRepository(db()), now, {
     erp: client,
     sender: createOrderSender({
@@ -154,6 +164,7 @@ function sign(key: keyof typeof users, role: Role) {
 beforeEach(async () => {
   at = start;
   erp = fakeErp();
+  anchors.length = 0;
   await db().$executeRawUnsafe(
     "TRUNCATE order_status_changes, order_items, orders, receivables, customers, products, users CASCADE",
   );
@@ -1270,6 +1281,7 @@ describe("an ERP that disagrees with an approved order", () => {
   // 35.2: a send that ended without an answer may have created the order.
   it("searches the ERP before sending an approval again once a send has failed", async () => {
     const id = await awaitingFinance();
+    const firstSending = at;
     erp.posts.push(() => upstreamProblem(503));
     expect((await approve(id)).status).toBe(503);
     advance(30_000);
@@ -1282,6 +1294,7 @@ describe("an ERP that disagrees with an approved order", () => {
     expect((await retry(id)).status).toBe(422);
     expect((await submit(id)).status).toBe(409);
     expect((await forward(id)).status).toBe(200);
+    advance(60 * 60 * 1000);
     sign("finance", "FINANCE");
     const calls = erp.calls.length;
 
@@ -1294,6 +1307,10 @@ describe("an ERP that disagrees with an approved order", () => {
         .filter((call) => call.path === "/v1/pedidos")
         .map((call) => call.method),
     ).toEqual(["GET", "POST"]);
+    // 35.1: after the 503, on the retry and on this approval, the search
+    // starts 10 minutes before the first entry into SENDING.
+    const anchor = new Date(firstSending.getTime() - 10 * 60 * 1000);
+    expect(anchors).toEqual([anchor, anchor, anchor]);
     expect((await read(id)).path.slice(2)).toEqual([
       "AWAITING_FINANCE>APPROVED",
       "APPROVED>SENDING",
