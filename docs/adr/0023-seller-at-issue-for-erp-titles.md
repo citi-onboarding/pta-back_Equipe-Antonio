@@ -22,7 +22,7 @@ ADR-0004 records ERP seller transfers and recommends using detection time while 
 - Use the same parameterized SQL expression for historical customer titles and for every title of the shared revenue section, spreadsheet or ERP. The weekly revenue and the month detail by seller (S2-28) therefore split revenue in the same way. A customer without a recorded transfer keeps its current seller, so S2-22's attribution holds for it. Totals, the state breakdown, the monthly series, and the categories do not change; only the split by seller does. The dashboard's overdue list remains scoped to the current portfolio. Order reads retain ADR-0017's authorship rule.
 - The series and the categories do not read the seller. On the S2-21 acceptance fixture (150 customers, 600 ERP titles, 50 transfers), `EXPLAIN (ANALYZE, VERBOSE)` shows the seller lookups only in the week and in the month sellers, so the shared section is not split.
 - Keep the existing seller history index. The composite index on customer code and ERP change time was tested in a disposable PostgreSQL database. The planner retained the same history scans and shared buffer counts on the S2-21 acceptance fixture.
-- Archive the S2-22 change (`include-history-in-weekly-revenue`) before the S2-21 change. Both modify the weekly revenue requirement; archiving S2-22 afterwards would restore the current-seller rule for spreadsheet titles.
+- Archive the S2-22 change (`include-history-in-weekly-revenue`) before the S2-21 change. Both modify the weekly revenue requirement; archiving S2-22 afterwards would restore the current-seller rule for spreadsheet titles. Back #48 archived S2-22 first on 2026-12-06.
 
 ## Consequences
 

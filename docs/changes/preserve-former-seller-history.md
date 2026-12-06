@@ -90,4 +90,4 @@ After the seller moved into the shared section, `EXPLAIN (ANALYZE, VERBOSE)` ran
 
 The series and the categories do not reference the seller, and PostgreSQL drops the unused column from the shared section, so the section stays one fragment.
 
-S2-22's `include-history-in-weekly-revenue` change is merged and still active in OpenSpec. A disposable copy with the S2-21 weekly requirement applied reproduced a strict validation error for S2-22 because its older delta omits the S2-21 scenarios. Archive S2-22 first, then S2-21: in the opposite order, S2-22 would restore the current-seller rule for spreadsheet titles (ADR-0023).
+S2-22's `include-history-in-weekly-revenue` change was archived first, by back #48 (`2026-12-06-include-history-in-weekly-revenue`), as ADR-0023 requires. The S2-21 delta now modifies the archived weekly requirement; archiving it afterwards keeps the seller at issue for every title.

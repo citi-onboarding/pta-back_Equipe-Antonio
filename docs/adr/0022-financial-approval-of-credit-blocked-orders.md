@@ -1,6 +1,6 @@
 ---
-title: ADR-022
-status: proposed
+title: ADR-0022
+status: accepted
 date: 2026-12-05
 owners: [Bruno Rodrigues]
 tags: [orders, credit, authorization, audit, security]

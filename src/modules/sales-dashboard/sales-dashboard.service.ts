@@ -1,4 +1,5 @@
 import type { Role } from "../../shared/database/generated/enums.js";
+import { ERP_RECEIVABLES_START } from "../../shared/erp/erp-receivables-start.js";
 import {
   addDays,
   addMonths,
@@ -15,12 +16,6 @@ import {
   weekStartingOn,
   type YearMonth,
 } from "../../shared/time/business-date.js";
-
-/**
- * First day of receivables published by the ERP. Revenue takes earlier issue
- * dates from the spreadsheet history and later ones from the ERP (RN-17).
- */
-export const ERP_RECEIVABLES_START: CivilDate = "2026-10-01";
 
 /** First Monday on or after a date. */
 function mondayOnOrAfter(date: CivilDate): CivilDate {

@@ -1,10 +1,10 @@
 import type { Database } from "../../shared/database/create-database.js";
 import { Prisma } from "../../shared/database/generated/client.js";
 import { sellerAtIssue } from "../../shared/database/seller-at-issue.js";
+import { ERP_RECEIVABLES_START } from "../../shared/erp/erp-receivables-start.js";
 import type { MonthBounds } from "../../shared/time/business-date.js";
 import {
   type CategoryShareRow,
-  ERP_RECEIVABLES_START,
   exactInteger,
   HISTORY_RECEIVABLES_FILE,
   type MonthRevenueRow,

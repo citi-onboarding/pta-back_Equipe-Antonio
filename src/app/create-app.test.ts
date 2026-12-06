@@ -1,4 +1,6 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { Writable } from "node:stream";
+import zlib, { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
 
 import type { RequestHandler } from "express";
 import request from "supertest";
@@ -31,6 +33,26 @@ const environment: Environment = {
   ERP_ORDER_WRITES: "off",
   corsOrigins: ["http://localhost:5173"],
 };
+
+/**
+ * Posts `payload` as a JSON body with a content encoding, byte for byte.
+ * Superagent turns a Buffer sent as application/json into JSON text
+ * (`{"type":"Buffer","data":[...]}`); it writes whatever the serializer
+ * returns, so the identity serializer keeps the compressed bytes.
+ */
+function postCompressed(
+  target: Parameters<typeof request>[0],
+  path: string,
+  encoding: string,
+  payload: Buffer,
+) {
+  return request(target)
+    .post(path)
+    .set("Content-Type", "application/json")
+    .set("Content-Encoding", encoding)
+    .serialize((body: Buffer) => body as unknown as string)
+    .send(payload);
+}
 
 function createDatabaseDouble() {
   return {
@@ -935,5 +957,188 @@ describe("a request body that cannot be read", () => {
     } finally {
       logs.stop();
     }
+  });
+
+  describe("a compressed body", () => {
+    const login = Buffer.from(
+      JSON.stringify({ email: "alvo@example.com", password: "segredo123" }),
+    );
+    const gzipped = gzipSync(login);
+    const compressedBodies = [
+      { label: "gzip", encoding: "gzip", payload: gzipped },
+      { label: "gzip in capitals", encoding: "GZIP", payload: gzipped },
+      { label: "deflate", encoding: "deflate", payload: deflateSync(login) },
+      { label: "brotli", encoding: "br", payload: brotliCompressSync(login) },
+      {
+        label: "corrupted gzip",
+        encoding: "gzip",
+        payload: Buffer.concat([
+          gzipped.subarray(0, 10),
+          Buffer.from("not a deflate stream"),
+        ]),
+      },
+      {
+        label: "gzip followed by extra bytes",
+        encoding: "gzip",
+        payload: Buffer.concat([gzipped, Buffer.from("TRAILING-BYTES")]),
+      },
+    ];
+
+    it.each(compressedBodies)(
+      "sends the $label bytes as they are",
+      async ({ encoding, payload }) => {
+        const echo = (incoming: IncomingMessage, outgoing: ServerResponse) => {
+          const chunks: Buffer[] = [];
+          incoming.on("data", (chunk: Buffer) => chunks.push(chunk));
+          incoming.on("end", () => {
+            outgoing.setHeader("Content-Type", "application/json");
+            outgoing.end(
+              JSON.stringify({
+                encoding: incoming.headers["content-encoding"],
+                hex: Buffer.concat(chunks).toString("hex"),
+              }),
+            );
+          });
+        };
+
+        const response = await postCompressed(echo, "/", encoding, payload);
+
+        expect(response.body).toEqual({
+          encoding,
+          hex: payload.toString("hex"),
+        });
+      },
+    );
+
+    it.each(compressedBodies)(
+      "answers $label with 415 without inflating or logging it",
+      async ({ encoding, payload }) => {
+        const logs = captureLogs();
+        const inflaters = [
+          vi.spyOn(zlib, "createGunzip"),
+          vi.spyOn(zlib, "createInflate"),
+          vi.spyOn(zlib, "createBrotliDecompress"),
+        ];
+        try {
+          const app = createApp({
+            database: createDatabaseDouble(),
+            environment: { ...environment, LOG_LEVEL: "info" },
+          });
+
+          const response = await postCompressed(
+            app,
+            "/api/v1/auth/login",
+            encoding,
+            payload,
+          );
+
+          expect(response.status).toBe(415);
+          expect(response.type).toBe("application/problem+json");
+          expect(response.body).toMatchObject({
+            type: "about:blank",
+            status: 415,
+            detail:
+              "The request body uses an unsupported charset or content encoding.",
+          });
+          expect(JSON.stringify(response.body)).not.toContain(encoding);
+          for (const inflater of inflaters) {
+            expect(inflater).not.toHaveBeenCalled();
+          }
+          const output = logs.output();
+          expect(output).toContain("/api/v1/auth/login");
+          expect(output).not.toContain("segredo123");
+          expect(output).not.toContain("alvo@example.com");
+          expect(output).not.toContain("Unhandled request error");
+          expect(output).not.toContain('"level":50');
+        } finally {
+          for (const inflater of inflaters) inflater.mockRestore();
+          logs.stop();
+        }
+      },
+    );
+
+    it.each([
+      { label: "without a content encoding", headers: {} },
+      {
+        label: "with the identity encoding",
+        headers: { "Content-Encoding": "identity" },
+      },
+    ])("still reads a plain JSON body $label", async ({ headers }) => {
+      const app = createApp({
+        database: createDatabaseDouble(),
+        environment,
+      });
+      const route = "/api/v1/orders/22222222-2222-4222-8222-222222222222";
+
+      // A body read as JSON reaches the session check (401); a body that
+      // cannot be read stops at the reader (400).
+      await request(app)
+        .post(`${route}/submit`)
+        .set("Content-Type", "application/json")
+        .set(headers)
+        .send('{"confirmPrices":true}')
+        .expect(401);
+      await request(app)
+        .post(`${route}/submit`)
+        .set("Content-Type", "application/json")
+        .set(headers)
+        .send('{"confirmPrices":')
+        .expect(400);
+    });
+  });
+});
+
+describe("the request limit", () => {
+  // The limiter is mounted outside the test environment only.
+  function createLimitedApp() {
+    return createApp({
+      database: createDatabaseDouble(),
+      environment: { ...environment, NODE_ENV: "production" },
+    });
+  }
+
+  async function spendTheLimit(app: ReturnType<typeof createLimitedApp>) {
+    for (let count = 0; count < 100; count += 1) {
+      await request(app).get("/health/live").expect(200);
+    }
+  }
+
+  it("refuses a body that is not valid JSON with 429 once the limit is spent", async () => {
+    const app = createLimitedApp();
+    await spendTheLimit(app);
+
+    const response = await request(app)
+      .post("/api/v1/auth/login")
+      .set("Content-Type", "application/json")
+      .send('{"email":"alvo@example.com","password":');
+
+    expect(response.status).toBe(429);
+  });
+
+  it("refuses a compressed body with 429 once the limit is spent", async () => {
+    const app = createLimitedApp();
+    await spendTheLimit(app);
+
+    const response = await postCompressed(
+      app,
+      "/api/v1/auth/login",
+      "gzip",
+      gzipSync(Buffer.from('{"email":"alvo@example.com"}')),
+    );
+
+    expect(response.status).toBe(429);
+  });
+
+  it("counts a body that cannot be read against the limit", async () => {
+    const app = createLimitedApp();
+    for (let count = 0; count < 100; count += 1) {
+      await request(app)
+        .post("/api/v1/auth/login")
+        .set("Content-Type", "application/json")
+        .send('{"email":')
+        .expect(400);
+    }
+
+    await request(app).get("/health/live").expect(429);
   });
 });

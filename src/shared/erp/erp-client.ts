@@ -22,6 +22,7 @@ import {
   type ErpOrderRequest,
 } from "./erp-order.js";
 import { invalidPageError, readAllPages } from "./erp-pages.js";
+import { ERP_RECEIVABLES_START } from "./erp-receivables-start.js";
 
 /** Why the client waited to repeat a request. */
 export type ErpRetryKind = Extract<
@@ -118,7 +119,6 @@ const maxClientRetryDelayMs = 5 * 60 * 1000;
 // makes at most 4 reads (the customer and the title pages).
 const submissionReceivablesPageSize = 50;
 const submissionReceivablesMaxPages = 3;
-export const receivablesCoverageStart = "2026-10-01";
 
 const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const fullWeekdays = [
@@ -658,7 +658,7 @@ export function createErpClient(options: {
                 dados.every((title) => title.cliente === code),
             ),
             { ...query, page, pageSize: submissionReceivablesPageSize },
-            { cliente: code, emissaoDesde: receivablesCoverageStart },
+            { cliente: code, emissaoDesde: ERP_RECEIVABLES_START },
             true,
           );
         } catch (error) {
