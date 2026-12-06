@@ -139,7 +139,9 @@ export function createApp({
       },
     }),
   );
-  app.use(express.json({ limit: "1mb" }));
+  // No client compresses a request body. Refusing every content encoding but
+  // identity (415) keeps zlib away from bodies sent by anyone, before login.
+  app.use(express.json({ limit: "1mb", inflate: false }));
   if (environment.NODE_ENV !== "test") {
     app.use(
       rateLimit({
