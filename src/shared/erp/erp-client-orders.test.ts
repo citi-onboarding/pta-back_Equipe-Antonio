@@ -589,3 +589,215 @@ it("shares one deadline across the order pages", async () => {
   expect(error.kind).toBe("timeout");
   expect(calls).toBe(1);
 });
+
+// 35.1(b): with `notBefore`, the search reads from the last page back and
+// stops at the first page whose oldest row was created before that instant.
+const createdBase = Date.parse("2026-12-06T12:00:00.000Z");
+
+function createdAt(index: number): string {
+  return new Date(createdBase + index * 60_000).toISOString();
+}
+
+function datedRow(index: number, referenciaPortal: string | null = null) {
+  return {
+    ...listedOrder(70_000 + index, referenciaPortal),
+    criadoEm: createdAt(index),
+  };
+}
+
+function datedPage(
+  page: number,
+  total: number,
+  edit: (rows: object[]) => object[] = (rows) => rows,
+) {
+  const start = (page - 1) * 50;
+  const size = Math.max(0, Math.min(50, total - start));
+  return orderPage(
+    page,
+    total,
+    edit(Array.from({ length: size }, (_, offset) => datedRow(start + offset))),
+  );
+}
+
+function listing(answer: (page: number, call: number) => object) {
+  const requests: Request[] = [];
+  const client = createTestClient((input, init) => {
+    const request = new Request(input, init);
+    requests.push(request);
+    const page = Number(new URL(request.url).searchParams.get("pagina"));
+    return Promise.resolve(Response.json(answer(page, requests.length)));
+  });
+  const pagesRead = () =>
+    requests.map((request) =>
+      Number(new URL(request.url).searchParams.get("pagina")),
+    );
+  return { client, requests, pagesRead };
+}
+
+const fromEnd = (notBefore: Date) => ({
+  deadlineMs: Date.now() + 15_000,
+  notBefore,
+});
+
+it("reads the last page after the first and stops when it reaches back before the anchor", async () => {
+  const ours = datedRow(249, searchedReference);
+  const { client, pagesRead } = listing((page) =>
+    datedPage(page, 250, (rows) =>
+      page === 5 ? [...rows.slice(0, 49), ours] : rows,
+    ),
+  );
+
+  await expect(
+    client.findOrdersByReference(
+      searchedReference,
+      fromEnd(new Date(createdAt(240))),
+    ),
+  ).resolves.toEqual({ orders: [ours], pages: 2 });
+  expect(pagesRead()).toEqual([1, 5]);
+});
+
+it("proves an absence by reading back to the page that reaches before the anchor", async () => {
+  const { client, pagesRead } = listing((page) => datedPage(page, 250));
+
+  await expect(
+    client.findOrdersByReference(
+      searchedReference,
+      fromEnd(new Date(createdAt(140))),
+    ),
+  ).resolves.toEqual({ orders: [], pages: 4 });
+  expect(pagesRead()).toEqual([1, 5, 4, 3]);
+});
+
+it("reads every page from the end when no page reaches before the anchor", async () => {
+  const { client, pagesRead } = listing((page) => datedPage(page, 150));
+
+  await expect(
+    client.findOrdersByReference(
+      searchedReference,
+      fromEnd(new Date(createdBase - 60_000)),
+    ),
+  ).resolves.toEqual({ orders: [], pages: 3 });
+  expect(pagesRead()).toEqual([1, 3, 2]);
+});
+
+it("reads a single page once with an anchor", async () => {
+  const { client, pagesRead } = listing((page) => datedPage(page, 3));
+
+  await expect(
+    client.findOrdersByReference(
+      searchedReference,
+      fromEnd(new Date(createdAt(1))),
+    ),
+  ).resolves.toEqual({ orders: [], pages: 1 });
+  expect(pagesRead()).toEqual([1]);
+});
+
+it("reads every page from the start without an anchor", async () => {
+  const { client, pagesRead } = listing((page) => datedPage(page, 250));
+
+  await expect(
+    client.findOrdersByReference(searchedReference, {
+      deadlineMs: Date.now() + 15_000,
+    }),
+  ).resolves.toEqual({ orders: [], pages: 5 });
+  expect(pagesRead()).toEqual([1, 2, 3, 4, 5]);
+});
+
+const withCreatedAt = (index: number, criadoEm: unknown) => {
+  const row: Record<string, unknown> = { ...datedRow(index) };
+  if (criadoEm === undefined) delete row.criadoEm;
+  else row.criadoEm = criadoEm;
+  return row;
+};
+
+it.each([
+  [
+    "a number out of order in a page",
+    (rows: object[]) => [rows[1], rows[0], ...rows.slice(2)] as object[],
+    5,
+  ],
+  [
+    "a creation time going back in a page",
+    (rows: object[]) => [
+      ...rows.slice(0, 10),
+      { ...datedRow(210), criadoEm: createdAt(100) },
+      ...rows.slice(11),
+    ],
+    5,
+  ],
+  [
+    "a creation time going back across pages",
+    (rows: object[]) => [
+      ...rows.slice(0, 49),
+      { ...datedRow(199), criadoEm: createdAt(230) },
+    ],
+    4,
+  ],
+  [
+    "a row without its creation time",
+    (rows: object[]) => [withCreatedAt(200, undefined), ...rows.slice(1)],
+    5,
+  ],
+  [
+    "a creation time without an offset",
+    (rows: object[]) => [
+      withCreatedAt(200, "2026-12-06T15:20:00"),
+      ...rows.slice(1),
+    ],
+    5,
+  ],
+  [
+    "a creation date without a time",
+    (rows: object[]) => [withCreatedAt(200, "2026-12-06"), ...rows.slice(1)],
+    5,
+  ],
+])(
+  "falls back to reading every page on %s",
+  async (_case, edit, editedPage) => {
+    const { client, pagesRead } = listing((page) =>
+      datedPage(page, 250, (rows) => (page === editedPage ? edit(rows) : rows)),
+    );
+
+    const read = editedPage === 5 ? [1, 5, 2, 3, 4, 5] : [1, 5, 4, 2, 3, 4, 5];
+
+    await expect(
+      client.findOrdersByReference(
+        searchedReference,
+        fromEnd(new Date(createdAt(120))),
+      ),
+    ).resolves.toEqual({ orders: [], pages: read.length });
+    // The doubt sends the search back to every page from the first one read.
+    expect(pagesRead()).toEqual(read);
+  },
+);
+
+it("restarts once when the total changes during the search", async () => {
+  const { client, pagesRead } = listing((page, call) =>
+    datedPage(page, call === 2 ? 251 : 250),
+  );
+
+  await expect(
+    client.findOrdersByReference(
+      searchedReference,
+      fromEnd(new Date(createdAt(160))),
+    ),
+  ).resolves.toEqual({ orders: [], pages: 5 });
+  expect(pagesRead()).toEqual([1, 5, 1, 5, 4]);
+});
+
+it("fails when the total changes again after the restart", async () => {
+  const { client, pagesRead } = listing((page, call) =>
+    datedPage(page, call === 2 || call === 4 ? 251 : 250),
+  );
+
+  const error = await captureRejection(
+    client.findOrdersByReference(
+      searchedReference,
+      fromEnd(new Date(createdAt(160))),
+    ),
+  );
+
+  assert.instanceOf(error, ErpRequestError);
+  expect(error.kind).toBe("invalid_payload");
+  expect(pagesRead()).toEqual([1, 5, 1, 5]);
+});
