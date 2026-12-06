@@ -68,7 +68,7 @@ Give the sales manager and finance the revenue month by month from January 2025,
   | category rows        | 13 ms  | 15 ms   |
   | weekly revenue       | 5 ms   | 6 ms    |
 
-- Built on the S2-22 branch (back #39). The review of back #43 merged `develop` (back #39 and back #41) into it in `55d693e`, resolving the conflicts in the repository, the service and the index of this folder.
+- Built on the S2-22 branch (back #39). The review of back #43 merged `develop` (back #39 and back #41) into it in `55d693e`, resolving the conflicts in the repository, the service and the index of this folder. Bruno's review push (`09d13dc`, the same merge and rule) was merged into the corrections afterwards.
 - Contract for the web task S2-29: `coverageStart` and a nullable `totalCents` in the series, and `historyPending` counting titles. S2-29 had no pull request when the contract changed.
 
 ## Validations executed
@@ -115,6 +115,7 @@ Run on 2026-12-06 with Node 22.23.2 (logs in the task folder, `tasks/S2-28/logs/
   - D1 coverage: service Red `7 failed | 54 passed`, router and contract Red `3 failed | 87 passed`, access Red `3 failed | 48 passed`, all on assertions; Green unit `212 passed`, access `51 passed`;
   - D2 pending titles: repository Red `3 failed | 24 passed`; Green repository and access `78 passed`;
   - gates on the final code: `pnpm format:check` exit 0; `pnpm verify` exit 0 (69 files, 1590 tests; architecture, `spec:validate` 24 passed, `openapi:check`, skills); `pnpm test:coverage` exit 0 (1590 tests, 94.5% of lines); `pnpm build` exit 0; sales-dashboard integration (repository and access) `78 passed`. The whole integration suite runs in CI.
+  - after merging Bruno's `09d13dc` (the same develop merge and rule, plus his test of a reused 51234): `pnpm format:check`, `pnpm verify` (1590 tests), `pnpm test:coverage` (94.5% of lines) and `pnpm build` exit 0; sales-dashboard integration `79 passed`.
 
 ## Related artifacts
 
