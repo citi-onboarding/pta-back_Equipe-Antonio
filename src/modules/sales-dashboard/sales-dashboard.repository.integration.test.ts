@@ -17,7 +17,11 @@ import {
   type Database,
 } from "../../shared/database/create-database.js";
 import { createSalesDashboardRepository } from "./sales-dashboard.repository.js";
-import type { MonthRevenueRow, RevenueRow } from "./sales-dashboard.service.js";
+import type {
+  CategoryShareRow,
+  MonthRevenueRow,
+  RevenueRow,
+} from "./sales-dashboard.service.js";
 
 let postgres: TestPostgres | undefined;
 let database: Database | undefined;
@@ -181,9 +185,42 @@ async function addErpReceivable(
   });
 }
 
+/** A seller transfer as the ERP synchronization records it (S1-05). */
+function addTransfer(
+  customerCode: string,
+  previousSellerCode: string,
+  newSellerCode: string,
+  erpChangedAt: string,
+  detectedAt = "2026-11-21T12:00:00Z",
+) {
+  return connected().customerSellerChange.create({
+    data: {
+      customerCode,
+      previousSellerCode,
+      newSellerCode,
+      erpChangedAt: new Date(erpChangedAt),
+      detectedAt: new Date(detectedAt),
+    },
+  });
+}
+
 function bySellerAndState(rows: RevenueRow[]): RevenueRow[] {
   return [...rows].sort((a, b) =>
     `${a.seller}|${a.state}`.localeCompare(`${b.seller}|${b.state}`),
+  );
+}
+
+function bySeller<Row extends { seller: string }>(rows: Row[]): Row[] {
+  return [...rows].sort((a, b) => a.seller.localeCompare(b.seller));
+}
+
+function byNumberAndCategory(
+  shares: CategoryShareRow[] | null,
+): CategoryShareRow[] {
+  return [...(shares ?? [])].sort(
+    (a, b) =>
+      a.number - b.number ||
+      String(a.category).localeCompare(String(b.category)),
   );
 }
 
@@ -291,24 +328,6 @@ describe("ERP revenue by seller at issue", () => {
     await connected().customerSellerChange.deleteMany();
   });
 
-  function addTransfer(
-    customerCode: string,
-    previousSellerCode: string,
-    newSellerCode: string,
-    erpChangedAt: string,
-    detectedAt = "2026-11-21T12:00:00Z",
-  ) {
-    return connected().customerSellerChange.create({
-      data: {
-        customerCode,
-        previousSellerCode,
-        newSellerCode,
-        erpChangedAt: new Date(erpChangedAt),
-        detectedAt: new Date(detectedAt),
-      },
-    });
-  }
-
   const november = {
     week: { start: "2026-11-16", end: "2026-11-22" },
     previousWeek: { start: "2026-11-09", end: "2026-11-15" },
@@ -387,10 +406,12 @@ describe("ERP revenue by seller at issue", () => {
     ]);
   });
 
-  it("keeps spreadsheet revenue with the current seller across the ERP cutoff", async () => {
+  it("attributes spreadsheet and ERP revenue to the seller at issue across the ERP cutoff", async () => {
     await addCustomer("MIXED", "Patricia", "PE");
+    await addCustomer("STAYS", "Carla", "PB");
     await addTransfer("MIXED", "Juliana", "Patricia", "2026-10-05T12:00:00Z");
     await addHistoryReceivable(501, "MIXED", 1_000, "2026-09-30");
+    await addHistoryReceivable(502, "STAYS", 4_000, "2026-09-29");
     await addReceivable("MIXED", 2_000, "2026-10-01");
 
     const rows = await createSalesDashboardRepository(
@@ -400,19 +421,46 @@ describe("ERP revenue by seller at issue", () => {
       previousWeek: { start: "2026-09-21", end: "2026-09-27" },
     });
 
+    // Both MIXED titles predate its first transfer, so they count for the
+    // seller before it; STAYS has no transfer and keeps its current seller.
     expect(bySellerAndState(rows)).toEqual([
+      {
+        seller: "Carla",
+        state: "PB",
+        totalCents: 4_000,
+        previousTotalCents: 0,
+      },
       {
         seller: "Juliana",
         state: "PE",
-        totalCents: 2_000,
+        totalCents: 3_000,
         previousTotalCents: 0,
       },
-      {
-        seller: "Patricia",
-        state: "PE",
-        totalCents: 1_000,
-        previousTotalCents: 0,
-      },
+    ]);
+  });
+
+  it("gives each title the same seller in the week and in the month", async () => {
+    await addCustomer("SURUBIM", "Patricia", "PE");
+    await addTransfer("SURUBIM", "Juliana", "Patricia", "2026-11-20T12:00:00Z");
+    await addReceivable("SURUBIM", 800_000, "2026-11-17");
+    await addReceivable("SURUBIM", 300_000, "2026-11-21");
+    const repository = createSalesDashboardRepository(connected());
+
+    const week = await repository.readWeeklyRevenue(november);
+    const month = await repository.readMonthDetail(
+      { start: "2026-11-01", end: "2026-11-30" },
+      { categories: false },
+    );
+
+    expect(
+      bySeller(week).map(({ seller, totalCents }) => ({ seller, totalCents })),
+    ).toEqual([
+      { seller: "Juliana", totalCents: 800_000 },
+      { seller: "Patricia", totalCents: 300_000 },
+    ]);
+    expect(bySeller(month.sellers)).toEqual([
+      { seller: "Juliana", totalCents: 800_000 },
+      { seller: "Patricia", totalCents: 300_000 },
     ]);
   });
 });
@@ -655,7 +703,7 @@ describe("earliest spreadsheet issue date", () => {
 describe("monthly revenue repository (RN-17)", () => {
   beforeEach(async () => {
     await connected()
-      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, orders, receivables, history_receivables, customers`;
+      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, orders, receivables, history_receivables, customer_seller_changes, customers`;
     await addCustomer("C0001", "Juliana Freitas", "PE");
     await addCustomer("C0002", "Carla Menezes", "PB");
   });
@@ -788,7 +836,7 @@ describe("month detail repository", () => {
 
   beforeEach(async () => {
     await connected()
-      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, orders, products, receivables, history_order_items, history_orders, history_receivables, customers`;
+      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, orders, products, receivables, history_order_items, history_orders, history_receivables, customer_seller_changes, customers`;
     await addCustomer("C0001", "Juliana Freitas", "PE");
     await addCustomer("C0002", "Carla Menezes", "PB");
     await addProduct("P00001", "Cabos");
@@ -821,6 +869,68 @@ describe("month detail repository", () => {
       { seller: "Carla Menezes", totalCents: 3_500 },
       { seller: "Juliana Freitas", totalCents: 11_101 },
     ]);
+  });
+
+  it("splits a month with a transfer in the middle by the seller at issue, with the same total", async () => {
+    const november = { start: "2026-11-01", end: "2026-11-30" };
+    await addCustomer("SURUBIM", "Patricia", "PE");
+    await addReceivable("SURUBIM", 800_000, "2026-11-17");
+    await addReceivable("SURUBIM", 300_000, "2026-11-21");
+    const repository = createSalesDashboardRepository(connected());
+    const before = await repository.readMonthDetail(november, {
+      categories: false,
+    });
+    const beforeSeries = await repository.readMonthlyRevenue(november);
+
+    await addTransfer("SURUBIM", "Juliana", "Patricia", "2026-11-20T12:00:00Z");
+    const after = await repository.readMonthDetail(november, {
+      categories: false,
+    });
+    const afterSeries = await repository.readMonthlyRevenue(november);
+
+    expect(before.sellers).toEqual([
+      { seller: "Patricia", totalCents: 1_100_000 },
+    ]);
+    expect(bySeller(after.sellers)).toEqual([
+      { seller: "Juliana", totalCents: 800_000 },
+      { seller: "Patricia", totalCents: 300_000 },
+    ]);
+    expect(afterSeries).toEqual([{ month: "2026-11", totalCents: 1_100_000 }]);
+    expect(afterSeries).toEqual(beforeSeries);
+  });
+
+  it("attributes a spreadsheet month to the seller before the first transfer, keeping the series and the categories", async () => {
+    const repository = createSalesDashboardRepository(connected());
+    const before = await repository.readMonthDetail(march, {
+      categories: true,
+    });
+    const beforeSeries = await repository.readMonthlyRevenue(march);
+
+    // C0001 moves to its current seller only in April, so its March
+    // spreadsheet titles count for the seller before that first transfer.
+    await addTransfer(
+      "C0001",
+      "Patricia Lins",
+      "Juliana Freitas",
+      "2026-04-01T12:00:00Z",
+    );
+    const after = await repository.readMonthDetail(march, {
+      categories: true,
+    });
+    const afterSeries = await repository.readMonthlyRevenue(march);
+
+    expect(bySeller(before.sellers)).toEqual([
+      { seller: "Carla Menezes", totalCents: 3_500 },
+      { seller: "Juliana Freitas", totalCents: 11_101 },
+    ]);
+    expect(bySeller(after.sellers)).toEqual([
+      { seller: "Carla Menezes", totalCents: 3_500 },
+      { seller: "Patricia Lins", totalCents: 11_101 },
+    ]);
+    expect(afterSeries).toEqual(beforeSeries);
+    expect(byNumberAndCategory(after.shares)).toEqual(
+      byNumberAndCategory(before.shares),
+    );
   });
 
   it("reads each receivable of the month with the item total of each category of its order", async () => {
