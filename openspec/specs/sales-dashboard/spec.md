@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Give the sales manager and finance the weekly revenue of closed weeks with its comparison and breakdowns, and give each role the list of customers with overdue receivables it is allowed to see, computed on the server from the local copy of the ERP.
+Give the sales manager and finance the weekly revenue of closed weeks with its comparison and breakdowns, and give each role the list of customers with overdue receivables it is allowed to see, computed on the server from the local copy of the ERP and, for revenue before 2026-10-01, from the loaded spreadsheet history.
 
 ## Requirements
 
