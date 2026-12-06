@@ -346,6 +346,31 @@ describe("weekly revenue across the spreadsheet history (RN-17)", () => {
     ]);
   });
 
+  it("keeps a spreadsheet title whose number the ERP reuses for another customer", async () => {
+    await addHistoryReceivable(5005, "C0001", 60_000, "2026-09-30");
+    await addErpReceivable(5005, "C0003", 65_000, "2026-10-01");
+
+    const rows = await read("2026-09-28", "2026-10-04", [
+      "2026-09-21",
+      "2026-09-27",
+    ]);
+
+    expect(bySellerAndState(rows)).toEqual([
+      {
+        seller: "Carla Menezes",
+        state: "PE",
+        totalCents: 65_000,
+        previousTotalCents: 0,
+      },
+      {
+        seller: "Juliana Freitas",
+        state: "PE",
+        totalCents: 60_000,
+        previousTotalCents: 0,
+      },
+    ]);
+  });
+
   it("never counts an ERP row issued before 2026-10-01, and keeps its spreadsheet copy once", async () => {
     await addErpReceivable(5003, "C0001", 90_000, "2026-09-30");
     await addHistoryReceivable(5003, "C0001", 91_000, "2026-09-30");
