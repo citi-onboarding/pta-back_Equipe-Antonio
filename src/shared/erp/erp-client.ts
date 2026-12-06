@@ -430,8 +430,9 @@ export function createErpClient(options: {
      * order with this reference, with the caller's margin for clock skew
      * already taken off (ADR-0021). With it, the search reads the first page
      * for the totals, then reads back from the last page and stops after the
-     * first page whose oldest row was created before `notBefore`: by the order
-     * the pages showed, every page not read is older still. A page read from
+     * first page whose rows were all created before `notBefore`, so the
+     * boundary between that page and the newer one is checked too: by the
+     * order the pages showed, every page not read is older still. A page read from
      * the end must list numbers strictly increasing and creation times, with
      * an offset, never decreasing, also across the page read before it; any
      * row outside that sends the search back to every page from the first. A
@@ -518,6 +519,7 @@ export function createErpClient(options: {
             throw invalidPageError(operation, page);
           }
           // Read from the newest row of the page back to its oldest.
+          let pageNewest: number | undefined;
           for (const row of [...current.dados].reverse()) {
             const createdAt = orderCreatedAt(row);
             if (
@@ -530,9 +532,11 @@ export function createErpClient(options: {
             }
             numbers.add(row.numero);
             newer = { numero: row.numero, createdAt };
+            pageNewest ??= createdAt;
           }
           foundByPage.push(withReference(page, current.dados));
-          if (newer !== undefined && newer.createdAt < anchorMs) break;
+          // Every row of this page is older than the anchor.
+          if (pageNewest !== undefined && pageNewest < anchorMs) break;
         }
         // The first page was read for the totals; it only adds what it holds.
         if (first.dados.some((row) => numbers.has(row.numero))) {
