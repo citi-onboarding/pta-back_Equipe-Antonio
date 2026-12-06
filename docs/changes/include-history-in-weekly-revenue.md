@@ -65,7 +65,7 @@ Run on 2026-12-05 with Node 22 (logs in the task folder, `tasks/S2-22/`):
 - Design: `openspec/changes/archive/2026-12-06-include-history-in-weekly-revenue/design.md`
 - Specs: `openspec/changes/archive/2026-12-06-include-history-in-weekly-revenue/specs/sales-dashboard/spec.md`, merged into `openspec/specs/sales-dashboard/spec.md`
 - Tasks: `openspec/changes/archive/2026-12-06-include-history-in-weekly-revenue/tasks.md`
-- Archived with Antonio's confirmation (review of the release from `develop` to `main`, 2026-12-06).
+- Archived by the session that reviewed the release from `develop` to `main`, on a decision Antonio delegated to it on 2026-12-06 ("decide, see if it makes sense").
 - ADR: not applicable. The change applies RN-17 inside the sales-dashboard module, reuses the S2-10 table without changing it, and is reversible (design, "ADR evaluation").
 
 ## Usage

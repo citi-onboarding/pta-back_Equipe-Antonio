@@ -74,7 +74,7 @@ Node v22.23.2. The outputs were observed on 2026-12-05; logs are kept with the t
 - Proposal: `openspec/changes/archive/2026-12-06-harden-back-tests/proposal.md`
 - Design: `openspec/changes/archive/2026-12-06-harden-back-tests/design.md`
 - Tasks: `openspec/changes/archive/2026-12-06-harden-back-tests/tasks.md`
-- Archived with Antonio's confirmation (review of the release from `develop` to `main`, 2026-12-06).
+- Archived by the session that reviewed the release from `develop` to `main`, on a decision Antonio delegated to it on 2026-12-06 ("decide, see if it makes sense").
 - Specifications: Not applicable. The change sets `skip_specs: true` because no spec-level behaviour changes.
 - Earlier change whose follow-up this closes: `docs/changes/bound-container-smoke-requests.md`
 - ADR: Not applicable. Test hardening and a stricter internal parameter type are local and reversible.

@@ -79,7 +79,7 @@ Full gates:
 - [Delta spec](../../openspec/changes/archive/2026-12-06-expose-order-submission-switch/specs/order-tracking/spec.md), merged into [the order-tracking spec](../../openspec/specs/order-tracking/spec.md)
 - [Design](../../openspec/changes/archive/2026-12-06-expose-order-submission-switch/design.md)
 - [Tasks](../../openspec/changes/archive/2026-12-06-expose-order-submission-switch/tasks.md)
-- Archived with Antonio's confirmation (review of the release from `develop` to `main`, 2026-12-06).
+- Archived by the session that reviewed the release from `develop` to `main`, on a decision Antonio delegated to it on 2026-12-06 ("decide, see if it makes sense").
 - [ADR-0021](../adr/0021-erp-order-write-boundary.md)
 
 ## Usage
