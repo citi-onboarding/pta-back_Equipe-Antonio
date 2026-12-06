@@ -246,7 +246,7 @@ Every successful answer SHALL contain exactly the documented keys and no other f
 #### Scenario: Published customer record contract (T15)
 
 - **WHEN** a client reads the published OpenAPI document and opens a record
-- **THEN** the successful response has exactly the documented keys, including `access`, `titles` and the six credit fields, with the title row fields and nullable credit fields described by the schema
+- **THEN** the successful response has exactly the documented keys, including `access`, `titles` and the six credit fields, with the title row fields described by the schema and one record schema per access mode, discriminated by `access`: integer credit fields for `FULL` and null credit fields for `FORMER_SELLER`
 
 ## ADDED Requirements
 

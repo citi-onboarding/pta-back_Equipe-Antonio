@@ -19,7 +19,7 @@ Customer lookup currently resolves seller scope on each request and derives cred
 
 - A stale ERP change timestamp moves the cut earlier than the real transfer. The former seller can see fewer titles and the new seller can receive revenue that the former seller served.
 - A transfer can change the seller breakdown between requests. The weekly totals, the state breakdown, the monthly series and the categories must still reconcile.
-- A recorded transfer also moves the spreadsheet months before it to the previous seller of the first transfer. Transfers before the first synchronization are not recorded, so those months keep the current seller (ADR-0023).
+- A recorded transfer also moves the spreadsheet months before it to the previous seller of the first transfer. Transfers before the first synchronization are not recorded: without any recorded transfer, those months keep the current seller; with one, they go to the previous seller of the first recorded transfer (ADR-0023).
 - The new access mode can deliver null credit fields to existing API consumers. Regenerate the OpenAPI document and call out this contract change for web and mobile.
 
 ## Migration Plan
