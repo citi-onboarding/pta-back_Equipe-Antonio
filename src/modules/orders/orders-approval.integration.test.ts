@@ -1231,7 +1231,18 @@ describe("an ERP that disagrees with an approved order", () => {
       type: problemType("order-refused-by-erp"),
       productCodes: ["P00012"],
     });
-    expect((await read(id)).status).toBe("DRAFT");
+    const returned = await read(id);
+    expect(returned.status).toBe("DRAFT");
+    expect(returned.path.slice(2)).toEqual([
+      "AWAITING_FINANCE>APPROVED",
+      "APPROVED>SENDING",
+      "SENDING>DRAFT",
+    ]);
+    expect(returned.changes.at(-1)).toMatchObject({
+      changedByUserId: users.finance,
+      changedAt: at,
+      note: "O ERP recusou o produto P00012.",
+    });
 
     sign("patricia", "SELLER");
     expect((await submit(id)).status).toBe(409);

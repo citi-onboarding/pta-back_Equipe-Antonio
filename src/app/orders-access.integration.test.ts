@@ -1094,11 +1094,13 @@ describe("finance queue", () => {
     {
       customerCode = "C0007",
       erpOrderNumber = 1,
+      issuedOn = "2026-10-01",
       dueOn = "2026-12-20",
       paidOn,
     }: {
       customerCode?: string;
       erpOrderNumber?: number;
+      issuedOn?: string;
       dueOn?: string;
       paidOn?: string;
     } = {},
@@ -1110,7 +1112,7 @@ describe("finance queue", () => {
         erpOrderNumber,
         installment: "1/1",
         amountCents,
-        issuedOn: new Date("2026-10-01T00:00:00Z"),
+        issuedOn: new Date(`${issuedOn}T00:00:00Z`),
         dueOn: new Date(`${dueOn}T00:00:00Z`),
         paidOn: paidOn === undefined ? null : new Date(`${paidOn}T00:00:00Z`),
         status: paidOn === undefined ? "EM_ABERTO" : "PAGO",
@@ -1201,6 +1203,21 @@ describe("finance queue", () => {
       ],
     });
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  // 38.5: the queue counts the titles the submission counts, issued since the
+  // receivables coverage start, so it shows the block the seller saw.
+  it("leaves out an unpaid title issued before the coverage start", async () => {
+    await setLimit("C0007", 1_000_000);
+    await insertTitle(1, 250_000, { issuedOn: "2026-09-30" });
+    await insertTitle(2, 100_000, { issuedOn: "2026-10-01" });
+    const id = await waiting(950_000);
+
+    const response = await queue();
+
+    expect(response.body).toMatchObject({
+      orders: [{ id, availableCents: 900_000, exceedsCents: 50_000 }],
+    });
   });
 
   it("returns a negative available and an excess of zero", async () => {
@@ -1301,22 +1318,78 @@ describe("finance queue", () => {
     await request(app).get(url).expect(401);
   });
 
-  it("limits approvals to 10 a minute per user", async () => {
+  // 38.3: a real waiting order, so that only the limit keeps the 11th call
+  // away from the ERP.
+  it("limits approvals to 10 a minute per user, before any ERP read", async () => {
     if (!postgres) throw new Error("Database was not started.");
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    fetch
+      .mockImplementationOnce(() =>
+        Promise.resolve(
+          Response.json({
+            codigo: "C0007",
+            razaoSocial: "Synthetic customer",
+            cnpj: "00000000000191",
+            cidade: "Recife",
+            uf: "PE",
+            segmento: "Commercial",
+            limiteCreditoCentavos: 1_000,
+            vendedor: "Patrícia Lins",
+            dataCadastro: "2026-10-01",
+            status: "ATIVO",
+            atualizadoEm: "2026-11-29T00:00:00Z",
+          }),
+        ),
+      )
+      .mockImplementationOnce(() =>
+        Promise.resolve(
+          Response.json({
+            dados: [],
+            pagina: 1,
+            tamanho: 20,
+            total: 0,
+            totalPaginas: 0,
+          }),
+        ),
+      );
+    const send = vi.fn<OrderSender["send"]>().mockResolvedValue({
+      kind: "sent",
+      erpOrderNumber: 70_001,
+      valuesChanged: false,
+    });
     const server = createApp({
       database: db(),
-      environment: environmentFor(postgres.url),
+      environment: parseEnvironment({
+        DATABASE_URL: postgres.url,
+        NODE_ENV: "test",
+        LOG_LEVEL: "silent",
+        ERP_API_URL: "https://erp.example.test",
+        ERP_API_KEY: "synthetic-erp-key",
+        ORDER_PRICE_QUOTE_SECRET: "synthetic-test-secret-for-order-quotes",
+        ERP_ORDER_WRITES: "on",
+      }),
+      orderSubmission: { sender: { send }, fetch },
     });
+    const id = await waiting(1_890);
     const approve = () =>
       request(server)
-        .post(`/api/v1/orders/${orderId}/approve`)
+        .post(`/api/v1/orders/${id}/approve`)
         .set(auth(sessions.finance));
-    for (let call = 0; call < 10; call += 1) await approve().expect(404);
+
+    const statuses: number[] = [];
+    for (let call = 0; call < 10; call += 1) {
+      statuses.push((await approve()).status);
+    }
+    expect(statuses).toEqual([200, ...Array<number>(9).fill(409)]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledOnce();
 
     const refused = await approve();
 
     expect(refused.status).toBe(429);
     expect(refused.type).toBe("application/problem+json");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledOnce();
   });
 });
 
