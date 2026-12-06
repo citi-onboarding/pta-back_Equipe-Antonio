@@ -992,6 +992,7 @@ describe("products and orders behind the session", () => {
     expect(read.status).toBe(200);
     expect(read.body).toEqual({
       ...(filled.body as object),
+      isOwner: true,
       erpOrderNumber: null,
       history: [
         {
