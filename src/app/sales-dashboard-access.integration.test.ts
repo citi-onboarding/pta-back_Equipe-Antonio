@@ -434,6 +434,289 @@ describe("weeks from the spreadsheet history through HTTP", () => {
   );
 });
 
+describe("monthly revenue through HTTP", () => {
+  // Synthetic history, an ERP copy of title 51234 and a completed history
+  // load, removed afterwards so the other blocks keep their data.
+  beforeAll(async () => {
+    const database = connected();
+    await database.product.createMany({
+      data: [
+        ["P00001", "Cabos"],
+        ["P00002", "Disjuntores"],
+      ].map(([erpCode = "", category = ""]) => ({
+        erpCode,
+        description: `Synthetic ${erpCode}`,
+        category,
+        unit: "UN",
+        listPriceCents: 100,
+        active: true,
+        erpUpdatedAt: new Date("2026-11-01T12:00:00Z"),
+      })),
+    });
+    await database.historyOrder.create({
+      data: {
+        orderNumber: "40480",
+        orderedOn: new Date("2026-03-02T00:00:00Z"),
+        customerCode: "C0001",
+        sellerCode: "Patricia Lins",
+        cancelled: false,
+        payloadDigest: "0".repeat(64),
+      },
+    });
+    await database.historyOrderItem.createMany({
+      data: [
+        ["P00001", 2, 3_000, 1],
+        ["P00002", 4, 1_000, 2],
+      ].map(([productCode, quantity, unitPriceCents, sourceLine]) => ({
+        sourceFile: "Pedidos 2025-2026 - Comercial.xlsx",
+        sourceLine: Number(sourceLine),
+        orderNumber: "40480",
+        productCode: String(productCode),
+        quantity: Number(quantity),
+        unit: "UN",
+        unitPriceCents: Number(unitPriceCents),
+        totalCents: Number(quantity) * Number(unitPriceCents),
+        identityDigest: String(sourceLine).padStart(64, "0"),
+        payloadDigest: "0".repeat(64),
+      })),
+    });
+    const history: [number, string, number, string, string][] = [
+      [8_101, "C0001", 10_001, "2026-03-05", "40480"],
+      [8_102, "C0002", 5_000, "2026-03-20", "40481"],
+      [51_234, "C0001", 70_000, "2026-09-30", "40482"],
+      [8_103, "C0002", 3_000, "2026-09-10", "40483"],
+    ];
+    for (const [
+      number,
+      customerCode,
+      amountCents,
+      issuedOn,
+      orderNumber,
+    ] of history)
+      await database.historyReceivable.create({
+        data: {
+          number,
+          customerCode,
+          orderNumber,
+          installment: "1/1",
+          amountCents,
+          issuedOn: new Date(`${issuedOn}T00:00:00Z`),
+          dueOn: new Date(`${issuedOn}T00:00:00Z`),
+          paidOn: null,
+          status: "PAGO",
+          sourceFile: "titulos.csv",
+          sourceLine: number,
+          payloadDigest: "0".repeat(64),
+        },
+      });
+    await database.receivable.create({
+      data: {
+        erpNumber: 51_234,
+        customerCode: "C0002",
+        erpOrderNumber: 51_234,
+        installment: "1/1",
+        amountCents: 72_000,
+        issuedOn: new Date("2026-10-02T00:00:00Z"),
+        dueOn: new Date("2026-12-31T00:00:00Z"),
+        paidOn: null,
+        status: "EM_ABERTO",
+        erpUpdatedAt: new Date("2026-11-01T12:00:00Z"),
+      },
+    });
+    const run = await database.syncRun.create({
+      data: {
+        kind: "history_load",
+        startedAt: new Date("2026-11-29T10:00:00Z"),
+        endedAt: new Date("2026-11-29T10:05:00Z"),
+        result: "completed",
+      },
+    });
+    await database.historyLoadCount.createMany({
+      data: [3, 5, 4].map((pending, index) => ({
+        runId: run.id,
+        generationDigest: "1".repeat(64),
+        sourceFile: `file-${String(index)}.csv`,
+        read: 10 + pending,
+        loaded: 10,
+        discarded: 0,
+        pending,
+        corrected: 0,
+      })),
+    });
+  });
+
+  afterAll(async () => {
+    const database = connected();
+    await database.historyLoadCount.deleteMany({});
+    await database.syncRun.deleteMany({ where: { kind: "history_load" } });
+    await database.receivable.delete({ where: { erpNumber: 51_234 } });
+    await database.historyReceivable.deleteMany({});
+    await database.historyOrderItem.deleteMany({});
+    await database.historyOrder.deleteMany({});
+    await database.product.deleteMany({});
+  });
+
+  interface Month {
+    month: string;
+    totalCents: number;
+    previousYearCents: number | null;
+  }
+
+  function monthOf(body: unknown, month: string): Month | undefined {
+    return (body as { months: Month[] }).months.find(
+      (entry) => entry.month === month,
+    );
+  }
+
+  it("answers the series from 2025-01 to the current month with the pending count", async () => {
+    const response = await get(
+      "/api/v1/sales-dashboard/monthly-revenue",
+      "MANAGER",
+    ).expect(200);
+
+    expect(response.body).toMatchObject({
+      currentMonth: "2026-11",
+      currentMonthPartial: true,
+      historyPending: 12,
+    });
+    expect(response.body.months).toHaveLength(23);
+    expect(monthOf(response.body, "2025-03")).toEqual({
+      month: "2025-03",
+      totalCents: 0,
+      previousYearCents: null,
+    });
+    expect(monthOf(response.body, "2026-03")).toEqual({
+      month: "2026-03",
+      totalCents: 15_001,
+      previousYearCents: 0,
+    });
+    expect(monthOf(response.body, "2026-11")?.totalCents).toBe(30_000);
+  });
+
+  it("counts title 51234 once, in October with the ERP amount, in the series and in the detail", async () => {
+    const series = await get(
+      "/api/v1/sales-dashboard/monthly-revenue",
+      "MANAGER",
+    ).expect(200);
+    const september = await get(
+      "/api/v1/sales-dashboard/monthly-revenue/2026-09",
+      "MANAGER",
+    ).expect(200);
+    const october = await get(
+      "/api/v1/sales-dashboard/monthly-revenue/2026-10",
+      "MANAGER",
+    ).expect(200);
+
+    expect(monthOf(series.body, "2026-09")?.totalCents).toBe(3_000);
+    expect(monthOf(series.body, "2026-10")?.totalCents).toBe(72_000);
+    expect(september.body.totalCents).toBe(3_000);
+    expect(october.body).toEqual({
+      month: "2026-10",
+      totalCents: 72_000,
+      bySeller: [{ seller: "Carla Menezes", totalCents: 72_000 }],
+      byCategory: null,
+    });
+  });
+
+  it("splits a history month by seller and by category, both adding up to the total", async () => {
+    const response = await get(
+      "/api/v1/sales-dashboard/monthly-revenue/2026-03",
+      "FINANCE",
+    ).expect(200);
+
+    expect(response.body).toEqual({
+      month: "2026-03",
+      totalCents: 15_001,
+      bySeller: [
+        { seller: "Juliana Freitas", totalCents: 10_001 },
+        { seller: "Carla Menezes", totalCents: 5_000 },
+      ],
+      byCategory: [
+        { category: "Cabos", totalCents: 6_001 },
+        { category: "Sem categoria", totalCents: 5_000 },
+        { category: "Disjuntores", totalCents: 4_000 },
+      ],
+    });
+  });
+
+  it.each([
+    "/api/v1/sales-dashboard/monthly-revenue",
+    "/api/v1/sales-dashboard/monthly-revenue/2026-03",
+  ])("gives the manager and finance the same figures on %s", async (path) => {
+    const manager = await get(path, "MANAGER").expect(200);
+    const finance = await get(path, "FINANCE").expect(200);
+
+    expect(finance.body).toEqual(manager.body);
+  });
+
+  it.each([
+    ["SELLER_A", "/api/v1/sales-dashboard/monthly-revenue"],
+    ["ADMIN", "/api/v1/sales-dashboard/monthly-revenue"],
+    ["SELLER_A", "/api/v1/sales-dashboard/monthly-revenue/2026-03"],
+    ["ADMIN", "/api/v1/sales-dashboard/monthly-revenue/2026-03"],
+  ])("refuses %s with 403 on %s", async (name, path) => {
+    const response = await get(path, name).expect(403);
+
+    expect(response.type).toBe("application/problem+json");
+    expect(response.body).not.toHaveProperty("months");
+    expect(response.body).not.toHaveProperty("totalCents");
+    expect(JSON.stringify(response.body)).not.toContain("15001");
+  });
+
+  it.each([
+    "/api/v1/sales-dashboard/monthly-revenue",
+    "/api/v1/sales-dashboard/monthly-revenue/2026-03",
+  ])("refuses an anonymous caller with 401 on %s", async (path) => {
+    await get(path).expect(401);
+  });
+
+  it("refuses a malformed month with validation Problem Details", async () => {
+    const response = await get(
+      "/api/v1/sales-dashboard/monthly-revenue/2026-13",
+      "MANAGER",
+    ).expect(400);
+
+    expect(response.body.errors).toEqual(expect.any(Array));
+    expect(response.body).not.toHaveProperty("reason");
+  });
+
+  it.each(["2024-12", "2026-12"])(
+    "refuses %s, outside 2025-01 to the current month, as not covered",
+    async (month) => {
+      const response = await get(
+        `/api/v1/sales-dashboard/monthly-revenue/${month}`,
+        "MANAGER",
+      ).expect(400);
+
+      expect(response.body.reason).toBe("not_covered");
+      expect(response.body).not.toHaveProperty("totalCents");
+    },
+  );
+
+  it("answers the first month of the series and the current month", async () => {
+    const first = await get(
+      "/api/v1/sales-dashboard/monthly-revenue/2025-01",
+      "MANAGER",
+    ).expect(200);
+    const current = await get(
+      "/api/v1/sales-dashboard/monthly-revenue/2026-11",
+      "MANAGER",
+    ).expect(200);
+
+    expect(first.body).toEqual({
+      month: "2025-01",
+      totalCents: 0,
+      bySeller: [],
+      byCategory: [],
+    });
+    expect(current.body).toMatchObject({
+      month: "2026-11",
+      totalCents: 30_000,
+      byCategory: null,
+    });
+  });
+});
+
 describe("request logs", () => {
   it("keep business data, query values and tokens out of the log", async () => {
     let output = "";
@@ -473,15 +756,35 @@ describe("request logs", () => {
         "MANAGER",
         loggedApp,
       ).expect(200);
+      const monthly = await get(
+        "/api/v1/sales-dashboard/monthly-revenue",
+        "MANAGER",
+        loggedApp,
+      ).expect(200);
+      const november = await get(
+        "/api/v1/sales-dashboard/monthly-revenue/2026-11",
+        "MANAGER",
+        loggedApp,
+      ).expect(200);
 
       expect(revenue.body.totalCents).toBe(7_777);
+      expect(november.body.totalCents).toBe(37_777);
+      expect(november.body.bySeller).toContainEqual({
+        seller: "Juliana Freitas",
+        totalCents: 17_777,
+      });
+      expect(JSON.stringify(monthly.body)).toContain("37777");
     } finally {
       await connected().receivable.delete({ where: { erpNumber: 900 } });
     }
 
     expect(output).toContain("/api/v1/sales-dashboard/weekly-revenue");
     expect(output).toContain("/api/v1/sales-dashboard/overdue-customers");
+    expect(output).toContain("/api/v1/sales-dashboard/monthly-revenue");
     for (const secret of [
+      "37777",
+      "17777",
+      "Carla Menezes",
       "2026-11-09",
       "Synthetic C0001",
       "Juliana Freitas",

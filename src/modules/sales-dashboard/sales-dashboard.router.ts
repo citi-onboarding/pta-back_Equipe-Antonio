@@ -3,21 +3,37 @@ import { type RequestHandler, Router } from "express";
 import { HttpProblem } from "../../shared/http/problem.js";
 import { sendValidated } from "../../shared/http/send-validated.js";
 import {
+  monthlyRevenueDetailResponseSchema,
+  monthlyRevenueParamsSchema,
+  monthlyRevenueResponseSchema,
   overdueCustomersResponseSchema,
   weeklyRevenueQuerySchema,
   weeklyRevenueResponseSchema,
 } from "./sales-dashboard.schemas.js";
 import {
   type createSalesDashboardService,
+  MonthNotAvailableError,
   WeekNotAvailableError,
 } from "./sales-dashboard.service.js";
 
 export interface SalesDashboardHttpDependencies {
   service: ReturnType<typeof createSalesDashboardService>;
-  /** Role guard for the weekly revenue, mounted after the session middleware. */
+  /** Role guard for the weekly and monthly revenue, mounted after the session middleware. */
   requireRevenueRole: RequestHandler;
   /** Role guard for the overdue customers, mounted after the session middleware. */
   requireOverdueRole: RequestHandler;
+}
+
+/** A period outside the revenue range becomes 400 with its stable reason. */
+function asNotAvailableProblem(error: unknown): unknown {
+  if (
+    error instanceof WeekNotAvailableError ||
+    error instanceof MonthNotAvailableError
+  )
+    return new HttpProblem(400, "Bad Request", error.message, "about:blank", {
+      reason: error.reason,
+    });
+  return error;
 }
 
 export function createSalesDashboardRouter({
@@ -36,15 +52,28 @@ export function createSalesDashboardRouter({
         const revenue = await service.weeklyRevenue(weekStart);
         sendValidated(response, weeklyRevenueResponseSchema, revenue);
       } catch (error) {
-        if (error instanceof WeekNotAvailableError)
-          throw new HttpProblem(
-            400,
-            "Bad Request",
-            error.message,
-            "about:blank",
-            { reason: error.reason },
-          );
-        throw error;
+        throw asNotAvailableProblem(error);
+      }
+    },
+  );
+  router.get(
+    "/monthly-revenue",
+    requireRevenueRole,
+    async (_request, response) => {
+      const revenue = await service.monthlyRevenue();
+      sendValidated(response, monthlyRevenueResponseSchema, revenue);
+    },
+  );
+  router.get(
+    "/monthly-revenue/:month",
+    requireRevenueRole,
+    async (request, response) => {
+      const { month } = monthlyRevenueParamsSchema.parse(request.params);
+      try {
+        const detail = await service.monthlyRevenueDetail(month);
+        sendValidated(response, monthlyRevenueDetailResponseSchema, detail);
+      } catch (error) {
+        throw asNotAvailableProblem(error);
       }
     },
   );

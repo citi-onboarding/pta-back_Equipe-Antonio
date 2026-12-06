@@ -2,10 +2,13 @@ import express, { type RequestHandler } from "express";
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 
-import { problemHandler } from "../../shared/http/problem.js";
 import { createSalesDashboardRouter } from "./sales-dashboard.router.js";
+import { HttpProblem, problemHandler } from "../../shared/http/problem.js";
 import {
   type createSalesDashboardService,
+  MonthNotAvailableError,
+  type MonthlyRevenue,
+  type MonthlyRevenueDetail,
   type OverdueCustomers,
   WeekNotAvailableError,
   type WeeklyRevenue,
@@ -46,6 +49,29 @@ const overdue: OverdueCustomers = {
   ],
 };
 
+const monthly: MonthlyRevenue = {
+  currentMonth: "2026-12",
+  currentMonthPartial: true,
+  historyPending: 12,
+  months: [
+    { month: "2025-01", totalCents: 41_230_000, previousYearCents: null },
+    { month: "2026-01", totalCents: 39_815_000, previousYearCents: 41_230_000 },
+  ],
+};
+
+const detail: MonthlyRevenueDetail = {
+  month: "2026-03",
+  totalCents: 17_760_000,
+  bySeller: [
+    { seller: "Juliana Freitas", totalCents: 9_640_000 },
+    { seller: "Patrícia Lins", totalCents: 8_120_000 },
+  ],
+  byCategory: [
+    { category: "Cabos", totalCents: 14_010_000 },
+    { category: "Disjuntores", totalCents: 3_750_000 },
+  ],
+};
+
 const user = { id: "user-id", email: "manager@example.com", role: "MANAGER" };
 
 function appWith(service: Partial<Service>, logError = vi.fn()) {
@@ -64,8 +90,8 @@ function appWith(service: Partial<Service>, logError = vi.fn()) {
     createSalesDashboardRouter({
       service: {
         weeklyRevenue: vi.fn().mockResolvedValue(revenue),
-        monthlyRevenue: vi.fn(),
-        monthlyRevenueDetail: vi.fn(),
+        monthlyRevenue: vi.fn().mockResolvedValue(monthly),
+        monthlyRevenueDetail: vi.fn().mockResolvedValue(detail),
         overdueCustomers: vi.fn().mockResolvedValue(overdue),
         ...service,
       },
@@ -216,5 +242,201 @@ describe("database failure", () => {
     expect(body).not.toContain("SELECT");
     expect(body).not.toContain("1234500");
     expect(body).not.toContain("receivables");
+  });
+});
+
+describe("monthly revenue routes", () => {
+  it("answers the monthly series", async () => {
+    const monthlyRevenue = vi.fn().mockResolvedValue(monthly);
+
+    const response = await request(appWith({ monthlyRevenue }))
+      .get("/api/v1/sales-dashboard/monthly-revenue")
+      .expect(200);
+
+    expect(response.body).toEqual(monthly);
+    expect(monthlyRevenue).toHaveBeenCalledOnce();
+  });
+
+  it("answers the detail of the chosen month", async () => {
+    const monthlyRevenueDetail = vi.fn().mockResolvedValue(detail);
+
+    const response = await request(appWith({ monthlyRevenueDetail }))
+      .get("/api/v1/sales-dashboard/monthly-revenue/2026-03")
+      .expect(200);
+
+    expect(response.body).toEqual(detail);
+    expect(monthlyRevenueDetail).toHaveBeenCalledWith("2026-03");
+  });
+
+  it("answers a month of the ERP period with byCategory null", async () => {
+    const erpMonth = { ...detail, month: "2026-10", byCategory: null };
+    const monthlyRevenueDetail = vi.fn().mockResolvedValue(erpMonth);
+
+    const response = await request(appWith({ monthlyRevenueDetail }))
+      .get("/api/v1/sales-dashboard/monthly-revenue/2026-10")
+      .expect(200);
+
+    expect(response.body).toEqual(erpMonth);
+  });
+
+  it.each([
+    ["a thirteenth month", "2026-13"],
+    ["month zero", "2026-00"],
+    ["a one-digit month", "2026-3"],
+    ["a word", "mar%C3%A7o"],
+    ["a full date", "2026-03-01"],
+  ])(
+    "refuses %s with 400 validation Problem Details",
+    async (_label, month) => {
+      const monthlyRevenueDetail = vi.fn().mockResolvedValue(detail);
+
+      const response = await request(appWith({ monthlyRevenueDetail }))
+        .get(`/api/v1/sales-dashboard/monthly-revenue/${month}`)
+        .expect(400);
+
+      expect(response.type).toBe("application/problem+json");
+      expect(response.body.errors).toEqual(expect.any(Array));
+      expect(response.body).not.toHaveProperty("reason");
+      expect(response.body).not.toHaveProperty("totalCents");
+      expect(monthlyRevenueDetail).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses a month outside the series with reason not_covered", async () => {
+    const monthlyRevenueDetail = vi
+      .fn()
+      .mockRejectedValue(
+        new MonthNotAvailableError(
+          "Revenue is available only for months from 2025-01 to 2026-12.",
+        ),
+      );
+
+    const response = await request(appWith({ monthlyRevenueDetail }))
+      .get("/api/v1/sales-dashboard/monthly-revenue/2024-12")
+      .expect(400);
+
+    expect(response.type).toBe("application/problem+json");
+    expect(response.body.reason).toBe("not_covered");
+    expect(response.body.detail).toBe(
+      "Revenue is available only for months from 2025-01 to 2026-12.",
+    );
+  });
+
+  it.each([
+    ["the series", "monthly-revenue", { monthlyRevenue: vi.fn() }],
+    [
+      "the detail",
+      "monthly-revenue/2026-03",
+      { monthlyRevenueDetail: vi.fn() },
+    ],
+  ])(
+    "stops %s at a refusing revenue guard before the service",
+    async (_label, path, service) => {
+      const refuse: RequestHandler = () => {
+        throw new HttpProblem(403, "Forbidden", "Not allowed.");
+      };
+      const app = express();
+      app.use(
+        "/api/v1/sales-dashboard",
+        createSalesDashboardRouter({
+          service: {
+            weeklyRevenue: vi.fn(),
+            monthlyRevenue: vi.fn(),
+            monthlyRevenueDetail: vi.fn(),
+            overdueCustomers: vi.fn(),
+            ...service,
+          },
+          requireRevenueRole: refuse,
+          requireOverdueRole: refuse,
+        }),
+      );
+      app.use(problemHandler);
+
+      const response = await request(app)
+        .get(`/api/v1/sales-dashboard/${path}`)
+        .expect(403);
+
+      expect(response.body).not.toHaveProperty("months");
+      expect(response.body).not.toHaveProperty("totalCents");
+      for (const spy of Object.values(service))
+        expect(spy).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["the series", "monthly-revenue", { monthlyRevenue: true }, "months"],
+    [
+      "the detail",
+      "monthly-revenue/2026-03",
+      { monthlyRevenueDetail: true },
+      "bySeller",
+    ],
+  ])(
+    "refuses to send %s outside the contract",
+    async (_label, path, which, field) => {
+      const body =
+        "monthlyRevenue" in which
+          ? {
+              monthlyRevenue: vi
+                .fn()
+                .mockResolvedValue({ ...monthly, historyPending: 1.5 }),
+            }
+          : {
+              monthlyRevenueDetail: vi
+                .fn()
+                .mockResolvedValue({ ...detail, totalCents: 1.5 }),
+            };
+      const logError = vi.fn();
+
+      const response = await request(appWith(body, logError))
+        .get(`/api/v1/sales-dashboard/${path}`)
+        .expect(500);
+
+      expect(response.type).toBe("application/problem+json");
+      expect(response.body).not.toHaveProperty(field);
+      expect(JSON.stringify(response.body)).not.toContain("Juliana");
+      expect(logError).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([
+    ["the series", "monthly-revenue", "monthlyRevenue"],
+    ["the detail", "monthly-revenue/2026-03", "monthlyRevenueDetail"],
+  ] as const)(
+    "answers a generic 500 when %s fails to read",
+    async (_label, path, method) => {
+      const failure = vi
+        .fn()
+        .mockRejectedValue(
+          new Error(
+            "relation history_order_items failed: SELECT category 1401000 FROM products",
+          ),
+        );
+
+      const response = await request(appWith({ [method]: failure }))
+        .get(`/api/v1/sales-dashboard/${path}`)
+        .expect(500);
+
+      expect(response.type).toBe("application/problem+json");
+      const text = JSON.stringify(response.body);
+      expect(text).not.toContain("SELECT");
+      expect(text).not.toContain("1401000");
+      expect(text).not.toContain("history_order_items");
+    },
+  );
+
+  it("answers a generic 500 when the month breakdowns do not add up", async () => {
+    const monthlyRevenueDetail = vi
+      .fn()
+      .mockRejectedValue(
+        new Error("The month breakdowns do not add up to the same total."),
+      );
+
+    const response = await request(appWith({ monthlyRevenueDetail }))
+      .get("/api/v1/sales-dashboard/monthly-revenue/2026-03")
+      .expect(500);
+
+    expect(response.body).not.toHaveProperty("bySeller");
+    expect(JSON.stringify(response.body)).not.toContain("add up");
   });
 });

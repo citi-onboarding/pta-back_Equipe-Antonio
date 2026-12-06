@@ -1,5 +1,9 @@
 import { z } from "../../shared/http/openapi-zod.js";
-import { isCivilDate, isMonday } from "../../shared/time/business-date.js";
+import {
+  isCivilDate,
+  isMonday,
+  isYearMonth,
+} from "../../shared/time/business-date.js";
 
 export const weeklyRevenueQuerySchema = z.object({
   weekStart: z
@@ -74,3 +78,76 @@ export const overdueCustomersResponseSchema = z
     ),
   })
   .openapi("OverdueCustomers");
+
+const yearMonthSchema = z
+  .string()
+  .refine(isYearMonth, {
+    message: "month must be a YYYY-MM month from 01 to 12.",
+  })
+  .openapi({ pattern: "^\\d{4}-(0[1-9]|1[0-2])$", example: "2026-03" });
+
+export const monthlyRevenueParamsSchema = z.object({
+  month: yearMonthSchema.openapi({
+    description:
+      "Month on Recife's calendar, from 2025-01 to the current month.",
+    example: "2026-03",
+  }),
+});
+
+export const monthlyRevenueResponseSchema = z
+  .object({
+    currentMonth: yearMonthSchema.openapi({
+      description: "The current month on Recife's calendar.",
+      example: "2026-12",
+    }),
+    currentMonthPartial: z.boolean().openapi({
+      description:
+        "Always true: the current month has not closed yet, so its total grows until it ends.",
+    }),
+    historyPending: z.number().int().nonnegative().nullable().openapi({
+      description:
+        "Lines left pending in every spreadsheet file by the latest completed history load, or null when no load has completed. Months before 2026-10 can be lower than the spreadsheets while lines are pending.",
+      example: 12,
+    }),
+    months: z.array(
+      z.object({
+        month: yearMonthSchema,
+        totalCents: centsSchema,
+        previousYearCents: centsSchema.nullable().openapi({
+          description:
+            "Revenue of the same month one year earlier, or null when that month is before 2025-01.",
+        }),
+      }),
+    ),
+  })
+  .openapi("MonthlyRevenue");
+
+export const monthlyRevenueDetailResponseSchema = z
+  .object({
+    month: yearMonthSchema,
+    totalCents: centsSchema,
+    bySeller: z.array(
+      z.object({
+        seller: z.string().openapi({
+          description: "The customer's seller as copied from the ERP.",
+        }),
+        totalCents: centsSchema,
+      }),
+    ),
+    byCategory: z
+      .array(
+        z.object({
+          category: z.string().openapi({
+            description:
+              'Product category from the ERP copy, or "Sem categoria" for a receivable without items or with a product missing from the copy.',
+          }),
+          totalCents: centsSchema,
+        }),
+      )
+      .nullable()
+      .openapi({
+        description:
+          "Each spreadsheet receivable split among the categories of its order items, in whole cents, adding up to totalCents. Null for months from 2026-10: the portal does not copy ERP order items, so only months of the spreadsheet history have categories.",
+      }),
+  })
+  .openapi("MonthlyRevenueDetail");

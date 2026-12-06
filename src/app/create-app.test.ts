@@ -295,6 +295,67 @@ describe("createApp", () => {
     ).toEqual({ $ref: "#/components/schemas/OverdueCustomers" });
   });
 
+  it("documents both monthly revenue routes with their parameter and responses", async () => {
+    const app = createApp({ database: createDatabaseDouble(), environment });
+    const contract = await request(app).get("/openapi.json").expect(200);
+    const series =
+      contract.body.paths["/api/v1/sales-dashboard/monthly-revenue"]?.get;
+    const detail =
+      contract.body.paths["/api/v1/sales-dashboard/monthly-revenue/{month}"]
+        ?.get;
+    const schemas = contract.body.components.schemas;
+
+    expect(series?.security).toEqual([{ bearerAuth: [] }]);
+    expect(series?.parameters ?? []).toEqual([]);
+    expect(Object.keys(series?.responses ?? {}).sort()).toEqual([
+      "200",
+      "401",
+      "403",
+      "500",
+    ]);
+    expect(series?.responses["200"].content["application/json"].schema).toEqual(
+      { $ref: "#/components/schemas/MonthlyRevenue" },
+    );
+    expect(
+      schemas.MonthlyRevenue.properties.currentMonthPartial.description,
+    ).toContain("Always true");
+
+    expect(detail?.security).toEqual([{ bearerAuth: [] }]);
+    expect(
+      (
+        detail?.parameters as
+          { name: string; in: string; required?: boolean }[] | undefined
+      )?.map(({ name, in: location, required }) => ({
+        name,
+        location,
+        required: required ?? false,
+      })),
+    ).toEqual([{ name: "month", location: "path", required: true }]);
+    expect(Object.keys(detail?.responses ?? {}).sort()).toEqual([
+      "200",
+      "400",
+      "401",
+      "403",
+      "500",
+    ]);
+    expect(detail?.responses["200"].content["application/json"].schema).toEqual(
+      { $ref: "#/components/schemas/MonthlyRevenueDetail" },
+    );
+    expect(JSON.stringify(detail?.responses["400"])).toContain(
+      "#/components/schemas/MonthNotAvailableProblem",
+    );
+    expect(schemas.MonthNotAvailableProblem.properties.reason.enum).toEqual([
+      "not_covered",
+    ]);
+    expect(
+      JSON.stringify(schemas.MonthlyRevenueDetail.properties.byCategory),
+    ).toContain("Null for months from 2026-10");
+    for (const operation of [series, detail])
+      expect(
+        operation?.responses["500"].content["application/problem+json"],
+      ).toBeDefined();
+  });
+
   it("documents the run history route with session security only and both run kinds", async () => {
     const app = createApp({ database: createDatabaseDouble(), environment });
     const contract = await request(app).get("/openapi.json").expect(200);

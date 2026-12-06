@@ -2049,6 +2049,164 @@
         ],
         "additionalProperties": {}
       },
+      "MonthlyRevenue": {
+        "type": "object",
+        "properties": {
+          "currentMonth": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "example": "2026-12",
+            "description": "The current month on Recife's calendar."
+          },
+          "currentMonthPartial": {
+            "type": "boolean",
+            "description": "Always true: the current month has not closed yet, so its total grows until it ends."
+          },
+          "historyPending": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Lines left pending in every spreadsheet file by the latest completed history load, or null when no load has completed. Months before 2026-10 can be lower than the spreadsheets while lines are pending.",
+            "example": 12
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "month": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+                  "example": "2026-03"
+                },
+                "totalCents": {
+                  "type": "integer"
+                },
+                "previousYearCents": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "Revenue of the same month one year earlier, or null when that month is before 2025-01."
+                }
+              },
+              "required": [
+                "month",
+                "totalCents",
+                "previousYearCents"
+              ]
+            }
+          }
+        },
+        "required": [
+          "currentMonth",
+          "currentMonthPartial",
+          "historyPending",
+          "months"
+        ]
+      },
+      "MonthlyRevenueDetail": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "example": "2026-03"
+          },
+          "totalCents": {
+            "type": "integer"
+          },
+          "bySeller": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "seller": {
+                  "type": "string",
+                  "description": "The customer's seller as copied from the ERP."
+                },
+                "totalCents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "seller",
+                "totalCents"
+              ]
+            }
+          },
+          "byCategory": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "category": {
+                  "type": "string",
+                  "description": "Product category from the ERP copy, or \"Sem categoria\" for a receivable without items or with a product missing from the copy."
+                },
+                "totalCents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "category",
+                "totalCents"
+              ]
+            },
+            "description": "Each spreadsheet receivable split among the categories of its order items, in whole cents, adding up to totalCents. Null for months from 2026-10: the portal does not copy ERP order items, so only months of the spreadsheet history have categories."
+          }
+        },
+        "required": [
+          "month",
+          "totalCents",
+          "bySeller",
+          "byCategory"
+        ]
+      },
+      "MonthNotAvailableProblem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "not_covered"
+            ],
+            "description": "not_covered: the month is before 2025-01 or after the current month in Recife."
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "instance",
+          "reason"
+        ],
+        "additionalProperties": {}
+      },
       "OverdueCustomers": {
         "type": "object",
         "properties": {
@@ -7359,6 +7517,358 @@
           },
           "403": {
             "description": "The signed-in user is not a manager or finance user.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sales-dashboard/monthly-revenue": {
+      "get": {
+        "summary": "Read the revenue of each month since January 2025",
+        "description": "MANAGER and FINANCE only. Revenue is the sum of the receivables issued in each month on Recife's calendar, in cents, under the weekly revenue rule: receivables issued before 2026-10-01 come from the loaded spreadsheet history and later ones from the ERP copy, each title number counted once with the ERP prevailing, attributed to the customer's current seller, and without receivables whose customer is not in the local copy. One entry per month from 2025-01 to the current month, with the same month one year earlier beside it.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Months from 2025-01 to the current month, with the history pending count.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthlyRevenue"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid session is required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The signed-in user is not a manager or finance user.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error, or a body that does not match this contract. Generic Problem Details without internal details.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sales-dashboard/monthly-revenue/{month}": {
+      "get": {
+        "summary": "Read the revenue of a month by seller and by product category",
+        "description": "MANAGER and FINANCE only. Revenue is the sum of the receivables issued in each month on Recife's calendar, in cents, under the weekly revenue rule: receivables issued before 2026-10-01 come from the loaded spreadsheet history and later ones from the ERP copy, each title number counted once with the ERP prevailing, attributed to the customer's current seller, and without receivables whose customer is not in the local copy. The sellers and, for months of the spreadsheet history, the categories add up exactly to totalCents.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+              "example": "2026-03",
+              "description": "Month on Recife's calendar, from 2025-01 to the current month."
+            },
+            "required": true,
+            "description": "Month on Recife's calendar, from 2025-01 to the current month.",
+            "name": "month",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revenue of the chosen month by seller and by category.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthlyRevenueDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "month is not a YYYY-MM month from 01 to 12, or it is before 2025-01 or after the current month.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "integer"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "instance": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "errors": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "message"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "title",
+                        "status",
+                        "detail",
+                        "instance",
+                        "errors"
+                      ],
+                      "additionalProperties": {}
+                    },
+                    {
+                      "$ref": "#/components/schemas/MonthNotAvailableProblem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid session is required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The signed-in user is not a manager or finance user.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error, or a body that does not match this contract. Generic Problem Details without internal details.",
             "content": {
               "application/problem+json": {
                 "schema": {

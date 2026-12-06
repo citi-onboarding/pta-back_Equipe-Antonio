@@ -6,6 +6,9 @@ import {
   validationProblemSchema,
 } from "../../shared/http/problem.js";
 import {
+  monthlyRevenueDetailResponseSchema,
+  monthlyRevenueParamsSchema,
+  monthlyRevenueResponseSchema,
   overdueCustomersResponseSchema,
   weeklyRevenueQuerySchema,
   weeklyRevenueResponseSchema,
@@ -19,6 +22,15 @@ const weekNotAvailableProblemSchema = problemSchema
     }),
   })
   .openapi("WeekNotAvailableProblem");
+
+const monthNotAvailableProblemSchema = problemSchema
+  .extend({
+    reason: z.enum(["not_covered"]).openapi({
+      description:
+        "not_covered: the month is before 2025-01 or after the current month in Recife.",
+    }),
+  })
+  .openapi("MonthNotAvailableProblem");
 
 /**
  * Documents the sales dashboard routes. `sessionScheme` names the security
@@ -61,6 +73,60 @@ export function registerSalesDashboardOpenApi(
       },
       401: problem("A valid session is required."),
       403: problem("The signed-in user is not a manager or finance user."),
+    },
+  });
+  // Back #41 documents this 500 on every validated route with its shared
+  // helper; once both are merged, the monthly routes can use it too.
+  const unexpectedError = problem(
+    "Unexpected error, or a body that does not match this contract. Generic Problem Details without internal details.",
+  );
+  const monthlyDescription =
+    "MANAGER and FINANCE only. Revenue is the sum of the receivables issued in each month on Recife's calendar, in cents, under the weekly revenue rule: receivables issued before 2026-10-01 come from the loaded spreadsheet history and later ones from the ERP copy, each title number counted once with the ERP prevailing, attributed to the customer's current seller, and without receivables whose customer is not in the local copy.";
+  registry.registerPath({
+    method: "get",
+    path: "/api/v1/sales-dashboard/monthly-revenue",
+    summary: "Read the revenue of each month since January 2025",
+    description: `${monthlyDescription} One entry per month from 2025-01 to the current month, with the same month one year earlier beside it.`,
+    security: [session],
+    responses: {
+      200: {
+        description:
+          "Months from 2025-01 to the current month, with the history pending count.",
+        content: {
+          "application/json": { schema: monthlyRevenueResponseSchema },
+        },
+      },
+      401: problem("A valid session is required."),
+      403: problem("The signed-in user is not a manager or finance user."),
+      500: unexpectedError,
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/v1/sales-dashboard/monthly-revenue/{month}",
+    summary: "Read the revenue of a month by seller and by product category",
+    description: `${monthlyDescription} The sellers and, for months of the spreadsheet history, the categories add up exactly to totalCents.`,
+    security: [session],
+    request: { params: monthlyRevenueParamsSchema },
+    responses: {
+      200: {
+        description: "Revenue of the chosen month by seller and by category.",
+        content: {
+          "application/json": { schema: monthlyRevenueDetailResponseSchema },
+        },
+      },
+      400: {
+        description:
+          "month is not a YYYY-MM month from 01 to 12, or it is before 2025-01 or after the current month.",
+        content: {
+          "application/problem+json": {
+            schema: validationProblemSchema.or(monthNotAvailableProblemSchema),
+          },
+        },
+      },
+      401: problem("A valid session is required."),
+      403: problem("The signed-in user is not a manager or finance user."),
+      500: unexpectedError,
     },
   });
   registry.registerPath({
