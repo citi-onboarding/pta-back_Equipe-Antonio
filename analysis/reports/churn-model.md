@@ -2,9 +2,12 @@
 
 ## Result
 
-At the same number of flagged customers a 12-day rule matched the
-model on every measure; the model adds no value over that rule in this window.
-The hypothesis that the model beats the simple rule is not confirmed.
+Result: tie at the same weekly list size. The model warned 16 lost customers at least 30 days ahead against 17 for the days rule,
+below the margin fixed before the run, so the S3-02 list uses the days rule.
+
+K = 10 customers per week (one list for the company)
+is a provisional example until the client confirms the list size (expected on
+Monday, 2026-12-07). The comparison changes with K.
 
 Billing dates come from eligible title issues matched by order number
 and customer code. Matched installments must agree on an issue date zero
@@ -15,130 +18,101 @@ Known gaps remain in the billed-order history.
 Missing orders can change which customers reach 90 days of inactivity.
 This run did not publish a model or scores.
 
-## Held-out early warning
-
 - Order coverage used: 2025-01-02 through 2026-09-30.
-- Last allowed training snapshot: 2025-12-23.
-- Held-out warning and event window: 2026-03-24 through 2026-09-30.
-- Warning snapshots are weekly. Training labels use a 90-day horizon. The label
-  horizon ends strictly before final validation begins.
+- Warning snapshots are weekly. Training labels use a 90-day horizon.
+- Held-out warning and event window: 2026-01-01 through 2026-09-30.
 
-An event is one observed inactivity spell reaching 90 days after a billed
-order. Both methods use the same event cohort, including spells with no
-eligible warning snapshot. A single event moves the measured recall by 7.7 percentage points in this cohort.
+## Same weekly list size
 
-| Method                                                           | Lead time                    | Events detected |   Recall |
-| ---------------------------------------------------------------- | ---------------------------- | --------------: | -------: |
-| Model, high band                                                 | At least 30 days             |           10/13 |  76.923% |
-| Strict 60-day rule                                               | At least 30 days             |            0/13 |   0.000% |
-| Strict 60-day rule                                               | Any warning before the event |           13/13 | 100.000% |
-| Rule with the same number of flagged customers (12 days or more) | At least 30 days             |           10/13 |  76.923% |
-| Rule with the same number of flagged customers (12 days or more) | Any warning before the event |           13/13 | 100.000% |
+Each week, the model's 10 highest scores and the 10 customers longest
+without a billed order (ties by customer code) are flagged; the strict 60-day rule
+flags every customer above 60 days. Customers already 90 or more days without an
+order are lost and stay out of the lists. An event is an inactivity spell reaching
+90 days. A lost customer counts as warned when the method flagged them inside that
+spell at least 30 days before the event. A flag is correct when the spell reached
+90 days; only weeks whose 90-day outcome is observed count. The windows overlap:
+in the totals each event is counted once, in the earliest window whose cohort
+includes it, and each week once.
 
-Exploratory 70% recall check: reached, but only by flagging almost every eligible customer (112 of 113). The check uses the exact event counts.
-Recall alone does not show that the model is better than the rule: a lower
-cutoff flags more customers and raises recall. The table below compares
-both methods at the same number of flagged customers.
+| Method                                 | Lost warned 30+ days ahead | Events | Median lead of first warning |  Correct flags | Alerts per week |
+| -------------------------------------- | -------------------------: | -----: | ---------------------------: | -------------: | --------------: |
+| Model, top K                           |                         16 |     17 |                      48 days | 95/260 (36.5%) |            10.0 |
+| Days without order, top K              |                         17 |     17 |                      45 days | 83/260 (31.9%) |            10.0 |
+| Strict 60-day rule (more than 60 days) |                          0 |     17 |                      27 days |  52/94 (55.3%) |             3.4 |
+
+Margin fixed before the run: the model wins when it warns at least 3 more lost
+customers than the days rule over all windows and does not lose in more than half
+of the windows. Below that the result is a tie, and the S3-02 list uses the days rule.
+
+Exploratory 70% recall check: reached. Model recall at a 30-day lead: 16/17 (94.1%); the check uses exact counts.
+
+## Windows
+
+| Window from | Training snapshots through | Training snapshots (positive) | Test weeks | Events | Model | Days rule | Strict 60-day |
+| ----------- | -------------------------- | ----------------------------: | ---------: | -----: | ----: | --------: | ------------: |
+| 2026-01-01  | 2025-10-02                 |                    3560 (199) |         12 |      7 |     6 |         7 |             0 |
+| 2026-02-01  | 2025-11-02                 |                    3934 (215) |         13 |      7 |     6 |         7 |             0 |
+| 2026-03-01  | 2025-11-30                 |                    4304 (225) |         13 |      7 |     7 |         7 |             0 |
+| 2026-04-01  | 2025-12-31                 |                    4765 (246) |         13 |      6 |     6 |         6 |             0 |
+| 2026-05-01  | 2026-01-30                 |                    5134 (272) |         13 |      5 |     3 |         3 |             0 |
+| 2026-06-01  | 2026-03-02                 |                    5506 (304) |         13 |      5 |     5 |         5 |             0 |
+
+Each window trains a logistic regression on weekly snapshots whose 90-day label
+horizon ends before the window starts, and tests the 90 days from its start.
+Event counts per window include the events shared with the neighbouring windows.
 
 The strict 60-day rule requires more than 60 days since the last order. With
 whole-day dates it cannot meet a lead of 30 days for a 90-day event: it warns
 29 days before the event at most. The task card's example of 55% for that rule
-at a 30-day lead is therefore impossible with events on day 90. The
-shorter-lead row describes a separate operating condition.
-
-## Flagged customers, alerts, and precision
-
-Alerts count only on weekly held-out snapshots with fewer than 90 days since
-the last billed order; a customer at 90 days is already lost. Precision counts
-only snapshots on or before 2026-07-02, whose 90-day outcome is
-observed. A customer counts once. A flagged customer is correct when an alert
-was followed by 90 days without a billed order. The lead of a correct alert
-runs from the first alert of that spell to the event. The paired rule uses
-the day threshold whose flagged-customer count is closest to the model's; on a
-tie, the lowest such threshold, which warns earliest and favors the rule.
-
-Customers with an eligible snapshot: 113, over 15 weekly snapshots. Alerts are customer-weeks on the list.
-
-| Method                                                           | Customers flagged | Alerts | Correct (precision) | Median lead of correct alerts |
-| ---------------------------------------------------------------- | ----------------: | -----: | ------------------: | ----------------------------: |
-| Model, high band                                                 |               112 |   1407 |    13/112 (11.607%) |                       71 days |
-| Strict 60-day rule (more than 60 days)                           |                25 |     59 |      9/25 (36.000%) |                       24 days |
-| Rule with the same number of flagged customers (12 days or more) |               112 |    820 |    13/112 (11.607%) |                       71 days |
-
-At the same number of flagged customers the model flagged 112 customers and the 12-day rule 112. Of those, 13 and 13 went 90 days without a billed order, so the model's precision was equal to the rule's. The median lead of the correct alerts was 71 days for the model and 71 days for the rule. The rule reached this result with about 42% fewer weekly alerts (820 against 1,407).
-
-## Model selection
-
-Logistic regression was fitted through 2025-07-10 (2912 snapshots). Internal selection started 2025-10-09 (1240 snapshots).
-Preprocessing was fitted only on the earlier slice. The high threshold
-maximizes precision on the later internal snapshot slice among thresholds
-meeting 70% snapshot recall there. The medium threshold is the median
-score below the high cutoff, or half the high cutoff when no scores are lower.
-Frozen cutoffs were 0.122521787819 for medium and 0.403921392578 for high.
-The model scores are uncalibrated. Internal snapshot recall is distinct
-from final event recall at a 30-day lead.
+at a 30-day lead is therefore impossible with events on day 90.
 
 ## Construction-company sensitivity
 
 The standard target remains 90 days. The sensitivity comparison uses a
 120-day inactivity threshold for construction companies.
 
-The workbook does not record when a segment was assigned, so the current segment is used as an approximation. Construction buyers: 41. Over the whole history, counting the spells whose 120-day point falls by 2026-09-30, 7 inactivity spells (7 buyers) reached 90 days and 6 spells (6 buyers) reached 120 days. 1 spell ended with a new billed order between day 91 and day 120.
+Non-evaluable. The history source records no customer segment.
 
 ## Source coverage and privacy
 
 - Current customer status and segment are excluded from historical features.
 - Customer statuses Ativo and ok are equivalent. Blocked, inactive, unknown,
   and conflicting records are excluded from scoring.
-- Active customers already lost (90 or more days without a billed order at the cutoff): 8
-  They meet the RN-18 churn definition already, so scoring leaves them out of the risk list.
+- Active customers already lost (90 or more days without a billed order at the cutoff): 11
+  They meet the RN-18 churn definition already, so the lists leave them out.
+- Customers left out of the evaluation (pending S2-10 history): 20
+  A billed order without an eligible title dated at least three days before the
+  cutoff, or a title whose order is absent, can hide a purchase and make the
+  customer look inactive. Pending order lines in the issue list do not name a
+  customer, so the gate cannot cover them; they are counted below.
 - Receivable features use payment dates and become unavailable after
   2026-11-05, the latest issue or payment
-  date in the title file. Historical coverage depends on titles retained in the extract.
+  date in the title data. Historical coverage depends on titles retained in the extract.
 - Order lines with unresolved buyers or inconsistent billing dates can reduce
   cohort coverage. Revenue is unavailable for windows containing an order
   with invalid line amounts.
-- Optional customer-mapping.csv, outside the delivered spreadsheets: not present in this run.
-  The mapped name-only line count below shows its effect.
-- The ambiguous billing orders below include orders whose titles were reversed
-  or conflicting anywhere in the extract. Excluding them uses information that
-  may postdate a warning snapshot, so those exclusions are not point-in-time.
 
 ### Orders
 
-- Ambiguous billing orders: 15
-- Billed order lines: 14779
-- Cancelled order lines: 580
-- Conflicting billed orders: 8
-- Invalid order amount lines: 0
-- Invalid order lines: 0
-- Mapped name only order lines: 0
+- Ambiguous billing orders: 0
+- Cancelled orders: 174
+- Generation orders: 4813
+- Orders without items: 0
 - Out of range billing orders: 0
-- Reconciled billing orders: 4574
-- Recovered billed orders: 372
-- Recovered name only order lines: 387
-- Unknown order status lines: 0
-- Unmapped order lines: 24
-- Unmatched billing orders: 27
-- Usable billed orders: 4616
+- Pending customer lines: 3
+- Pending order lines: 48
+- Pending receivable lines: 65
+- Reconciled billing orders: 4604
+- Titles without order: 3
+- Unmatched billing orders: 35
 
 ### Receivables
 
-- Conflicting title groups: 9
-- Contradictory title status rows: 358
-- Duplicate title rows: 38
-- Invalid title rows: 35
-- Reversal title groups: 6
-- Usable titles: 8210
+- Usable titles: 7915
 
 ### Customers
 
-- Blocked customer codes: 10
-- Confirmed active codes: 107
-- Confirmed inactive codes: 3
-- Conflicting customer codes: 0
-- Invalid customer rows: 8
-- Unknown status customer codes: 0
+- Erp customers: 120
 
 To confirm acceptance, verify the historical billing source and the
 observation cutoff. Resolve missing or conflicting orders that affect

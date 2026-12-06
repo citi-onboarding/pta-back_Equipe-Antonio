@@ -3,6 +3,8 @@ import type { ErpListedOrder } from "../../shared/erp/erp-order.js";
 
 const staleSendingAfterMs = 120_000;
 const failedRetryAfterMs = 30_000;
+// 35.1: the clock skew allowed between the portal and the ERP.
+const searchClockSkewMs = 10 * 60 * 1000;
 
 /**
  * D2: a delivery that entered SENDING before this moment can be taken over,
@@ -19,6 +21,18 @@ export function staleSendingBefore(at: Date): Date {
  */
 export function retryableFailureBefore(at: Date): Date {
   return new Date(at.getTime() - failedRetryAfterMs);
+}
+
+/**
+ * 35.1: the earliest instant at which the ERP may have created the order of
+ * a delivery, its first entry into SENDING less 10 minutes of clock skew. An
+ * order with no entry into SENDING has no anchor, and the search then reads
+ * every page.
+ */
+export function searchAnchor(firstSendingAt: Date | null): Date | undefined {
+  return firstSendingAt === null
+    ? undefined
+    : new Date(firstSendingAt.getTime() - searchClockSkewMs);
 }
 
 // 8.4: the synthetic SEND_ERROR of a takeover is the system's, not the
@@ -53,19 +67,19 @@ export interface SendSnapshot {
   totalCents: number;
   /** When the current claim was taken; fences refusals and failures. */
   claimedAt: Date;
-  /** How many times the order entered SENDING. */
-  sendingCount: number;
+  /** The first entry into SENDING, the anchor of the ERP search (35.1). */
+  firstSendingAt: Date | null;
+  /**
+   * How many history lines took the order to SEND_ERROR, takeovers included.
+   * Only such an attempt may have created the ERP order (35.2).
+   */
+  sendErrorCount: number;
 }
 
 export interface StatusWrite {
   orderId: string;
   changedByUserId: string;
   changedAt: Date;
-}
-
-export interface SendClaim extends StatusWrite {
-  /** `retry` takes SEND_ERROR or a stale SENDING; `approved` only APPROVED. */
-  source: "retry" | "approved";
 }
 
 export interface AcceptedDelivery extends StatusWrite {
@@ -89,8 +103,13 @@ export type AcceptedResult =
 
 export interface OrderDeliveryRepository {
   readSendSnapshot(orderId: string): Promise<SendSnapshot | null>;
-  /** Moves the order into SENDING; false when it could not be claimed. */
-  claimForSending(claim: SendClaim): Promise<boolean>;
+  /** The first entry of the order into SENDING; null when there is none. */
+  readFirstSendingAt(orderId: string): Promise<Date | null>;
+  /**
+   * A retry's claim: takes SEND_ERROR or a stale SENDING into SENDING; false
+   * when it could not be claimed.
+   */
+  claimForSending(claim: StatusWrite): Promise<boolean>;
   /** Proof from the ERP: it also applies over a later SEND_ERROR (D4). */
   markSent(delivery: AcceptedDelivery): Promise<AcceptedResult>;
   /** SENDING to DRAFT; false when the claim is no longer the current one. */

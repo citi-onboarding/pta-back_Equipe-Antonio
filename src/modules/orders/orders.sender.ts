@@ -3,6 +3,8 @@ import type { Logger } from "pino";
 import type { createErpClient } from "../../shared/erp/erp-client.js";
 import {
   matchesRequest,
+  orderCreatedAtSchema,
+  type ErpCreatedOrder,
   type ErpListedOrder,
   type ErpOrder,
   type ErpOrderRequest,
@@ -12,7 +14,11 @@ import {
   ErpUnexpectedStatusError,
   type ErpOrderRefusal,
 } from "../../shared/erp/erp-request-error.js";
-import type { ErpSearch, OrderDeliveryRepository } from "./orders-delivery.js";
+import {
+  searchAnchor,
+  type ErpSearch,
+  type OrderDeliveryRepository,
+} from "./orders-delivery.js";
 import type { SendOutcome } from "./orders.service.js";
 
 const postBudgetMs = 20_000;
@@ -27,9 +33,12 @@ export type OrderSenderErp = Pick<
 export interface OrderSenderDependencies {
   erp: OrderSenderErp;
   /** The sender never claims: it works on an order already in SENDING. */
-  repository: Omit<OrderDeliveryRepository, "claimForSending">;
+  repository: Omit<
+    OrderDeliveryRepository,
+    "claimForSending" | "readFirstSendingAt"
+  >;
   /** Gets only fixed codes, the order id, the failure kind and the status. */
-  logger: Pick<Logger, "warn" | "error">;
+  logger: Pick<Logger, "info" | "warn" | "error">;
   now: () => Date;
 }
 
@@ -54,18 +63,33 @@ function refusalReason({ productCodes, customer }: ErpOrderRefusal): string {
 /**
  * Lists the ERP orders carrying the reference within the search deadline.
  * Only an ERP failure becomes `failed`, with a warning of fixed fields; any
- * other error is a bug and is thrown.
+ * other error is a bug and is thrown. A search that ends logs how many pages
+ * it read and how long it took (35.1), with neither the reference nor a body,
+ * so the growth of the listing shows before it no longer fits the deadline.
+ * `notBefore` is the anchor of the order (`searchAnchor`); without it every
+ * page is read.
  */
 export async function searchErpOrders(
   erp: Pick<OrderSenderErp, "findOrdersByReference">,
   orderId: string,
   logger: OrderSenderDependencies["logger"],
   now: () => Date,
+  notBefore?: Date,
 ): Promise<ErpSearch> {
+  const startedAt = now().getTime();
   try {
-    const orders = await erp.findOrdersByReference(orderId, {
-      deadlineMs: now().getTime() + searchBudgetMs,
+    const { orders, pages } = await erp.findOrdersByReference(orderId, {
+      deadlineMs: startedAt + searchBudgetMs,
+      ...(notBefore === undefined ? {} : { notBefore }),
     });
+    logger.info(
+      {
+        code: "ORDER_ERP_SEARCH_PAGES",
+        pages,
+        durationMs: Math.max(0, now().getTime() - startedAt),
+      },
+      "The ERP orders were searched.",
+    );
     return { kind: "listed", orders };
   } catch (error) {
     if (
@@ -144,7 +168,9 @@ export function createOrderSender({
       if (snapshot?.status !== "SENDING") {
         throw new Error("Only an order in SENDING can be sent.");
       }
-      const { claimedAt, sendingCount } = snapshot;
+      const { claimedAt, sendErrorCount } = snapshot;
+      // 35.1: every search of this delivery starts from the same anchor.
+      const notBefore = searchAnchor(snapshot.firstSendingAt);
       // The order id is the idempotency key and the reference of every
       // attempt, and the content is only what the stored order holds.
       const request: ErpOrderRequest = {
@@ -235,21 +261,23 @@ export function createOrderSender({
 
       async function search(done?: ErpSearch): Promise<SearchResult> {
         const result =
-          done ?? (await searchErpOrders(erp, orderId, logger, now));
+          done ?? (await searchErpOrders(erp, orderId, logger, now, notBefore));
         if (result.kind === "failed") return { kind: "unusable" };
         return judge(result.orders, request, logger);
       }
 
-      // More than one entry into SENDING means an earlier request may exist.
-      // It comes from the history, so it also holds after a crash. A retry
-      // already searched before its claim (D68) and is not searched again.
-      if (searched !== undefined || sendingCount > 1) {
+      // 35.2: only an attempt that ended in SEND_ERROR (a failure or a
+      // takeover) may have created the ERP order; a refusal created nothing,
+      // so an order sent again after refusals only posts. It comes from the
+      // history, so it also holds after a crash. A retry already searched
+      // before its claim (D68) and is not searched again.
+      if (searched !== undefined || sendErrorCount > 0) {
         const earlier = await search(searched);
         if (earlier.kind === "found") return accept(earlier.order);
         if (earlier.kind === "unusable") return fail();
       }
 
-      let created: ErpOrder;
+      let created: ErpCreatedOrder;
       try {
         created = await erp.createOrder(request, {
           deadlineMs: now().getTime() + postBudgetMs,
@@ -274,6 +302,23 @@ export function createOrderSender({
         // Never a second request here: only a look at what the ERP holds.
         const outcome = await search();
         return outcome.kind === "found" ? accept(outcome.order) : fail();
+      }
+      // 35.1, rule 4: an order the ERP created before the anchor is one a
+      // search from the end could have missed. It is still the proof.
+      const createdAt = orderCreatedAtSchema.safeParse(created.criadoEm);
+      if (
+        notBefore !== undefined &&
+        createdAt.success &&
+        Date.parse(createdAt.data) < notBefore.getTime()
+      ) {
+        logger.error(
+          {
+            code: "ORDER_ERP_SEARCH_MISSED",
+            orderId,
+            erpOrderNumber: created.numero,
+          },
+          "The ERP answered with an order created before the search anchor.",
+        );
       }
       return accept(created);
     },

@@ -218,3 +218,36 @@ The ADR is warranted because F27 depends on a durable cross-feature data
 contract. The classifier and its numeric dependencies stay inside the
 analysis environment. The CI analysis job invokes both churn suites directly
 under Python 3.14. The local commands use the same isolated Python mode.
+
+## S3-01 retraining (2026-12-06)
+
+- The high band is the weekly list of the K highest scores, with ties by
+  customer code; the next K are medium and the rest low. K = 10 for the whole
+  company is a provisional example until the client answers on Monday,
+  2026-12-07 (list size, scope, and deadline).
+- New features compare each customer with their own rhythm: median interval,
+  gap ratio, interval trend, spend against their quarterly average, and the
+  change in the worst payment delay known at the snapshot.
+- Six monthly windows with the label horizon purged compare the model, the K
+  customers longest without an order, and the strict 60-day rule at the same K.
+  The totals count each event once.
+- Synthetic history (`synthetic-history.py`, five seeds, parameters fixed
+  before the first run): the model warned more lost customers 30 or more days
+  ahead than the days rule in five of five seeds (31/11, 32/16, 29/15, 33/20,
+  26/13), warned the decline profile earlier (median 58 against 27 days), and
+  flagged construction pauses less (135 against 605 customer-weeks). In the
+  negative control it led in one seed of five, by two, and tied the others.
+  This proves the model learns the signals placed in the data, not that it
+  ranks DistriLux customers correctly.
+- Real history (clean S2-10 generation, aggregate only): 17 events counted
+  once; the model warned 16 at least 30 days ahead and the days rule 17, a tie
+  by the margin fixed before the run, so the S3-02 list uses the days rule.
+  Correct flags were 95 of 260 for the model and 83 of 260 for the rule. 20
+  customers were left out by the pending-history gate. The generation has no
+  customer segment, so the 120-day construction comparison is non-evaluable on
+  it.
+- The private list header is `customer_code,band,reason,reason_text,computed_on`,
+  with no seller (ADR-0004, RN-08), and the calculation date can be at most 35
+  days after the model cutoff.
+- Tests: `test-build-features.py` 21, `test-train-score.py` 34, and
+  `test-synthetic-history.py` 8, all `OK`; Red evidence in the OpenSpec tasks.

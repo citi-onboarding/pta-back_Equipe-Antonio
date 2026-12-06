@@ -21,7 +21,7 @@ import {
   createDatabase,
   type Database,
 } from "../shared/database/create-database.js";
-import type { Role } from "../shared/database/generated/enums.js";
+import type { OrderStatus, Role } from "../shared/database/generated/enums.js";
 import * as logging from "../shared/logging/logger.js";
 import type { OrderSender } from "../modules/orders/orders.service.js";
 import { createApp } from "./create-app.js";
@@ -992,6 +992,7 @@ describe("products and orders behind the session", () => {
     expect(read.status).toBe(200);
     expect(read.body).toEqual({
       ...(filled.body as object),
+      isOwner: true,
       erpOrderNumber: null,
       history: [
         {
@@ -1032,6 +1033,364 @@ describe("products and orders behind the session", () => {
       .send({ customerCode: "C0007" });
     expect(foreign.status).toBe(403);
     expect(await db().order.count()).toBe(0);
+  });
+});
+
+describe("finance queue", () => {
+  const url = "/api/v1/finance-queue";
+  const queuedAt = new Date("2026-12-01T14:00:00.000Z");
+  const idOf = (digit: number) =>
+    `${String(digit).repeat(8)}-0000-4000-8000-000000000000`;
+
+  interface OrderFixture {
+    status: OrderStatus;
+    totalCents: number;
+    id?: string;
+    customerCode?: string;
+    erpOrderNumber?: number;
+    /** Entries into AWAITING_FINANCE, oldest first. */
+    forwards?: { at: Date; justification: string }[];
+  }
+
+  async function insertOrder({
+    forwards = [],
+    customerCode = "C0007",
+    ...order
+  }: OrderFixture) {
+    const created = await db().order.create({
+      data: {
+        ...order,
+        customerCode,
+        sellerCode: "Patrícia Lins",
+        createdByUserId: sessions.patricia.id,
+        statusChanges: {
+          create: forwards.map(({ at, justification }) => ({
+            fromStatus: "CREDIT_BLOCKED" as const,
+            toStatus: "AWAITING_FINANCE" as const,
+            changedByUserId: sessions.patricia.id,
+            changedAt: at,
+            note: justification,
+          })),
+        },
+      },
+    });
+    return created.id;
+  }
+
+  const waiting = (
+    totalCents: number,
+    at = queuedAt,
+    more: Partial<OrderFixture> = {},
+  ) =>
+    insertOrder({
+      status: "AWAITING_FINANCE",
+      totalCents,
+      forwards: [{ at, justification: "Paga os títulos na sexta" }],
+      ...more,
+    });
+
+  async function insertTitle(
+    erpNumber: number,
+    amountCents: number,
+    {
+      customerCode = "C0007",
+      erpOrderNumber = 1,
+      issuedOn = "2026-10-01",
+      dueOn = "2026-12-20",
+      paidOn,
+    }: {
+      customerCode?: string;
+      erpOrderNumber?: number;
+      issuedOn?: string;
+      dueOn?: string;
+      paidOn?: string;
+    } = {},
+  ) {
+    await db().receivable.create({
+      data: {
+        erpNumber,
+        customerCode,
+        erpOrderNumber,
+        installment: "1/1",
+        amountCents,
+        issuedOn: new Date(`${issuedOn}T00:00:00Z`),
+        dueOn: new Date(`${dueOn}T00:00:00Z`),
+        paidOn: paidOn === undefined ? null : new Date(`${paidOn}T00:00:00Z`),
+        status: paidOn === undefined ? "EM_ABERTO" : "PAGO",
+        erpUpdatedAt: queuedAt,
+      },
+    });
+  }
+
+  const setLimit = (erpCode: string, creditLimitCents: number) =>
+    db().customer.update({ where: { erpCode }, data: { creditLimitCents } });
+
+  async function secondCustomer(creditLimitCents: number) {
+    await db().customer.create({
+      data: {
+        erpCode: "C0008",
+        companyName: "Elétrica Suape",
+        cnpj: "98.765.432/0001-10",
+        city: "Ipojuca",
+        state: "PE",
+        segment: "Revendas",
+        creditLimitCents,
+        sellerCode: "Patrícia Lins",
+        registeredOn: new Date("2026-10-01T00:00:00Z"),
+        status: "ATIVO",
+        erpUpdatedAt: queuedAt,
+      },
+    });
+  }
+
+  const queue = async (server = app) =>
+    request(server).get(url).set(auth(sessions.finance));
+
+  it("shows how much a waiting order exceeds the limit, without the ERP", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    if (!postgres) throw new Error("Database was not started.");
+    const server = createApp({
+      database: db(),
+      environment: parseEnvironment({
+        DATABASE_URL: postgres.url,
+        NODE_ENV: "test",
+        LOG_LEVEL: "silent",
+        ERP_API_URL: "https://erp.example.test",
+        ERP_API_KEY: "synthetic-erp-key",
+        ORDER_PRICE_QUOTE_SECRET: "synthetic-test-secret-for-order-quotes",
+        ERP_ORDER_WRITES: "on",
+      }),
+      orderSubmission: { fetch },
+    });
+    await setLimit("C0007", 3_500_000);
+    await secondCustomer(9_000_000);
+    await insertTitle(1, 400_000);
+    await insertTitle(2, 200_000, { dueOn: "2026-11-01" });
+    await insertTitle(3, 999_999, {
+      erpOrderNumber: 70_010,
+      paidOn: "2026-11-20",
+    });
+    // In transit without a title: counted.
+    await insertOrder({ status: "SEND_ERROR", totalCents: 400_000 });
+    // In transit that already has a title: not counted twice.
+    await insertOrder({
+      status: "SENT",
+      totalCents: 123_000,
+      erpOrderNumber: 70_010,
+    });
+    await insertOrder({ status: "CREDIT_BLOCKED", totalCents: 777_000 });
+    await insertOrder({
+      status: "SENDING",
+      totalCents: 555_000,
+      customerCode: "C0008",
+    });
+    const id = await waiting(2_680_000);
+
+    const response = await queue(server);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      orders: [
+        {
+          id,
+          customer: { code: "C0007", companyName: "Construtora Maracatu" },
+          seller: "Patrícia Lins",
+          totalCents: 2_680_000,
+          availableCents: 2_500_000,
+          exceedsCents: 180_000,
+          justification: "Paga os títulos na sexta",
+          forwardedAt: "2026-12-01T14:00:00.000Z",
+        },
+      ],
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  // 38.5: the queue counts the titles the submission counts, issued since the
+  // receivables coverage start, so it shows the block the seller saw.
+  it("leaves out an unpaid title issued before the coverage start", async () => {
+    await setLimit("C0007", 1_000_000);
+    await insertTitle(1, 250_000, { issuedOn: "2026-09-30" });
+    await insertTitle(2, 100_000, { issuedOn: "2026-10-01" });
+    const id = await waiting(950_000);
+
+    const response = await queue();
+
+    expect(response.body).toMatchObject({
+      orders: [{ id, availableCents: 900_000, exceedsCents: 50_000 }],
+    });
+  });
+
+  it("returns a negative available and an excess of zero", async () => {
+    await setLimit("C0007", 10_000_000);
+    await secondCustomer(100_000);
+    await insertTitle(1, 300_000, { customerCode: "C0008" });
+    const fits = await waiting(3_780, queuedAt, { id: idOf(1) });
+    const owes = await waiting(3_780, queuedAt, {
+      id: idOf(2),
+      customerCode: "C0008",
+    });
+
+    const response = await queue();
+
+    expect(response.body).toMatchObject({
+      orders: [
+        { id: fits, availableCents: 10_000_000, exceedsCents: 0 },
+        { id: owes, availableCents: -200_000, exceedsCents: 203_780 },
+      ],
+    });
+  });
+
+  it("lists only the waiting orders, oldest forward first and ties by id", async () => {
+    const hour = (n: number) => new Date(Date.UTC(2026, 11, 1, n));
+    for (const status of [
+      "DRAFT",
+      "SENDING",
+      "SENT",
+      "SEND_ERROR",
+      "CREDIT_BLOCKED",
+      "APPROVED",
+      "REJECTED",
+    ] as const) {
+      await insertOrder({
+        status,
+        totalCents: 1_000,
+        forwards: [{ at: hour(1), justification: "Já decidido" }],
+      });
+    }
+    await waiting(1_000, hour(12), { id: idOf(1) });
+    await waiting(1_000, hour(10), { id: idOf(3) });
+    await waiting(1_000, hour(10), { id: idOf(2) });
+    // Forwarded twice: the latest forward is the one shown.
+    await insertOrder({
+      id: idOf(4),
+      status: "AWAITING_FINANCE",
+      totalCents: 1_000,
+      forwards: [
+        { at: hour(8), justification: "Primeira justificativa" },
+        { at: hour(11), justification: "Segunda justificativa" },
+      ],
+    });
+
+    const response = await queue();
+
+    expect(response.status).toBe(200);
+    const { orders } = response.body as {
+      orders: { id: string; justification: string; forwardedAt: string }[];
+    };
+    expect(orders.map((order) => order.id)).toEqual([
+      idOf(2),
+      idOf(3),
+      idOf(4),
+      idOf(1),
+    ]);
+    expect(orders[2]).toMatchObject({
+      justification: "Segunda justificativa",
+      forwardedAt: "2026-12-01T11:00:00.000Z",
+    });
+  });
+
+  it("is empty when nothing is waiting", async () => {
+    await insertOrder({ status: "CREDIT_BLOCKED", totalCents: 1_000 });
+
+    const response = await queue();
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ orders: [] });
+  });
+
+  it.each(["finance", "manager"] as const)("answers 200 to %s", async (who) => {
+    await request(app).get(url).set(auth(sessions[who])).expect(200);
+  });
+
+  it.each(["patricia", "juliana", "admin"] as const)(
+    "answers 403 to %s",
+    async (who) => {
+      await waiting(1_000);
+
+      const response = await request(app).get(url).set(auth(sessions[who]));
+
+      expect(response.status).toBe(403);
+      expect(JSON.stringify(response.body)).not.toContain("Maracatu");
+    },
+  );
+
+  it("answers 401 without a session", async () => {
+    await request(app).get(url).expect(401);
+  });
+
+  // 38.3: a real waiting order, so that only the limit keeps the 11th call
+  // away from the ERP.
+  it("limits approvals to 10 a minute per user, before any ERP read", async () => {
+    if (!postgres) throw new Error("Database was not started.");
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    fetch
+      .mockImplementationOnce(() =>
+        Promise.resolve(
+          Response.json({
+            codigo: "C0007",
+            razaoSocial: "Synthetic customer",
+            cnpj: "00000000000191",
+            cidade: "Recife",
+            uf: "PE",
+            segmento: "Commercial",
+            limiteCreditoCentavos: 1_000,
+            vendedor: "Patrícia Lins",
+            dataCadastro: "2026-10-01",
+            status: "ATIVO",
+            atualizadoEm: "2026-11-29T00:00:00Z",
+          }),
+        ),
+      )
+      .mockImplementationOnce(() =>
+        Promise.resolve(
+          Response.json({
+            dados: [],
+            pagina: 1,
+            tamanho: 20,
+            total: 0,
+            totalPaginas: 0,
+          }),
+        ),
+      );
+    const send = vi.fn<OrderSender["send"]>().mockResolvedValue({
+      kind: "sent",
+      erpOrderNumber: 70_001,
+      valuesChanged: false,
+    });
+    const server = createApp({
+      database: db(),
+      environment: parseEnvironment({
+        DATABASE_URL: postgres.url,
+        NODE_ENV: "test",
+        LOG_LEVEL: "silent",
+        ERP_API_URL: "https://erp.example.test",
+        ERP_API_KEY: "synthetic-erp-key",
+        ORDER_PRICE_QUOTE_SECRET: "synthetic-test-secret-for-order-quotes",
+        ERP_ORDER_WRITES: "on",
+      }),
+      orderSubmission: { sender: { send }, fetch },
+    });
+    const id = await waiting(1_890);
+    const approve = () =>
+      request(server)
+        .post(`/api/v1/orders/${id}/approve`)
+        .set(auth(sessions.finance));
+
+    const statuses: number[] = [];
+    for (let call = 0; call < 10; call += 1) {
+      statuses.push((await approve()).status);
+    }
+    expect(statuses).toEqual([200, ...Array<number>(9).fill(409)]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledOnce();
+
+    const refused = await approve();
+
+    expect(refused.status).toBe(429);
+    expect(refused.type).toBe("application/problem+json");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledOnce();
   });
 });
 
@@ -1188,6 +1547,139 @@ describe("logs and failures", () => {
       expect(output).not.toContain("12.345.678");
       expect(output).not.toContain("relation failed");
       expect(output).not.toContain("example.com");
+    } finally {
+      logs.stop();
+    }
+  });
+
+  it("keeps the texts of finance and the ERP out of logs and error answers", async () => {
+    const texts = {
+      justification: "synthetic-private-justification",
+      reason: "synthetic-private-reason",
+      authorizedBy: "synthetic-private-authorizer",
+    };
+    const key = "synthetic-erp-key";
+    const upstream = "synthetic-private-erp-response";
+    const insert = async (status: "CREDIT_BLOCKED" | "AWAITING_FINANCE") =>
+      (
+        await db().order.create({
+          data: {
+            customerCode: "C0007",
+            sellerCode: "Patrícia Lins",
+            createdByUserId: sessions.patricia.id,
+            status,
+            totalCents: 1_890,
+            items: {
+              create: {
+                productCode: "P00012",
+                quantity: 1,
+                unitPriceCents: 1_890,
+                needsReview: false,
+              },
+            },
+          },
+        })
+      ).id;
+    const customer = {
+      codigo: "C0007",
+      razaoSocial: "Synthetic customer",
+      cnpj: "00000000000191",
+      cidade: "Recife",
+      uf: "PE",
+      segmento: "Commercial",
+      limiteCreditoCentavos: 1_890,
+      vendedor: "Patrícia Lins",
+      dataCadastro: "2026-10-01",
+      status: "ATIVO",
+      atualizadoEm: "2026-11-29T00:00:00Z",
+    };
+    const refusal = (status: number) =>
+      Response.json({ detail: upstream }, { status });
+    // The ERP that fails the customer read, or the order request.
+    const erp =
+      (failing: "customer" | "order", status: number): typeof fetch =>
+      (input, init) => {
+        const message = new Request(input, init);
+        const path = new URL(message.url).pathname;
+        if (path.startsWith("/v1/clientes/")) {
+          return Promise.resolve(
+            failing === "customer" ? refusal(status) : Response.json(customer),
+          );
+        }
+        if (path === "/v1/titulos") {
+          return Promise.resolve(
+            Response.json({
+              dados: [],
+              pagina: 1,
+              tamanho: 50,
+              total: 0,
+              totalPaginas: 0,
+            }),
+          );
+        }
+        return Promise.resolve(
+          refusal(message.method === "POST" ? status : 401),
+        );
+      };
+    const logs = captureLogs();
+    try {
+      const approving = (fetch: typeof globalThis.fetch) =>
+        createApp({
+          database: db(),
+          environment: parseEnvironment({
+            DATABASE_URL: postgres?.url ?? "",
+            NODE_ENV: "test",
+            LOG_LEVEL: "info",
+            ERP_API_URL: "https://erp.example.test",
+            ERP_API_KEY: key,
+            ORDER_PRICE_QUOTE_SECRET: "synthetic-test-secret-for-order-quotes",
+            ERP_ORDER_WRITES: "on",
+          }),
+          orderSubmission: { fetch },
+        });
+      const approve = async (server: ReturnType<typeof createApp>) =>
+        request(server)
+          .post(`/api/v1/orders/${await insert("AWAITING_FINANCE")}/approve`)
+          .set(auth(sessions.finance))
+          .send({ authorizedBy: texts.authorizedBy });
+      const forward = async (
+        server: ReturnType<typeof createApp>,
+        body: object,
+      ) =>
+        request(server)
+          .post(`/api/v1/orders/${await insert("CREDIT_BLOCKED")}/forward`)
+          .set(auth(sessions.patricia))
+          .send(body);
+      const reject = async (
+        server: ReturnType<typeof createApp>,
+        body: object,
+      ) =>
+        request(server)
+          .post(`/api/v1/orders/${await insert("AWAITING_FINANCE")}/reject`)
+          .set(auth(sessions.finance))
+          .send(body);
+      const broken = logged(["orderStatusChange"]);
+
+      const responses = [
+        await forward(broken, { justification: texts.justification }),
+        await reject(broken, { reason: texts.reason }),
+        await forward(app, { ...texts }),
+        await reject(app, { reason: texts.reason, other: texts.reason }),
+        await approve(approving(erp("customer", 401))),
+        await approve(approving(erp("order", 503))),
+        await approve(approving(erp("order", 422))),
+      ];
+
+      expect(responses.map((response) => response.status)).toEqual([
+        500, 500, 400, 400, 503, 503, 422,
+      ]);
+      const written =
+        logs.output() +
+        responses.map((response) => JSON.stringify(response.body)).join("");
+      expect(logs.output()).not.toBe("");
+      for (const fragment of [...Object.values(texts), key, upstream]) {
+        expect(written).not.toContain(fragment);
+      }
     } finally {
       logs.stop();
     }

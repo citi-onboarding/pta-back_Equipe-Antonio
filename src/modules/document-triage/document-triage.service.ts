@@ -94,6 +94,21 @@ function baseResult(saved: { id: string; fileName: string; createdAt: Date }) {
   };
 }
 
+/**
+ * A result the server built that breaks its schema is a server fault. A
+ * ZodError would reach the problem handler as a client 400 naming the schema's
+ * fields, so this fails with a fixed message and no cause, like sendValidated.
+ */
+function parseTriageResult(
+  value: z.input<typeof triageResultSchema>,
+): z.infer<typeof triageResultSchema> {
+  const parsed = triageResultSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new Error("A triage result did not match its schema.");
+  }
+  return parsed.data;
+}
+
 export function createDocumentTriageService(
   repository: DocumentTriageRepository,
   execution: DocumentTriageExecution,
@@ -162,7 +177,7 @@ export function createDocumentTriageService(
           },
           "Document triage could not finish",
         );
-        const result = triageResultSchema.parse({
+        const result = parseTriageResult({
           ...baseResult(saved),
           status: "failed",
           documentType: null,
@@ -275,7 +290,7 @@ export function createDocumentTriageService(
       }
 
       if (outcome.kind === "unreadable") {
-        const result = triageResultSchema.parse({
+        const result = parseTriageResult({
           ...baseResult(saved),
           status: "unreadable",
           documentType: null,
@@ -330,7 +345,7 @@ export function createDocumentTriageService(
           hasObservedCnpjLookup && soleOption
             ? { code: soleOption.code, companyName: soleOption.companyName }
             : null;
-        result = triageResultSchema.parse({
+        result = parseTriageResult({
           ...baseResult(saved),
           status: "classified",
           documentType: outcome.documentType,
