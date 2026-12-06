@@ -118,10 +118,12 @@ function createCustomerReads(
       const [customer] = await database.$queryRaw<
         (Prisma.CustomerGetPayload<{ select: typeof summarySelect }> & {
           segment: string;
+          isCurrentSeller: boolean;
           creditLimitCents: number | null;
         })[]
       >`
         SELECT ${summaryColumns}, c.segment,
+               c.seller_code = ${portfolio} AS "isCurrentSeller",
                CASE WHEN c.seller_code = ${portfolio} THEN c.credit_limit_cents
                END AS "creditLimitCents"
           FROM customers c
@@ -130,13 +132,13 @@ function createCustomerReads(
       if (customer === undefined) return null;
 
       const details = { ...toSummary(customer), segment: customer.segment };
-      return customer.creditLimitCents === null
-        ? { ...details, access: "FORMER_SELLER", creditLimitCents: null }
-        : {
+      return customer.isCurrentSeller && customer.creditLimitCents !== null
+        ? {
             ...details,
             access: "FULL",
             creditLimitCents: customer.creditLimitCents,
-          };
+          }
+        : { ...details, access: "FORMER_SELLER", creditLimitCents: null };
     },
 
     async customerExists(code) {

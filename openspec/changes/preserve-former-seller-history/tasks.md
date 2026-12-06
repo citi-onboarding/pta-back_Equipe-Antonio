@@ -27,4 +27,4 @@
 - [x] 5.3 Run format, verification (including typecheck and strict OpenSpec validation), coverage, integration, and build. Run the container gate if an index migration was added.
 - [x] 5.4 Verify scope and write the change summary. Keep the OpenSpec change active as authorized.
 - [x] 5.5 Record one Gate 2 review against `origin/develop` with `citi-review-change`. The same reviewer passed the two corrections on recheck.
-- [ ] 5.6 Prepare the PR description and retain the verification evidence. Commit, push and open the PR only as authorized.
+- [x] 5.6 Prepare the PR description and retain the verification evidence. Commit, push and open the PR only as authorized.
