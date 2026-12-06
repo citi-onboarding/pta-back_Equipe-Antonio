@@ -11,14 +11,14 @@
 
 TDD runs without a pause between phases when every test passes (Kaio, 2026-12-05). A Red run must fail on an assertion, not on an import, a type or the environment.
 
-- [ ] 2.1 Coverage rule (service unit tests with a fake repository). They cover:
+- [x] 2.1 Coverage rule (service unit tests with a fake repository). They cover:
   - with history from 2025-01-06: `2026-09-21` accepted; `2025-01-06` accepted; `2024-12-30` refused with `not_covered` and a message naming `2025-01-06`;
   - with history from Thursday 2025-01-02: `2024-12-30` accepted and `2024-12-23` refused;
   - without history: `2026-10-05` and `2026-09-28` accepted, `2026-09-21` refused with a message naming `2026-10-01`;
   - an open or future week stays `open` and does not read coverage first;
   - a coverage start that moves between two calls changes the second answer;
   - the S1-16 tests that expected `2026-10-05` and `2026-09-28` to be refused, rewritten to the new rule.
-- [ ] 2.2 Revenue over both sources (repository integration tests on PostgreSQL). They cover:
+- [x] 2.2 Revenue over both sources (repository integration tests on PostgreSQL). They cover:
   - a week before 2026-10-01 from the history only, with the previous week;
   - the week of 2026-09-28 joining history (2026-09-28, 2026-09-30) and ERP (2026-10-01, 2026-10-04);
   - the same title number in both sources, counted once with the ERP amount, both in the same week and with the spreadsheet copy in an earlier week (2026-09-22) than the ERP copy (2026-10-01), querying the spreadsheet week;
@@ -27,7 +27,7 @@ TDD runs without a pause between phases when every test passes (Kaio, 2026-12-05
   - a history receivable attributed to the customer's current seller and state;
   - a history receivable without a local customer left out;
   - the earliest history issue date, and nothing for an empty history table.
-- [ ] 2.3 HTTP contract (router unit tests and the access integration test):
+- [x] 2.3 HTTP contract (router unit tests and the access integration test):
   - the `not_covered` 400 with the coverage date in its detail;
   - through the real stack, `2026-09-21` refused with a detail naming 2026-10-01 while no history row exists, then a week before 2026-10-12 answered 200 once history rows are inserted, with the two states isolated so test order cannot change the coverage;
   - `SELLER` and `ADMIN` still refused, and anonymous requests answered 401;
@@ -35,14 +35,14 @@ TDD runs without a pause between phases when every test passes (Kaio, 2026-12-05
 
 ## 3. Green
 
-- [ ] 3.1 Add the coverage start read to the repository interface and the PostgreSQL repository.
-- [ ] 3.2 Replace `EARLIEST_WEEK_START` in the service with the coverage start rule (D1, D2), keeping the open-week check first.
-- [ ] 3.3 Union the two sources in the weekly revenue query with the 2026-10-01 cut and the title-number exclusion (D3 attribution unchanged).
-- [ ] 3.4 Update the OpenAPI descriptions and regenerate `openapi.json`.
+- [x] 3.1 Add the coverage start read to the repository interface and the PostgreSQL repository.
+- [x] 3.2 Replace `EARLIEST_WEEK_START` in the service with the coverage start rule (D1, D2), keeping the open-week check first.
+- [x] 3.3 Union the two sources in the weekly revenue query with the 2026-10-01 cut and the title-number exclusion (D3 attribution unchanged).
+- [x] 3.4 Update the OpenAPI descriptions and regenerate `openapi.json`.
 
 ## 4. Refactor
 
-- [ ] 4.1 Keep one name for the 2026-10-01 cut. Remove stale comments that mention 2026-10-12. Keep every test green.
+- [x] 4.1 Keep one name for the 2026-10-01 cut. Remove stale comments that mention 2026-10-12. Keep every test green.
 
 ## 5. Consolidation
 

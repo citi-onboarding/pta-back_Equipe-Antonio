@@ -15,7 +15,7 @@ const weekNotAvailableProblemSchema = problemSchema
   .extend({
     reason: z.enum(["open", "not_covered"]).openapi({
       description:
-        "open: the week has not closed yet in Recife time or is in the future. not_covered: the ERP does not cover the week or its previous week.",
+        "open: the week has not closed yet in Recife time or is in the future. not_covered: the week ends before the first loaded receivable (the earliest spreadsheet receivable, or 2026-10-01 without spreadsheet history).",
     }),
   })
   .openapi("WeekNotAvailableProblem");
@@ -40,7 +40,7 @@ export function registerSalesDashboardOpenApi(
     path: "/api/v1/sales-dashboard/weekly-revenue",
     summary: "Read the revenue of a closed week",
     description:
-      "MANAGER and FINANCE only. Sums the receivables issued from Monday to Sunday in Recife time, compared with the previous week, by the customer's current seller and by state, in cents. Weeks are available from 2026-10-12.",
+      "MANAGER and FINANCE only. Sums the receivables issued from Monday to Sunday in Recife time, compared with the previous week, by the customer's current seller and by state, in cents. Receivables issued before 2026-10-01 come from the loaded spreadsheet history and later ones from the ERP copy, each title number counted once. A week is available when it ends on or after the first loaded receivable.",
     security: [session],
     request: { query: weeklyRevenueQuerySchema },
     responses: {
@@ -52,7 +52,7 @@ export function registerSalesDashboardOpenApi(
       },
       400: {
         description:
-          "weekStart is not a Monday date, the week is not closed, or the ERP does not cover it or its previous week.",
+          "weekStart is not a Monday date, the week is not closed, or the week ends before the first loaded receivable.",
         content: {
           "application/problem+json": {
             schema: validationProblemSchema.or(weekNotAvailableProblemSchema),

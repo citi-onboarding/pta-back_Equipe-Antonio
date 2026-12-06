@@ -277,6 +277,13 @@ describe("createApp", () => {
       contract.body.components.schemas.WeekNotAvailableProblem.properties.reason
         .enum,
     ).toEqual(["open", "not_covered"]);
+    // S2-22: coverage follows the loaded receivables, not a fixed week.
+    const revenueContract = JSON.stringify({
+      revenue,
+      problem: contract.body.components.schemas.WeekNotAvailableProblem,
+    });
+    expect(revenueContract).not.toContain("2026-10-12");
+    expect(revenueContract).toContain("spreadsheet");
     expect(overdue?.security).toEqual([{ bearerAuth: [] }]);
     expect(Object.keys(overdue?.responses ?? {}).sort()).toEqual([
       "200",
