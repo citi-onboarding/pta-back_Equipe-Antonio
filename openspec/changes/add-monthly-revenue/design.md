@@ -93,14 +93,14 @@ Coverage follows the loaded history, like the week (review of back #43, Antonio'
 - Without history the coverage starts on 2026-10-01, a first day, so October 2026 is whole. No analogue of `FIRST_ERP_ONLY_WEEK_START` is needed: the month compares with the year before, and `previousYearCents` of 2026-10 is `null`.
 - The month detail raises `MonthNotAvailableError` with reason `not_covered` for a month after the current one or ending before `coverageStart` (the floor also refuses months before 2025-01). The message names the first covered month. The router maps it to 400 Problem Details with that `reason`, like `WeekNotAvailableError`. A future month is `not_covered`, not `open` (card).
 
-### 6. Pending lines of the latest completed load
+### 6. Pending titles of the latest completed load
 
-One query takes the `sync_runs` row of kind `history_load`, result `completed` and the highest `id`, and sums `pending` over its `history_load_counts` rows:
+One query takes the `sync_runs` row of kind `history_load`, result `completed` and the highest `id`, and reads `pending` of its `history_load_counts` row for the receivables file, `HISTORY_RECEIVABLES_FILE` (`titulos.csv`, the file the release procedure loads and the name the load records):
 
 - `null` without such a run;
-- 0 for a completed run without count rows.
+- 0 for a completed run without a count row for that file.
 
-It reads the tables directly, the way S2-22 reads `history_receivables`, so no module imports another. The sum covers every file, as the card's architecture states.
+Only titles count (Antonio's D2 in the review of back #43, 2026-12-06): a pending title lowers the revenue, while a pending customer or order line only distorts the categories. The card's "títulos pendentes" and the S2-29 warning ("12 títulos da planilha ficaram pendentes") read it this way. It reads the tables directly, the way S2-22 reads `history_receivables`, so no module imports another.
 
 ### 7. Contract
 
@@ -125,7 +125,7 @@ No ADR:
 - [The series and the pending count are separate reads] → A load committing between them can make one series response mix states. Read-only; the next request is consistent. The month detail reads its seller and category rows in one `REPEATABLE READ` transaction, so its breakdowns always see the same data, and the service still checks that they add up.
 - [Cost without an index] → The union scans `history_receivables` (≈8,300 lines in the source) and the category rows group `history_order_items` (≈15,000 lines). The queries are timed on synthetic data of that volume before deciding; an index is proposed only if they miss the PRD's 3 s dashboard target.
 - [Category comes from today's product copy] → A product whose category changed in the ERP moves its old sales too. Accepted: the ERP prevails (RN-09).
-- [`historyPending` counts pending lines of all three files] → It can be larger than the number of pending titles. It is a warning signal, and the card defines it this way.
+- [`historyPending` depends on the receivables file name] → A load prepared from a file with another name would answer 0. The release procedure loads `titulos.csv`, and the constant names it in one place; a test fixes the name.
 - [Without the history loaded, months before 2026-10 have no figure] → They answer `null` and the detail refuses them with `not_covered` (decision 5), so the screen never draws a zero or a false rise.
 - [Partial edge month] → The month that holds `coverageStart` sums only its covered days, and the same month one year later compares with it. Kept, like the partial first week of the weekly revenue (B1).
 - [PRD US-015 asks for categories in any month] → `null` from 2026-10 is the card's default. Copying ERP items is a decision for Antonio.

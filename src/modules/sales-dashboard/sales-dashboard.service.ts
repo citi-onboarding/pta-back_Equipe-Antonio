@@ -39,6 +39,13 @@ const FIRST_ERP_ONLY_WEEK_START = addDays(
   7,
 );
 
+/**
+ * Spreadsheet receivables file as the history load records it in
+ * `history_load_counts.source_file` (the file the release procedure loads).
+ * Only its pending lines are pending titles, which lower the revenue.
+ */
+export const HISTORY_RECEIVABLES_FILE = "titulos.csv";
+
 /** First month of the monthly revenue series (US-015: since January 2025). */
 export const MONTHLY_REVENUE_START: YearMonth = "2025-01";
 
@@ -100,7 +107,7 @@ export interface SalesDashboardRepository {
     period: MonthBounds,
     options: { categories: boolean },
   ): Promise<MonthDetailRows>;
-  /** Pending lines of the latest completed history load, or null without one. */
+  /** Pending titles of the latest completed history load, or null without one. */
   readHistoryPending(): Promise<number | null>;
   /** Unpaid receivables due before `asOf`; with `sellerUserId`, only that seller's portfolio. */
   readOverdueReceivables(query: {

@@ -111,7 +111,7 @@ export const monthlyRevenueResponseSchema = z
     }),
     historyPending: z.number().int().nonnegative().nullable().openapi({
       description:
-        "Lines left pending in every spreadsheet file by the latest completed history load, or null when no load has completed. Months before 2026-10 can be lower than the spreadsheets while lines are pending.",
+        "Titles left pending by the latest completed history load (pending lines of the spreadsheet receivables file, titulos.csv; customer and order lines do not count), or null when no load has completed. Months before 2026-10 can be lower than the spreadsheets while titles are pending.",
       example: 12,
     }),
     months: z.array(

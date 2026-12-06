@@ -4,6 +4,7 @@ import type { MonthBounds } from "../../shared/time/business-date.js";
 import {
   type CategoryShareRow,
   ERP_RECEIVABLES_START,
+  HISTORY_RECEIVABLES_FILE,
   type MonthRevenueRow,
   type OverdueRow,
   type RevenueRow,
@@ -171,7 +172,8 @@ export function createSalesDashboardRepository(
     },
     async readHistoryPending() {
       // The latest completed load is the one with the highest id, the choice
-      // of the history load report (S2-11); its files' pending lines add up.
+      // of the history load report (S2-11). Only the pending lines of the
+      // receivables file are pending titles.
       const [row] = await database.$queryRaw<{ pending: bigint }[]>`
         SELECT COALESCE(SUM(k.pending), 0)::bigint AS pending
           FROM (
@@ -182,7 +184,9 @@ export function createSalesDashboardRepository(
                  ORDER BY s.id DESC
                  LIMIT 1
                ) latest
-          LEFT JOIN history_load_counts k ON k.run_id = latest.id
+          LEFT JOIN history_load_counts k
+                 ON k.run_id = latest.id
+                AND k.source_file = ${HISTORY_RECEIVABLES_FILE}
          GROUP BY latest.id`;
       return row === undefined ? null : toCents(row.pending);
     },

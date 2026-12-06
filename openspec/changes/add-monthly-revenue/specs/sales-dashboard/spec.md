@@ -80,16 +80,21 @@ The series response SHALL contain `currentMonth` (the current month on Recife's 
 
 ### Requirement: History pending count
 
-The series response SHALL carry `historyPending`: the sum of the lines left pending in every spreadsheet file of the latest completed history load, chosen as the completed history load with the highest identifier, the same choice as the history load report. When no history load has completed, `historyPending` SHALL be `null`.
+The series response SHALL carry `historyPending`: the number of titles left pending by the latest completed history load, that is the pending lines it recorded for the spreadsheet receivables file `titulos.csv`, chosen as the completed history load with the highest identifier, the same choice as the history load report. Pending lines of the customer and order files SHALL NOT count, because only a pending title lowers the revenue. A completed load without a pending line for `titulos.csv` SHALL answer 0. When no history load has completed, `historyPending` SHALL be `null`.
 
-#### Scenario: Pending lines of the latest completed load
+#### Scenario: Pending titles of the latest completed load
 
-- **WHEN** the latest completed history load recorded 3, 5 and 4 pending lines in its three files, and an older completed load recorded other counts
-- **THEN** `historyPending` is 12
+- **WHEN** the latest completed history load recorded 3 pending lines in the customer file, 5 in the order file and 4 in `titulos.csv`, and an older completed load recorded other counts
+- **THEN** `historyPending` is 4
+
+#### Scenario: No pending title
+
+- **WHEN** the latest completed history load recorded pending lines only in the customer and order files
+- **THEN** `historyPending` is 0
 
 #### Scenario: A later load that did not complete
 
-- **WHEN** a history load started after the latest completed one is still running or failed
+- **WHEN** a history load started after the latest completed one is still running or failed, with pending titles
 - **THEN** `historyPending` still comes from the latest completed load
 
 #### Scenario: No completed load

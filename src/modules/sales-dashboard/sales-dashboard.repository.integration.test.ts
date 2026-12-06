@@ -751,6 +751,12 @@ describe("month detail repository", () => {
 
 describe("history load pending count", () => {
   const generation = "1".repeat(64);
+  /** The three sources the history load records, in its order. */
+  const SOURCE_FILES = [
+    "Clientes - Comercial.xlsx",
+    "Pedidos 2025-2026 - Comercial.xlsx",
+    "titulos.csv",
+  ];
 
   beforeEach(async () => {
     await connected()
@@ -774,7 +780,7 @@ describe("history load pending count", () => {
       data: pendingByFile.map((pending, index) => ({
         runId: run.id,
         generationDigest: generation,
-        sourceFile: `file-${String(index)}.csv`,
+        sourceFile: SOURCE_FILES[index] ?? `extra-${String(index)}.csv`,
         read: 10 + pending,
         loaded: 10,
         discarded: 0,
@@ -789,20 +795,26 @@ describe("history load pending count", () => {
     return createSalesDashboardRepository(connected()).readHistoryPending();
   }
 
-  it("sums the pending lines of every file of the latest completed load", async () => {
+  it("counts the pending titles of the latest completed load, not the other files", async () => {
     await addRun("completed", [9, 9, 9]);
     await addRun("completed", [3, 5, 4]);
 
-    await expect(pending()).resolves.toBe(12);
+    await expect(pending()).resolves.toBe(4);
+  });
+
+  it("is zero for a completed load whose titles file has no pending line", async () => {
+    await addRun("completed", [3, 5, 0]);
+
+    await expect(pending()).resolves.toBe(0);
   });
 
   it("ignores a later load that is still running, failed or was interrupted", async () => {
     await addRun("completed", [3, 5, 4]);
-    await addRun("running", [100]);
-    await addRun("failed", [200]);
-    await addRun("interrupted", [300]);
+    await addRun("running", [0, 0, 100]);
+    await addRun("failed", [0, 0, 200]);
+    await addRun("interrupted", [0, 0, 300]);
 
-    await expect(pending()).resolves.toBe(12);
+    await expect(pending()).resolves.toBe(4);
   });
 
   it("is zero for a completed load without count rows", async () => {

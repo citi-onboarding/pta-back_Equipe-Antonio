@@ -21,7 +21,7 @@ Fernanda wants the revenue month by month since January 2025, to compare each mo
 
   The weekly and monthly queries share one definition of that set, so they cannot drift.
 
-- `historyPending` is the sum of `pending` lines of the latest completed history load, chosen by the S2-11 report rule, or `null` without a completed load. It lets the screen warn that old months may be lower.
+- `historyPending` is the number of titles the latest completed history load left pending (the `pending` lines of `titulos.csv`), chosen by the S2-11 report rule, or `null` without a completed load. It lets the screen warn that old months may be lower.
 - Spreadsheet titles of cancelled orders keep counting, as in S2-22, until Fernanda answers the open question.
 - Both routes are limited to `MANAGER` and `FINANCE`, with the guard of the weekly revenue. The OpenAPI contract documents them, and `openapi.json` is regenerated.
 

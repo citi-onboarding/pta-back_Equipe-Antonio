@@ -618,10 +618,16 @@ describe("monthly revenue through HTTP", () => {
       },
     });
     await database.historyLoadCount.createMany({
-      data: [3, 5, 4].map((pending, index) => ({
+      data: (
+        [
+          ["Clientes - Comercial.xlsx", 3],
+          ["Pedidos 2025-2026 - Comercial.xlsx", 5],
+          ["titulos.csv", 4],
+        ] as const
+      ).map(([sourceFile, pending]) => ({
         runId: run.id,
         generationDigest: "1".repeat(64),
-        sourceFile: `file-${String(index)}.csv`,
+        sourceFile,
         read: 10 + pending,
         loaded: 10,
         discarded: 0,
@@ -664,7 +670,7 @@ describe("monthly revenue through HTTP", () => {
       currentMonth: "2026-11",
       currentMonthPartial: true,
       coverageStart: "2025-01-06",
-      historyPending: 12,
+      historyPending: 4,
     });
     expect(response.body.months).toHaveLength(23);
     expect(monthOf(response.body, "2025-01")).toEqual({
