@@ -60,4 +60,4 @@ TDD runs without a pause between phases when every test passes (Kaio, 2026-12-06
 - [x] 6.2 Run `pnpm format:check`, `pnpm verify`, `pnpm test:coverage`, `pnpm test:integration` and `pnpm build`, and record the output lines.
 - [x] 6.3 Run `openspec validate add-monthly-revenue --strict`.
 - [x] 6.4 Write `docs/changes/add-monthly-revenue.md` from `docs/templates/change.md`, with the ADR evaluation, and index it.
-- [ ] 6.5 Pass gate 2 (independent review of the diff), then prepare the pull request body with the research plan and the stacking on S2-22.
+- [x] 6.5 Pass gate 2 (independent review of the diff), then prepare the pull request body with the research plan and the stacking on S2-22.

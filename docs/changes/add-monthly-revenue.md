@@ -88,6 +88,7 @@ Run on 2026-12-06 with Node 22.23.2 (logs in the task folder, `tasks/S2-28/logs/
   - Green 192 unit tests and 66 dashboard integration tests passed;
   - mutation without the revenue guard on the monthly routes: 4 access tests fail;
   - mutation without the title-number exclusion: 4 weekly and monthly tests fail.
+- **Gate 2 fix:** a request log test on the history month 2026-03 now forbids the category names and figures, which the ERP month used before could not show. Access integration 45 passed; a mutation that logs the category names of the detail fails it (`not to contain 'Cabos'`). After it, on `1a218bc`: `pnpm format:check`, `pnpm lint` and `pnpm typecheck` exit 0, dashboard and access integration 67 passed.
 - **Gates on `81e64f4`:**
   - `pnpm format:check` exit 0;
   - `pnpm verify` exit 0 (65 files, 1456 tests; architecture, `spec:validate` 21 passed, `openapi:check`, skills);
