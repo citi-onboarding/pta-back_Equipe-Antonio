@@ -28,7 +28,13 @@ const order = {
   credit: { availableCents: 2_000_000, exceedsCents: 0 },
 } as const;
 
-const detail = { ...order, items: [], erpOrderNumber: null, history: [] };
+const detail = {
+  ...order,
+  items: [],
+  erpOrderNumber: null,
+  history: [],
+  isOwner: true,
+};
 
 function fakeService(overrides: Partial<Service> = {}): Service {
   const service = {
@@ -269,6 +275,41 @@ describe("orders router GET /:id", () => {
     expect(response.status).toBe(200);
     expect(response.body.credit).toBeNull();
     expect(response.body.history).toEqual([{ ...entry, changedBy }]);
+  });
+
+  it("never sends the creator of the order", async () => {
+    const service = fakeService({
+      getOrder: vi.fn(() =>
+        Promise.resolve({ ...detail, createdByUserId: "user-patricia" }),
+      ),
+    });
+
+    const response = await request(appWith(service, "SELLER")).get(
+      `/orders/${orderId}`,
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(detail);
+  });
+
+  it("answers 500 for a detail without isOwner", async () => {
+    // A deliberate cast: the type must keep requiring the field.
+    const incomplete: Record<string, unknown> = { ...detail };
+    delete incomplete.isOwner;
+    const service = fakeService({
+      getOrder: vi.fn(() =>
+        Promise.resolve(
+          incomplete as unknown as Awaited<ReturnType<Service["getOrder"]>>,
+        ),
+      ),
+    });
+
+    const response = await request(appWith(service, "SELLER")).get(
+      `/orders/${orderId}`,
+    );
+
+    expect(response.status).toBe(500);
+    expect(response.body.detail).toBe("An unexpected error occurred.");
   });
 
   it("answers 401 without a session", async () => {

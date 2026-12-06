@@ -322,5 +322,9 @@ export const orderDetailResponseSchema = z
     // 8.2: "Enviado ao ERP" with the number, also after a reload.
     erpOrderNumber: z.int().positive().nullable(),
     history: z.array(statusChangeSchema),
+    isOwner: z.boolean().openapi({
+      description:
+        "True only for the seller who created the order, while its customer is in that seller's portfolio.",
+    }),
   })
   .openapi("OrderDetail");
