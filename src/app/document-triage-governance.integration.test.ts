@@ -3,6 +3,7 @@ import { Writable } from "node:stream";
 
 import {
   createDocumentTriageRepository,
+  type DocumentTriageRepository,
   recoverAbandonedTriageDocuments,
 } from "../modules/document-triage/document-triage.repository.js";
 import { createAgentRunRepository } from "../shared/ai/agent-run-repository.js";
@@ -655,27 +656,44 @@ it("rolls recovery back when document recovery fails", async () => {
   expect(await database.agentRun.count()).toBe(1);
 });
 
-it("rejects a late document completion without replacing the interruption", async () => {
-  const run = await strandedRun();
-  const { app } = appWithResponses([response(classified())]);
-  expect((await upload(app)).status).toBe(201);
-  const repository = createDocumentTriageRepository(database);
-  await expect(
-    repository.finishFailed(run.documentId ?? "", {
-      steps: [{ kind: "failure", summary: "Late failure" }],
-    }),
-  ).rejects.toThrow();
-  expect(
-    await repository.detail(
-      { id: sellerId, role: "SELLER" },
-      run.documentId ?? "",
-      new Date(),
-    ),
-  ).toMatchObject({
-    status: "failed",
-    steps: [{ kind: "failure", summary: "A análise foi interrompida" }],
-  });
-});
+const lateSteps = [{ kind: "failure", summary: "Late completion" }];
+
+it.each([
+  {
+    completion: "failed",
+    finish: (repository: DocumentTriageRepository, id: string) =>
+      repository.finishFailed(id, { steps: lateSteps }),
+  },
+  {
+    completion: "classified",
+    finish: (repository: DocumentTriageRepository, id: string) =>
+      repository.finishClassified(id, "order", null, { steps: lateSteps }),
+  },
+  {
+    completion: "unreadable",
+    finish: (repository: DocumentTriageRepository, id: string) =>
+      repository.finishUnreadable(id, { steps: lateSteps }),
+  },
+])(
+  "rejects a late $completion document completion without replacing the interruption",
+  async ({ finish }) => {
+    const run = await strandedRun();
+    const { app } = appWithResponses([response(classified())]);
+    expect((await upload(app)).status).toBe(201);
+    const repository = createDocumentTriageRepository(database);
+    await expect(finish(repository, run.documentId ?? "")).rejects.toThrow();
+    expect(
+      await repository.detail(
+        { id: sellerId, role: "SELLER" },
+        run.documentId ?? "",
+        new Date(),
+      ),
+    ).toMatchObject({
+      status: "failed",
+      steps: [{ kind: "failure", summary: "A análise foi interrompida" }],
+    });
+  },
+);
 
 it.each([
   { label: "classified", modelResponses: [response(classified())] },
