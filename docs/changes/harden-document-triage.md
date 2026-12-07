@@ -4,7 +4,7 @@ date: 2026-12-07
 status: in-progress
 owners: [Kaio Ruan da Silva Barros]
 tags: [triage, ai, reliability, privacy]
-related_adrs: [ADR-0016]
+related_adrs: [ADR-0016, ADR-0024]
 openspec_change: openspec/changes/harden-document-triage/
 ---
 
@@ -43,6 +43,7 @@ The schema and migrations stay unchanged. Role checks and human confirmation rem
 - [Design](../../openspec/changes/harden-document-triage/design.md)
 - [Scenarios and tasks](../../openspec/changes/harden-document-triage/tasks.md)
 - [ADR-0016](../adr/0016-ai-run-governance-boundary.md)
+- [ADR-0024](../adr/0024-recover-abandoned-ai-runs-before-admission.md)
 - [D74 operations](../erp-sync-operations.md#document-triage-upload-errors)
 
 ## Usage
@@ -51,4 +52,4 @@ Operators can check recovered runs at `GET /api/v1/agent-runs` with ADMIN access
 
 ## Implementation notes
 
-A later admission can reclaim a stale reservation without knowing about a provider request whose response never reached the service. The application ledger remains an estimate. ADR-0016 remains the accepted historical record. A complementary ADR for recovery is pending authorization.
+A later admission can reclaim a stale reservation without knowing about a provider request whose response never reached the service. The application ledger remains an estimate. ADR-0016 remains the accepted historical record. ADR-0024 records this recovery policy for review.
