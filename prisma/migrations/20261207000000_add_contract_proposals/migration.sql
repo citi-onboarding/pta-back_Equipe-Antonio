@@ -1,7 +1,7 @@
 CREATE TABLE "contract_proposals" (
     "id" UUID NOT NULL DEFAULT gen_random_uuid(),
     "triage_document_id" UUID NOT NULL UNIQUE,
-    "customer_code" TEXT NOT NULL REFERENCES "customers"("erp_code") ON DELETE RESTRICT ON UPDATE CASCADE,
+    "customer_code" TEXT NOT NULL,
     "number" TEXT,
     "signed_on" DATE,
     "starts_on" DATE,

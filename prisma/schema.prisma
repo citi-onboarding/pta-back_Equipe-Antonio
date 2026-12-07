@@ -26,7 +26,6 @@ model Customer {
   status           CustomerStatus
   erpUpdatedAt     DateTime       @map("erp_updated_at") @db.Timestamptz(3)
   contracts        Contract[]
-  contractProposals ContractProposal[]
   orders           Order[]
 
   @@map("customers")
@@ -337,7 +336,6 @@ model ContractProposal {
   id                  String   @id @default(uuid()) @db.Uuid
   triageDocumentId    String   @unique @map("triage_document_id") @db.Uuid
   customerCode        String   @map("customer_code")
-  customer            Customer @relation(fields: [customerCode], references: [erpCode])
   number              String?
   signedOn            DateTime? @map("signed_on") @db.Date
   startsOn            DateTime? @map("starts_on") @db.Date

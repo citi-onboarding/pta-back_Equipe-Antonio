@@ -332,7 +332,6 @@ export type ContractProposalWhereInput = {
   decidedByUserId?: Prisma.UuidNullableFilter<"ContractProposal"> | string | null
   decidedAt?: Prisma.DateTimeNullableFilter<"ContractProposal"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"ContractProposal"> | Date | string
-  customer?: Prisma.XOR<Prisma.CustomerScalarRelationFilter, Prisma.CustomerWhereInput>
   createdBy?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   decidedBy?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
 }
@@ -357,7 +356,6 @@ export type ContractProposalOrderByWithRelationInput = {
   decidedByUserId?: Prisma.SortOrderInput | Prisma.SortOrder
   decidedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
-  customer?: Prisma.CustomerOrderByWithRelationInput
   createdBy?: Prisma.UserOrderByWithRelationInput
   decidedBy?: Prisma.UserOrderByWithRelationInput
 }
@@ -385,7 +383,6 @@ export type ContractProposalWhereUniqueInput = Prisma.AtLeast<{
   decidedByUserId?: Prisma.UuidNullableFilter<"ContractProposal"> | string | null
   decidedAt?: Prisma.DateTimeNullableFilter<"ContractProposal"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"ContractProposal"> | Date | string
-  customer?: Prisma.XOR<Prisma.CustomerScalarRelationFilter, Prisma.CustomerWhereInput>
   createdBy?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   decidedBy?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
 }, "id" | "triageDocumentId">
@@ -445,6 +442,7 @@ export type ContractProposalScalarWhereWithAggregatesInput = {
 export type ContractProposalCreateInput = {
   id?: string
   triageDocumentId: string
+  customerCode: string
   number?: string | null
   signedOn?: Date | string | null
   startsOn?: Date | string | null
@@ -459,7 +457,6 @@ export type ContractProposalCreateInput = {
   status?: string
   decidedAt?: Date | string | null
   createdAt?: Date | string
-  customer: Prisma.CustomerCreateNestedOneWithoutContractProposalsInput
   createdBy: Prisma.UserCreateNestedOneWithoutProposalsCreatedInput
   decidedBy?: Prisma.UserCreateNestedOneWithoutProposalsDecidedInput
 }
@@ -489,6 +486,7 @@ export type ContractProposalUncheckedCreateInput = {
 export type ContractProposalUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   triageDocumentId?: Prisma.StringFieldUpdateOperationsInput | string
+  customerCode?: Prisma.StringFieldUpdateOperationsInput | string
   number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   signedOn?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   startsOn?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -503,7 +501,6 @@ export type ContractProposalUpdateInput = {
   status?: Prisma.StringFieldUpdateOperationsInput | string
   decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  customer?: Prisma.CustomerUpdateOneRequiredWithoutContractProposalsNestedInput
   createdBy?: Prisma.UserUpdateOneRequiredWithoutProposalsCreatedNestedInput
   decidedBy?: Prisma.UserUpdateOneWithoutProposalsDecidedNestedInput
 }
@@ -555,6 +552,7 @@ export type ContractProposalCreateManyInput = {
 export type ContractProposalUpdateManyMutationInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   triageDocumentId?: Prisma.StringFieldUpdateOperationsInput | string
+  customerCode?: Prisma.StringFieldUpdateOperationsInput | string
   number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   signedOn?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   startsOn?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -679,48 +677,6 @@ export type ContractProposalSumOrderByAggregateInput = {
   minimumMonthlyCents?: Prisma.SortOrder
 }
 
-export type ContractProposalCreateNestedManyWithoutCustomerInput = {
-  create?: Prisma.XOR<Prisma.ContractProposalCreateWithoutCustomerInput, Prisma.ContractProposalUncheckedCreateWithoutCustomerInput> | Prisma.ContractProposalCreateWithoutCustomerInput[] | Prisma.ContractProposalUncheckedCreateWithoutCustomerInput[]
-  connectOrCreate?: Prisma.ContractProposalCreateOrConnectWithoutCustomerInput | Prisma.ContractProposalCreateOrConnectWithoutCustomerInput[]
-  createMany?: Prisma.ContractProposalCreateManyCustomerInputEnvelope
-  connect?: Prisma.ContractProposalWhereUniqueInput | Prisma.ContractProposalWhereUniqueInput[]
-}
-
-export type ContractProposalUncheckedCreateNestedManyWithoutCustomerInput = {
-  create?: Prisma.XOR<Prisma.ContractProposalCreateWithoutCustomerInput, Prisma.ContractProposalUncheckedCreateWithoutCustomerInput> | Prisma.ContractProposalCreateWithoutCustomerInput[] | Prisma.ContractProposalUncheckedCreateWithoutCustomerInput[]
-  connectOrCreate?: Prisma.ContractProposalCreateOrConnectWithoutCustomerInput | Prisma.ContractProposalCreateOrConnectWithoutCustomerInput[]
-  createMany?: Prisma.ContractProposalCreateManyCustomerInputEnvelope
-  connect?: Prisma.ContractProposalWhereUniqueInput | Prisma.ContractProposalWhereUniqueInput[]
-}
-
-export type ContractProposalUpdateManyWithoutCustomerNestedInput = {
-  create?: Prisma.XOR<Prisma.ContractProposalCreateWithoutCustomerInput, Prisma.ContractProposalUncheckedCreateWithoutCustomerInput> | Prisma.ContractProposalCreateWithoutCustomerInput[] | Prisma.ContractProposalUncheckedCreateWithoutCustomerInput[]
-  connectOrCreate?: Prisma.ContractProposalCreateOrConnectWithoutCustomerInput | Prisma.ContractProposalCreateOrConnectWithoutCustomerInput[]
-  upsert?: Prisma.ContractProposalUpsertWithWhereUniqueWithoutCustomerInput | Prisma.ContractProposalUpsertWithWhereUniqueWithoutCustomerInput[]
-  createMany?: Prisma.ContractProposalCreateManyCustomerInputEnvelope
-  set?: Prisma.ContractProposalWhereUniqueInput | Prisma.ContractProposalWhereUniqueInput[]
-  disconnect?: Prisma.ContractProposalWhereUniqueInput | Prisma.ContractProposalWhereUniqueInput[]
-  delete?: Prisma.ContractProposalWhereUniqueInput | Prisma.ContractProposalWhereUniqueInput[]
-  connect?: Prisma.ContractProposalWhereUniqueInput | Prisma.ContractProposalWhereUniqueInput[]
-  update?: Prisma.ContractProposalUpdateWithWhereUniqueWithoutCustomerInput | Prisma.ContractProposalUpdateWithWhereUniqueWithoutCustomerInput[]
-  updateMany?: Prisma.ContractProposalUpdateManyWithWhereWithoutCustomerInput | Prisma.ContractProposalUpdateManyWithWhereWithoutCustomerInput[]
-  deleteMany?: Prisma.ContractProposalScalarWhereInput | Prisma.ContractProposalScalarWhereInput[]
-}
-
-export type ContractProposalUncheckedUpdateManyWithoutCustomerNestedInput = {
-  create?: Prisma.XOR<Prisma.ContractProposalCreateWithoutCustomerInput, Prisma.ContractProposalUncheckedCreateWithoutCustomerInput> | Prisma.ContractProposalCreateWithoutCustomerInput[] | Prisma.ContractProposalUncheckedCreateWithoutCustomerInput[]
-  connectOrCreate?: Prisma.ContractProposalCreateOrConnectWithoutCustomerInput | Prisma.ContractProposalCreateOrConnectWithoutCustomerInput[]
-  upsert?: Prisma.ContractProposalUpsertWithWhereUniqueWithoutCustomerInput | Prisma.ContractProposalUpsertWithWhereUniqueWithoutCustomerInput[]
-  createMany?: Prisma.ContractProposalCreateManyCustomerInputEnvelope
-  set?: Prisma.ContractProposalWhereUniqueInput | Prisma.ContractProposalWhereUniqueInput[]
-  disconnect?: Prisma.ContractProposalWhereUniqueInput | Prisma.ContractProposalWhereUniqueInput[]
-  delete?: Prisma.ContractProposalWhereUniqueInput | Prisma.ContractProposalWhereUniqueInput[]
-  connect?: Prisma.ContractProposalWhereUniqueInput | Prisma.ContractProposalWhereUniqueInput[]
-  update?: Prisma.ContractProposalUpdateWithWhereUniqueWithoutCustomerInput | Prisma.ContractProposalUpdateWithWhereUniqueWithoutCustomerInput[]
-  updateMany?: Prisma.ContractProposalUpdateManyWithWhereWithoutCustomerInput | Prisma.ContractProposalUpdateManyWithWhereWithoutCustomerInput[]
-  deleteMany?: Prisma.ContractProposalScalarWhereInput | Prisma.ContractProposalScalarWhereInput[]
-}
-
 export type ContractProposalCreateNestedManyWithoutCreatedByInput = {
   create?: Prisma.XOR<Prisma.ContractProposalCreateWithoutCreatedByInput, Prisma.ContractProposalUncheckedCreateWithoutCreatedByInput> | Prisma.ContractProposalCreateWithoutCreatedByInput[] | Prisma.ContractProposalUncheckedCreateWithoutCreatedByInput[]
   connectOrCreate?: Prisma.ContractProposalCreateOrConnectWithoutCreatedByInput | Prisma.ContractProposalCreateOrConnectWithoutCreatedByInput[]
@@ -805,102 +761,10 @@ export type ContractProposalUncheckedUpdateManyWithoutDecidedByNestedInput = {
   deleteMany?: Prisma.ContractProposalScalarWhereInput | Prisma.ContractProposalScalarWhereInput[]
 }
 
-export type ContractProposalCreateWithoutCustomerInput = {
-  id?: string
-  triageDocumentId: string
-  number?: string | null
-  signedOn?: Date | string | null
-  startsOn?: Date | string | null
-  endsOn?: Date | string | null
-  endsOnCalculated?: boolean
-  noticeDays?: number | null
-  autoRenewal?: boolean | null
-  paymentTermsDays?: number | null
-  minimumMonthlyCents?: number | null
-  hasAmendment?: boolean | null
-  evidence: Prisma.JsonNullValueInput | runtime.InputJsonValue
-  status?: string
-  decidedAt?: Date | string | null
-  createdAt?: Date | string
-  createdBy: Prisma.UserCreateNestedOneWithoutProposalsCreatedInput
-  decidedBy?: Prisma.UserCreateNestedOneWithoutProposalsDecidedInput
-}
-
-export type ContractProposalUncheckedCreateWithoutCustomerInput = {
-  id?: string
-  triageDocumentId: string
-  number?: string | null
-  signedOn?: Date | string | null
-  startsOn?: Date | string | null
-  endsOn?: Date | string | null
-  endsOnCalculated?: boolean
-  noticeDays?: number | null
-  autoRenewal?: boolean | null
-  paymentTermsDays?: number | null
-  minimumMonthlyCents?: number | null
-  hasAmendment?: boolean | null
-  evidence: Prisma.JsonNullValueInput | runtime.InputJsonValue
-  status?: string
-  createdByUserId: string
-  decidedByUserId?: string | null
-  decidedAt?: Date | string | null
-  createdAt?: Date | string
-}
-
-export type ContractProposalCreateOrConnectWithoutCustomerInput = {
-  where: Prisma.ContractProposalWhereUniqueInput
-  create: Prisma.XOR<Prisma.ContractProposalCreateWithoutCustomerInput, Prisma.ContractProposalUncheckedCreateWithoutCustomerInput>
-}
-
-export type ContractProposalCreateManyCustomerInputEnvelope = {
-  data: Prisma.ContractProposalCreateManyCustomerInput | Prisma.ContractProposalCreateManyCustomerInput[]
-  skipDuplicates?: boolean
-}
-
-export type ContractProposalUpsertWithWhereUniqueWithoutCustomerInput = {
-  where: Prisma.ContractProposalWhereUniqueInput
-  update: Prisma.XOR<Prisma.ContractProposalUpdateWithoutCustomerInput, Prisma.ContractProposalUncheckedUpdateWithoutCustomerInput>
-  create: Prisma.XOR<Prisma.ContractProposalCreateWithoutCustomerInput, Prisma.ContractProposalUncheckedCreateWithoutCustomerInput>
-}
-
-export type ContractProposalUpdateWithWhereUniqueWithoutCustomerInput = {
-  where: Prisma.ContractProposalWhereUniqueInput
-  data: Prisma.XOR<Prisma.ContractProposalUpdateWithoutCustomerInput, Prisma.ContractProposalUncheckedUpdateWithoutCustomerInput>
-}
-
-export type ContractProposalUpdateManyWithWhereWithoutCustomerInput = {
-  where: Prisma.ContractProposalScalarWhereInput
-  data: Prisma.XOR<Prisma.ContractProposalUpdateManyMutationInput, Prisma.ContractProposalUncheckedUpdateManyWithoutCustomerInput>
-}
-
-export type ContractProposalScalarWhereInput = {
-  AND?: Prisma.ContractProposalScalarWhereInput | Prisma.ContractProposalScalarWhereInput[]
-  OR?: Prisma.ContractProposalScalarWhereInput[]
-  NOT?: Prisma.ContractProposalScalarWhereInput | Prisma.ContractProposalScalarWhereInput[]
-  id?: Prisma.UuidFilter<"ContractProposal"> | string
-  triageDocumentId?: Prisma.UuidFilter<"ContractProposal"> | string
-  customerCode?: Prisma.StringFilter<"ContractProposal"> | string
-  number?: Prisma.StringNullableFilter<"ContractProposal"> | string | null
-  signedOn?: Prisma.DateTimeNullableFilter<"ContractProposal"> | Date | string | null
-  startsOn?: Prisma.DateTimeNullableFilter<"ContractProposal"> | Date | string | null
-  endsOn?: Prisma.DateTimeNullableFilter<"ContractProposal"> | Date | string | null
-  endsOnCalculated?: Prisma.BoolFilter<"ContractProposal"> | boolean
-  noticeDays?: Prisma.IntNullableFilter<"ContractProposal"> | number | null
-  autoRenewal?: Prisma.BoolNullableFilter<"ContractProposal"> | boolean | null
-  paymentTermsDays?: Prisma.IntNullableFilter<"ContractProposal"> | number | null
-  minimumMonthlyCents?: Prisma.IntNullableFilter<"ContractProposal"> | number | null
-  hasAmendment?: Prisma.BoolNullableFilter<"ContractProposal"> | boolean | null
-  evidence?: Prisma.JsonFilter<"ContractProposal">
-  status?: Prisma.StringFilter<"ContractProposal"> | string
-  createdByUserId?: Prisma.UuidFilter<"ContractProposal"> | string
-  decidedByUserId?: Prisma.UuidNullableFilter<"ContractProposal"> | string | null
-  decidedAt?: Prisma.DateTimeNullableFilter<"ContractProposal"> | Date | string | null
-  createdAt?: Prisma.DateTimeFilter<"ContractProposal"> | Date | string
-}
-
 export type ContractProposalCreateWithoutCreatedByInput = {
   id?: string
   triageDocumentId: string
+  customerCode: string
   number?: string | null
   signedOn?: Date | string | null
   startsOn?: Date | string | null
@@ -915,7 +779,6 @@ export type ContractProposalCreateWithoutCreatedByInput = {
   status?: string
   decidedAt?: Date | string | null
   createdAt?: Date | string
-  customer: Prisma.CustomerCreateNestedOneWithoutContractProposalsInput
   decidedBy?: Prisma.UserCreateNestedOneWithoutProposalsDecidedInput
 }
 
@@ -953,6 +816,7 @@ export type ContractProposalCreateManyCreatedByInputEnvelope = {
 export type ContractProposalCreateWithoutDecidedByInput = {
   id?: string
   triageDocumentId: string
+  customerCode: string
   number?: string | null
   signedOn?: Date | string | null
   startsOn?: Date | string | null
@@ -967,7 +831,6 @@ export type ContractProposalCreateWithoutDecidedByInput = {
   status?: string
   decidedAt?: Date | string | null
   createdAt?: Date | string
-  customer: Prisma.CustomerCreateNestedOneWithoutContractProposalsInput
   createdBy: Prisma.UserCreateNestedOneWithoutProposalsCreatedInput
 }
 
@@ -1018,6 +881,31 @@ export type ContractProposalUpdateManyWithWhereWithoutCreatedByInput = {
   data: Prisma.XOR<Prisma.ContractProposalUpdateManyMutationInput, Prisma.ContractProposalUncheckedUpdateManyWithoutCreatedByInput>
 }
 
+export type ContractProposalScalarWhereInput = {
+  AND?: Prisma.ContractProposalScalarWhereInput | Prisma.ContractProposalScalarWhereInput[]
+  OR?: Prisma.ContractProposalScalarWhereInput[]
+  NOT?: Prisma.ContractProposalScalarWhereInput | Prisma.ContractProposalScalarWhereInput[]
+  id?: Prisma.UuidFilter<"ContractProposal"> | string
+  triageDocumentId?: Prisma.UuidFilter<"ContractProposal"> | string
+  customerCode?: Prisma.StringFilter<"ContractProposal"> | string
+  number?: Prisma.StringNullableFilter<"ContractProposal"> | string | null
+  signedOn?: Prisma.DateTimeNullableFilter<"ContractProposal"> | Date | string | null
+  startsOn?: Prisma.DateTimeNullableFilter<"ContractProposal"> | Date | string | null
+  endsOn?: Prisma.DateTimeNullableFilter<"ContractProposal"> | Date | string | null
+  endsOnCalculated?: Prisma.BoolFilter<"ContractProposal"> | boolean
+  noticeDays?: Prisma.IntNullableFilter<"ContractProposal"> | number | null
+  autoRenewal?: Prisma.BoolNullableFilter<"ContractProposal"> | boolean | null
+  paymentTermsDays?: Prisma.IntNullableFilter<"ContractProposal"> | number | null
+  minimumMonthlyCents?: Prisma.IntNullableFilter<"ContractProposal"> | number | null
+  hasAmendment?: Prisma.BoolNullableFilter<"ContractProposal"> | boolean | null
+  evidence?: Prisma.JsonFilter<"ContractProposal">
+  status?: Prisma.StringFilter<"ContractProposal"> | string
+  createdByUserId?: Prisma.UuidFilter<"ContractProposal"> | string
+  decidedByUserId?: Prisma.UuidNullableFilter<"ContractProposal"> | string | null
+  decidedAt?: Prisma.DateTimeNullableFilter<"ContractProposal"> | Date | string | null
+  createdAt?: Prisma.DateTimeFilter<"ContractProposal"> | Date | string
+}
+
 export type ContractProposalUpsertWithWhereUniqueWithoutDecidedByInput = {
   where: Prisma.ContractProposalWhereUniqueInput
   update: Prisma.XOR<Prisma.ContractProposalUpdateWithoutDecidedByInput, Prisma.ContractProposalUncheckedUpdateWithoutDecidedByInput>
@@ -1032,90 +920,6 @@ export type ContractProposalUpdateWithWhereUniqueWithoutDecidedByInput = {
 export type ContractProposalUpdateManyWithWhereWithoutDecidedByInput = {
   where: Prisma.ContractProposalScalarWhereInput
   data: Prisma.XOR<Prisma.ContractProposalUpdateManyMutationInput, Prisma.ContractProposalUncheckedUpdateManyWithoutDecidedByInput>
-}
-
-export type ContractProposalCreateManyCustomerInput = {
-  id?: string
-  triageDocumentId: string
-  number?: string | null
-  signedOn?: Date | string | null
-  startsOn?: Date | string | null
-  endsOn?: Date | string | null
-  endsOnCalculated?: boolean
-  noticeDays?: number | null
-  autoRenewal?: boolean | null
-  paymentTermsDays?: number | null
-  minimumMonthlyCents?: number | null
-  hasAmendment?: boolean | null
-  evidence: Prisma.JsonNullValueInput | runtime.InputJsonValue
-  status?: string
-  createdByUserId: string
-  decidedByUserId?: string | null
-  decidedAt?: Date | string | null
-  createdAt?: Date | string
-}
-
-export type ContractProposalUpdateWithoutCustomerInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  triageDocumentId?: Prisma.StringFieldUpdateOperationsInput | string
-  number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  signedOn?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  startsOn?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  endsOn?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  endsOnCalculated?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  noticeDays?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
-  autoRenewal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
-  paymentTermsDays?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
-  minimumMonthlyCents?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
-  hasAmendment?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
-  evidence?: Prisma.JsonNullValueInput | runtime.InputJsonValue
-  status?: Prisma.StringFieldUpdateOperationsInput | string
-  decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  createdBy?: Prisma.UserUpdateOneRequiredWithoutProposalsCreatedNestedInput
-  decidedBy?: Prisma.UserUpdateOneWithoutProposalsDecidedNestedInput
-}
-
-export type ContractProposalUncheckedUpdateWithoutCustomerInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  triageDocumentId?: Prisma.StringFieldUpdateOperationsInput | string
-  number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  signedOn?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  startsOn?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  endsOn?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  endsOnCalculated?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  noticeDays?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
-  autoRenewal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
-  paymentTermsDays?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
-  minimumMonthlyCents?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
-  hasAmendment?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
-  evidence?: Prisma.JsonNullValueInput | runtime.InputJsonValue
-  status?: Prisma.StringFieldUpdateOperationsInput | string
-  createdByUserId?: Prisma.StringFieldUpdateOperationsInput | string
-  decidedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-}
-
-export type ContractProposalUncheckedUpdateManyWithoutCustomerInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  triageDocumentId?: Prisma.StringFieldUpdateOperationsInput | string
-  number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  signedOn?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  startsOn?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  endsOn?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  endsOnCalculated?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  noticeDays?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
-  autoRenewal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
-  paymentTermsDays?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
-  minimumMonthlyCents?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
-  hasAmendment?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
-  evidence?: Prisma.JsonNullValueInput | runtime.InputJsonValue
-  status?: Prisma.StringFieldUpdateOperationsInput | string
-  createdByUserId?: Prisma.StringFieldUpdateOperationsInput | string
-  decidedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
 export type ContractProposalCreateManyCreatedByInput = {
@@ -1163,6 +967,7 @@ export type ContractProposalCreateManyDecidedByInput = {
 export type ContractProposalUpdateWithoutCreatedByInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   triageDocumentId?: Prisma.StringFieldUpdateOperationsInput | string
+  customerCode?: Prisma.StringFieldUpdateOperationsInput | string
   number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   signedOn?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   startsOn?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1177,7 +982,6 @@ export type ContractProposalUpdateWithoutCreatedByInput = {
   status?: Prisma.StringFieldUpdateOperationsInput | string
   decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  customer?: Prisma.CustomerUpdateOneRequiredWithoutContractProposalsNestedInput
   decidedBy?: Prisma.UserUpdateOneWithoutProposalsDecidedNestedInput
 }
 
@@ -1226,6 +1030,7 @@ export type ContractProposalUncheckedUpdateManyWithoutCreatedByInput = {
 export type ContractProposalUpdateWithoutDecidedByInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   triageDocumentId?: Prisma.StringFieldUpdateOperationsInput | string
+  customerCode?: Prisma.StringFieldUpdateOperationsInput | string
   number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   signedOn?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   startsOn?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1240,7 +1045,6 @@ export type ContractProposalUpdateWithoutDecidedByInput = {
   status?: Prisma.StringFieldUpdateOperationsInput | string
   decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  customer?: Prisma.CustomerUpdateOneRequiredWithoutContractProposalsNestedInput
   createdBy?: Prisma.UserUpdateOneRequiredWithoutProposalsCreatedNestedInput
 }
 
@@ -1308,7 +1112,6 @@ export type ContractProposalSelect<ExtArgs extends runtime.Types.Extensions.Inte
   decidedByUserId?: boolean
   decidedAt?: boolean
   createdAt?: boolean
-  customer?: boolean | Prisma.CustomerDefaultArgs<ExtArgs>
   createdBy?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   decidedBy?: boolean | Prisma.ContractProposal$decidedByArgs<ExtArgs>
 }, ExtArgs["result"]["contractProposal"]>
@@ -1333,7 +1136,6 @@ export type ContractProposalSelectCreateManyAndReturn<ExtArgs extends runtime.Ty
   decidedByUserId?: boolean
   decidedAt?: boolean
   createdAt?: boolean
-  customer?: boolean | Prisma.CustomerDefaultArgs<ExtArgs>
   createdBy?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   decidedBy?: boolean | Prisma.ContractProposal$decidedByArgs<ExtArgs>
 }, ExtArgs["result"]["contractProposal"]>
@@ -1358,7 +1160,6 @@ export type ContractProposalSelectUpdateManyAndReturn<ExtArgs extends runtime.Ty
   decidedByUserId?: boolean
   decidedAt?: boolean
   createdAt?: boolean
-  customer?: boolean | Prisma.CustomerDefaultArgs<ExtArgs>
   createdBy?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   decidedBy?: boolean | Prisma.ContractProposal$decidedByArgs<ExtArgs>
 }, ExtArgs["result"]["contractProposal"]>
@@ -1387,17 +1188,14 @@ export type ContractProposalSelectScalar = {
 
 export type ContractProposalOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "triageDocumentId" | "customerCode" | "number" | "signedOn" | "startsOn" | "endsOn" | "endsOnCalculated" | "noticeDays" | "autoRenewal" | "paymentTermsDays" | "minimumMonthlyCents" | "hasAmendment" | "evidence" | "status" | "createdByUserId" | "decidedByUserId" | "decidedAt" | "createdAt", ExtArgs["result"]["contractProposal"]>
 export type ContractProposalInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
-  customer?: boolean | Prisma.CustomerDefaultArgs<ExtArgs>
   createdBy?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   decidedBy?: boolean | Prisma.ContractProposal$decidedByArgs<ExtArgs>
 }
 export type ContractProposalIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
-  customer?: boolean | Prisma.CustomerDefaultArgs<ExtArgs>
   createdBy?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   decidedBy?: boolean | Prisma.ContractProposal$decidedByArgs<ExtArgs>
 }
 export type ContractProposalIncludeUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
-  customer?: boolean | Prisma.CustomerDefaultArgs<ExtArgs>
   createdBy?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   decidedBy?: boolean | Prisma.ContractProposal$decidedByArgs<ExtArgs>
 }
@@ -1405,7 +1203,6 @@ export type ContractProposalIncludeUpdateManyAndReturn<ExtArgs extends runtime.T
 export type $ContractProposalPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "ContractProposal"
   objects: {
-    customer: Prisma.$CustomerPayload<ExtArgs>
     createdBy: Prisma.$UserPayload<ExtArgs>
     decidedBy: Prisma.$UserPayload<ExtArgs> | null
   }
@@ -1823,7 +1620,6 @@ readonly fields: ContractProposalFieldRefs;
  */
 export interface Prisma__ContractProposalClient<T, Null = never, ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
   readonly [Symbol.toStringTag]: "PrismaPromise"
-  customer<T extends Prisma.CustomerDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.CustomerDefaultArgs<ExtArgs>>): Prisma.Prisma__CustomerClient<runtime.Types.Result.GetResult<Prisma.$CustomerPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   createdBy<T extends Prisma.UserDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.UserDefaultArgs<ExtArgs>>): Prisma.Prisma__UserClient<runtime.Types.Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   decidedBy<T extends Prisma.ContractProposal$decidedByArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.ContractProposal$decidedByArgs<ExtArgs>>): Prisma.Prisma__UserClient<runtime.Types.Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   /**
