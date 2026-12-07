@@ -16,7 +16,7 @@ export const agentRunSchema = z
     documentId: z.uuid().nullable().openapi({
       description: "Null when the run was refused before a PDF was stored.",
     }),
-    purpose: z.enum(["document_triage"]),
+    purpose: z.enum(["document_triage", "contract_extraction"]),
     startedAt: z.iso.datetime(),
     endedAt: z.iso.datetime().nullable(),
     status: z.enum(["running", "completed", "failed", "refused"]),

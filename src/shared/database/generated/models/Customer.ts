@@ -265,6 +265,7 @@ export type CustomerWhereInput = {
   status?: Prisma.EnumCustomerStatusFilter<"Customer"> | $Enums.CustomerStatus
   erpUpdatedAt?: Prisma.DateTimeFilter<"Customer"> | Date | string
   contracts?: Prisma.ContractListRelationFilter
+  contractProposals?: Prisma.ContractProposalListRelationFilter
   orders?: Prisma.OrderListRelationFilter
 }
 
@@ -281,6 +282,7 @@ export type CustomerOrderByWithRelationInput = {
   status?: Prisma.SortOrder
   erpUpdatedAt?: Prisma.SortOrder
   contracts?: Prisma.ContractOrderByRelationAggregateInput
+  contractProposals?: Prisma.ContractProposalOrderByRelationAggregateInput
   orders?: Prisma.OrderOrderByRelationAggregateInput
 }
 
@@ -300,6 +302,7 @@ export type CustomerWhereUniqueInput = Prisma.AtLeast<{
   status?: Prisma.EnumCustomerStatusFilter<"Customer"> | $Enums.CustomerStatus
   erpUpdatedAt?: Prisma.DateTimeFilter<"Customer"> | Date | string
   contracts?: Prisma.ContractListRelationFilter
+  contractProposals?: Prisma.ContractProposalListRelationFilter
   orders?: Prisma.OrderListRelationFilter
 }, "erpCode">
 
@@ -352,6 +355,7 @@ export type CustomerCreateInput = {
   status: $Enums.CustomerStatus
   erpUpdatedAt: Date | string
   contracts?: Prisma.ContractCreateNestedManyWithoutCustomerInput
+  contractProposals?: Prisma.ContractProposalCreateNestedManyWithoutCustomerInput
   orders?: Prisma.OrderCreateNestedManyWithoutCustomerInput
 }
 
@@ -368,6 +372,7 @@ export type CustomerUncheckedCreateInput = {
   status: $Enums.CustomerStatus
   erpUpdatedAt: Date | string
   contracts?: Prisma.ContractUncheckedCreateNestedManyWithoutCustomerInput
+  contractProposals?: Prisma.ContractProposalUncheckedCreateNestedManyWithoutCustomerInput
   orders?: Prisma.OrderUncheckedCreateNestedManyWithoutCustomerInput
 }
 
@@ -384,6 +389,7 @@ export type CustomerUpdateInput = {
   status?: Prisma.EnumCustomerStatusFieldUpdateOperationsInput | $Enums.CustomerStatus
   erpUpdatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   contracts?: Prisma.ContractUpdateManyWithoutCustomerNestedInput
+  contractProposals?: Prisma.ContractProposalUpdateManyWithoutCustomerNestedInput
   orders?: Prisma.OrderUpdateManyWithoutCustomerNestedInput
 }
 
@@ -400,6 +406,7 @@ export type CustomerUncheckedUpdateInput = {
   status?: Prisma.EnumCustomerStatusFieldUpdateOperationsInput | $Enums.CustomerStatus
   erpUpdatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   contracts?: Prisma.ContractUncheckedUpdateManyWithoutCustomerNestedInput
+  contractProposals?: Prisma.ContractProposalUncheckedUpdateManyWithoutCustomerNestedInput
   orders?: Prisma.OrderUncheckedUpdateManyWithoutCustomerNestedInput
 }
 
@@ -534,6 +541,20 @@ export type CustomerUpdateOneRequiredWithoutContractsNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.CustomerUpdateToOneWithWhereWithoutContractsInput, Prisma.CustomerUpdateWithoutContractsInput>, Prisma.CustomerUncheckedUpdateWithoutContractsInput>
 }
 
+export type CustomerCreateNestedOneWithoutContractProposalsInput = {
+  create?: Prisma.XOR<Prisma.CustomerCreateWithoutContractProposalsInput, Prisma.CustomerUncheckedCreateWithoutContractProposalsInput>
+  connectOrCreate?: Prisma.CustomerCreateOrConnectWithoutContractProposalsInput
+  connect?: Prisma.CustomerWhereUniqueInput
+}
+
+export type CustomerUpdateOneRequiredWithoutContractProposalsNestedInput = {
+  create?: Prisma.XOR<Prisma.CustomerCreateWithoutContractProposalsInput, Prisma.CustomerUncheckedCreateWithoutContractProposalsInput>
+  connectOrCreate?: Prisma.CustomerCreateOrConnectWithoutContractProposalsInput
+  upsert?: Prisma.CustomerUpsertWithoutContractProposalsInput
+  connect?: Prisma.CustomerWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.CustomerUpdateToOneWithWhereWithoutContractProposalsInput, Prisma.CustomerUpdateWithoutContractProposalsInput>, Prisma.CustomerUncheckedUpdateWithoutContractProposalsInput>
+}
+
 export type CustomerCreateNestedOneWithoutOrdersInput = {
   create?: Prisma.XOR<Prisma.CustomerCreateWithoutOrdersInput, Prisma.CustomerUncheckedCreateWithoutOrdersInput>
   connectOrCreate?: Prisma.CustomerCreateOrConnectWithoutOrdersInput
@@ -560,6 +581,7 @@ export type CustomerCreateWithoutContractsInput = {
   registeredOn: Date | string
   status: $Enums.CustomerStatus
   erpUpdatedAt: Date | string
+  contractProposals?: Prisma.ContractProposalCreateNestedManyWithoutCustomerInput
   orders?: Prisma.OrderCreateNestedManyWithoutCustomerInput
 }
 
@@ -575,6 +597,7 @@ export type CustomerUncheckedCreateWithoutContractsInput = {
   registeredOn: Date | string
   status: $Enums.CustomerStatus
   erpUpdatedAt: Date | string
+  contractProposals?: Prisma.ContractProposalUncheckedCreateNestedManyWithoutCustomerInput
   orders?: Prisma.OrderUncheckedCreateNestedManyWithoutCustomerInput
 }
 
@@ -606,6 +629,7 @@ export type CustomerUpdateWithoutContractsInput = {
   registeredOn?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   status?: Prisma.EnumCustomerStatusFieldUpdateOperationsInput | $Enums.CustomerStatus
   erpUpdatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  contractProposals?: Prisma.ContractProposalUpdateManyWithoutCustomerNestedInput
   orders?: Prisma.OrderUpdateManyWithoutCustomerNestedInput
 }
 
@@ -621,6 +645,87 @@ export type CustomerUncheckedUpdateWithoutContractsInput = {
   registeredOn?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   status?: Prisma.EnumCustomerStatusFieldUpdateOperationsInput | $Enums.CustomerStatus
   erpUpdatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  contractProposals?: Prisma.ContractProposalUncheckedUpdateManyWithoutCustomerNestedInput
+  orders?: Prisma.OrderUncheckedUpdateManyWithoutCustomerNestedInput
+}
+
+export type CustomerCreateWithoutContractProposalsInput = {
+  erpCode: string
+  companyName: string
+  cnpj: string
+  city: string
+  state: string
+  segment: string
+  creditLimitCents: number
+  sellerCode: string
+  registeredOn: Date | string
+  status: $Enums.CustomerStatus
+  erpUpdatedAt: Date | string
+  contracts?: Prisma.ContractCreateNestedManyWithoutCustomerInput
+  orders?: Prisma.OrderCreateNestedManyWithoutCustomerInput
+}
+
+export type CustomerUncheckedCreateWithoutContractProposalsInput = {
+  erpCode: string
+  companyName: string
+  cnpj: string
+  city: string
+  state: string
+  segment: string
+  creditLimitCents: number
+  sellerCode: string
+  registeredOn: Date | string
+  status: $Enums.CustomerStatus
+  erpUpdatedAt: Date | string
+  contracts?: Prisma.ContractUncheckedCreateNestedManyWithoutCustomerInput
+  orders?: Prisma.OrderUncheckedCreateNestedManyWithoutCustomerInput
+}
+
+export type CustomerCreateOrConnectWithoutContractProposalsInput = {
+  where: Prisma.CustomerWhereUniqueInput
+  create: Prisma.XOR<Prisma.CustomerCreateWithoutContractProposalsInput, Prisma.CustomerUncheckedCreateWithoutContractProposalsInput>
+}
+
+export type CustomerUpsertWithoutContractProposalsInput = {
+  update: Prisma.XOR<Prisma.CustomerUpdateWithoutContractProposalsInput, Prisma.CustomerUncheckedUpdateWithoutContractProposalsInput>
+  create: Prisma.XOR<Prisma.CustomerCreateWithoutContractProposalsInput, Prisma.CustomerUncheckedCreateWithoutContractProposalsInput>
+  where?: Prisma.CustomerWhereInput
+}
+
+export type CustomerUpdateToOneWithWhereWithoutContractProposalsInput = {
+  where?: Prisma.CustomerWhereInput
+  data: Prisma.XOR<Prisma.CustomerUpdateWithoutContractProposalsInput, Prisma.CustomerUncheckedUpdateWithoutContractProposalsInput>
+}
+
+export type CustomerUpdateWithoutContractProposalsInput = {
+  erpCode?: Prisma.StringFieldUpdateOperationsInput | string
+  companyName?: Prisma.StringFieldUpdateOperationsInput | string
+  cnpj?: Prisma.StringFieldUpdateOperationsInput | string
+  city?: Prisma.StringFieldUpdateOperationsInput | string
+  state?: Prisma.StringFieldUpdateOperationsInput | string
+  segment?: Prisma.StringFieldUpdateOperationsInput | string
+  creditLimitCents?: Prisma.IntFieldUpdateOperationsInput | number
+  sellerCode?: Prisma.StringFieldUpdateOperationsInput | string
+  registeredOn?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  status?: Prisma.EnumCustomerStatusFieldUpdateOperationsInput | $Enums.CustomerStatus
+  erpUpdatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  contracts?: Prisma.ContractUpdateManyWithoutCustomerNestedInput
+  orders?: Prisma.OrderUpdateManyWithoutCustomerNestedInput
+}
+
+export type CustomerUncheckedUpdateWithoutContractProposalsInput = {
+  erpCode?: Prisma.StringFieldUpdateOperationsInput | string
+  companyName?: Prisma.StringFieldUpdateOperationsInput | string
+  cnpj?: Prisma.StringFieldUpdateOperationsInput | string
+  city?: Prisma.StringFieldUpdateOperationsInput | string
+  state?: Prisma.StringFieldUpdateOperationsInput | string
+  segment?: Prisma.StringFieldUpdateOperationsInput | string
+  creditLimitCents?: Prisma.IntFieldUpdateOperationsInput | number
+  sellerCode?: Prisma.StringFieldUpdateOperationsInput | string
+  registeredOn?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  status?: Prisma.EnumCustomerStatusFieldUpdateOperationsInput | $Enums.CustomerStatus
+  erpUpdatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  contracts?: Prisma.ContractUncheckedUpdateManyWithoutCustomerNestedInput
   orders?: Prisma.OrderUncheckedUpdateManyWithoutCustomerNestedInput
 }
 
@@ -637,6 +742,7 @@ export type CustomerCreateWithoutOrdersInput = {
   status: $Enums.CustomerStatus
   erpUpdatedAt: Date | string
   contracts?: Prisma.ContractCreateNestedManyWithoutCustomerInput
+  contractProposals?: Prisma.ContractProposalCreateNestedManyWithoutCustomerInput
 }
 
 export type CustomerUncheckedCreateWithoutOrdersInput = {
@@ -652,6 +758,7 @@ export type CustomerUncheckedCreateWithoutOrdersInput = {
   status: $Enums.CustomerStatus
   erpUpdatedAt: Date | string
   contracts?: Prisma.ContractUncheckedCreateNestedManyWithoutCustomerInput
+  contractProposals?: Prisma.ContractProposalUncheckedCreateNestedManyWithoutCustomerInput
 }
 
 export type CustomerCreateOrConnectWithoutOrdersInput = {
@@ -683,6 +790,7 @@ export type CustomerUpdateWithoutOrdersInput = {
   status?: Prisma.EnumCustomerStatusFieldUpdateOperationsInput | $Enums.CustomerStatus
   erpUpdatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   contracts?: Prisma.ContractUpdateManyWithoutCustomerNestedInput
+  contractProposals?: Prisma.ContractProposalUpdateManyWithoutCustomerNestedInput
 }
 
 export type CustomerUncheckedUpdateWithoutOrdersInput = {
@@ -698,6 +806,7 @@ export type CustomerUncheckedUpdateWithoutOrdersInput = {
   status?: Prisma.EnumCustomerStatusFieldUpdateOperationsInput | $Enums.CustomerStatus
   erpUpdatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   contracts?: Prisma.ContractUncheckedUpdateManyWithoutCustomerNestedInput
+  contractProposals?: Prisma.ContractProposalUncheckedUpdateManyWithoutCustomerNestedInput
 }
 
 
@@ -707,11 +816,13 @@ export type CustomerUncheckedUpdateWithoutOrdersInput = {
 
 export type CustomerCountOutputType = {
   contracts: number
+  contractProposals: number
   orders: number
 }
 
 export type CustomerCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   contracts?: boolean | CustomerCountOutputTypeCountContractsArgs
+  contractProposals?: boolean | CustomerCountOutputTypeCountContractProposalsArgs
   orders?: boolean | CustomerCountOutputTypeCountOrdersArgs
 }
 
@@ -735,6 +846,13 @@ export type CustomerCountOutputTypeCountContractsArgs<ExtArgs extends runtime.Ty
 /**
  * CustomerCountOutputType without action
  */
+export type CustomerCountOutputTypeCountContractProposalsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.ContractProposalWhereInput
+}
+
+/**
+ * CustomerCountOutputType without action
+ */
 export type CustomerCountOutputTypeCountOrdersArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   where?: Prisma.OrderWhereInput
 }
@@ -753,6 +871,7 @@ export type CustomerSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs
   status?: boolean
   erpUpdatedAt?: boolean
   contracts?: boolean | Prisma.Customer$contractsArgs<ExtArgs>
+  contractProposals?: boolean | Prisma.Customer$contractProposalsArgs<ExtArgs>
   orders?: boolean | Prisma.Customer$ordersArgs<ExtArgs>
   _count?: boolean | Prisma.CustomerCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["customer"]>
@@ -802,6 +921,7 @@ export type CustomerSelectScalar = {
 export type CustomerOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"erpCode" | "companyName" | "cnpj" | "city" | "state" | "segment" | "creditLimitCents" | "sellerCode" | "registeredOn" | "status" | "erpUpdatedAt", ExtArgs["result"]["customer"]>
 export type CustomerInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   contracts?: boolean | Prisma.Customer$contractsArgs<ExtArgs>
+  contractProposals?: boolean | Prisma.Customer$contractProposalsArgs<ExtArgs>
   orders?: boolean | Prisma.Customer$ordersArgs<ExtArgs>
   _count?: boolean | Prisma.CustomerCountOutputTypeDefaultArgs<ExtArgs>
 }
@@ -812,6 +932,7 @@ export type $CustomerPayload<ExtArgs extends runtime.Types.Extensions.InternalAr
   name: "Customer"
   objects: {
     contracts: Prisma.$ContractPayload<ExtArgs>[]
+    contractProposals: Prisma.$ContractProposalPayload<ExtArgs>[]
     orders: Prisma.$OrderPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
@@ -1221,6 +1342,7 @@ readonly fields: CustomerFieldRefs;
 export interface Prisma__CustomerClient<T, Null = never, ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
   readonly [Symbol.toStringTag]: "PrismaPromise"
   contracts<T extends Prisma.Customer$contractsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Customer$contractsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ContractPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  contractProposals<T extends Prisma.Customer$contractProposalsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Customer$contractProposalsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ContractProposalPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   orders<T extends Prisma.Customer$ordersArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Customer$ordersArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$OrderPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
@@ -1676,6 +1798,30 @@ export type Customer$contractsArgs<ExtArgs extends runtime.Types.Extensions.Inte
   take?: number
   skip?: number
   distinct?: Prisma.ContractScalarFieldEnum | Prisma.ContractScalarFieldEnum[]
+}
+
+/**
+ * Customer.contractProposals
+ */
+export type Customer$contractProposalsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the ContractProposal
+   */
+  select?: Prisma.ContractProposalSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the ContractProposal
+   */
+  omit?: Prisma.ContractProposalOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.ContractProposalInclude<ExtArgs> | null
+  where?: Prisma.ContractProposalWhereInput
+  orderBy?: Prisma.ContractProposalOrderByWithRelationInput | Prisma.ContractProposalOrderByWithRelationInput[]
+  cursor?: Prisma.ContractProposalWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.ContractProposalScalarFieldEnum | Prisma.ContractProposalScalarFieldEnum[]
 }
 
 /**

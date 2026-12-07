@@ -24,7 +24,7 @@ export * as $Enums from './enums.js'
 export * from "./enums.js"
 /**
  * ## Prisma Client
- * 
+ *
  * Type-safe database client for TypeScript
  * @example
  * ```
@@ -136,6 +136,11 @@ export type LoginAttempt = Prisma.LoginAttemptModel
  * 
  */
 export type Contract = Prisma.ContractModel
+/**
+ * Model ContractProposal
+ *
+ */
+export type ContractProposal = Prisma.ContractProposalModel
 /**
  * Model TriageDocument
  * 

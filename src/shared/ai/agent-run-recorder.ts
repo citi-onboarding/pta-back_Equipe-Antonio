@@ -84,8 +84,10 @@ export function createAiRunGovernance(
     spendLimitMicros: number;
     reserveMicros: number;
     logger: Pick<Logger, "warn">;
+    purpose?: "document_triage" | "contract_extraction";
   },
 ) {
+  const purpose = options.purpose ?? "document_triage";
   return {
     /**
      * Asked before a document is stored. It does not replace the check made when
@@ -96,7 +98,7 @@ export function createAiRunGovernance(
       try {
         outcome = await store.checkBudget({
           ...context,
-          purpose: "document_triage",
+          purpose,
           reserveMicros: options.reserveMicros,
           limitMicros: options.spendLimitMicros,
         });
@@ -113,7 +115,7 @@ export function createAiRunGovernance(
       try {
         admission = await store.openWithinBudget({
           ...context,
-          purpose: "document_triage",
+          purpose,
           reserveMicros: options.reserveMicros,
           limitMicros: options.spendLimitMicros,
         });
@@ -156,8 +158,10 @@ export function createAiRunGovernance(
         }
       }
       const guard = createToolGuard(
-        "document_triage",
-        ["findCustomerByCnpj", "searchCustomers"],
+        purpose,
+        purpose === "document_triage"
+          ? ["findCustomerByCnpj", "searchCustomers"]
+          : [],
         async (decision) => {
           await recordLifecycleStep({
             ...decision,

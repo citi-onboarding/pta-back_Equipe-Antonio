@@ -1,0 +1,255 @@
+import { Prisma } from "../../shared/database/generated/client.js";
+
+import type { Database } from "../../shared/database/create-database.js";
+import { databaseDateToIsoDay } from "../../shared/time/business-date.js";
+import type { ContractExtraction } from "../../shared/ai/contract-extraction.js";
+import {
+  endsOnForMonths,
+  startsOnFromExtraction,
+} from "./contract-proposal-dates.js";
+import { proposalEvidenceSchema } from "./contract-proposals.schemas.js";
+
+export const CONTRACT_WRITE_LOCK = 1158080903;
+
+export class ProposalStorageError extends Error {
+  constructor() {
+    super("Contract proposal storage failed.");
+  }
+}
+
+const asDate = (value: string | null) =>
+  value === null ? null : new Date(`${value}T00:00:00Z`);
+
+function view(row: {
+  id: string;
+  triageDocumentId: string;
+  customerCode: string;
+  number: string | null;
+  signedOn: Date | null;
+  startsOn: Date | null;
+  endsOn: Date | null;
+  endsOnCalculated: boolean;
+  noticeDays: number | null;
+  autoRenewal: boolean | null;
+  paymentTermsDays: number | null;
+  minimumMonthlyCents: number | null;
+  hasAmendment: boolean | null;
+  evidence: unknown;
+  status: string;
+  createdByUserId: string;
+  decidedByUserId: string | null;
+  decidedAt: Date | null;
+  createdAt: Date;
+}) {
+  const evidence = proposalEvidenceSchema.safeParse(row.evidence);
+  if (
+    !evidence.success ||
+    !["pending", "confirmed", "discarded"].includes(row.status)
+  )
+    throw new ProposalStorageError();
+  return {
+    ...row,
+    signedOn: row.signedOn ? databaseDateToIsoDay(row.signedOn) : null,
+    startsOn: row.startsOn ? databaseDateToIsoDay(row.startsOn) : null,
+    endsOn: row.endsOn ? databaseDateToIsoDay(row.endsOn) : null,
+    evidence: evidence.data,
+    status: row.status as "pending" | "confirmed" | "discarded",
+    decidedAt: row.decidedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export function createContractProposalsRepository(database: Database) {
+  return {
+    async findByDocument(triageDocumentId: string) {
+      try {
+        const row = await database.contractProposal.findUnique({
+          where: { triageDocumentId },
+        });
+        return row ? view(row) : null;
+      } catch {
+        throw new ProposalStorageError();
+      }
+    },
+    async find(id: string) {
+      try {
+        const row = await database.contractProposal.findUnique({
+          where: { id },
+        });
+        return row ? view(row) : null;
+      } catch {
+        throw new ProposalStorageError();
+      }
+    },
+    async source(id: string, at: Date) {
+      try {
+        return await database.triageDocument.findFirst({
+          where: {
+            id,
+            status: "classified",
+            documentType: "contract",
+            customerCode: { not: null },
+            deleteAfter: { gt: at },
+          },
+          select: { id: true, customerCode: true, content: true },
+        });
+      } catch {
+        throw new ProposalStorageError();
+      }
+    },
+    async create(input: {
+      documentId: string;
+      customerCode: string;
+      userId: string;
+      extraction: ContractExtraction;
+    }) {
+      const { extraction } = input;
+      const signedOn = extraction.signedOn.value;
+      const startsOn = startsOnFromExtraction(
+        signedOn,
+        extraction.startsOn.value,
+      );
+      const explicitEnd = extraction.endsOn.value;
+      const calculated =
+        explicitEnd === null &&
+        signedOn !== null &&
+        extraction.durationMonths.value !== null;
+      let endsOn = explicitEnd;
+      try {
+        if (
+          signedOn !== null &&
+          explicitEnd === null &&
+          extraction.durationMonths.value !== null
+        )
+          endsOn = endsOnForMonths(signedOn, extraction.durationMonths.value);
+        const evidence = {
+          customer: extraction.customer.excerpt,
+          number: extraction.number.excerpt,
+          signedOn: extraction.signedOn.excerpt,
+          startsOn:
+            extraction.startsOn.excerpt ??
+            (startsOn === signedOn ? extraction.signedOn.excerpt : null),
+          endsOn: calculated
+            ? extraction.durationMonths.excerpt
+            : extraction.endsOn.excerpt,
+          durationMonths: extraction.durationMonths.excerpt,
+          noticeDays: extraction.noticeDays.excerpt,
+          autoRenewal: extraction.autoRenewal.excerpt,
+          paymentTermsDays: extraction.paymentTermsDays.excerpt,
+          minimumMonthlyCents: extraction.minimumMonthlyCents.excerpt,
+          hasAmendment: extraction.hasAmendment.excerpt,
+        };
+        const row = await database.contractProposal.create({
+          data: {
+            triageDocumentId: input.documentId,
+            customerCode: input.customerCode,
+            number: extraction.number.value,
+            signedOn: asDate(signedOn),
+            startsOn: asDate(startsOn),
+            endsOn: asDate(endsOn),
+            endsOnCalculated: calculated,
+            noticeDays: extraction.noticeDays.value,
+            autoRenewal: extraction.autoRenewal.value,
+            paymentTermsDays: extraction.paymentTermsDays.value,
+            minimumMonthlyCents: extraction.minimumMonthlyCents.value,
+            hasAmendment: extraction.hasAmendment.value,
+            evidence,
+            status: "pending",
+            createdByUserId: input.userId,
+          },
+        });
+        return view(row);
+      } catch (error) {
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === "P2002"
+        ) {
+          const existing = await this.findByDocument(input.documentId);
+          if (existing) return existing;
+        }
+        throw new ProposalStorageError();
+      }
+    },
+    async decide(input: {
+      id: string;
+      userId: string;
+      at: Date;
+      action: "confirm" | "discard";
+      fields?: {
+        customerCode: string;
+        number: string;
+        startsOn: string;
+        endsOn: string;
+        noticeDays: number;
+        autoRenewal: boolean;
+        paymentTermsDays: number;
+        minimumMonthlyCents: number;
+        hasAmendment: boolean;
+      };
+    }) {
+      try {
+        return await database.$transaction(async (transaction) => {
+          await transaction.$executeRaw`SELECT pg_advisory_xact_lock(1158080903)`;
+          const proposal = await transaction.contractProposal.findUnique({
+            where: { id: input.id },
+          });
+          if (!proposal) return { kind: "missing" as const };
+          if (proposal.status !== "pending")
+            return { kind: "decided" as const };
+          if (input.action === "discard") {
+            await transaction.contractProposal.update({
+              where: { id: input.id },
+              data: {
+                status: "discarded",
+                decidedByUserId: input.userId,
+                decidedAt: input.at,
+              },
+            });
+            return { kind: "discarded" as const };
+          }
+          const fields = input.fields;
+          if (!fields) throw new ProposalStorageError();
+          const customer = await transaction.customer.findUnique({
+            where: { erpCode: fields.customerCode },
+            select: { erpCode: true },
+          });
+          if (!customer) return { kind: "customer_missing" as const };
+          const existing = await transaction.contract.findUnique({
+            where: { number: fields.number },
+            select: { id: true },
+          });
+          if (existing) return { kind: "duplicate" as const };
+          await transaction.contract.create({
+            data: {
+              number: fields.number,
+              customerCode: fields.customerCode,
+              startsOn: new Date(`${fields.startsOn}T00:00:00Z`),
+              endsOn: new Date(`${fields.endsOn}T00:00:00Z`),
+              noticeDays: fields.noticeDays,
+              autoRenewal: fields.autoRenewal,
+              paymentTermsDays: fields.paymentTermsDays,
+              minimumMonthlyCents: fields.minimumMonthlyCents,
+              hasAmendment: fields.hasAmendment,
+            },
+          });
+          await transaction.contractProposal.update({
+            where: { id: input.id },
+            data: {
+              status: "confirmed",
+              decidedByUserId: input.userId,
+              decidedAt: input.at,
+            },
+          });
+          return { kind: "confirmed" as const, fields };
+        });
+      } catch (error) {
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === "P2002"
+        )
+          return { kind: "duplicate" as const };
+        throw new ProposalStorageError();
+      }
+    },
+  };
+}

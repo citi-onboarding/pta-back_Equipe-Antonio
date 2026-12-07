@@ -24,6 +24,11 @@ import { createAuthService } from "../modules/auth/auth.service.js";
 import { createContractsRepository } from "../modules/contracts/contracts.repository.js";
 import { createContractsRouter } from "../modules/contracts/contracts.router.js";
 import { createContractsService } from "../modules/contracts/contracts.service.js";
+import { createContractProposalsRepository } from "../modules/contract-proposals/contract-proposals.repository.js";
+import {
+  createContractProposalsRouter,
+  createProposalFromTriageRouter,
+} from "../modules/contract-proposals/contract-proposals.router.js";
 import { createCustomersRepository } from "../modules/customers/customers.repository.js";
 import { createCustomersRouter } from "../modules/customers/customers.router.js";
 import { createCustomersService } from "../modules/customers/customers.service.js";
@@ -31,6 +36,7 @@ import { createDocumentTriageRouter } from "../modules/document-triage/document-
 import { createDocumentTriageRepository } from "../modules/document-triage/document-triage.repository.js";
 import type { DocumentTriageExecution } from "../modules/document-triage/document-triage.service.js";
 import { createClaudeDocumentAnalyzer } from "../shared/ai/claude-document-analyzer.js";
+import { createClaudeContractAnalyzer } from "../shared/ai/claude-contract-analyzer.js";
 import {
   createErpSyncRunRouter,
   createErpSyncStatusRouter,
@@ -61,6 +67,7 @@ import { createAgentRunRepository } from "../shared/ai/agent-run-repository.js";
 import { createAiRunGovernance } from "../shared/ai/agent-run-recorder.js";
 import { resolveModelPrices } from "../shared/ai/model-prices.js";
 import { createApiContract } from "./create-api-contract.js";
+import { createContractProposalService } from "./create-contract-proposal.js";
 import { createDocumentTriageCustomers } from "./create-document-triage-customers.js";
 import {
   createOrderSubmission,
@@ -86,6 +93,10 @@ interface CreateAppOptions {
   orderSubmission?: OrderSubmissionOverrides;
   salesDashboard?: SalesDashboardOptions;
   documentTriage?: DocumentTriageOptions;
+  contractProposal?: {
+    analyzer?: ReturnType<typeof createClaudeContractAnalyzer>;
+    governance?: ReturnType<typeof createAiRunGovernance>;
+  };
   logger?: ReturnType<typeof createLogger>;
 }
 
@@ -96,6 +107,7 @@ export function createApp({
   orderSubmission,
   salesDashboard = {},
   documentTriage,
+  contractProposal,
   logger: suppliedLogger,
 }: CreateAppOptions): Express {
   const app = express();
@@ -266,6 +278,49 @@ export function createApp({
             ),
         }
       : undefined;
+  const proposalExecution =
+    triageRequested && aiPrices
+      ? {
+          governance:
+            contractProposal?.governance ??
+            createAiRunGovernance(createAgentRunRepository(database), {
+              model: aiModel,
+              logger: logger.child({ module: "ai-runs" }),
+              prices: aiPrices,
+              spendLimitMicros: environment.AI_SPEND_LIMIT_MICROS,
+              reserveMicros: environment.AI_RUN_RESERVE_MICROS,
+              purpose: "contract_extraction",
+            }),
+          analyzer:
+            contractProposal?.analyzer ??
+            createClaudeContractAnalyzer(
+              documentTriage?.client ??
+                new Anthropic({
+                  apiKey: environment.ANTHROPIC_API_KEY,
+                  maxRetries: 0,
+                  timeout: environment.AI_REQUEST_TIMEOUT_MS ?? 120_000,
+                }),
+              {
+                model: aiModel,
+                effort: environment.AI_EFFORT ?? "low",
+                timeoutMs: environment.AI_REQUEST_TIMEOUT_MS ?? 120_000,
+              },
+            ),
+        }
+      : undefined;
+  const proposalService = createContractProposalService(
+    createContractProposalsRepository(database),
+    proposalExecution,
+    () => new Date(),
+  );
+  app.use(
+    "/api/v1/contract-proposals",
+    createContractProposalsRouter(proposalService),
+  );
+  app.use(
+    "/api/v1/document-triage",
+    createProposalFromTriageRouter(proposalService),
+  );
   // Unlike the general limiter, it is also on in tests. The count lives in the
   // process memory and includes the attempts refused afterwards.
   const uploadLimiter = rateLimit({

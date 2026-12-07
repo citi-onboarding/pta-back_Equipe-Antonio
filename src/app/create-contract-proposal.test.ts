@@ -1,0 +1,223 @@
+import { describe, expect, it, vi } from "vitest";
+
+import type { AiRunEvents } from "../shared/ai/ai-run-events.js";
+import { SpendLimitError } from "../shared/ai/spend-guard.js";
+import { createContractProposalService } from "./create-contract-proposal.js";
+
+const id = "00000000-0000-4000-8000-000000000001";
+const userId = "00000000-0000-4000-8000-000000000002";
+const at = new Date("2026-12-07T12:00:00.000Z");
+const excerpt = (value: unknown, text = "source clause") => ({
+  value,
+  excerpt: value === null ? null : text,
+});
+const extraction = {
+  customer: excerpt("Example Ltd"),
+  number: excerpt("CT-1"),
+  signedOn: excerpt("2026-03-05"),
+  startsOn: excerpt(null),
+  endsOn: excerpt(null),
+  durationMonths: excerpt(24, "24 meses"),
+  noticeDays: excerpt(null),
+  autoRenewal: excerpt(true),
+  paymentTermsDays: excerpt(30),
+  minimumMonthlyCents: excerpt(3_000_000),
+  hasAmendment: excerpt(false),
+};
+const proposal = {
+  id,
+  triageDocumentId: id,
+  customerCode: "C001",
+  number: "CT-1",
+  signedOn: "2026-03-05",
+  startsOn: "2026-03-05",
+  endsOn: "2028-03-04",
+  endsOnCalculated: true,
+  noticeDays: null,
+  autoRenewal: true,
+  paymentTermsDays: 30,
+  minimumMonthlyCents: 3_000_000,
+  hasAmendment: false,
+  evidence: {},
+  status: "pending",
+  createdByUserId: userId,
+  decidedByUserId: null,
+  decidedAt: null,
+  createdAt: at.toISOString(),
+} as const;
+const final = {
+  customerCode: "C002",
+  number: "CT-1",
+  startsOn: "2026-03-05",
+  endsOn: "2028-03-04",
+  autoRenewal: true,
+  paymentTermsDays: 30,
+  minimumMonthlyCents: 3_500_000,
+  hasAmendment: false,
+};
+
+function fixture() {
+  const repository = {
+    findByDocument: vi.fn().mockResolvedValue(null),
+    source: vi.fn().mockResolvedValue({
+      id,
+      customerCode: "C001",
+      content: new Uint8Array([37, 80, 68, 70]),
+    }),
+    create: vi.fn().mockResolvedValue(proposal),
+    find: vi.fn().mockResolvedValue(proposal),
+    decide: vi.fn().mockResolvedValue({ kind: "confirmed", fields: final }),
+  };
+  const analyzer = { analyze: vi.fn().mockResolvedValue(extraction) };
+  const governance = {
+    assertCanStart: vi.fn().mockResolvedValue(undefined),
+    execute: vi
+      .fn()
+      .mockImplementation(
+        (_context, operation: (events: AiRunEvents) => Promise<unknown>) =>
+          operation({
+            beforeModelCall: vi.fn(),
+            recordModelUsage: vi.fn(),
+            authorizeTool: vi.fn(),
+          }),
+      ),
+  };
+  const service = createContractProposalService(
+    repository,
+    { analyzer, governance },
+    () => at,
+  );
+  return { repository, analyzer, governance, service };
+}
+
+describe("contract proposal service", () => {
+  it("stores only a proposal after governed extraction", async () => {
+    const { service, repository, governance, analyzer } = fixture();
+    expect(await service.create(id, userId)).toEqual(proposal);
+    expect(governance.execute).toHaveBeenCalledOnce();
+    expect(analyzer.analyze).toHaveBeenCalledOnce();
+    expect(repository.create).toHaveBeenCalledWith({
+      documentId: id,
+      customerCode: "C001",
+      userId,
+      extraction,
+    });
+    expect(repository.decide).not.toHaveBeenCalled();
+  });
+
+  it("returns a pending proposal without another model call", async () => {
+    const { service, repository, analyzer } = fixture();
+    repository.findByDocument.mockResolvedValue(proposal);
+    expect(await service.create(id, userId)).toEqual(proposal);
+    expect(repository.source).not.toHaveBeenCalled();
+    expect(analyzer.analyze).not.toHaveBeenCalled();
+  });
+
+  it("refuses a non-contract source before model admission", async () => {
+    const { service, repository, governance } = fixture();
+    repository.source.mockResolvedValue(null);
+    await expect(service.create(id, userId)).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(governance.assertCanStart).not.toHaveBeenCalled();
+  });
+
+  it("refuses unsupported values without saving", async () => {
+    const { service, repository, analyzer } = fixture();
+    analyzer.analyze.mockResolvedValue({
+      ...extraction,
+      number: { value: "INVENTED", excerpt: null },
+    });
+    await expect(service.create(id, userId)).rejects.toMatchObject({
+      status: 503,
+    });
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it("returns 503 without a provider call when the shared AI budget refuses", async () => {
+    const { service, repository, analyzer, governance } = fixture();
+    governance.assertCanStart.mockRejectedValue(new SpendLimitError());
+    await expect(service.create(id, userId)).rejects.toMatchObject({
+      status: 503,
+    });
+    expect(governance.execute).not.toHaveBeenCalled();
+    expect(analyzer.analyze).not.toHaveBeenCalled();
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it("uses 30 days only when proposal and confirmation omit notice", async () => {
+    const { service, repository } = fixture();
+    const contract = await service.confirm(id, userId, final);
+    expect(contract).toMatchObject({
+      noticeDays: 30,
+      noticeDeadline: "2028-02-03",
+      minimumMonthlyCents: 3_500_000,
+      customerCode: "C002",
+    });
+    expect(repository.decide).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "confirm",
+        fields: expect.objectContaining({ noticeDays: 30 }),
+      }),
+    );
+  });
+
+  it("uses extracted notice or explicit human correction", async () => {
+    const { service, repository } = fixture();
+    repository.find.mockResolvedValue({ ...proposal, noticeDays: 45 });
+    expect((await service.confirm(id, userId, final)).noticeDays).toBe(45);
+    expect(
+      (await service.confirm(id, userId, { ...final, noticeDays: 60 }))
+        .noticeDays,
+    ).toBe(60);
+  });
+
+  it.each([
+    { ...final, noticeDays: 900 },
+    { ...final, startsOn: "2026-03-05", endsOn: "2026-03-06", noticeDays: 1 },
+    { ...final, startsOn: "2028-03-04", endsOn: "2026-03-05" },
+    { ...final, startsOn: "2026-02-30" },
+  ])("rejects invalid final dates or notice before deciding", async (body) => {
+    const { service, repository } = fixture();
+    await expect(service.confirm(id, userId, body)).rejects.toMatchObject({
+      status: 422,
+    });
+    expect(repository.decide).not.toHaveBeenCalled();
+  });
+
+  it("discards without any contract write", async () => {
+    const { service, repository } = fixture();
+    repository.decide.mockResolvedValue({ kind: "discarded" });
+    await service.discard(id, userId);
+    expect(repository.decide).toHaveBeenCalledWith({
+      id,
+      userId,
+      at,
+      action: "discard",
+    });
+  });
+
+  it("rejects a second decision", async () => {
+    const { service, repository } = fixture();
+    repository.find.mockResolvedValue({ ...proposal, status: "confirmed" });
+    await expect(service.confirm(id, userId, final)).rejects.toMatchObject({
+      status: 409,
+    });
+    repository.decide.mockResolvedValue({ kind: "decided" });
+    await expect(service.discard(id, userId)).rejects.toMatchObject({
+      status: 409,
+    });
+  });
+
+  it("reports unknown customer as 422 and duplicate contract number as 409", async () => {
+    const { service, repository } = fixture();
+    repository.decide.mockResolvedValueOnce({ kind: "customer_missing" });
+    await expect(service.confirm(id, userId, final)).rejects.toMatchObject({
+      status: 422,
+    });
+    repository.decide.mockResolvedValueOnce({ kind: "duplicate" });
+    await expect(service.confirm(id, userId, final)).rejects.toMatchObject({
+      status: 409,
+    });
+  });
+});

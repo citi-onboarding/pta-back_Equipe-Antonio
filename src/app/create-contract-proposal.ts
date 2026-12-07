@@ -1,0 +1,149 @@
+import type { AiRunEvents } from "../shared/ai/ai-run-events.js";
+import { AiSpendLimitError } from "../shared/ai/ai-errors.js";
+import { InvalidStructuredOutputError } from "../shared/ai/structured-output.js";
+import { contractExtractionSchema } from "../shared/ai/contract-extraction.js";
+import {
+  addDays,
+  daysBetween,
+  isCivilDate,
+} from "../shared/time/business-date.js";
+import { HttpProblem } from "../shared/http/problem.js";
+import type { createContractProposalsRepository } from "../modules/contract-proposals/contract-proposals.repository.js";
+import { confirmBodySchema } from "../modules/contract-proposals/contract-proposals.schemas.js";
+
+type Repository = ReturnType<typeof createContractProposalsRepository>;
+
+interface Execution {
+  analyzer: {
+    analyze(input: { content: Buffer; events: AiRunEvents }): Promise<unknown>;
+  };
+  governance: {
+    assertCanStart(input: { userId: string }): Promise<void>;
+    execute(
+      input: { documentId: string; userId: string },
+      operation: (events: AiRunEvents) => Promise<unknown>,
+    ): Promise<unknown>;
+  };
+}
+
+const conflict = () =>
+  new HttpProblem(409, "Conflict", "The proposal has already been decided.");
+const missing = () =>
+  new HttpProblem(404, "Not Found", "Contract proposal was not found.");
+const invalid = (detail: string) =>
+  new HttpProblem(422, "Unprocessable Content", detail);
+const unavailable = () =>
+  new HttpProblem(
+    503,
+    "Service Unavailable",
+    "Contract extraction is not available.",
+  );
+
+export function createContractProposalService(
+  repository: Repository,
+  execution: Execution | undefined,
+  now: () => Date,
+) {
+  return {
+    async create(documentId: string, userId: string) {
+      const existing = await repository.findByDocument(documentId);
+      if (existing) {
+        if (existing.status !== "pending") throw conflict();
+        return existing;
+      }
+      const source = await repository.source(documentId, now());
+      if (!source?.customerCode) throw missing();
+      if (!execution) throw unavailable();
+      let raw: unknown;
+      try {
+        await execution.governance.assertCanStart({ userId });
+        raw = await execution.governance.execute(
+          { documentId, userId },
+          async (events) => {
+            const result = await execution.analyzer.analyze({
+              content: Buffer.from(source.content),
+              events,
+            });
+            const parsed = contractExtractionSchema.safeParse(result);
+            if (!parsed.success) throw new InvalidStructuredOutputError();
+            return parsed.data;
+          },
+        );
+      } catch (error) {
+        if (error instanceof AiSpendLimitError) throw unavailable();
+        throw unavailable();
+      }
+      const parsed = contractExtractionSchema.safeParse(raw);
+      if (!parsed.success) throw unavailable();
+      const proposal = await repository.create({
+        documentId,
+        customerCode: source.customerCode,
+        userId,
+        extraction: parsed.data,
+      });
+      if (proposal.status !== "pending") throw conflict();
+      return proposal;
+    },
+    async read(id: string) {
+      const proposal = await repository.find(id);
+      if (!proposal) throw missing();
+      return proposal;
+    },
+    async discard(id: string, userId: string) {
+      const result = await repository.decide({
+        id,
+        userId,
+        at: now(),
+        action: "discard",
+      });
+      if (result.kind === "missing") throw missing();
+      if (result.kind !== "discarded") throw conflict();
+    },
+    async confirm(id: string, userId: string, body: unknown) {
+      const proposal = await repository.find(id);
+      if (!proposal) throw missing();
+      if (proposal.status !== "pending") throw conflict();
+      const parsed = confirmBodySchema.safeParse(body);
+      if (!parsed.success)
+        throw invalid("The final contract fields are invalid.");
+      const fields = {
+        ...parsed.data,
+        noticeDays: parsed.data.noticeDays ?? proposal.noticeDays ?? 30,
+      };
+      if (
+        !isCivilDate(fields.startsOn) ||
+        !isCivilDate(fields.endsOn) ||
+        fields.startsOn < "0001-01-01" ||
+        fields.endsOn <= fields.startsOn
+      )
+        throw invalid("The end must be after the start.");
+      const durationDays = daysBetween(fields.startsOn, fields.endsOn);
+      if (fields.noticeDays >= durationDays)
+        throw invalid("Aviso maior que a vigência.");
+      const result = await repository.decide({
+        id,
+        userId,
+        at: now(),
+        action: "confirm",
+        fields,
+      });
+      if (result.kind === "missing") throw missing();
+      if (result.kind === "decided" || result.kind === "duplicate")
+        throw new HttpProblem(
+          409,
+          "Conflict",
+          result.kind === "duplicate"
+            ? "Contract number already exists."
+            : "The proposal has already been decided.",
+        );
+      if (result.kind === "customer_missing")
+        throw invalid("The customer does not exist.");
+      if (result.kind !== "confirmed")
+        throw new Error("Unexpected proposal decision.");
+      return {
+        ...fields,
+        noticeDeadline: addDays(fields.endsOn, -fields.noticeDays),
+      };
+    },
+  };
+}

@@ -30,7 +30,7 @@ const errorKindSchema = z
     ...claudeAnalysisErrorKinds,
   ])
   .nullable();
-const purposeSchema = z.enum(["document_triage"]);
+const purposeSchema = z.enum(["document_triage", "contract_extraction"]);
 const positiveMicros = z.number().int().positive().refine(Number.isSafeInteger);
 
 interface NewRun {
