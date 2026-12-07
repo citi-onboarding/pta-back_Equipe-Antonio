@@ -1,11 +1,11 @@
+import { billedReceivables } from "../../shared/database/billed-receivables.js";
 import type { Database } from "../../shared/database/create-database.js";
+import { exactInteger } from "../../shared/database/exact-integer.js";
 import { Prisma } from "../../shared/database/generated/client.js";
 import { sellerAtIssue } from "../../shared/database/seller-at-issue.js";
-import { ERP_RECEIVABLES_START } from "../../shared/erp/erp-receivables-start.js";
 import type { MonthBounds } from "../../shared/time/business-date.js";
 import {
   type CategoryShareRow,
-  exactInteger,
   HISTORY_RECEIVABLES_FILE,
   type MonthRevenueRow,
   type OverdueRow,
@@ -17,10 +17,7 @@ import {
 /**
  * The receivables that count as revenue, shared by every revenue query so the
  * week and the month apply one rule.
- * - RN-17: spreadsheet titles before the ERP start, ERP titles from it.
- * - A spreadsheet title whose number and customer the ERP holds in its own
- *   period is left out, so each title counts once and the ERP prevails
- *   (RN-09); a number reused for another customer keeps both titles.
+ * - The billed titles of RN-17.
  * - The inner join leaves out receivables whose customer is not copied yet and
  *   attributes each one to the customer's current state.
  * - Every title, from the spreadsheet or the ERP, counts for the seller of its
@@ -37,24 +34,7 @@ const revenueReceivables = Prisma.sql`
            currentSeller: Prisma.sql`c.seller_code`,
          })} AS seller,
          c.state AS state
-    FROM (
-          SELECT e.erp_number AS number, e.customer_code, e.amount_cents,
-                 e.issued_on, NULL::text AS history_order_number
-            FROM receivables e
-           WHERE e.issued_on >= ${ERP_RECEIVABLES_START}::date
-          UNION ALL
-          SELECT h.number, h.customer_code, h.amount_cents,
-                 h.issued_on, h.order_number AS history_order_number
-            FROM history_receivables h
-           WHERE h.issued_on < ${ERP_RECEIVABLES_START}::date
-             AND NOT EXISTS (
-                   SELECT 1
-                     FROM receivables e
-                    WHERE e.erp_number = h.number
-                      AND e.customer_code = h.customer_code
-                      AND e.issued_on >= ${ERP_RECEIVABLES_START}::date
-                 )
-         ) r
+    FROM (${billedReceivables}) r
     JOIN customers c ON c.erp_code = r.customer_code`;
 
 async function readSellerRows(

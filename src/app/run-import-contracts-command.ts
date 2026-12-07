@@ -22,6 +22,7 @@ export type ImportContractsArguments =
  */
 export function parseImportContractsArguments(
   args: string[],
+  defaultFile = defaultContractsFile,
 ): ImportContractsArguments {
   let filePath: string | undefined;
   let confirmed = false;
@@ -38,7 +39,7 @@ export function parseImportContractsArguments(
       filePath = argument;
     }
   }
-  return { ok: true, filePath: filePath ?? defaultContractsFile, confirmed };
+  return { ok: true, filePath: filePath ?? defaultFile, confirmed };
 }
 
 interface ImportContractsEnvironment {
@@ -58,7 +59,7 @@ interface ImportContractsCommandOptions {
  * Production is NODE_ENV=production or a database host that is not local,
  * as in history:load: staging is remote too, so it also asks for the flag.
  */
-function targetsProduction({
+export function targetsProduction({
   NODE_ENV,
   DATABASE_URL,
 }: ImportContractsEnvironment): boolean {

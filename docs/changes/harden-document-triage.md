@@ -34,7 +34,7 @@ The schema and migrations stay unchanged. Role checks and human confirmation rem
 
 - TypeScript typecheck and build, ESLint, `scripts/check-openapi.ts` and strict OpenSpec validation succeeded using the existing dependency tree under Node 22.23.5. OpenSpec reported 22 passed and 0 failed.
 - The targeted Vitest run passed 85 tests. The final Vitest coverage run passed 1,622 tests with 93.59% line coverage. The architecture suite passed 3 tests. Prettier reported that all matched files use the expected style.
-- 65 repository and HTTP integration tests passed with the Prisma PostgreSQL adapter and migrated PGlite. Native Testcontainers could not reach the Docker engine. The native contention test that observes two independent PostgreSQL sessions remains pending.
+- 65 repository and HTTP integration tests passed with the Prisma PostgreSQL adapter and migrated PGlite. Native Testcontainers could not reach the Docker engine. The native contention test that observes two independent PostgreSQL sessions passed in CI.
 - The frozen pnpm installation could not complete because required registry metadata was unavailable offline and external DNS was unavailable in the session.
 
 ## Related artifacts
