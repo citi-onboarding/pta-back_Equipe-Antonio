@@ -1,5 +1,5 @@
 ---
-title: ADR-0024
+title: ADR-0025
 status: proposed
 date: 2026-12-07
 owners: [Kaio Ruan da Silva Barros]
@@ -8,7 +8,7 @@ supersedes: null
 superseded_by: null
 ---
 
-# 0024: Recover abandoned AI runs before admitting work
+# 0025: Recover abandoned AI runs before admitting work
 
 ## Context
 
