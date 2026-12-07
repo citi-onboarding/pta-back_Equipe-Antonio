@@ -81,7 +81,7 @@ const customers: AiCustomerLookup = {
 
 const events: AiRunEvents = {
   // One synthetic document: nothing here cuts the run.
-  beforeModelCall: () => Promise.resolve(),
+  beforeModelCall: () => Promise.resolve(undefined),
   // The usage of each call is read from its response by the recording client.
   recordModelUsage: () => Promise.resolve(),
   authorizeTool: (_name, declared) => Promise.resolve(declared),

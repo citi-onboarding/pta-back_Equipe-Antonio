@@ -129,7 +129,8 @@ export async function runClaudeToolLoop(
 
   for (let turn = 0; turn < 4; turn += 1) {
     // Outside the try below: a refusal here is not a provider failure.
-    await events.beforeModelCall();
+    const assertCurrent = await events.beforeModelCall();
+    assertCurrent?.();
     let response;
     try {
       response = await client.messages.create(

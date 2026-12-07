@@ -21,6 +21,9 @@ import {
   createSessionRouter,
 } from "../modules/auth/auth.router.js";
 import { createAuthService } from "../modules/auth/auth.service.js";
+import { createChurnRiskRepository } from "../modules/churn-risk/churn-risk.repository.js";
+import { createChurnRiskRouter } from "../modules/churn-risk/churn-risk.router.js";
+import { createChurnRiskService } from "../modules/churn-risk/churn-risk.service.js";
 import { createContractsRepository } from "../modules/contracts/contracts.repository.js";
 import { createContractsRouter } from "../modules/contracts/contracts.router.js";
 import { createContractsService } from "../modules/contracts/contracts.service.js";
@@ -32,7 +35,10 @@ import {
   createOrderImportLinesRouter,
 } from "../modules/document-triage/document-triage.router.js";
 import { createOrderImportRepository } from "../modules/document-triage/document-triage.order-imports.repository.js";
-import { createDocumentTriageRepository } from "../modules/document-triage/document-triage.repository.js";
+import {
+  createDocumentTriageRepository,
+  recoverAbandonedTriageDocuments,
+} from "../modules/document-triage/document-triage.repository.js";
 import type { DocumentTriageExecution } from "../modules/document-triage/document-triage.service.js";
 import { createClaudeDocumentAnalyzer } from "../shared/ai/claude-document-analyzer.js";
 import { createClaudeOrderExtractor } from "../shared/ai/claude-order-extractor.js";
@@ -96,6 +102,7 @@ interface CreateAppOptions {
   orderSubmission?: OrderSubmissionOverrides;
   salesDashboard?: SalesDashboardOptions;
   documentTriage?: DocumentTriageOptions;
+  churnRisk?: { now?: () => Date };
   logger?: ReturnType<typeof createLogger>;
 }
 
@@ -106,6 +113,7 @@ export function createApp({
   orderSubmission,
   salesDashboard = {},
   documentTriage,
+  churnRisk,
   logger: suppliedLogger,
 }: CreateAppOptions): Express {
   const app = express();
@@ -163,7 +171,18 @@ export function createApp({
   }
   // No client compresses a request body. Refusing every content encoding but
   // identity (415) keeps zlib away from bodies sent by anyone, before login.
-  app.use(express.json({ limit: "1mb", inflate: false }));
+  const parseJson = express.json({ limit: "1mb", inflate: false });
+  app.use((request, response, next) => {
+    if (
+      !triageExecution &&
+      request.method === "POST" &&
+      /^\/api\/v1\/document-triage\/?$/i.test(request.path)
+    ) {
+      next();
+      return;
+    }
+    parseJson(request, response, next);
+  });
 
   app.get("/health/live", (_request, response) =>
     response.json({ status: "ok" }),
@@ -204,12 +223,13 @@ export function createApp({
   app.use("/api/v1/erp-sync", createErpSyncRunRouter(erpSyncDependencies));
   app.use("/api/v1", authenticate);
   app.use("/api/v1/auth", createSessionRouter(authService));
+  const agentRuns = createAgentRunRepository(
+    database,
+    recoverAbandonedTriageDocuments,
+  );
   app.use(
     "/api/v1/agent-runs",
-    createAgentRunsRouter(
-      createAgentRunRepository(database),
-      environment.AI_SPEND_LIMIT_MICROS,
-    ),
+    createAgentRunsRouter(agentRuns, environment.AI_SPEND_LIMIT_MICROS),
   );
   app.use("/api/v1/erp-sync", createErpSyncStatusRouter(erpSyncDependencies));
   app.use(
@@ -227,6 +247,11 @@ export function createApp({
     environment.CONTRACT_NOTICE_WARNING_DAYS,
   );
   app.use("/api/v1/contracts", createContractsRouter(contractsService));
+  const churnRiskService = createChurnRiskService(
+    createChurnRiskRepository(database),
+    churnRisk?.now ?? (() => new Date()),
+  );
+  app.use("/api/v1/churn-risk", createChurnRiskRouter(churnRiskService));
   const aiModel = environment.AI_MODEL ?? "claude-opus-5-5";
   const aiPrices = resolveModelPrices(aiModel, {
     inputPerMtokMicros: environment.AI_PRICE_INPUT_PER_MTOK_MICROS,
@@ -255,16 +280,13 @@ export function createApp({
               maxRetries: 0,
               timeout: environment.AI_REQUEST_TIMEOUT_MS ?? 120_000,
             }),
-          governance: createAiRunGovernance(
-            createAgentRunRepository(database),
-            {
-              model: aiModel,
-              logger: logger.child({ module: "ai-runs" }),
-              prices: aiPrices,
-              spendLimitMicros: environment.AI_SPEND_LIMIT_MICROS,
-              reserveMicros: environment.AI_RUN_RESERVE_MICROS,
-            },
-          ),
+          governance: createAiRunGovernance(agentRuns, {
+            model: aiModel,
+            logger: logger.child({ module: "ai-runs" }),
+            prices: aiPrices,
+            spendLimitMicros: environment.AI_SPEND_LIMIT_MICROS,
+            reserveMicros: environment.AI_RUN_RESERVE_MICROS,
+          }),
           model: {
             model: aiModel,
             effort: environment.AI_EFFORT ?? "low",

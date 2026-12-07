@@ -37,6 +37,11 @@ export function registerDocumentTriageOpenApi(
       "application/problem+json": { schema: validationProblemSchema },
     },
   });
+  const unexpectedTriageError = {
+    ...unexpectedErrorResponse,
+    description:
+      "An unexpected server fault, including a server-built triage result that does not match its schema.",
+  };
   const unauthorized = problem("A valid session is required.");
   const forbidden = problem("The role may not use document triage.");
   const missing = problem("The triage does not exist in this reader's scope.");
@@ -62,14 +67,16 @@ export function registerDocumentTriageOpenApi(
       400: problem("The multipart upload is malformed or has no single file."),
       401: unauthorized,
       403: forbidden,
-      413: problem("The PDF exceeds the byte or page limit."),
+      413: problem(
+        "The PDF exceeds the byte or page limit, or an unavailable service receives a body larger than 10,065,536 bytes.",
+      ),
       415: problem("The file is not a PDF."),
       429: problem(
         "The user reached the hourly upload limit. An upload counts once its file passed the upload checks.",
       ),
-      500: unexpectedErrorResponse,
+      500: unexpectedTriageError,
       503: problem(
-        "The model key or run governance is unavailable, or its budget is exhausted.",
+        "Triage is unavailable and the upload body was discarded without opening or storing a PDF, or the AI spending limit is reached.",
       ),
     },
   });

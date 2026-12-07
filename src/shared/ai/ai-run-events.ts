@@ -1,3 +1,5 @@
+export const AI_RUN_INACTIVITY_MS = 10 * 60 * 1_000;
+
 export interface AiModelUsage {
   model: string;
   inputTokens: number;
@@ -7,8 +9,8 @@ export interface AiModelUsage {
 }
 
 export interface AiRunEvents {
-  /** Awaited right before every model call; rejects when none may be made. */
-  beforeModelCall(): Promise<void>;
+  /** An optional freshness check must run immediately before dispatch. */
+  beforeModelCall(): Promise<undefined | (() => void)>;
   recordModelUsage(usage: AiModelUsage): Promise<void>;
   authorizeTool(name: string, declared: boolean): Promise<boolean>;
 }

@@ -24,6 +24,8 @@ Skip it for routine implementation details, formatting choices, or a local and r
 | Number | Title                                                                                                                                                | Status   | Superseded by |
 | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------- |
 | 0026   | [Draft orders from PDF lines decided by the server](0026-draft-orders-from-pdf-lines.md)                                                             | Accepted | —             |
+| 0025   | [Recover abandoned AI runs before admitting work](0025-recover-abandoned-ai-runs-before-admission.md)                                                | Proposed | —             |
+| 0024   | [Provisional churn risk by days until model scores are imported](0024-provisional-churn-risk-by-days-until-model-scores.md)                          | Proposed | —             |
 | 0023   | [Attribute titles to the seller on their Recife issue date](0023-seller-at-issue-for-erp-titles.md)                                                  | Accepted | —             |
 | 0022   | [Only FINANCE or MANAGER sends an order above the limit, in one recorded step](0022-financial-approval-of-credit-blocked-orders.md)                  | Accepted | —             |
 | 0021   | [One portal order creates at most one ERP order](0021-erp-order-write-boundary.md)                                                                   | Accepted | —             |

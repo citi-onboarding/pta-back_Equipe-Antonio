@@ -426,6 +426,28 @@ model OrderStatusChange {
   @@map("order_status_changes")
 }
 
+// Churn scores imported from the offline model (ADR-0020). `band` and `source`
+// are restricted by CHECK constraints that exist only in the migration.
+model ChurnScore {
+  customerCode String   @id @map("customer_code")
+  band         String
+  mainReason   String   @map("main_reason")
+  scoredOn     DateTime @map("scored_on") @db.Date
+  source       String
+  loadedAt     DateTime @map("loaded_at") @db.Timestamptz(3)
+
+  @@map("churn_scores")
+}
+
+model ChurnContact {
+  id           Int      @id @default(autoincrement())
+  customerCode String   @map("customer_code")
+  userId       String   @map("user_id") @db.Uuid
+  contactedAt  DateTime @map("contacted_at") @db.Timestamptz(3)
+
+  @@map("churn_contacts")
+}
+
 model OrderImport {
   triageDocumentId String    @id @map("triage_document_id") @db.Uuid
   orderId          String?   @unique @map("order_id") @db.Uuid

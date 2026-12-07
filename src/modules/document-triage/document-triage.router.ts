@@ -13,6 +13,8 @@ import {
 import type { DocumentOrderDrafts } from "./document-triage.order-drafts.js";
 import {
   createDocumentTriageService,
+  unreadableTriageResult,
+  validateTriageResult,
   type DocumentTriageExecution,
 } from "./document-triage.service.js";
 import {
@@ -26,6 +28,7 @@ import {
 } from "./document-triage.schemas.js";
 import {
   attachmentDisposition,
+  discardDisabledUpload,
   readPdfUpload,
 } from "./document-triage.upload.js";
 
@@ -118,20 +121,26 @@ export function createDocumentTriageRouter({
     "/",
     requireRole("SELLER", "MANAGER"),
     async (request, response) => {
-      const upload = await readPdfUpload(request);
-      // Only after the file is read: refusing a client that is still sending a
-      // large one resets the connection, and the 429 never arrives. Nothing is
-      // written before this.
-      await applyMiddleware(uploadLimiter, request, response);
-      // Without a service (no key, or the AI run governance is not composed)
-      // nothing is stored, readable or not. The 503 comes before any write.
       if (!service) {
+        if (!(await discardDisabledUpload(request))) {
+          response.setHeader("Connection", "close");
+          throw new HttpProblem(
+            413,
+            "Content Too Large",
+            "Upload body exceeds the byte limit.",
+          );
+        }
         throw new HttpProblem(
           503,
           "Service Unavailable",
           "Document triage is not available.",
         );
       }
+      const upload = await readPdfUpload(request);
+      // Only after the file is read: refusing a client that is still sending a
+      // large one resets the connection, and the 429 never arrives. Nothing is
+      // written before this.
+      await applyMiddleware(uploadLimiter, request, response);
       if (upload.pageCount === null) {
         const user = response.locals.authenticatedUser;
         if (user === undefined) {
@@ -144,19 +153,18 @@ export function createDocumentTriageRouter({
         const saved = await readStored(() =>
           repository.saveUnreadable(upload, user.id, now()),
         );
+        const result = await readStored(
+          () =>
+            validateTriageResult(
+              repository,
+              logger,
+              saved.id,
+              unreadableTriageResult(saved),
+            ),
+          saved.id,
+        );
         response.status(201);
-        sendValidated(response, triageResultSchema, {
-          id: saved.id,
-          fileName: saved.fileName,
-          createdAt: saved.createdAt.toISOString(),
-          status: "unreadable",
-          documentType: null,
-          reason: "Não foi possível ler este arquivo",
-          customer: null,
-          customerOptions: [],
-          observations: [],
-          steps: [],
-        });
+        sendValidated(response, triageResultSchema, result);
         return;
       }
       const result = await service.classify(upload, sessionOf(response), now());

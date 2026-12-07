@@ -87,26 +87,65 @@ function baseResult(saved: { id: string; fileName: string; createdAt: Date }) {
   return {
     id: saved.id,
     fileName: saved.fileName,
-    createdAt: saved.createdAt.toISOString(),
+    createdAt: Number.isFinite(saved.createdAt.getTime())
+      ? saved.createdAt.toISOString()
+      : "",
     customerOptions: [] as LocalCustomer[],
     observations: [] as string[],
     steps: [] as { kind: string; summary: string }[],
   };
 }
 
-/**
- * A result the server built that breaks its schema is a server fault. A
- * ZodError would reach the problem handler as a client 400 naming the schema's
- * fields, so this fails with a fixed message and no cause, like sendValidated.
- */
-function parseTriageResult(
+const resultPathKeys = new Set([
+  ...Object.keys(triageResultSchema.shape),
+  "code",
+  "companyName",
+  "cnpj",
+  "kind",
+  "summary",
+]);
+
+export async function validateTriageResult(
+  repository: Pick<DocumentTriageRepository, "failInvalidResult">,
+  logger: Pick<Logger, "warn">,
+  documentId: string,
   value: z.input<typeof triageResultSchema>,
-): z.infer<typeof triageResultSchema> {
+): Promise<z.infer<typeof triageResultSchema>> {
   const parsed = triageResultSchema.safeParse(value);
-  if (!parsed.success) {
-    throw new Error("A triage result did not match its schema.");
-  }
-  return parsed.data;
+  if (parsed.success) return parsed.data;
+  logger.warn(
+    {
+      code: "TRIAGE_RESULT_SCHEMA_INVALID",
+      documentId: z.uuid().safeParse(documentId).data,
+      paths: parsed.error.issues.map(({ path }) =>
+        path.map((part) =>
+          typeof part === "number" ||
+          (typeof part === "string" && resultPathKeys.has(part))
+            ? part
+            : "*",
+        ),
+      ),
+    },
+    "Document triage result did not match its schema",
+  );
+  await repository.failInvalidResult(documentId);
+  throw new HttpProblem(
+    500,
+    "Internal Server Error",
+    "An unexpected error occurred.",
+  );
+}
+
+export function unreadableTriageResult(
+  saved: Parameters<typeof baseResult>[0],
+) {
+  return {
+    ...baseResult(saved),
+    status: "unreadable" as const,
+    documentType: null,
+    reason: "Não foi possível ler este arquivo",
+    customer: null,
+  };
 }
 
 export function createDocumentTriageService(
@@ -152,6 +191,8 @@ export function createDocumentTriageService(
         storageFailed();
         throw error;
       }
+      const validateResult = (value: z.input<typeof triageResultSchema>) =>
+        validateTriageResult(repository, logger, saved.id, value);
       const steps: { kind: string; summary: string }[] = [];
       const fail = async (
         code:
@@ -177,7 +218,7 @@ export function createDocumentTriageService(
           },
           "Document triage could not finish",
         );
-        const result = parseTriageResult({
+        const result = await validateResult({
           ...baseResult(saved),
           status: "failed",
           documentType: null,
@@ -290,12 +331,8 @@ export function createDocumentTriageService(
       }
 
       if (outcome.kind === "unreadable") {
-        const result = parseTriageResult({
-          ...baseResult(saved),
-          status: "unreadable",
-          documentType: null,
-          reason: "Não foi possível ler este arquivo",
-          customer: null,
+        const result = await validateResult({
+          ...unreadableTriageResult(saved),
           steps: [
             ...steps,
             { kind: "conclusion", summary: "O arquivo não pôde ser lido." },
@@ -310,7 +347,7 @@ export function createDocumentTriageService(
         return result;
       }
 
-      let result: z.infer<typeof triageResultSchema>;
+      let candidate: z.input<typeof triageResultSchema>;
       try {
         const cnpj = outcome.customerCnpj?.replace(/\D/g, "") ?? "";
         const hasObservedCnpjLookup =
@@ -345,7 +382,7 @@ export function createDocumentTriageService(
           hasObservedCnpjLookup && soleOption
             ? { code: soleOption.code, companyName: soleOption.companyName }
             : null;
-        result = parseTriageResult({
+        candidate = {
           ...baseResult(saved),
           status: "classified",
           documentType: outcome.documentType,
@@ -362,10 +399,11 @@ export function createDocumentTriageService(
               summary: "Resultado provisório para revisão.",
             },
           ],
-        });
+        };
       } catch {
         return fail("TRIAGE_CUSTOMER_LOOKUP_FAILED");
       }
+      const result = await validateResult(candidate);
       try {
         await repository.finishClassified(
           saved.id,

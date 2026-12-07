@@ -218,3 +218,27 @@ meant for development or administration machines, not for the production image.
   incremental. Whether the ERP updates `atualizadoEm` with the seller is open
   with Lucas, through the PM; if it does, customers could return to incremental
   reads to save quota.
+
+## Document triage upload errors
+
+`POST /api/v1/document-triage` returns `500` Problem Details when a result
+assembled by the server fails its response schema. Look for
+`TRIAGE_RESULT_SCHEMA_INVALID` under `document-triage`. The diagnostic records
+the document ID and schema field paths. It omits field values, PDF content and
+names, provider responses, and credentials. The document is marked failed
+without a business result. Provider refusals and other ordinary analysis
+failures still return `201` with a failed result.
+
+If triage is unavailable, authorized uploads receive `503` after the server
+discards the body without opening or storing the PDF. The total body limit is
+10,065,536 bytes, including multipart framing. A larger body receives `413`.
+
+When a new upload checks the AI spending limit, it recovers runs that have
+remained running for more than ten minutes without recorded activity. The run
+is marked `failed` with `abandoned`, and its processing document shows
+“A análise foi interrompida”. The reservation is released and recorded usage
+still counts. If a late response arrives and its usage cannot be recorded, the
+existing protection for uncounted usage retains a conservative hold without
+reopening the abandoned run. An administrator can inspect the run and spending totals at
+`GET /api/v1/agent-runs`. The recovery runs on admission and requires no manual
+reset.

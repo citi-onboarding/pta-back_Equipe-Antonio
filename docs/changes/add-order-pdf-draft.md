@@ -54,17 +54,18 @@ listing every printed line (US-019).
 
 ## Validations executed
 
-Run on 2026-12-07 with Node 22 and Docker.
+Run on 2026-12-07 with Node 22 and Docker, after merging `develop` with S3-01 and
+S3-02.
 
-| Command                                          | Result                                                                         |
-| ------------------------------------------------ | ------------------------------------------------------------------------------ |
-| `pnpm format:check`                              | All matched files use Prettier code style                                      |
-| `pnpm verify`                                    | exit 0: 72 files / 1681 tests; architecture 3 tests; specs 22 passed, 0 failed |
-| `pnpm test:coverage`                             | 1681 passed; statements 93%, branches 90.11%, functions 91.5%, lines 94.15%    |
-| `pnpm build`                                     | exit 0                                                                         |
-| `pnpm test:integration`                          | 35 files / 901 tests passed                                                    |
-| `pnpm test:container`                            | Production container smoke test passed                                         |
-| `openspec validate add-order-pdf-draft --strict` | Change 'add-order-pdf-draft' is valid                                          |
+| Command                                          | Result                                                                          |
+| ------------------------------------------------ | ------------------------------------------------------------------------------- |
+| `pnpm format:check`                              | All matched files use Prettier code style                                       |
+| `pnpm verify`                                    | exit 0: 78 files / 1763 tests; architecture 3 tests; specs 24 passed, 0 failed  |
+| `pnpm test:coverage`                             | 1763 passed; statements 92.43%, branches 89.68%, functions 91.06%, lines 93.55% |
+| `pnpm test:integration`                          | 38 files / 967 tests passed                                                     |
+| `pnpm build`                                     | exit 0                                                                          |
+| `pnpm test:container`                            | Production container smoke test passed                                          |
+| `openspec validate add-order-pdf-draft --strict` | Change 'add-order-pdf-draft' is valid                                           |
 
 No call to the real model was made. The cost and the reading quality on real
 PDFs were not measured.
@@ -85,8 +86,9 @@ customer.
 
 ## Implementation notes
 
-- Open pull requests #51 and #52 touch some of the same files. After one merges,
-  rebase, adopt the new `beforeModelCall` result of #51 in the shared loop, and
-  regenerate `openapi.json` and the Prisma client.
+- Merged with S3-02 (#51): the shared loop runs its freshness check before each
+  model call, and both readings use the run repository that recovers abandoned
+  runs. The churn risk and sales dashboard integration tests list the new tables
+  in their cleanup.
 - A process that dies between creating the draft and recording it leaves one
   empty draft.

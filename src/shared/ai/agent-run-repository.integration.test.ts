@@ -630,3 +630,260 @@ it("refuses a run of an unknown user, and keeps a user who has runs", async () =
   ).rejects.toThrow();
   expect(await connected().user.count({ where: { id: userId } })).toBe(1);
 });
+
+it("recovers an inactive run once while concurrent admissions compete for the released reservation", async () => {
+  const db = connected();
+  const repository = createAgentRunRepository(db);
+  const [clock] = await db.$queryRaw<
+    { now: Date }[]
+  >`SELECT clock_timestamp() AS now`;
+  if (!clock) throw new Error("Expected the database clock.");
+  const startedAt = new Date(clock.now.getTime() - 11 * 60_000);
+  const recent = await db.agentRun.create({
+    data: {
+      userId,
+      documentId,
+      purpose: "document_triage",
+      status: "running",
+      startedAt: new Date(clock.now.getTime() - 9.5 * 60_000),
+      reservedMicros: 20_000,
+    },
+  });
+  const old = await db.agentRun.create({
+    data: {
+      userId,
+      documentId,
+      purpose: "document_triage",
+      status: "running",
+      startedAt,
+      reservedMicros: 900_000,
+      estimatedCostMicros: 100_000,
+    },
+  });
+  await db.agentRun.create({
+    data: {
+      userId,
+      documentId,
+      purpose: "document_triage",
+      status: "running",
+      startedAt,
+      reservedMicros: 100_000,
+      steps: {
+        create: {
+          position: 1,
+          kind: "reading",
+          summary: "Authorized a model call.",
+        },
+      },
+    },
+  });
+  await db.agentRun.create({
+    data: {
+      userId,
+      documentId,
+      purpose: "document_triage",
+      status: "failed",
+      startedAt,
+      reservedMicros: 100_000,
+      errorKind: "recording_error",
+    },
+  });
+  const admission = {
+    userId,
+    documentId,
+    purpose: "document_triage",
+    reserveMicros: 900_000,
+    limitMicros: 1_220_000,
+  };
+  const outcomes = await Promise.all([
+    repository.openWithinBudget(admission),
+    repository.openWithinBudget(admission),
+  ]);
+  expect(outcomes.map(({ status }) => status).sort()).toEqual([
+    "refused",
+    "running",
+  ]);
+  expect(await db.agentRun.count({ where: { status: "running" } })).toBe(3);
+  expect(await repository.find(recent.id)).toMatchObject({
+    status: "running",
+    reservedMicros: 20_000,
+  });
+  expect(
+    await db.agentRun.count({
+      where: { errorKind: "recording_error", reservedMicros: 100_000 },
+    }),
+  ).toBe(1);
+  await expect(
+    repository.recordStep(old.id, {
+      kind: "reading",
+      toolName: null,
+      allowed: null,
+      summary: "Authorized a model call.",
+    }),
+  ).rejects.toThrow();
+  await repository.recordUsage(old.id, {
+    model: "synthetic-model",
+    inputTokens: 1,
+    outputTokens: 1,
+    cacheCreationInputTokens: 0,
+    cacheReadInputTokens: 0,
+    estimatedCostMicros: 25,
+  });
+  await expect(
+    repository.finish(old.id, { status: "completed", errorKind: null }),
+  ).rejects.toThrow();
+  expect(await repository.find(old.id)).toMatchObject({
+    status: "failed",
+    errorKind: "abandoned",
+    reservedMicros: 0,
+    estimatedCostMicros: 100_025,
+  });
+});
+
+it("keeps the exact inactivity boundary and recovers only a strictly older run", async () => {
+  const db = connected();
+  const now = new Date("2026-12-07T12:00:00.000Z");
+  const repository = createAgentRunRepository(db, undefined, () =>
+    Promise.resolve(now),
+  );
+  async function seed(ageMs: number) {
+    return db.agentRun.create({
+      data: {
+        purpose: "document_triage",
+        startedAt: new Date(now.getTime() - ageMs),
+        userId,
+        documentId,
+        status: "running",
+        reservedMicros: 100_000,
+      },
+    });
+  }
+  const boundary = await seed(600_000);
+  const inactive = await seed(600_001);
+  await repository.checkBudget({
+    userId,
+    purpose: "document_triage",
+    reserveMicros: 800_000,
+    limitMicros: 900_000,
+  });
+  expect(await repository.find(boundary.id)).toMatchObject({
+    status: "running",
+    reservedMicros: 100_000,
+  });
+  expect(await repository.find(inactive.id)).toMatchObject({
+    status: "failed",
+    errorKind: "abandoned",
+    reservedMicros: 0,
+  });
+});
+
+it("preserves a hold when a worker reports received but uncounted usage after recovery", async () => {
+  const db = connected();
+  const repository = createAgentRunRepository(db);
+  const run = await db.agentRun.create({
+    data: {
+      purpose: "document_triage",
+      userId,
+      documentId,
+      status: "failed",
+      endedAt: new Date("2026-12-07T12:00:00.000Z"),
+      errorKind: "abandoned",
+      reservedMicros: 0,
+    },
+  });
+  for (const heldMicros of [900_000, 700_000]) {
+    await expect(
+      repository.finish(run.id, {
+        status: "failed",
+        errorKind: "invalid_usage",
+        heldMicros,
+      }),
+    ).rejects.toThrow();
+  }
+  expect(await repository.find(run.id)).toMatchObject({
+    status: "failed",
+    errorKind: "abandoned",
+    reservedMicros: 900_000,
+    endedAt: run.endedAt,
+  });
+  await expect(
+    repository.checkBudget({
+      userId,
+      purpose: "document_triage",
+      reserveMicros: 500_000,
+      limitMicros: 1_000_000,
+    }),
+  ).resolves.toBe("refused");
+});
+
+it("keeps activity that commits while recovery is waiting to lock the run", async () => {
+  const db = connected();
+  const [clock] = await db.$queryRaw<
+    { now: Date }[]
+  >`SELECT clock_timestamp() AS now`;
+  if (!clock) throw new Error("Expected the database clock.");
+  const run = await db.agentRun.create({
+    data: {
+      userId,
+      documentId,
+      purpose: "document_triage",
+      status: "running",
+      startedAt: new Date(clock.now.getTime() - 11 * 60_000),
+      reservedMicros: 200_000,
+    },
+  });
+  const repository = createAgentRunRepository(db);
+  let signalLocked!: () => void;
+  let signalRelease!: () => void;
+  const locked = new Promise<void>((resolve) => {
+    signalLocked = resolve;
+  });
+  const release = new Promise<void>((resolve) => {
+    signalRelease = resolve;
+  });
+  const progress = db.$transaction(async (transaction) => {
+    await transaction.$queryRaw`SELECT id FROM agent_runs WHERE id = ${run.id}::uuid FOR UPDATE`;
+    signalLocked();
+    await release;
+    await transaction.agentRunStep.create({
+      data: {
+        runId: run.id,
+        position: 1,
+        kind: "reading",
+        summary: "Authorized a model call.",
+      },
+    });
+  });
+  await Promise.race([locked, progress]);
+  const admission = repository.checkBudget({
+    userId,
+    purpose: "document_triage",
+    reserveMicros: 900_000,
+    limitMicros: 1_000_000,
+  });
+  try {
+    await expect
+      .poll(
+        async () => {
+          const [activity] = await db.$queryRaw<{ waiting: boolean }[]>`
+        SELECT EXISTS (
+          SELECT 1 FROM pg_stat_activity
+          WHERE wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE OF run%'
+        ) AS waiting
+      `;
+          return activity?.waiting;
+        },
+        { timeout: 2_000 },
+      )
+      .toBe(true);
+  } finally {
+    signalRelease();
+    await Promise.allSettled([progress, admission]);
+  }
+  await progress;
+  await expect(admission).resolves.toBe("refused");
+  expect(await repository.find(run.id)).toMatchObject({
+    status: "running",
+    reservedMicros: 200_000,
+  });
+});

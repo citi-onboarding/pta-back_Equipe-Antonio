@@ -420,6 +420,8 @@ export const ModelName = {
   Order: 'Order',
   OrderItem: 'OrderItem',
   OrderStatusChange: 'OrderStatusChange',
+  ChurnScore: 'ChurnScore',
+  ChurnContact: 'ChurnContact',
   OrderImport: 'OrderImport',
   OrderImportLine: 'OrderImportLine'
 } as const
@@ -437,7 +439,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "customer" | "customerSellerChange" | "product" | "receivable" | "syncState" | "erpSyncStatus" | "syncRun" | "historyOrder" | "historyOrderItem" | "historyReceivable" | "historyLoadIssue" | "historyLoadCount" | "agentRun" | "agentRunStep" | "erpSyncLease" | "user" | "session" | "loginAttempt" | "contract" | "triageDocument" | "order" | "orderItem" | "orderStatusChange" | "orderImport" | "orderImportLine"
+    modelProps: "customer" | "customerSellerChange" | "product" | "receivable" | "syncState" | "erpSyncStatus" | "syncRun" | "historyOrder" | "historyOrderItem" | "historyReceivable" | "historyLoadIssue" | "historyLoadCount" | "agentRun" | "agentRunStep" | "erpSyncLease" | "user" | "session" | "loginAttempt" | "contract" | "triageDocument" | "order" | "orderItem" | "orderStatusChange" | "churnScore" | "churnContact" | "orderImport" | "orderImportLine"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -2143,6 +2145,154 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    ChurnScore: {
+      payload: Prisma.$ChurnScorePayload<ExtArgs>
+      fields: Prisma.ChurnScoreFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.ChurnScoreFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ChurnScorePayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.ChurnScoreFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ChurnScorePayload>
+        }
+        findFirst: {
+          args: Prisma.ChurnScoreFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ChurnScorePayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.ChurnScoreFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ChurnScorePayload>
+        }
+        findMany: {
+          args: Prisma.ChurnScoreFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ChurnScorePayload>[]
+        }
+        create: {
+          args: Prisma.ChurnScoreCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ChurnScorePayload>
+        }
+        createMany: {
+          args: Prisma.ChurnScoreCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.ChurnScoreCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ChurnScorePayload>[]
+        }
+        delete: {
+          args: Prisma.ChurnScoreDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ChurnScorePayload>
+        }
+        update: {
+          args: Prisma.ChurnScoreUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ChurnScorePayload>
+        }
+        deleteMany: {
+          args: Prisma.ChurnScoreDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.ChurnScoreUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.ChurnScoreUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ChurnScorePayload>[]
+        }
+        upsert: {
+          args: Prisma.ChurnScoreUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ChurnScorePayload>
+        }
+        aggregate: {
+          args: Prisma.ChurnScoreAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateChurnScore>
+        }
+        groupBy: {
+          args: Prisma.ChurnScoreGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ChurnScoreGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.ChurnScoreCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ChurnScoreCountAggregateOutputType> | number
+        }
+      }
+    }
+    ChurnContact: {
+      payload: Prisma.$ChurnContactPayload<ExtArgs>
+      fields: Prisma.ChurnContactFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.ChurnContactFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ChurnContactPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.ChurnContactFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ChurnContactPayload>
+        }
+        findFirst: {
+          args: Prisma.ChurnContactFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ChurnContactPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.ChurnContactFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ChurnContactPayload>
+        }
+        findMany: {
+          args: Prisma.ChurnContactFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ChurnContactPayload>[]
+        }
+        create: {
+          args: Prisma.ChurnContactCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ChurnContactPayload>
+        }
+        createMany: {
+          args: Prisma.ChurnContactCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.ChurnContactCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ChurnContactPayload>[]
+        }
+        delete: {
+          args: Prisma.ChurnContactDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ChurnContactPayload>
+        }
+        update: {
+          args: Prisma.ChurnContactUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ChurnContactPayload>
+        }
+        deleteMany: {
+          args: Prisma.ChurnContactDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.ChurnContactUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.ChurnContactUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ChurnContactPayload>[]
+        }
+        upsert: {
+          args: Prisma.ChurnContactUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ChurnContactPayload>
+        }
+        aggregate: {
+          args: Prisma.ChurnContactAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateChurnContact>
+        }
+        groupBy: {
+          args: Prisma.ChurnContactGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ChurnContactGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.ChurnContactCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ChurnContactCountAggregateOutputType> | number
+        }
+      }
+    }
     OrderImport: {
       payload: Prisma.$OrderImportPayload<ExtArgs>
       fields: Prisma.OrderImportFieldRefs
@@ -2647,6 +2797,28 @@ export const OrderStatusChangeScalarFieldEnum = {
 } as const
 
 export type OrderStatusChangeScalarFieldEnum = (typeof OrderStatusChangeScalarFieldEnum)[keyof typeof OrderStatusChangeScalarFieldEnum]
+
+
+export const ChurnScoreScalarFieldEnum = {
+  customerCode: 'customerCode',
+  band: 'band',
+  mainReason: 'mainReason',
+  scoredOn: 'scoredOn',
+  source: 'source',
+  loadedAt: 'loadedAt'
+} as const
+
+export type ChurnScoreScalarFieldEnum = (typeof ChurnScoreScalarFieldEnum)[keyof typeof ChurnScoreScalarFieldEnum]
+
+
+export const ChurnContactScalarFieldEnum = {
+  id: 'id',
+  customerCode: 'customerCode',
+  userId: 'userId',
+  contactedAt: 'contactedAt'
+} as const
+
+export type ChurnContactScalarFieldEnum = (typeof ChurnContactScalarFieldEnum)[keyof typeof ChurnContactScalarFieldEnum]
 
 
 export const OrderImportScalarFieldEnum = {
@@ -3154,6 +3326,8 @@ export type GlobalOmitConfig = {
   order?: Prisma.OrderOmit
   orderItem?: Prisma.OrderItemOmit
   orderStatusChange?: Prisma.OrderStatusChangeOmit
+  churnScore?: Prisma.ChurnScoreOmit
+  churnContact?: Prisma.ChurnContactOmit
   orderImport?: Prisma.OrderImportOmit
   orderImportLine?: Prisma.OrderImportLineOmit
 }
