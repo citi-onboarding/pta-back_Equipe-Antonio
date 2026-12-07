@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { request as httpRequest } from "node:http";
 import { Writable } from "node:stream";
 
 import { PDFDocument } from "pdf-lib";
@@ -42,6 +44,7 @@ const enabledEnvironment = {
 
 function signedInDatabase(role: "SELLER" | "FINANCE" | "ADMIN" = "SELLER") {
   const create = vi.fn();
+  const updateMany = vi.fn().mockResolvedValue({ count: 1 });
   let userId = "00000000-0000-4000-8000-000000000001";
   const transaction = {
     session: {
@@ -57,12 +60,12 @@ function signedInDatabase(role: "SELLER" | "FINANCE" | "ADMIN" = "SELLER") {
     $transaction: vi.fn((run: (client: typeof transaction) => unknown) =>
       Promise.resolve(run(transaction)),
     ),
-    triageDocument: { create },
+    triageDocument: { create, updateMany },
   } as unknown as Database;
   const signInAs = (id: string) => {
     userId = id;
   };
-  return { database, create, signInAs };
+  return { database, create, updateMany, signInAs };
 }
 
 // A triage service built from fakes. An unreadable PDF is stored without ever
@@ -183,7 +186,7 @@ describe("document triage PDF admission", () => {
   );
   it("rejects a non-PDF media type before storing the upload", async () => {
     const { database, create } = signedInDatabase();
-    const app = createApp({ database, environment: configuredEnvironment });
+    const app = createApp({ database, environment: enabledEnvironment });
 
     const response = await request(app)
       .post("/api/v1/document-triage")
@@ -201,7 +204,7 @@ describe("document triage PDF admission", () => {
   it("rejects a PDF media type with a false signature", async () => {
     const { database, create } = signedInDatabase();
     const response = await request(
-      createApp({ database, environment: configuredEnvironment }),
+      createApp({ database, environment: enabledEnvironment }),
     )
       .post("/api/v1/document-triage")
       .set("Authorization", `Bearer ${sessionToken}`)
@@ -217,7 +220,7 @@ describe("document triage PDF admission", () => {
   it("rejects an upload with no file", async () => {
     const { database, create } = signedInDatabase();
     const response = await request(
-      createApp({ database, environment: configuredEnvironment }),
+      createApp({ database, environment: enabledEnvironment }),
     )
       .post("/api/v1/document-triage")
       .set("Authorization", `Bearer ${sessionToken}`)
@@ -233,7 +236,7 @@ describe("document triage PDF admission", () => {
   it("rejects more than one file", async () => {
     const { database, create } = signedInDatabase();
     const response = await request(
-      createApp({ database, environment: configuredEnvironment }),
+      createApp({ database, environment: enabledEnvironment }),
     )
       .post("/api/v1/document-triage")
       .set("Authorization", `Bearer ${sessionToken}`)
@@ -295,7 +298,7 @@ describe("document triage PDF admission", () => {
     oversized.write("%PDF-1.7\n", 0, "ascii");
 
     const response = await request(
-      createApp({ database, environment: configuredEnvironment }),
+      createApp({ database, environment: enabledEnvironment }),
     )
       .post("/api/v1/document-triage")
       .set("Authorization", `Bearer ${sessionToken}`)
@@ -488,12 +491,12 @@ describe("document triage upload limit per user", () => {
     expect((await send(app, small)).status).toBe(201);
   });
 
-  it("counts an upload refused later, and only uploads", async () => {
+  it("does not count disabled uploads toward the hourly limit", async () => {
     const { app, create } = limitedApp(1, configuredEnvironment);
     // The triage switch is off.
     expect((await send(app, small)).status).toBe(503);
 
-    expect((await send(app, small)).status).toBe(429);
+    expect((await send(app, small)).status).toBe(503);
     expect(create).not.toHaveBeenCalled();
 
     const read = await request(app)
@@ -511,3 +514,155 @@ describe("document triage upload limit per user", () => {
     expect((await send(app, small)).status).toBe(429);
   });
 });
+
+it("discards an 8 MB upload without opening or storing a PDF when disabled", async () => {
+  const open = vi.spyOn(PDFDocument, "load");
+  const { database, create } = signedInDatabase();
+  const triage = enabledTriage();
+  const app = createApp({
+    database,
+    environment: configuredEnvironment,
+    documentTriage: triage,
+  });
+  const large = Buffer.alloc(8_000_000, 0x20);
+  large.write("%PDF-1.7\n");
+  try {
+    const result = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", large, {
+        filename: "synthetic.pdf",
+        contentType: "application/pdf",
+      });
+    expect(result.status).toBe(503);
+    expect(result.type).toBe("application/problem+json");
+    expect(open).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect(triage.analyzer.analyze).not.toHaveBeenCalled();
+  } finally {
+    open.mockRestore();
+  }
+});
+
+it("limits the entire disabled upload, including non-multipart bodies", async () => {
+  const { database, create } = signedInDatabase();
+  const app = createApp({ database, environment: configuredEnvironment });
+  for (const [bytes, status] of [
+    [10_065_536, 503],
+    [10_065_537, 413],
+  ] as const) {
+    const result = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .set("Content-Type", "application/octet-stream")
+      .send(Buffer.alloc(bytes));
+    expect(result.status).toBe(status);
+    expect(result.type).toBe("application/problem+json");
+  }
+  expect(create).not.toHaveBeenCalled();
+});
+
+it("returns a private 500 when the direct unreadable response violates the schema", async () => {
+  const { database, create, updateMany } = signedInDatabase();
+  const id = "00000000-0000-4000-8000-000000000002";
+  create.mockResolvedValue({ id, fileName: null, createdAt: new Date() });
+  let logs = "";
+  const logger = createLogger(
+    { LOG_LEVEL: "info" },
+    new Writable({
+      write(chunk, _encoding, callback) {
+        logs += chunk.toString();
+        callback();
+      },
+    }),
+  );
+  const app = createApp({
+    database,
+    logger,
+    environment: enabledEnvironment,
+    documentTriage: enabledTriage(),
+  });
+  const result = await request(app)
+    .post("/api/v1/document-triage")
+    .set("Authorization", `Bearer ${sessionToken}`)
+    .attach("file", Buffer.from("%PDF-1.7\nprivate synthetic PDF"), {
+      filename: "private-file-name.pdf",
+      contentType: "application/pdf",
+    });
+  expect(result.status).toBe(500);
+  expect(result.type).toBe("application/problem+json");
+  expect(result.body.detail).toBe("An unexpected error occurred.");
+  expect(logs).toContain("TRIAGE_RESULT_SCHEMA_INVALID");
+  expect(logs).toContain('"paths":[["fileName"]]');
+  expect(logs).not.toContain("private-file-name.pdf");
+  expect(logs).not.toContain("private synthetic PDF");
+  expect(updateMany).toHaveBeenCalledOnce();
+});
+
+it.each([
+  { bytes: 10_065_536, status: 503 },
+  { bytes: 10_065_537, status: 413 },
+])(
+  "answers $status for a $bytes-byte chunked disabled upload",
+  async ({ bytes, status }) => {
+    const { database, create } = signedInDatabase();
+    const app = createApp({ database, environment: configuredEnvironment });
+    const server = app.listen(0, "127.0.0.1");
+    try {
+      await once(server, "listening");
+      const address = server.address();
+      if (address === null || typeof address === "string")
+        throw new Error("Expected a TCP address.");
+      const reply = await new Promise<{
+        status: number | undefined;
+        body: string;
+        connection: string | undefined;
+      }>((resolve, reject) => {
+        const client = httpRequest(
+          {
+            host: address.address,
+            port: address.port,
+            method: "POST",
+            path: "/api/v1/document-triage/",
+            headers: {
+              Authorization: `Bearer ${sessionToken}`,
+              "Content-Type": "application/json",
+              "Transfer-Encoding": "chunked",
+            },
+            signal: AbortSignal.timeout(5_000),
+          },
+          (response) => {
+            response.setEncoding("utf8");
+            let body = "";
+            response.on("data", (chunk: string) => {
+              body += chunk;
+            });
+            response.on("error", reject);
+            response.on("end", () => {
+              resolve({
+                status: response.statusCode,
+                body,
+                connection: response.headers.connection,
+              });
+              client.destroy();
+            });
+          },
+        );
+        client.on("error", reject);
+        if (status === 413) {
+          // Leave the body open. The server must reject without waiting for its end.
+          client.write(Buffer.alloc(bytes));
+        } else {
+          client.end(Buffer.alloc(bytes));
+        }
+      });
+      expect(reply.status).toBe(status);
+      if (status === 413) expect(reply.connection).toBe("close");
+      expect(JSON.parse(reply.body)).toMatchObject({ status });
+      expect(create).not.toHaveBeenCalled();
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  },
+);

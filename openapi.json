@@ -5773,7 +5773,7 @@
             }
           },
           "413": {
-            "description": "The PDF exceeds the byte or page limit.",
+            "description": "The PDF exceeds the byte or page limit, or an unavailable service receives a body larger than 10,065,536 bytes.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5887,7 +5887,7 @@
             }
           },
           "500": {
-            "description": "An unexpected error occurred, such as a response that did not match its schema. The requestId leads to the log entry.",
+            "description": "An unexpected server fault, including a server-built triage result that does not match its schema.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5925,7 +5925,7 @@
             }
           },
           "503": {
-            "description": "The model key or run governance is unavailable, or its budget is exhausted.",
+            "description": "Triage is unavailable and the upload body was discarded without opening or storing a PDF, or the AI spending limit is reached.",
             "content": {
               "application/problem+json": {
                 "schema": {
