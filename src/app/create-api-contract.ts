@@ -2,6 +2,7 @@ import { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 
 import { registerAuthOpenApi } from "../modules/auth/auth.openapi.js";
 import { registerAgentRunsOpenApi } from "../modules/agent-runs/agent-runs.openapi.js";
+import { registerChurnRiskOpenApi } from "../modules/churn-risk/churn-risk.openapi.js";
 import { registerContractsOpenApi } from "../modules/contracts/contracts.openapi.js";
 import { registerContractProposalsOpenApi } from "../modules/contract-proposals/contract-proposals.openapi.js";
 import { registerCustomersOpenApi } from "../modules/customers/customers.openapi.js";
@@ -25,6 +26,7 @@ export function createApiContract() {
   registerCustomersOpenApi(registry, "bearerAuth");
   registerContractsOpenApi(registry, "bearerAuth");
   registerContractProposalsOpenApi(registry, "bearerAuth");
+  registerChurnRiskOpenApi(registry, "bearerAuth");
   registerDocumentTriageOpenApi(registry, "bearerAuth");
   registerProductsOpenApi(registry, "bearerAuth");
   registerOrdersOpenApi(registry, "bearerAuth");

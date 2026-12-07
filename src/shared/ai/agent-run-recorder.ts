@@ -1,7 +1,11 @@
 import type { Logger } from "pino";
 
 import { ClaudeAnalysisError, RunBudgetExceededError } from "./ai-errors.js";
-import type { AiModelUsage, AiRunEvents } from "./ai-run-events.js";
+import {
+  AI_RUN_INACTIVITY_MS,
+  type AiModelUsage,
+  type AiRunEvents,
+} from "./ai-run-events.js";
 import { SpendLimitError } from "./spend-guard.js";
 import { InvalidStructuredOutputError } from "./structured-output.js";
 import { createToolGuard } from "./tool-guard.js";
@@ -28,7 +32,7 @@ export class AiRunExecutionError extends Error {
 
 export interface AgentRunStore {
   /**
-   * The same rule without the lock and without opening a run, for before a PDF
+   * The same rule and recovery without opening a run, for before a PDF
    * is stored. A refusal is recorded without a document.
    */
   checkBudget(input: {
@@ -175,10 +179,24 @@ export function createAiRunGovernance(
       const events: AiRunEvents = {
         // Checked before a call, never after one: an answer already paid for is
         // not thrown away.
-        beforeModelCall() {
-          if (runCostMicros < options.reserveMicros) return Promise.resolve();
-          failureState.budgetExceeded = true;
-          return Promise.reject(new RunBudgetExceededError());
+        async beforeModelCall() {
+          if (runCostMicros >= options.reserveMicros) {
+            failureState.budgetExceeded = true;
+            throw new RunBudgetExceededError();
+          }
+          const startedAt = Date.now();
+          await recordLifecycleStep({
+            kind: "reading",
+            toolName: null,
+            summary: "Authorized a model call.",
+            allowed: null,
+          });
+          return () => {
+            const elapsed = Date.now() - startedAt;
+            if (elapsed < 0 || elapsed >= AI_RUN_INACTIVITY_MS) {
+              throw new AiRunExecutionError();
+            }
+          };
         },
         async recordModelUsage(usage) {
           let estimatedCostMicros: number;

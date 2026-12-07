@@ -782,6 +782,7 @@ function createMemoryTriageRepository(): DocumentTriageRepository {
     finishClassified: () => Promise.resolve(),
     finishUnreadable: () => Promise.resolve(),
     finishFailed: () => Promise.resolve(),
+    failInvalidResult: () => Promise.resolve(),
     list: notUsed,
     detail: notUsed,
     file: notUsed,

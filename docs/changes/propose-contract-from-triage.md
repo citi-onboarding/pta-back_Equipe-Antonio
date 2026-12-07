@@ -4,7 +4,7 @@ date: 2026-12-07
 status: in-progress
 owners: [Kaio Ruan]
 tags: [contracts, document-triage, ai]
-related_adrs: [ADR-0024]
+related_adrs: [ADR-0026]
 openspec_change: openspec/changes/propose-contract-from-triage/
 ---
 
@@ -36,15 +36,16 @@ Let a manager review PDF-backed contract terms before any extracted value can cr
 
 ## Validations executed
 
-- `pnpm test:integration`: 34 files, 844 tests passed against PostgreSQL, including proposal decisions and the existing dashboard tests.
-- `pnpm verify`: typecheck, lint, unit tests, architecture, strict OpenSpec validation, OpenAPI and skills checks passed after the isolated integration run.
-- `pnpm format:check`, `pnpm build` and `pnpm test:coverage`: passed after the final foreign-key removal; coverage ran 1,649 tests with 93.23% statement coverage.
+- `pnpm test:integration`: 37 files, 910 tests passed against PostgreSQL after integrating the current `develop`, including proposal decisions and the existing dashboard tests.
+- `pnpm verify`: typecheck, lint, 1,731 unit tests, architecture, strict OpenSpec validation, OpenAPI and skills checks passed after integrating the current `develop`.
+- `pnpm test:container`: passed; both new and existing migrations applied in PostgreSQL and the production API health smoke test passed.
+- `pnpm format:check`, `pnpm build` and `pnpm test:coverage`: passed after integrating `develop`; coverage ran 1,731 tests with 92.63% statement coverage. A first coverage run had one unrelated triage-evaluation timeout; the test passed alone, and the complete coverage rerun passed.
 - `git diff --check`: passed after regenerating the Prisma client.
 
 ## Related artifacts
 
 - [Proposal](../../openspec/changes/propose-contract-from-triage/proposal.md), [design](../../openspec/changes/propose-contract-from-triage/design.md), [tasks](../../openspec/changes/propose-contract-from-triage/tasks.md) and the delta specifications in the same OpenSpec change.
-- [ADR-0024](../adr/0024-contract-extraction-and-human-confirmation.md).
+- [ADR-0026](../adr/0026-contract-extraction-and-human-confirmation.md).
 
 ## Usage
 

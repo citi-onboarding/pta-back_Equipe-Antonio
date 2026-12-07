@@ -59,3 +59,14 @@ describe("document triage OpenAPI contract", () => {
     );
   });
 });
+
+it("documents schema failures and whole-body limits for disabled uploads", () => {
+  const responses =
+    createApiContract().paths?.["/api/v1/document-triage"]?.post?.responses;
+  expect(responses?.["500"]).toMatchObject({
+    description: expect.stringMatching(/schema/i),
+    content: { "application/problem+json": expect.anything() },
+  });
+  expect(responses?.["413"]?.description).toMatch(/10,065,536/);
+  expect(responses?.["503"]?.description).toMatch(/discard/i);
+});

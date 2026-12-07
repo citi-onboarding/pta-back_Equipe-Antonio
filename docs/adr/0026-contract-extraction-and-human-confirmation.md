@@ -1,5 +1,5 @@
 ---
-title: ADR-024
+title: ADR-026
 status: proposed
 date: 2026-12-07
 owners: [Squad 08]
@@ -8,7 +8,7 @@ supersedes: null
 superseded_by: null
 ---
 
-# 0024: Extract contract terms provisionally and require manager confirmation
+# 0026: Extract contract terms provisionally and require manager confirmation
 
 ## Context
 

@@ -23,7 +23,9 @@ Skip it for routine implementation details, formatting choices, or a local and r
 
 | Number | Title                                                                                                                                                | Status   | Superseded by |
 | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------- |
-| 0024   | [Extract contract terms provisionally and require manager confirmation](0024-contract-extraction-and-human-confirmation.md)                          | Proposed | —             |
+| 0026   | [Extract contract terms provisionally and require manager confirmation](0026-contract-extraction-and-human-confirmation.md)                          | Proposed | —             |
+| 0025   | [Recover abandoned AI runs before admitting work](0025-recover-abandoned-ai-runs-before-admission.md)                                                | Proposed | —             |
+| 0024   | [Provisional churn risk by days until model scores are imported](0024-provisional-churn-risk-by-days-until-model-scores.md)                          | Proposed | —             |
 | 0023   | [Attribute titles to the seller on their Recife issue date](0023-seller-at-issue-for-erp-titles.md)                                                  | Accepted | —             |
 | 0022   | [Only FINANCE or MANAGER sends an order above the limit, in one recorded step](0022-financial-approval-of-credit-blocked-orders.md)                  | Accepted | —             |
 | 0021   | [One portal order creates at most one ERP order](0021-erp-order-write-boundary.md)                                                                   | Accepted | —             |
