@@ -156,3 +156,13 @@ export type OrderItem = Prisma.OrderItemModel
  * 
  */
 export type OrderStatusChange = Prisma.OrderStatusChangeModel
+/**
+ * Model OrderImport
+ * 
+ */
+export type OrderImport = Prisma.OrderImportModel
+/**
+ * Model OrderImportLine
+ * 
+ */
+export type OrderImportLine = Prisma.OrderImportLineModel

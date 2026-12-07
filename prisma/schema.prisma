@@ -390,6 +390,8 @@ model Order {
   createdBy       User                @relation(fields: [createdByUserId], references: [id])
   items           OrderItem[]
   statusChanges   OrderStatusChange[]
+  pdfImport       OrderImport?
+  importLines     OrderImportLine[]
 
   @@index([createdByUserId, createdAt(sort: Desc)])
   @@index([customerCode])
@@ -422,4 +424,31 @@ model OrderStatusChange {
 
   @@index([orderId, changedAt])
   @@map("order_status_changes")
+}
+
+model OrderImport {
+  triageDocumentId String    @id @map("triage_document_id") @db.Uuid
+  orderId          String?   @unique @map("order_id") @db.Uuid
+  claimToken       String    @map("claim_token") @db.Uuid
+  claimedAt        DateTime  @map("claimed_at") @db.Timestamptz(3)
+  completedAt      DateTime? @map("completed_at") @db.Timestamptz(3)
+  order            Order?    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("order_imports")
+}
+
+model OrderImportLine {
+  orderId               String  @map("order_id") @db.Uuid
+  triageDocumentId      String  @map("triage_document_id") @db.Uuid
+  lineNumber            Int     @map("line_number")
+  printedText           String  @map("printed_text") @db.VarChar(500)
+  productCode           String? @map("product_code")
+  quantity              Int?
+  unit                  String? @db.VarChar(20)
+  printedUnitPriceCents Int?    @map("printed_unit_price_cents")
+  status                String  @db.VarChar(20)
+  order                 Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@id([orderId, lineNumber])
+  @@map("order_import_lines")
 }
