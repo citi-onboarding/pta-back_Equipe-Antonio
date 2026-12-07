@@ -282,11 +282,11 @@ export interface OrdersRepository
 // D34 and ADR-0019: every submission read (customer and up to 3 title pages)
 // shares this deadline; a Retry-After that does not fit fails at once.
 const submitErpBudgetMs = 15_000;
-const maxQuantity = 9999;
-const maxLines = 50;
+export const maxQuantity = 9999;
+export const maxLines = 50;
 const pageSize = 20;
 // Postgres INTEGER, the type of total_cents.
-const maxTotalCents = 2_147_483_647;
+export const maxTotalCents = 2_147_483_647;
 // Metre units: the portal never converts them, it only flags the line.
 const metreUnits = new Set(["M", "MT"]);
 
@@ -439,6 +439,27 @@ export function createOrdersService(
     deliver: delivery.deliver,
   });
 
+  // Who may get a new order: the seller's own, eligible customer.
+  async function draftableCustomer(
+    session: OrderSession,
+    customerCode: string,
+    at: Date,
+  ) {
+    const sellerCode = await sellerCodeOf(session);
+
+    const customer = await repository.findCustomer(customerCode, sellerCode);
+    if (customer === null) {
+      if (await repository.customerExists(customerCode)) {
+        throw forbidden();
+      }
+      throw notFound();
+    }
+
+    const credit = await creditOf(customer, at);
+    assertEligible(customer, credit.overdueReceivables.length > 0);
+    return { customer, credit };
+  }
+
   return {
     listFinanceQueue: () => approval.listFinanceQueue(),
     approveOrder: (
@@ -572,23 +593,24 @@ export function createOrdersService(
       };
     },
 
+    /** Refuses, as createDraft would, without creating anything. */
+    async assertCanDraft(
+      session: OrderSession,
+      customerCode: string,
+    ): Promise<void> {
+      await draftableCustomer(session, customerCode, now());
+    },
+
     async createDraft(
       session: OrderSession,
       customerCode: string,
     ): Promise<OrderView> {
-      const sellerCode = await sellerCodeOf(session);
-
-      const customer = await repository.findCustomer(customerCode, sellerCode);
-      if (customer === null) {
-        if (await repository.customerExists(customerCode)) {
-          throw forbidden();
-        }
-        throw notFound();
-      }
-
       const createdAt = now();
-      const credit = await creditOf(customer, createdAt);
-      assertEligible(customer, credit.overdueReceivables.length > 0);
+      const { customer, credit } = await draftableCustomer(
+        session,
+        customerCode,
+        createdAt,
+      );
 
       const { id } = await repository.createDraft({
         customerCode: customer.code,
