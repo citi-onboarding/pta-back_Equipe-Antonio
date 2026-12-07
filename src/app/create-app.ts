@@ -21,6 +21,9 @@ import {
   createSessionRouter,
 } from "../modules/auth/auth.router.js";
 import { createAuthService } from "../modules/auth/auth.service.js";
+import { createChurnRiskRepository } from "../modules/churn-risk/churn-risk.repository.js";
+import { createChurnRiskRouter } from "../modules/churn-risk/churn-risk.router.js";
+import { createChurnRiskService } from "../modules/churn-risk/churn-risk.service.js";
 import { createContractsRepository } from "../modules/contracts/contracts.repository.js";
 import { createContractsRouter } from "../modules/contracts/contracts.router.js";
 import { createContractsService } from "../modules/contracts/contracts.service.js";
@@ -86,6 +89,7 @@ interface CreateAppOptions {
   orderSubmission?: OrderSubmissionOverrides;
   salesDashboard?: SalesDashboardOptions;
   documentTriage?: DocumentTriageOptions;
+  churnRisk?: { now?: () => Date };
   logger?: ReturnType<typeof createLogger>;
 }
 
@@ -96,6 +100,7 @@ export function createApp({
   orderSubmission,
   salesDashboard = {},
   documentTriage,
+  churnRisk,
   logger: suppliedLogger,
 }: CreateAppOptions): Express {
   const app = express();
@@ -217,6 +222,11 @@ export function createApp({
     environment.CONTRACT_NOTICE_WARNING_DAYS,
   );
   app.use("/api/v1/contracts", createContractsRouter(contractsService));
+  const churnRiskService = createChurnRiskService(
+    createChurnRiskRepository(database),
+    churnRisk?.now ?? (() => new Date()),
+  );
+  app.use("/api/v1/churn-risk", createChurnRiskRouter(churnRiskService));
   const aiModel = environment.AI_MODEL ?? "claude-opus-5-5";
   const aiPrices = resolveModelPrices(aiModel, {
     inputPerMtokMicros: environment.AI_PRICE_INPUT_PER_MTOK_MICROS,
