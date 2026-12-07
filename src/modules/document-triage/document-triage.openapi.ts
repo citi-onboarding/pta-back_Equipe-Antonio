@@ -1,11 +1,16 @@
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 
 import {
+  jsonBodyBadRequestDescription,
+  jsonBodyBadRequestSchema,
   problemSchema,
+  unreadableBodyResponses,
   validationProblemSchema,
 } from "../../shared/http/problem.js";
 import { z } from "../../shared/http/openapi-zod.js";
 import {
+  orderDraftBodySchema,
+  orderImportResponseSchema,
   triageIdParamSchema,
   triageListResponseSchema,
   triagePageQuerySchema,
@@ -126,6 +131,70 @@ export function registerDocumentTriageOpenApi(
       401: unauthorized,
       403: forbidden,
       404: missing,
+    },
+  });
+
+  registry.registerPath({
+    method: "post",
+    path: "/api/v1/document-triage/{id}/order-draft",
+    summary: "Create a draft order from an own order PDF",
+    description:
+      "SELLER only. Reads the lines with the AI and creates one DRAFT with portal list prices; nothing is submitted. Repeating it returns the same draft without a new reading. The body is needed only when triage identified no customer.",
+    security,
+    request: {
+      params: triageIdParamSchema,
+      body: {
+        required: false,
+        content: { "application/json": { schema: orderDraftBodySchema } },
+      },
+    },
+    responses: {
+      ...unreadableBodyResponses,
+      201: {
+        description: "The draft and every printed line.",
+        content: { "application/json": { schema: orderImportResponseSchema } },
+      },
+      400: {
+        description: jsonBodyBadRequestDescription(
+          "The ID or the body is invalid.",
+        ),
+        content: {
+          "application/problem+json": { schema: jsonBodyBadRequestSchema },
+        },
+      },
+      401: unauthorized,
+      403: problem("The role or the customer's portfolio does not allow it."),
+      404: problem("The document or the named customer does not exist."),
+      409: problem(
+        "Type document-not-order, document-customer-required, document-customer-fixed, customer-not-eligible (with reasons), order-not-draft or order-import-in-progress.",
+      ),
+      422: problem(
+        "Type order-lines-not-found, or product-not-available when the catalog changed during the request (repeat it).",
+      ),
+      429: problem("The hourly limit of paid analyses, shared with uploads."),
+      500: unexpectedErrorResponse,
+      503: problem(
+        "The AI is off, its budget is exhausted, or type order-extraction-failed.",
+      ),
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/v1/orders/{id}/import-lines",
+    summary: "Read the printed lines of an order made from a PDF",
+    security,
+    request: { params: triageIdParamSchema },
+    responses: {
+      200: {
+        description: "Empty lines for an order not made from a PDF.",
+        content: { "application/json": { schema: orderImportResponseSchema } },
+      },
+      400: invalid("The order ID is invalid."),
+      401: unauthorized,
+      403: problem("Only SELLER and MANAGER may read document text."),
+      404: problem("The order does not exist in this reader's scope."),
+      500: unexpectedErrorResponse,
     },
   });
 }

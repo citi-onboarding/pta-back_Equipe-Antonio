@@ -46,3 +46,37 @@ export const triageSessionSchema = z.object({
   id: z.uuid(),
   role: z.enum(["SELLER", "MANAGER"]),
 });
+
+const problemType = (name: string) =>
+  `https://node-boilerplate.dev/problems/${name}`;
+
+export const orderDraftProblemTypes = {
+  notOrder: problemType("document-not-order"),
+  customerRequired: problemType("document-customer-required"),
+  customerFixed: problemType("document-customer-fixed"),
+  inProgress: problemType("order-import-in-progress"),
+  linesNotFound: problemType("order-lines-not-found"),
+  extractionFailed: problemType("order-extraction-failed"),
+} as const;
+
+export const orderDraftBodySchema = z
+  .strictObject({ customerCode: z.string().min(1).max(64).optional() })
+  .openapi("OrderDraftRequest");
+
+export const orderImportResponseSchema = z
+  .object({
+    orderId: z.uuid(),
+    lines: z.array(
+      z.object({
+        lineNumber: z.int().positive(),
+        printedText: z.string(),
+        productCode: z.string().nullable(),
+        quantity: z.int().positive().nullable(),
+        unit: z.string().nullable(),
+        erpUnitPriceCents: z.int().min(0).nullable(),
+        printedUnitPriceCents: z.int().min(0).nullable(),
+        status: z.enum(["matched", "needs_review", "not_found"]),
+      }),
+    ),
+  })
+  .openapi("OrderImport");
