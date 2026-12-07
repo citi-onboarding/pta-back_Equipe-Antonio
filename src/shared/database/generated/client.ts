@@ -156,3 +156,13 @@ export type OrderItem = Prisma.OrderItemModel
  * 
  */
 export type OrderStatusChange = Prisma.OrderStatusChangeModel
+/**
+ * Model ChurnScore
+ * 
+ */
+export type ChurnScore = Prisma.ChurnScoreModel
+/**
+ * Model ChurnContact
+ * 
+ */
+export type ChurnContact = Prisma.ChurnContactModel
