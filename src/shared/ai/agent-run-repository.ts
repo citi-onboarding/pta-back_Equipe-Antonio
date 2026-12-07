@@ -1,7 +1,9 @@
 import { z } from "zod";
 
 import type { Database } from "../database/create-database.js";
+import type { Prisma } from "../database/generated/client.js";
 import type { AgentRunStore } from "./agent-run-recorder.js";
+import { AI_RUN_INACTIVITY_MS } from "./ai-run-events.js";
 import { claudeAnalysisErrorKinds } from "./ai-errors.js";
 import { hasRoomForRun } from "./spend-guard.js";
 
@@ -25,6 +27,7 @@ const errorKindSchema = z
   .enum([
     "spend_limit",
     "recording_error",
+    "abandoned",
     "invalid_usage",
     "run_budget_exceeded",
     ...claudeAnalysisErrorKinds,
@@ -109,39 +112,106 @@ async function committedMicros(
   return safeNumber(row.committed);
 }
 
-export function createAgentRunRepository(database: Database) {
+async function readRecoveryTime(
+  transaction: Prisma.TransactionClient,
+): Promise<Date> {
+  const [clock] = await transaction.$queryRaw<
+    { now: Date }[]
+  >`SELECT clock_timestamp() AS now`;
+  if (!clock) throw new Error("AI recovery time could not be read.");
+  return clock.now;
+}
+
+type RecoverDocuments = (
+  transaction: Prisma.TransactionClient,
+  documentIds: string[],
+) => Promise<void>;
+
+export function createAgentRunRepository(
+  database: Database,
+  recoverDocuments?: RecoverDocuments,
+  recoveryTime = readRecoveryTime,
+) {
+  function withBudgetLock<T>(
+    operation: (transaction: Prisma.TransactionClient) => Promise<T>,
+  ) {
+    return database.$transaction(async (transaction) => {
+      // Serialize admission and recovery. The model never runs under this lock.
+      await transaction.$executeRaw`SELECT pg_advisory_xact_lock(1158080902)`;
+      const now = await recoveryTime(transaction);
+      const cutoff = new Date(now.getTime() - AI_RUN_INACTIVITY_MS);
+      // Progress writers lock the same run row. Read the steps again in the
+      // following statement so a writer that committed during this one is seen.
+      const candidates = await transaction.$queryRaw<{ id: string }[]>`
+        SELECT run.id
+        FROM agent_runs AS run
+        WHERE run.status = 'running' AND run.started_at < ${cutoff}
+          AND NOT EXISTS (
+            SELECT 1 FROM agent_run_steps AS step
+            WHERE step.run_id = run.id AND step.created_at >= ${cutoff}
+          )
+        ORDER BY run.id
+        FOR UPDATE OF run
+      `;
+      if (candidates.length > 0) {
+        const abandoned = await transaction.agentRun.updateManyAndReturn({
+          where: {
+            id: { in: candidates.map(({ id }) => id) },
+            status: "running",
+            steps: { none: { createdAt: { gte: cutoff } } },
+          },
+          data: {
+            status: "failed",
+            errorKind: "abandoned",
+            endedAt: now,
+            reservedMicros: 0,
+          },
+          select: { documentId: true },
+        });
+        const ids = [
+          ...new Set(
+            abandoned.flatMap(({ documentId }) =>
+              documentId === null ? [] : [documentId],
+            ),
+          ),
+        ];
+        if (ids.length > 0) await recoverDocuments?.(transaction, ids);
+      }
+      return operation(transaction);
+    });
+  }
+
   const repository = {
     async open(input: NewRun) {
       const run = await database.agentRun.create({ data: newRunData(input) });
       return run.id;
     },
     async checkBudget(input: Parameters<AgentRunStore["checkBudget"]>[0]) {
-      const fits = hasRoomForRun(
-        await committedMicros(database),
-        positiveMicros.parse(input.reserveMicros),
-        input.limitMicros,
-      );
-      if (fits) return "fits" as const;
-      await database.agentRun.create({
-        data: newRunData({
-          documentId: null,
-          userId: input.userId,
-          purpose: input.purpose,
-          status: "refused",
-          errorKind: "spend_limit",
-        }),
+      const reserveMicros = positiveMicros.parse(input.reserveMicros);
+      return withBudgetLock(async (transaction) => {
+        const fits = hasRoomForRun(
+          await committedMicros(transaction),
+          reserveMicros,
+          input.limitMicros,
+        );
+        if (fits) return "fits" as const;
+        await transaction.agentRun.create({
+          data: newRunData({
+            documentId: null,
+            userId: input.userId,
+            purpose: input.purpose,
+            status: "refused",
+            errorKind: "spend_limit",
+          }),
+        });
+        return "refused" as const;
       });
-      return "refused" as const;
     },
     async openWithinBudget(
       input: Parameters<AgentRunStore["openWithinBudget"]>[0],
     ) {
       const reserveMicros = positiveMicros.parse(input.reserveMicros);
-      return database.$transaction(async (transaction) => {
-        // Serializes admissions only, never a model call. The number is written
-        // in the statement (a parameter would not match the function signature)
-        // and differs from 1158080901, used by scripts/provision-users.ts.
-        await transaction.$executeRaw`SELECT pg_advisory_xact_lock(1158080902)`;
+      return withBudgetLock(async (transaction) => {
         const fits = hasRoomForRun(
           await committedMicros(transaction),
           reserveMicros,
@@ -168,7 +238,10 @@ export function createAgentRunRepository(database: Database) {
     ) {
       const step = stepSchema.parse(input);
       await database.$transaction(async (transaction) => {
-        await transaction.$queryRaw`SELECT id FROM agent_runs WHERE id = ${id}::uuid FOR UPDATE`;
+        const [running] = await transaction.$queryRaw<{ id: string }[]>`
+          SELECT id FROM agent_runs WHERE id = ${id}::uuid AND status = 'running' FOR UPDATE
+        `;
+        if (!running) throw new Error("The AI run is no longer running.");
         const latest = await transaction.agentRunStep.findFirst({
           where: { runId: id },
           orderBy: { position: "desc" },
@@ -214,17 +287,31 @@ export function createAgentRunRepository(database: Database) {
       });
     },
     async finish(id: string, result: Parameters<AgentRunStore["finish"]>[1]) {
-      await database.agentRun.update({
-        where: { id },
+      const heldMicros = BigInt(safeCount.parse(result.heldMicros ?? 0));
+      const updated = await database.agentRun.updateMany({
+        where: { id, status: "running" },
         data: {
           status: result.status,
           errorKind: errorKindSchema.parse(result.errorKind),
-          // A finished run counts only what it cost, unless an amount stays held
-          // because a received usage could not be added to that cost.
-          reservedMicros: BigInt(safeCount.parse(result.heldMicros ?? 0)),
+          reservedMicros: heldMicros,
           endedAt: new Date(),
         },
       });
+      if (updated.count === 1) return;
+      if (heldMicros > 0n) {
+        // Recovery cannot know about a response that arrives later. Protect a
+        // paid response that could not be counted, retaining the abandonment.
+        await database.agentRun.updateMany({
+          where: {
+            id,
+            status: "failed",
+            errorKind: "abandoned",
+            reservedMicros: { lt: heldMicros },
+          },
+          data: { reservedMicros: heldMicros },
+        });
+      }
+      throw new Error("The AI run is no longer running.");
     },
     // For the administrator: spent plus reserved is the amount admission uses.
     async spending() {

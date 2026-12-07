@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import type { AiCallerScope } from "../../shared/ai/customer-lookup.js";
 import type { Database } from "../../shared/database/create-database.js";
-import type { Prisma } from "../../shared/database/generated/client.js";
+import { Prisma } from "../../shared/database/generated/client.js";
 import { SafeOperationalError } from "../../shared/http/problem.js";
 import { triageResultSchema } from "./document-triage.schemas.js";
 import type { PdfUpload } from "./document-triage.upload.js";
@@ -32,6 +32,7 @@ export interface DocumentTriageRepository {
   ): Promise<void>;
   finishUnreadable(id: string, result: Prisma.InputJsonValue): Promise<void>;
   finishFailed(id: string, result: Prisma.InputJsonValue): Promise<void>;
+  failInvalidResult(id: string): Promise<void>;
   list(
     scope: TriageReadScope,
     page: number,
@@ -136,7 +137,7 @@ export function createDocumentTriageRepository(
     async finishClassified(id, documentType, customerCode, result) {
       await storageCall(() =>
         database.triageDocument.update({
-          where: { id },
+          where: { id, status: "processing" },
           data: {
             status: "classified",
             documentType,
@@ -149,7 +150,7 @@ export function createDocumentTriageRepository(
     async finishUnreadable(id, result) {
       await storageCall(() =>
         database.triageDocument.update({
-          where: { id },
+          where: { id, status: "processing" },
           data: { status: "unreadable", result },
         }),
       );
@@ -157,8 +158,21 @@ export function createDocumentTriageRepository(
     async finishFailed(id, result) {
       await storageCall(() =>
         database.triageDocument.update({
-          where: { id },
+          where: { id, status: "processing" },
           data: { status: "failed", result },
+        }),
+      );
+    },
+    async failInvalidResult(id) {
+      await storageCall(() =>
+        database.triageDocument.updateMany({
+          where: { id, status: { in: ["processing", "unreadable"] } },
+          data: {
+            status: "failed",
+            documentType: null,
+            customerCode: null,
+            result: Prisma.DbNull,
+          },
         }),
       );
     },
@@ -242,4 +256,37 @@ export function createDocumentTriageRepository(
       return { content: Buffer.from(row.content), fileName: row.fileName };
     },
   };
+}
+
+export async function recoverAbandonedTriageDocuments(
+  transaction: Prisma.TransactionClient,
+  documentIds: string[],
+): Promise<void> {
+  const documents = await transaction.triageDocument.findMany({
+    where: { id: { in: documentIds }, status: "processing" },
+    select: { id: true, fileName: true, createdAt: true },
+  });
+  for (const document of documents) {
+    const result = triageResultSchema.parse({
+      id: document.id,
+      fileName: document.fileName,
+      createdAt: document.createdAt.toISOString(),
+      status: "failed",
+      documentType: null,
+      reason: null,
+      customer: null,
+      customerOptions: [],
+      observations: [],
+      steps: [{ kind: "failure", summary: "A análise foi interrompida" }],
+    });
+    await transaction.triageDocument.updateMany({
+      where: { id: document.id, status: "processing" },
+      data: {
+        status: "failed",
+        documentType: null,
+        customerCode: null,
+        result,
+      },
+    });
+  }
 }

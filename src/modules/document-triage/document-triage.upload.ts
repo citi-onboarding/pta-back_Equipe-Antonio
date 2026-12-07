@@ -6,6 +6,25 @@ import { PDFDocument } from "pdf-lib";
 import { HttpProblem } from "../../shared/http/problem.js";
 
 export const MAX_PDF_BYTES = 10_000_000;
+export const MAX_DISABLED_UPLOAD_BYTES = MAX_PDF_BYTES + 64 * 1_024;
+
+export async function discardDisabledUpload(
+  request: IncomingMessage,
+): Promise<boolean> {
+  const body: AsyncIterable<Buffer> = request.iterator({
+    destroyOnReturn: false,
+  });
+  let bytes = 0;
+  try {
+    for await (const chunk of body) {
+      bytes += chunk.length;
+      if (bytes > MAX_DISABLED_UPLOAD_BYTES) return false;
+    }
+  } catch {
+    throw invalidUpload();
+  }
+  return true;
+}
 
 export interface PdfUpload {
   content: Buffer;
