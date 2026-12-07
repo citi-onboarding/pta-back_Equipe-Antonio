@@ -40,7 +40,8 @@ export function registerChurnRiskOpenApi(
     description:
       "A manager reads every active customer at risk; a seller only the own portfolio. " +
       "With imported model scores, source is model and band and reason are the imported ones; " +
-      "otherwise source is days_rule: 60 days or more since the last issued title is high, 30 to 59 is medium. " +
+      "otherwise source is days_rule: 60 to 89 days since the last issued title is high, 30 to 59 is medium, " +
+      "and 90 or more is a lost customer, left out of the list and the counts. " +
       "counts follow the portfolio and the seller and segment filters, and ignore the band filter. " +
       "The seller filter never widens a seller's portfolio: another name gives an empty list. " +
       "High comes first, then the oldest last purchase (null last), the larger 12-month revenue and the customer code.",

@@ -34,8 +34,9 @@ US-028, US-016).
 
 - A manager reads every active customer at high or medium risk; a seller only
   the own portfolio; `FINANCE` and `ADMIN` get `403`, no session gets `401`.
-- With no imported score, risk follows days since the last issued title (60 or
-  more high, 30 to 59 medium); with any score, the imported band and reason.
+- With no imported score, risk follows days since the last issued title (60 to 89
+  high, 30 to 59 medium; 90 or more is a lost customer, out of the list and the
+  counts); with any score, the imported band and reason.
 - Filters `seller`, `segment` and `band`; counts ignore `band`.
 - A seller marks a contact on an own customer, a manager on any; another
   portfolio and an unknown code get the same `404`.
@@ -77,6 +78,10 @@ container. The smoke test ran from a temporary copy of
 Two tests were shown to fail without their protection: without `LOCK TABLE` the
 concurrent import left both sets of scores, and a storage error that repeats the
 database message was caught in the log.
+
+The table predates the 90-day cut, added in review on the same day. After it,
+`pnpm format:check`, `pnpm verify` (1682 tests), `pnpm test:coverage` and
+`pnpm build` passed again; the integration suite ran in CI.
 
 ## Related artifacts
 

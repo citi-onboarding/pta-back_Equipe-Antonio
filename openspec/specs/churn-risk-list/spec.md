@@ -37,23 +37,30 @@ customers at `high` or `medium` risk SHALL appear.
 ### Requirement: Provisional days rule
 
 While no model score exists, the system SHALL classify each active customer by
-the days between the last issued title and `asOf`: 60 or more is `high`, 30 to
-59 is `medium`, below 30 is not listed. A customer with no title MUST NOT be
-listed. `mainReason` SHALL read `Sem comprar há N dias`, `source` SHALL be
+the days between the last issued title and `asOf`: 60 to 89 is `high`, 30 to 59
+is `medium`, below 30 is not listed. A customer at 90 days or more is lost
+(RN-18) and MUST NOT appear in the list or in the counts. A customer with no
+title MUST NOT be listed. `mainReason` SHALL read `Sem comprar há N dias`, `source` SHALL be
 `days_rule` and `scoredOn` SHALL equal `asOf`. Days-rule results MUST NOT be
 stored.
 
 #### Scenario: Band cuts and exclusions (T02)
 
-- **WHEN** a manager lists with no model score, customers last billed 29, 30, 59, 60 and 95 days ago, one never billed, and one blocked and one inactive customer billed 70 days ago
-- **THEN** 95 and 60 are `high`, 59 and 30 are `medium`, the other four are absent, counts are 2 and 2, and the order is 95, 60, 59, 30
+- **WHEN** a manager lists with no model score, customers last billed 29, 30, 59, 60, 89, 90 and 95 days ago, one never billed, and one blocked and one inactive customer billed 70 days ago
+- **THEN** 89 and 60 are `high`, 59 and 30 are `medium`, the other six are absent, counts are 2 and 2, and the order is 89, 60, 59, 30
+
+#### Scenario: Lost customer leaves the list at 90 days (T02)
+
+- **WHEN** a manager lists with no model score, one active customer last billed 89 days ago and one last billed 90 days ago
+- **THEN** the first is `high` and the second is absent from the list and from the counts
 
 ### Requirement: Imported model scores replace the days rule
 
 When any model score exists, `source` SHALL be `model` for every caller and
 `scoredOn` SHALL be the date of the imported file. Band and reason MUST be the
-imported values, never recalculated. Customers without a score and `low` scores
-MUST NOT appear in the list or in the counts.
+imported values, never recalculated: the 90-day cut of the days rule does not
+apply. Customers without a score and `low` scores MUST NOT appear in the list or
+in the counts.
 
 #### Scenario: Model scores are served as imported (T04)
 

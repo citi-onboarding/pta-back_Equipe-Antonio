@@ -12,7 +12,9 @@ import type {
   ChurnRiskSession,
 } from "./churn-risk.schemas.js";
 
-// The provisional rule of the PRD, in days since the last issued title.
+// The provisional rule, in days since the last issued title. RN-18 counts 90
+// days as a lost customer, no longer at risk; the 60 and 30 come from S3-01.
+const LOST_FROM_DAYS = 90;
 const HIGH_FROM_DAYS = 60;
 const MEDIUM_FROM_DAYS = 30;
 
@@ -64,7 +66,7 @@ function daysRisk(
 ): Risk | null {
   if (lastPurchaseOn === null) return null;
   const days = daysBetween(lastPurchaseOn, asOf);
-  if (days < MEDIUM_FROM_DAYS) return null;
+  if (days < MEDIUM_FROM_DAYS || days >= LOST_FROM_DAYS) return null;
   return {
     band: days >= HIGH_FROM_DAYS ? "high" : "medium",
     mainReason: `Sem comprar há ${String(days)} dias`,

@@ -202,12 +202,14 @@ const codesOf = (body: ListBody) =>
   body.customers.map((entry) => entry.customerCode);
 
 describe("days rule (T02)", () => {
-  it("classifies active customers by days since the last title", async () => {
+  it("classifies active customers by days since the last title, up to 89", async () => {
     const titles: [string, string][] = [
       ["D29", "2026-11-08"],
       ["D30", "2026-11-07"],
       ["D59", "2026-10-09"],
       ["D60", "2026-10-08"],
+      ["D89", "2026-09-09"],
+      ["D90", "2026-09-08"],
       ["D95", "2026-09-03"],
     ];
     for (const [code, issuedOn] of titles) {
@@ -231,12 +233,12 @@ describe("days rule (T02)", () => {
     expect(
       body.customers.map((entry) => [entry.customerCode, entry.band]),
     ).toEqual([
-      ["D95", "high"],
+      ["D89", "high"],
       ["D60", "high"],
       ["D59", "medium"],
       ["D30", "medium"],
     ]);
-    expect(body.customers[0]?.mainReason).toBe("Sem comprar há 95 dias");
+    expect(body.customers[0]?.mainReason).toBe("Sem comprar há 89 dias");
   });
 });
 
@@ -274,8 +276,8 @@ describe("imported model scores (T04, T17)", () => {
     await addCustomer("BLOCKED", { status: "BLOQUEADO" });
     // By days these would be absent (HIGH) or high (LOW and UNSCORED).
     await addTitle("HIGH", "2026-12-06");
-    await addTitle("LOW", "2026-09-01");
-    await addTitle("UNSCORED", "2026-09-01");
+    await addTitle("LOW", "2026-09-20");
+    await addTitle("UNSCORED", "2026-09-20");
     await importScores([
       ["HIGH", "high"],
       ["MEDIUM", "medium"],
@@ -374,9 +376,9 @@ describe("portfolio (T06)", () => {
     await addCustomer("A1");
     await addCustomer("A2");
     await addCustomer("B1", { sellerCode: "Carla Menezes" });
-    await addTitle("A1", "2026-09-03");
+    await addTitle("A1", "2026-09-20");
     await addTitle("A2", "2026-10-20");
-    await addTitle("B1", "2026-09-03");
+    await addTitle("B1", "2026-09-20");
   }
 
   it("gives each seller only the own customers and counts", async () => {
@@ -454,7 +456,7 @@ async function storedContacts() {
 describe("contact made (T10)", () => {
   it("records each mark with its user and lists the latest", async () => {
     await addCustomer("A1");
-    await addTitle("A1", "2026-09-03");
+    await addTitle("A1", "2026-09-20");
 
     const first = await post("SELLER_A", "A1");
     expect(first.status).toBe(201);
@@ -488,7 +490,7 @@ describe("contact refused (T07)", () => {
   beforeEach(async () => {
     await addCustomer("A1");
     await addCustomer("B1", { sellerCode: "Carla Menezes" });
-    await addTitle("A1", "2026-09-03");
+    await addTitle("A1", "2026-09-20");
   });
 
   const problemOf = (body: Record<string, unknown>) => ({

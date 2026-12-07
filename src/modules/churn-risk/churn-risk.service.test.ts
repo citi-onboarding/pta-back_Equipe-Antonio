@@ -20,7 +20,7 @@ function customer(
     companyName: `Synthetic ${customerCode}`,
     seller: "Seller One",
     segment: "Revenda",
-    lastPurchaseOn: "2026-09-03",
+    lastPurchaseOn: "2026-09-20",
     revenue12mCents: 1_000,
     contactedAt: null,
     score: null,
@@ -59,13 +59,15 @@ const codesOf = (list: { customers: { customerCode: string }[] }) =>
   list.customers.map((entry) => entry.customerCode);
 
 describe("churn risk list by the days rule (T02)", () => {
-  it("cuts at 30 and 60 days and orders by band and last purchase", async () => {
+  it("cuts at 30, 60 and 90 days and orders by band and last purchase", async () => {
     const { service } = serviceWith(
       byDays([
         customer("D29", { lastPurchaseOn: "2026-11-08" }),
         customer("D30", { lastPurchaseOn: "2026-11-07" }),
         customer("D59", { lastPurchaseOn: "2026-10-09" }),
         customer("D60", { lastPurchaseOn: "2026-10-08" }),
+        customer("D89", { lastPurchaseOn: "2026-09-09" }),
+        customer("D90", { lastPurchaseOn: "2026-09-08" }),
         customer("D95", { lastPurchaseOn: "2026-09-03" }),
         customer("NEVER", { lastPurchaseOn: null }),
       ]),
@@ -86,7 +88,7 @@ describe("churn risk list by the days rule (T02)", () => {
         entry.mainReason,
       ]),
     ).toEqual([
-      ["D95", "high", "Sem comprar há 95 dias"],
+      ["D89", "high", "Sem comprar há 89 dias"],
       ["D60", "high", "Sem comprar há 60 dias"],
       ["D59", "medium", "Sem comprar há 59 dias"],
       ["D30", "medium", "Sem comprar há 30 dias"],
@@ -112,8 +114,8 @@ describe("churn risk list by the days rule (T02)", () => {
         seller: "Seller One",
         segment: "Revenda",
         band: "high",
-        mainReason: "Sem comprar há 95 dias",
-        lastPurchaseOn: "2026-09-03",
+        mainReason: "Sem comprar há 78 dias",
+        lastPurchaseOn: "2026-09-20",
         revenue12mCents: 4_820_000,
         contactedAt: "2026-12-01T13:30:00.000Z",
       },

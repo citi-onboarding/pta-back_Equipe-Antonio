@@ -160,7 +160,7 @@ describe("churn risk list response (T16)", () => {
       companyName: "Synthetic C1",
       seller: "Seller One",
       segment: "Revenda",
-      lastPurchaseOn: "2026-09-03",
+      lastPurchaseOn: "2026-09-20",
       revenue12mCents: 100,
       contactedAt: null,
       score: null,

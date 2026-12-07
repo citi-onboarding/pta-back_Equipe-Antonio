@@ -28,8 +28,9 @@ and days rule per customer, and touching other parts of the sales dashboard.
   `days_rule` rows, which would go stale daily and need scheduling.
 - **Any model row switches the whole list to the model.** Rejected: per-customer
   fallback, which would mix two meanings of "high".
-- **No upper cut in the days rule.** Customers 90 or more days idle stay `high`,
-  although RN-18 calls them lost and the model file omits them.
+- **The days rule stops at 90 days.** RN-18 calls those customers lost, so they
+  leave the list and the counts, as in the model file (Antonio, 2026-12-07).
+  Rejected: no upper cut, which filled `high` with customers already lost.
 - **One statement for the list read.** The latest model date and the customer
   rows come back together, so a concurrent import cannot mix sources.
 - **One statement for the contact.** `INSERT ... SELECT` from `customers` with
@@ -50,7 +51,7 @@ An ADR records the provisional score and the switch to model scores.
 
 ## Risks / Trade-offs
 
-- [Missing history makes a customer look idle under the days rule] → recorded in
+- [Missing history makes a customer look idle, or lost, under the days rule] → recorded in
   the ADR; not fixable here.
 - [A reversal title (negative amount) moves `lastPurchaseOn` forward and can hide
   an idle customer] → follows "last title issued"; recorded for review.

@@ -14,7 +14,8 @@ three screens (S3-05, S3-08 and the seller view) wait for this API.
   `MANAGER`, only the own portfolio to a `SELLER`, filtered by seller, segment
   and band.
 - While no model score exists, classify customers on read by days since the last
-  issued title (60 or more is high, 30 to 59 is medium).
+  issued title (60 to 89 is high, 30 to 59 is medium, 90 or more is a lost
+  customer and stays out).
 - Let a `SELLER` (own portfolio) and a `MANAGER` (any customer) record that a
   contact was made.
 
