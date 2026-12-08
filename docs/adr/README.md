@@ -23,6 +23,7 @@ Skip it for routine implementation details, formatting choices, or a local and r
 
 | Number | Title                                                                                                                                                | Status   | Superseded by |
 | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------- |
+| 0026   | [Scope operational notices by role and current portfolio](0026-scope-operational-notices.md)                                                         | Proposed | —             |
 | 0025   | [Recover abandoned AI runs before admitting work](0025-recover-abandoned-ai-runs-before-admission.md)                                                | Proposed | —             |
 | 0024   | [Provisional churn risk by days until model scores are imported](0024-provisional-churn-risk-by-days-until-model-scores.md)                          | Proposed | —             |
 | 0023   | [Attribute titles to the seller on their Recife issue date](0023-seller-at-issue-for-erp-titles.md)                                                  | Accepted | —             |

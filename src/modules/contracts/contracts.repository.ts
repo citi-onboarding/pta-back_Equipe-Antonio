@@ -44,6 +44,7 @@ export function createContractsRepository(
             number: true,
             endsOn: true,
             noticeDays: true,
+            minimumMonthlyCents: true,
             autoRenewal: true,
             hasAmendment: true,
             customer: { select: { erpCode: true, companyName: true } },
@@ -57,11 +58,43 @@ export function createContractsRepository(
           },
           endsOn: databaseDateToIsoDay(contract.endsOn),
           noticeDays: contract.noticeDays,
+          minimumMonthlyCents: contract.minimumMonthlyCents,
           autoRenewal: contract.autoRenewal,
           hasAmendment: contract.hasAmendment,
         }));
       }),
   };
+}
+
+export function listSellerContracts(database: Database, sellerUserId: string) {
+  return readOrFail(async () => {
+    const rows = await database.$queryRaw<
+      {
+        number: string;
+        endsOn: Date;
+        noticeDays: number;
+        minimumMonthlyCents: number;
+        autoRenewal: boolean;
+        hasAmendment: boolean;
+        code: string;
+        companyName: string;
+      }[]
+    >`
+      SELECT ct.number, ct.ends_on AS "endsOn", ct.notice_days AS "noticeDays",
+             ct.minimum_monthly_cents AS "minimumMonthlyCents",
+             ct.auto_renewal AS "autoRenewal", ct.has_amendment AS "hasAmendment",
+             c.erp_code AS code, c.company_name AS "companyName"
+      FROM contracts ct
+      JOIN customers c ON c.erp_code = ct.customer_code
+      JOIN users u ON u.id = ${sellerUserId}::uuid AND u.seller_code = c.seller_code
+      WHERE u.role = 'SELLER' AND u.seller_code !~ '^[[:space:]]*$'
+    `;
+    return rows.map(({ code, companyName, endsOn, ...row }) => ({
+      ...row,
+      customer: { code, companyName },
+      endsOn: databaseDateToIsoDay(endsOn),
+    }));
+  });
 }
 
 function toStoredContract(row: ContractImportRow) {

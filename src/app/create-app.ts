@@ -1,3 +1,4 @@
+import { createNoticesHttp } from "./create-notices-http.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -235,6 +236,10 @@ export function createApp({
     createContractsRepository(database),
     () => new Date(),
     environment.CONTRACT_NOTICE_WARNING_DAYS,
+  );
+  app.use(
+    "/api/v1/notices",
+    createNoticesHttp(database, environment.CONTRACT_NOTICE_WARNING_DAYS),
   );
   app.use("/api/v1/contracts", createContractsRouter(contractsService));
   const churnRiskService = createChurnRiskService(
