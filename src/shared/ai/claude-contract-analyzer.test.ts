@@ -62,6 +62,33 @@ describe("contract extraction", () => {
     expect(events.authorizeTool).not.toHaveBeenCalled();
   });
 
+  it("runs the freshness check right before dispatch and stops when it refuses", async () => {
+    const { create, analyzer, events } = analyzerWith(output);
+    const stale = new Error("The run is no longer current.");
+    events.beforeModelCall.mockResolvedValue(() => {
+      throw stale;
+    });
+
+    await expect(
+      analyzer.analyze({ content: Buffer.from("%PDF test"), events }),
+    ).rejects.toBe(stale);
+    expect(events.beforeModelCall).toHaveBeenCalledOnce();
+    expect(create).not.toHaveBeenCalled();
+    expect(events.recordModelUsage).not.toHaveBeenCalled();
+  });
+
+  it("dispatches once the freshness check accepts", async () => {
+    const { create, analyzer, events } = analyzerWith(output);
+    const assertCurrent = vi.fn();
+    events.beforeModelCall.mockResolvedValue(assertCurrent);
+
+    await analyzer.analyze({ content: Buffer.from("%PDF test"), events });
+    expect(assertCurrent).toHaveBeenCalledOnce();
+    expect(assertCurrent.mock.invocationCallOrder[0]).toBeLessThan(
+      create.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
   it("keeps ambiguous payment terms null but retains the combined excerpt", () => {
     expect(contractExtractionSchema.parse(output).paymentTermsDays).toEqual(
       field(null, "30 e 60 dias"),
