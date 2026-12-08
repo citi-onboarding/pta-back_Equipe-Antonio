@@ -43,6 +43,14 @@ model CustomerSellerChange {
   @@map("customer_seller_changes")
 }
 
+model CustomerRefresh {
+  customerCode String    @id @map("customer_code")
+  attemptedAt  DateTime  @map("attempted_at") @db.Timestamptz(3)
+  refreshedAt  DateTime? @map("refreshed_at") @db.Timestamptz(3)
+
+  @@map("customer_refreshes")
+}
+
 model Product {
   erpCode        String      @id @map("erp_code")
   description    String

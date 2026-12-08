@@ -53,6 +53,7 @@ export const AnyNull = runtime.AnyNull
 export const ModelName = {
   Customer: 'Customer',
   CustomerSellerChange: 'CustomerSellerChange',
+  CustomerRefresh: 'CustomerRefresh',
   Product: 'Product',
   Receivable: 'Receivable',
   SyncState: 'SyncState',
@@ -121,6 +122,15 @@ export const CustomerSellerChangeScalarFieldEnum = {
 } as const
 
 export type CustomerSellerChangeScalarFieldEnum = (typeof CustomerSellerChangeScalarFieldEnum)[keyof typeof CustomerSellerChangeScalarFieldEnum]
+
+
+export const CustomerRefreshScalarFieldEnum = {
+  customerCode: 'customerCode',
+  attemptedAt: 'attemptedAt',
+  refreshedAt: 'refreshedAt'
+} as const
+
+export type CustomerRefreshScalarFieldEnum = (typeof CustomerRefreshScalarFieldEnum)[keyof typeof CustomerRefreshScalarFieldEnum]
 
 
 export const ProductScalarFieldEnum = {

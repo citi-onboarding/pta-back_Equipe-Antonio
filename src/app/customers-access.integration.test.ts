@@ -477,6 +477,7 @@ describe("record", () => {
       ],
       newOrder: { allowed: false, reasons: ["OVERDUE_RECEIVABLES"] },
       asOf: todayInRecife(new Date()),
+      dataAsOf: null,
     });
     expect(customerRecordResponseSchema.safeParse(response.body).success).toBe(
       true,
@@ -854,6 +855,7 @@ describe("historical customer access", () => {
       seller: patricia,
       status: "ATIVO",
       asOf: todayInRecife(new Date()),
+      dataAsOf: null,
       access: "FORMER_SELLER",
       titles: [lastHigherNumber, last, november, october],
       ...noCredit,

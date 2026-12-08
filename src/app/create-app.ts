@@ -28,7 +28,10 @@ import { createContractsRepository } from "../modules/contracts/contracts.reposi
 import { createContractsRouter } from "../modules/contracts/contracts.router.js";
 import { createContractsService } from "../modules/contracts/contracts.service.js";
 import { createCustomersRepository } from "../modules/customers/customers.repository.js";
-import { createCustomersRouter } from "../modules/customers/customers.router.js";
+import {
+  createCustomerRefreshRouter,
+  createCustomersRouter,
+} from "../modules/customers/customers.router.js";
 import { createCustomersService } from "../modules/customers/customers.service.js";
 import { createDocumentTriageRouter } from "../modules/document-triage/document-triage.router.js";
 import {
@@ -67,6 +70,10 @@ import { createAgentRunRepository } from "../shared/ai/agent-run-repository.js";
 import { createAiRunGovernance } from "../shared/ai/agent-run-recorder.js";
 import { resolveModelPrices } from "../shared/ai/model-prices.js";
 import { createApiContract } from "./create-api-contract.js";
+import {
+  createCustomerRefresh,
+  type CustomerRefreshOverrides,
+} from "./create-customer-refresh.js";
 import { createDocumentTriageCustomers } from "./create-document-triage-customers.js";
 import {
   createOrderSubmission,
@@ -93,6 +100,7 @@ interface CreateAppOptions {
   salesDashboard?: SalesDashboardOptions;
   documentTriage?: DocumentTriageOptions;
   churnRisk?: { now?: () => Date };
+  customerRefresh?: CustomerRefreshOverrides;
   logger?: ReturnType<typeof createLogger>;
 }
 
@@ -104,6 +112,7 @@ export function createApp({
   salesDashboard = {},
   documentTriage,
   churnRisk,
+  customerRefresh,
   logger: suppliedLogger,
 }: CreateAppOptions): Express {
   const app = express();
@@ -226,11 +235,25 @@ export function createApp({
     "/api/v1/history-load",
     createHistoryLoadRouter(createHistoryLoadRepository(database)),
   );
+  const customersNow = customerRefresh?.now ?? (() => new Date());
   const customersService = createCustomersService(
     createCustomersRepository(database),
-    () => new Date(),
+    customersNow,
   );
   app.use("/api/v1/customers", createCustomersRouter(customersService));
+  app.use(
+    "/api/v1/customers",
+    createCustomerRefreshRouter(
+      createCustomerRefresh({
+        database,
+        environment,
+        records: customersService,
+        logger: logger.child({ module: "customer-refresh" }),
+        now: customersNow,
+        fetch: customerRefresh?.fetch,
+      }),
+    ),
+  );
   const contractsService = createContractsService(
     createContractsRepository(database),
     () => new Date(),

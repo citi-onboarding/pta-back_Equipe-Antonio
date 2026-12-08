@@ -20,8 +20,10 @@ function generate() {
   registerCustomersOpenApi(registry, "sessionScheme");
   const document = createOpenApiDocument(registry);
   const paths = document.paths as
-    Record<string, { get?: Operation } | undefined> | undefined;
+    | Record<string, { get?: Operation; post?: Operation } | undefined>
+    | undefined;
   return {
+    refresh: paths?.["/api/v1/customers/{code}/refresh"]?.post,
     search: paths?.["/api/v1/customers"]?.get,
     record: paths?.["/api/v1/customers/{code}"]?.get,
     schemas: document.components?.schemas as
@@ -168,6 +170,7 @@ describe("registerCustomersOpenApi", () => {
       "code",
       "companyName",
       "creditLimitCents",
+      "dataAsOf",
       "newOrder",
       "openCents",
       "overdueCents",
@@ -198,6 +201,43 @@ describe("registerCustomersOpenApi", () => {
       "number",
       "paidOn",
     ]);
+  });
+
+  it("documents the refresh behind the session scheme with every answer", () => {
+    const { refresh } = generate();
+
+    expect(refresh?.security).toEqual([{ sessionScheme: [] }]);
+    expect(refresh?.parameters).toMatchObject([{ name: "code", in: "path" }]);
+    expect(Object.keys(refresh?.responses ?? {}).sort()).toEqual([
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "429",
+      "500",
+      "503",
+    ]);
+  });
+
+  it("documents the refreshed record and what the 429 and the 503 carry", () => {
+    const { refresh } = generate();
+    const body = (status: string, type: string) =>
+      JSON.stringify(refresh?.responses[status]?.content?.[type]?.schema);
+
+    expect(body("200", "application/json")).toContain("refreshedAt");
+    expect(body("429", "application/problem+json")).toContain("retryAfter");
+    expect(body("503", "application/problem+json")).toContain("record");
+  });
+
+  it("documents dataAsOf as a nullable date-time in both access modes", () => {
+    const { schemas } = generate();
+
+    for (const variant of ["CustomerRecordFull", "CustomerRecordFormerSeller"])
+      expect(schemas?.[variant]?.properties).toHaveProperty("dataAsOf", {
+        type: ["string", "null"],
+        format: "date-time",
+      });
   });
 
   it("registers the schemas with the status and the new-order reasons", () => {

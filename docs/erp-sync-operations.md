@@ -71,17 +71,17 @@ An administrator signed in through S1-01 can also start a round without the
 secret, by sending the session as `Authorization: Bearer <token>`. Any other
 signed-in role gets `403`.
 
-| HTTP  | Body `status`            | Meaning                                             |
-| ----- | ------------------------ | --------------------------------------------------- |
-| `200` | `completed`              | All three resources finished; freshness updated     |
-| `200` | `interrupted`            | The 270 s budget ended; the next call resumes       |
-| `200` | `cooling_down` + `until` | The ERP rate limit is active; no ERP call was made  |
-| `409` | `already_running`        | Another round holds the lease; no ERP call was made |
-| `502` | `failed` + `kind`        | The round failed; progress already saved is kept    |
-| `401` | Problem Details          | Missing or wrong secret, and no valid session       |
-| `403` | Problem Details          | Signed-in user without the `ADMIN` role, no secret  |
-| `503` | Problem Details          | ERP address or key missing                          |
-| `500` | Problem Details          | Unexpected fault; see Logs for the `requestId`      |
+| HTTP  | Body `status`            | Meaning                                            |
+| ----- | ------------------------ | -------------------------------------------------- |
+| `200` | `completed`              | All three resources finished; freshness updated    |
+| `200` | `interrupted`            | The 270 s budget ended; the next call resumes      |
+| `200` | `cooling_down` + `until` | The ERP rate limit is active; no ERP call was made |
+| `409` | `already_running`        | A round or a customer refresh holds the lease      |
+| `502` | `failed` + `kind`        | The round failed; progress already saved is kept   |
+| `401` | Problem Details          | Missing or wrong secret, and no valid session      |
+| `403` | Problem Details          | Signed-in user without the `ADMIN` role, no secret |
+| `503` | Problem Details          | ERP address or key missing                         |
+| `500` | Problem Details          | Unexpected fault; see Logs for the `requestId`     |
 
 Failure kinds: `rate_limited`, `unavailable`, `rejected_credentials`,
 `invalid_request`, `invalid_payload`, `timeout`, `unexpected` and `lease_lost`.
@@ -92,6 +92,22 @@ the round.
 had saved no page in that round. A listing that stopped answering shows up this
 way. A single occurrence can also be a slow ERP: the budget cut the first request
 of a resource after other resources were saved.
+
+## Manual customer refresh
+
+`POST /api/v1/customers/{code}/refresh` writes one customer and its titles with
+the synchronization's own writers, under the same lease, for at most 60 s. It
+changes no checkpoint, run record or status. A trigger that arrives meanwhile
+answers `409 already_running` without calling the ERP, so **that hour's round is
+skipped** and other data can be about 2 hours old, above the 1 hour of RN-15. If
+this shows up in practice, schedule the trigger every 30 minutes.
+
+Under `module: "customer-refresh"` the API logs, at `warn`:
+
+| `code`                               | When                                                              |
+| ------------------------------------ | ----------------------------------------------------------------- |
+| `CUSTOMER_REFRESH_ERP_FAILED`        | An ERP read failed (`read`, `kind`, `status`, `page`); answer 503 |
+| `CUSTOMER_REFRESH_TURN_NOT_RELEASED` | The lease was not released; it expires within 60 s                |
 
 ## Logs
 

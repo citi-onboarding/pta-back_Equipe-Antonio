@@ -48,6 +48,7 @@ function fakeRepository(
     customerExists: vi.fn(() => Promise.resolve(true)),
     listTitles: vi.fn(() => Promise.resolve([])),
     listUnpaidReceivables: vi.fn(() => Promise.resolve([])),
+    findDataAsOf: vi.fn(() => Promise.resolve(null)),
     ...overrides,
   };
   return repository;
@@ -60,6 +61,9 @@ describe("customers service record", () => {
 
   it("builds the record from the customer and its unpaid receivables", async () => {
     const repository = fakeRepository({
+      findDataAsOf: vi.fn(() =>
+        Promise.resolve(new Date("2026-11-29T13:00:00Z")),
+      ),
       listUnpaidReceivables: vi.fn(() =>
         Promise.resolve([
           receivable(1, 1_200_000, "2026-12-20"),
@@ -95,6 +99,7 @@ describe("customers service record", () => {
       ],
       newOrder: { allowed: false, reasons: ["OVERDUE_RECEIVABLES"] },
       asOf: "2026-11-29",
+      dataAsOf: "2026-11-29T13:00:00.000Z",
     });
     expect(repository.listUnpaidReceivables).toHaveBeenCalledWith(
       "C0001",
@@ -129,6 +134,7 @@ describe("customers service record", () => {
       availableCents: null,
       overdueReceivables: null,
       newOrder: null,
+      dataAsOf: null,
     });
     expect(repository.listTitles).toHaveBeenCalledWith(
       "C0001",

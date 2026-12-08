@@ -1,4 +1,5 @@
 import { z } from "../../shared/http/openapi-zod.js";
+import { problemSchema } from "../../shared/http/problem.js";
 
 export const searchQuerySchema = z.object({
   search: z.string().trim().min(2).max(100).openapi({
@@ -93,6 +94,7 @@ const fullCustomerRecordSchema = z
     overdueReceivables: z.array(overdueReceivableSchema),
     newOrder: newOrderSchema,
     asOf: z.iso.date(),
+    dataAsOf: z.iso.datetime().nullable(),
   })
   .openapi("CustomerRecordFull", {
     description:
@@ -111,11 +113,25 @@ const formerSellerCustomerRecordSchema = z
     overdueReceivables: z.null(),
     newOrder: z.null(),
     asOf: z.iso.date(),
+    dataAsOf: z.iso.datetime().nullable(),
   })
   .openapi("CustomerRecordFormerSeller", {
     description:
       "A former seller: the ERP titles of the periods they served, without the credit position (six null fields).",
   });
+
+export const customerRefreshTooSoonType =
+  "https://node-boilerplate.dev/problems/customer-refresh-too-soon";
+
+export const customerRefreshUnavailableType =
+  "https://node-boilerplate.dev/problems/customer-refresh-unavailable";
+
+const refreshedAt = { refreshedAt: z.iso.datetime() };
+
+export const customerRefreshResponseSchema = z.discriminatedUnion("access", [
+  fullCustomerRecordSchema.extend(refreshedAt),
+  formerSellerCustomerRecordSchema.extend(refreshedAt),
+]);
 
 /** The record, by access mode: `access` tells which credit fields are null. */
 export const customerRecordResponseSchema = z
@@ -124,3 +140,11 @@ export const customerRecordResponseSchema = z
     formerSellerCustomerRecordSchema,
   ])
   .openapi("CustomerRecord");
+
+export const customerRefreshTooSoonSchema = problemSchema.extend({
+  retryAfter: z.int().min(1).max(120),
+});
+
+export const customerRefreshUnavailableSchema = problemSchema.extend({
+  record: customerRecordResponseSchema,
+});

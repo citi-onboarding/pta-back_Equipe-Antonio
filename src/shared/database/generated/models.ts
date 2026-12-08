@@ -10,6 +10,7 @@
  */
 export type * from './models/Customer.js'
 export type * from './models/CustomerSellerChange.js'
+export type * from './models/CustomerRefresh.js'
 export type * from './models/Product.js'
 export type * from './models/Receivable.js'
 export type * from './models/SyncState.js'

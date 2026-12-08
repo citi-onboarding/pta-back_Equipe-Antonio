@@ -1,0 +1,69 @@
+---
+change_id: add-customer-refresh
+date: 2026-12-07
+status: in-progress
+owners: [Bruno Rodrigues]
+tags: [customers, erp, credit]
+related_adrs: [ADR-0027]
+openspec_change: openspec/changes/add-customer-refresh/
+---
+
+# S3-13 refresh one customer from the ERP on demand
+
+## Objective
+
+Let a seller, manager or finance user bring one customer's registration and titles up to date before closing an order, without waiting for the hourly synchronization (US-003), and without letting clicks exhaust the ERP quota (RN-15).
+
+## Change made
+
+- `POST /api/v1/customers/{code}/refresh`, composed in `src/app/create-customer-refresh.ts` from the ERP client, the customers module and the synchronization writers.
+- Additive migration `20261209000000_add_customer_refreshes`: the per-customer window and the time of the last successful refresh.
+- `dataAsOf` in the customer record.
+- The record read, the credit calculation and the synchronization writers are reused unchanged.
+
+## Resulting behavior
+
+- A refresh reads the customer and up to 3 pages of titles, stores them and answers the recalculated record with `refreshedAt`.
+- A second refresh of the same customer within 120 seconds answers `429` with `retryAfter` and `Retry-After`, on any instance.
+- A seller gets `404` outside the current portfolio; `ADMIN` gets `403`.
+- With the ERP not configured or failing, a cooldown, a round holding the turn or a lost turn, the answer is `503` with the stored record, and no customer or title is written. Without an ERP read, the window is not spent.
+- If the ERP moved the customer to another seller, the change is recorded and the former seller receives the record without credit figures.
+- The record tells the time of its data (`dataAsOf`): the later of the last completed synchronization and the last successful refresh, or `null`.
+- A synchronization triggered during a refresh answers `409 already_running`.
+
+## Impact
+
+- **API:** one new route and two problem types (`customer-refresh-too-soon`, `customer-refresh-unavailable`); `dataAsOf` is additive. The portal button is a separate change in the web repository; the request can take more than 15 seconds.
+- **Database:** one new table. Deploy applies the migration; rollback is reverting the code and keeping the table.
+- **Environment:** no new variable; it uses `ERP_API_URL` and `ERP_API_KEY`, independent of `ERP_ORDER_WRITES`.
+- **Risks:** see ADR-0027: a skipped hourly round, no cooldown from a refresh's `429` and no limit across customers (RN-15).
+
+## Validations executed
+
+Node 22, pnpm 12.5.1, on 2026-12-07.
+
+| Command                 | Result                                                                                                                                   |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check`     | `All matched files use Prettier code style!`                                                                                             |
+| `pnpm verify`           | typecheck and lint clean; `Tests 1699 passed (1699)`; architecture `3 passed`; `openspec validate --all --strict`: `24 passed, 0 failed` |
+| `pnpm test:coverage`    | `Tests 1699 passed (1699)`; lines 93.77% overall, 96.8% in `modules/customers`                                                           |
+| `pnpm test:integration` | `Test Files 37 passed (37)`, `Tests 948 passed (948)`                                                                                    |
+| `pnpm test:container`   | `All migrations have been successfully applied.`, `Production container smoke test passed.`                                              |
+| `pnpm build`            | exit 0                                                                                                                                   |
+
+`pnpm openapi:check` and `pnpm typecheck` run inside `pnpm verify`.
+
+## Related artifacts
+
+- [Proposal](../../openspec/changes/add-customer-refresh/proposal.md), [design](../../openspec/changes/add-customer-refresh/design.md), [tasks](../../openspec/changes/add-customer-refresh/tasks.md)
+- Specification deltas: [customer-lookup](../../openspec/changes/add-customer-refresh/specs/customer-lookup/spec.md), [erp-sync](../../openspec/changes/add-customer-refresh/specs/erp-sync/spec.md)
+- [ADR-0027](../adr/0027-manual-customer-refresh-shares-the-synchronization-turn.md)
+
+## Usage
+
+`POST /api/v1/customers/{code}/refresh` with a session, no body. On `429`, wait `retryAfter` seconds. On `503`, show `record` with its `dataAsOf`.
+
+## Implementation notes
+
+- `preserve-former-seller-history` is implemented but not archived, and modifies three of the same `customer-lookup` requirements. The deltas here are based on its text: it must be archived before this change, or its archive would drop `dataAsOf`.
+- Open pull requests that change `create-app.ts`, the Prisma schema, the generated client or `openapi.json` will conflict; regenerate the last two after merging.

@@ -46,6 +46,8 @@ type RecordCredit = CustomerCredit & { newOrder: NewOrder };
 
 export type CustomerRecord = CustomerDetails & {
   asOf: string;
+  /** When the stored data was last read from the ERP, if known. */
+  dataAsOf: string | null;
   titles: CustomerTitle[];
 } & (
     | (FullAccess & RecordCredit)
@@ -72,6 +74,7 @@ export interface CustomerReads {
     customerCode: string,
     portfolio?: string,
   ): Promise<UnpaidReceivable[]>;
+  findDataAsOf(customerCode: string): Promise<Date | null>;
 }
 
 export interface CustomersRepository extends CustomerReads {
@@ -207,10 +210,13 @@ export function createCustomersService(
 
         const asOf = todayInRecife(now());
         const titles = await snapshot.listTitles(code, portfolio);
+        const dataAsOf =
+          (await snapshot.findDataAsOf(code))?.toISOString() ?? null;
         if (customer.access === "FORMER_SELLER") {
           return {
             ...customer,
             asOf,
+            dataAsOf,
             titles,
             openCents: null,
             overdueCents: null,
@@ -234,6 +240,7 @@ export function createCustomersService(
             credit.overdueReceivables.length > 0,
           ),
           asOf,
+          dataAsOf,
         };
       });
     },

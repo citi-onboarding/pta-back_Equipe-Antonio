@@ -6,11 +6,16 @@ import { sendValidated } from "../../shared/http/send-validated.js";
 import {
   customerCodeParamSchema,
   customerRecordResponseSchema,
+  customerRefreshResponseSchema,
   customerSearchResponseSchema,
   customerSessionSchema,
   searchQuerySchema,
 } from "./customers.schemas.js";
-import type { createCustomersService } from "./customers.service.js";
+import type {
+  createCustomersService,
+  CustomerRecord,
+  CustomerSession,
+} from "./customers.service.js";
 
 type CustomersService = ReturnType<typeof createCustomersService>;
 
@@ -46,6 +51,28 @@ export function createCustomersRouter(service: CustomersService): Router {
 
     sendValidated(response, customerRecordResponseSchema, record);
   });
+
+  return router;
+}
+
+export type RefreshCustomer = (
+  session: CustomerSession,
+  code: string,
+) => Promise<CustomerRecord & { refreshedAt: string }>;
+
+export function createCustomerRefreshRouter(refresh: RefreshCustomer): Router {
+  const router = Router();
+
+  router.post(
+    "/:code/refresh",
+    requireRole("SELLER", "MANAGER", "FINANCE"),
+    async (request, response) => {
+      const { code } = customerCodeParamSchema.parse(request.params);
+      const record = await refresh(sessionOf(response), code);
+
+      sendValidated(response, customerRefreshResponseSchema, record);
+    },
+  );
 
   return router;
 }
