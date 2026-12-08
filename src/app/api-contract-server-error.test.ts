@@ -15,6 +15,7 @@ const validatedRoutes = [
   ["post", "/api/v1/erp-sync/run"],
   ["get", "/api/v1/erp-sync/runs"],
   ["get", "/api/v1/customers"],
+  ["get", "/api/v1/customers/recent"],
   ["get", "/api/v1/customers/{code}"],
   ["get", "/api/v1/contracts"],
   ["post", "/api/v1/document-triage"],

@@ -6,10 +6,10 @@
 
 ## 2. Red
 
-- [ ] 2.1 Write and run mounted-route PostgreSQL tests for ordering, limit, role access, exact seller isolation and transfers (T01–T04).
-- [ ] 2.2 Write and run integration tests for non-draft statuses, historical sources, and Recife boundaries (T05–T06).
-- [ ] 2.3 Write and run integration and injected-clock unit tests for overdue disclosure, parity with the record, and preservation of search order, cap and empty results (T07–T10).
-- [ ] 2.4 Write and run tests for redaction, stored-data reads, response time, and the generated OpenAPI contract (T11–T13). Extend exact summary assertions and integration cleanup.
+- [x] 2.1 Write and run mounted-route PostgreSQL tests for ordering, limit, role access, exact seller isolation and transfers (T01–T04).
+- [x] 2.2 Write and run integration tests for non-draft statuses, historical sources, and Recife boundaries (T05–T06).
+- [x] 2.3 Write and run integration and injected-clock unit tests for overdue disclosure, parity with the record, and preservation of search order, cap and empty results (T07–T10).
+- [x] 2.4 Write and run tests for redaction, stored-data reads, response time, and the generated OpenAPI contract (T11–T13). Extend exact summary assertions and integration cleanup.
 - [ ] 2.5 Record the Red commands and expected failures, then obtain explicit confirmation for Green.
 
 ## 3. Green
