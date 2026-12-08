@@ -107,7 +107,10 @@ export function createApprovalUseCases({
     id: string,
   ) => Promise<{ order: StoredOrder }>;
   /** Any order, for the roles that decide on all of them. */
-  loadOrder: (id: string) => Promise<StoredOrder>;
+  loadOrder: (
+    id: string,
+    options?: { includeFinanceRevision: true },
+  ) => Promise<StoredOrder>;
 }) {
   return {
     // D5: computed on read from the synchronized data, without the ERP.
@@ -168,7 +171,8 @@ export function createApprovalUseCases({
       session: OrderSession,
       authorizedBy: string | undefined,
     ) {
-      const order = await loadOrder(id);
+      const order = await loadOrder(id, { includeFinanceRevision: true });
+      const expectedFinanceRevision = order.financeRevision ?? null;
       // Even after a role change, nobody approves an own order.
       if (order.createdByUserId === session.id) throw ownOrder();
       if (order.status === "SENDING") throw beingSent();
@@ -177,6 +181,8 @@ export function createApprovalUseCases({
 
       const synced = await repository.readApprovalFigures(id);
       if (synced !== null) {
+        if (synced.financeRevision !== expectedFinanceRevision)
+          throw notAwaitingFinance();
         const {
           creditLimitCents,
           totalCents,
@@ -219,6 +225,7 @@ export function createApprovalUseCases({
         changedByUserId: session.id,
         changedAt: claimedAt,
         authorizedBy,
+        expectedFinanceRevision,
         erpOrderNumbers: live.erpOrderNumbers,
         decide: (inTransitCents) =>
           approvalCeiling({

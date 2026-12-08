@@ -1290,6 +1290,57 @@ describe("deciding once", () => {
     ]);
   });
 
+  it("does not approve a newly forwarded revision using the previous credit decision", async () => {
+    const id = await awaitingFinance();
+    await db().customer.update({
+      where: { erpCode: "C0010" },
+      data: { creditLimitCents: 3_500 },
+    });
+    const reading = gate();
+    const release = gate();
+    erp.holdTitles(async () => {
+      erp.holdTitles(() => Promise.resolve());
+      reading.open();
+      await release.opened;
+    });
+
+    const oldApproval = approve(id);
+    let versionBeforeDecision: Awaited<ReturnType<typeof read>>;
+    try {
+      await Promise.race([reading.opened, oldApproval]);
+      expect((await reject(id)).status).toBe(200);
+
+      sign("patricia", "SELLER");
+      expect(
+        (await request(server()).post(`/orders/${id}/back-to-draft`)).status,
+      ).toBe(200);
+      const edit = await request(server())
+        .put(`/orders/${id}/items`)
+        .send({
+          items: [{ productCode: "P00012", quantity: 3 }],
+        });
+      expect(edit.status).toBe(200);
+      expect(edit.body.totalCents).toBe(5_670);
+      expect((await submit(id)).body).toMatchObject({
+        reasons: ["CREDIT_LIMIT"],
+      });
+      expect((await forward(id)).status).toBe(200);
+      versionBeforeDecision = await read(id);
+    } finally {
+      sign("finance", "FINANCE");
+      release.open();
+    }
+
+    const refused = await oldApproval;
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject(notAwaitingFinance);
+    expect(await read(id)).toEqual(versionBeforeDecision);
+    expect(erp.postCount()).toBe(0);
+
+    const fresh = await approve(id);
+    expect(fresh.status).toBe(409);
+    expect(fresh.body.type).toBe(problemType("order-over-approval-ceiling"));
+  });
   it("refuses a rejection once the approval is being sent", async () => {
     const id = await awaitingFinance();
     const post = heldPost();

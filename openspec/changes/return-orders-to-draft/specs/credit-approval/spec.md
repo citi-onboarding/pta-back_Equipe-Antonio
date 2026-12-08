@@ -147,3 +147,9 @@ After checking order eligibility to request approval and that delivery is config
 
 - **WHEN** an order is 15% over according to the synchronized figures and a sibling delivery enters transit between the pre-check and the approval decision, raising the excess above 20%
 - **THEN** the live recheck returns the ceiling problem, leaves the order AWAITING_FINANCE and posts no order
+
+#### Scenario: An approval cannot act on a new forwarding
+
+- **WHEN** an approval is in progress and the order is rejected, returned to draft and forwarded again before the approval decision
+- **THEN** the previous approval returns 409 `order-not-awaiting-finance`, creates no approval history, and does not send the new version to the ERP
+- **AND** the new forwarding remains available for a fresh financial decision

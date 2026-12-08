@@ -53,3 +53,10 @@ Wait for explicit confirmation before each phase. Record the narrow command and 
 - [x] 3.1 Run the targeted unit and integration tests, regenerate and check OpenAPI, and run formatting, verification, coverage, integration and build. Verification includes typecheck and strict OpenSpec validation.
 - [x] 3.2 Verify scope, document the implemented change and evaluate the approval ADR.
 - [ ] 3.3 Obtain Gate 2 on the final commit and prepare the pull request with the approved research plan and recorded verification (V01). Track CI and Antonio's review (V02).
+
+### Gate 2 follow-up
+
+- [x] 3.4 Cover the race between an in-flight approval and a new forwarding in Red, fence the approval by its forwarding revision in Green, and rerun verification after Refactor.
+  - Red (confirmed): `pnpm exec vitest run --config vitest.integration.config.ts src/modules/orders/orders-approval.integration.test.ts --hookTimeout 240000 -t 'does not approve a newly forwarded revision'` returned exit 1 with `Tests  1 failed | 109 skipped (110)`. The old approval returned 200 instead of the required 409. A prior run reached the PostgreSQL setup timeout and did not execute the test.
+  - Green (confirmed): the same focused integration test returned `Tests  1 passed | 109 skipped (110)`. Typecheck passed and the order service suite returned `Tests  155 passed (155)`.
+  - Refactor (confirmed): the focused unit command returned `Tests  349 passed (349)`; the four focused integration files returned `Tests  289 passed (289)` with the PostgreSQL setup timeout raised to 240 seconds. Final verification ran on Node.js 22.23.5.

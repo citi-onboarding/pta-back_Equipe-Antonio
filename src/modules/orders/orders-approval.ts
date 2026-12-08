@@ -24,6 +24,7 @@ export interface ApprovalWrite extends StatusWrite {
   creatorId: string;
   sellerCode: string;
   authorizedBy: string | undefined;
+  expectedFinanceRevision: number | null;
   erpOrderNumbers: number[];
   decide: (inTransitCents: number) => ApprovalCeilingDecision;
 }
@@ -46,6 +47,7 @@ export interface WaitingOrder {
 
 /** Everything the queue figures need, read at one moment. */
 export interface ApprovalFigures {
+  financeRevision: number | null;
   totalCents: number;
   creditLimitCents: number;
   unpaidReceivables: UnpaidReceivable[];

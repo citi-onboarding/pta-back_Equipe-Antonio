@@ -273,23 +273,36 @@ export function createOrdersRepository(database: Database): OrdersRepository {
         ),
       ),
 
-    findOrder: (id) =>
+    findOrder: (id, options) =>
       failSafely(async () => {
-        const order = await database.order.findUnique({
-          where: { id },
-          select: {
-            id: true,
-            status: true,
-            customerCode: true,
-            createdByUserId: true,
-            totalCents: true,
-            updatedAt: true,
-            items: itemsSelect,
-          },
-        });
-        if (order === null) {
-          return null;
-        }
+        const includeFinanceRevision = options?.includeFinanceRevision ?? false;
+        const read = (client: Prisma.TransactionClient) =>
+          client.order.findUnique({
+            where: { id },
+            select: {
+              id: true,
+              status: true,
+              customerCode: true,
+              createdByUserId: true,
+              totalCents: true,
+              updatedAt: true,
+              items: itemsSelect,
+              statusChanges: includeFinanceRevision
+                ? {
+                    where: { toStatus: "AWAITING_FINANCE" },
+                    orderBy: { id: "desc" },
+                    take: 1,
+                    select: { id: true },
+                  }
+                : false,
+            },
+          });
+        const order = includeFinanceRevision
+          ? await database.$transaction(read, {
+              isolationLevel: "RepeatableRead",
+            })
+          : await read(database);
+        if (order === null) return null;
         return {
           id: order.id,
           status: order.status,
@@ -298,9 +311,11 @@ export function createOrdersRepository(database: Database): OrdersRepository {
           totalCents: order.totalCents,
           updatedAt: order.updatedAt,
           items: order.items.map(toItem),
+          financeRevision: includeFinanceRevision
+            ? (order.statusChanges[0]?.id ?? null)
+            : null,
         };
       }),
-
     findVisibleOrder: (id, scope) =>
       failSafely(async () => {
         const order = await database.order.findFirst({

@@ -66,7 +66,7 @@ export function createOrdersApprovalRepository(
                 where: { toStatus: "AWAITING_FINANCE" },
                 orderBy: { id: "desc" },
                 take: 1,
-                select: { changedAt: true, note: true },
+                select: { id: true, changedAt: true, note: true },
               },
             },
           });
@@ -130,6 +130,7 @@ export function createOrdersApprovalRepository(
       changedByUserId,
       changedAt,
       authorizedBy,
+      expectedFinanceRevision,
       erpOrderNumbers,
       decide,
     }) =>
@@ -142,6 +143,17 @@ export function createOrdersApprovalRepository(
             FROM orders WHERE id = ${orderId}::uuid FOR NO KEY UPDATE
           `;
           if (current?.status !== "AWAITING_FINANCE") return "lost";
+
+          // Read after acquiring the lock so a forwarding that committed while
+          // this request was waiting is visible in the next statement.
+          const latestForward = await transaction.orderStatusChange.findFirst({
+            where: { orderId, toStatus: "AWAITING_FINANCE" },
+            orderBy: { id: "desc" },
+            select: { id: true },
+          });
+          if ((latestForward?.id ?? null) !== expectedFinanceRevision) {
+            return "lost";
+          }
 
           const stillHeld = await lockSellerAndCustomer(transaction, {
             sellerId: creatorId,
@@ -208,6 +220,7 @@ export function createOrdersApprovalRepository(
       const [order] = waiting;
       if (order === undefined) return null;
       return {
+        financeRevision: order.statusChanges[0]?.id ?? null,
         totalCents: order.totalCents,
         creditLimitCents: order.customer.creditLimitCents,
         unpaidReceivables,

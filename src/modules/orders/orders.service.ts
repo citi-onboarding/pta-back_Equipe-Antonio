@@ -87,6 +87,7 @@ export interface StoredOrder {
   totalCents: number;
   items: OrderItemToView[];
   updatedAt?: Date;
+  financeRevision?: number | null;
 }
 
 // What a seller may read: the own creations and the orders of the customers in
@@ -288,7 +289,10 @@ export interface OrdersRepository
   }>;
   returnToDraft(write: ReturnToDraftWrite): Promise<ReturnToDraftResult>;
   createDraft(draft: NewDraft): Promise<{ id: string }>;
-  findOrder(id: string): Promise<StoredOrder | null>;
+  findOrder(
+    id: string,
+    options?: { includeFinanceRevision: true },
+  ): Promise<StoredOrder | null>;
   findVisibleOrder(
     id: string,
     scope: ReadScope,
@@ -485,8 +489,13 @@ export function createOrdersService(
     recheckCustomer,
   });
 
-  async function loadOrder(id: string) {
-    const order = await repository.findOrder(id);
+  async function loadOrder(
+    id: string,
+    options?: { includeFinanceRevision: true },
+  ) {
+    const order = options
+      ? await repository.findOrder(id, options)
+      : await repository.findOrder(id);
     if (order === null) throw orderNotFound();
     return order;
   }

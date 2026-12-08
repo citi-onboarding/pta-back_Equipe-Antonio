@@ -18,7 +18,7 @@ Let sellers recover blocked, rejected and failed orders safely, show order credi
 
 - Share the credit position calculation and in-transit aggregation across order submission, detail and financial decisions. Read covered unpaid titles and exclude billed orders using the appropriate ERP or synchronized source.
 - Add a return route with role and portfolio authorization, ERP reconciliation for failed delivery, and a transaction that fences the order by status and timestamp.
-- Publish the queue's credit limit and basis-point figures and validate approval with a synchronized pre-check and a live, locked credit decision.
+- Publish the queue's credit limit and basis-point figures and validate approval with a synchronized pre-check and a live, locked credit decision. Match the forwarding event ID recorded with the approval snapshot under the order lock so a superseded decision cannot send a newly forwarded revision.
 
 ## Resulting behavior
 

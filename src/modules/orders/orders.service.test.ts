@@ -1275,6 +1275,7 @@ describe("orders service submitOrder", () => {
         changedByUserId: "user-finance",
         changedAt: now(),
         authorizedBy: "Diretoria",
+        expectedFinanceRevision: null,
         erpOrderNumbers: [],
         decide: expect.any(Function),
       });
