@@ -308,7 +308,9 @@ export function createApp({
       ? {
           governance:
             contractProposal?.governance ??
-            createAiRunGovernance(createAgentRunRepository(database), {
+            // The shared repository carries the triage recovery: admission may
+            // close an abandoned triage run, and its document must fail too.
+            createAiRunGovernance(agentRuns, {
               model: aiModel,
               logger: logger.child({ module: "ai-runs" }),
               prices: aiPrices,
