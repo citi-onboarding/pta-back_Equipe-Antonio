@@ -25,7 +25,16 @@ import {
 } from "../shared/database/create-database.js";
 import type { Role } from "../shared/database/generated/enums.js";
 import { createLogger } from "../shared/logging/logger.js";
+import { createDocumentTriageRepository } from "../modules/document-triage/document-triage.repository.js";
+import { createOrderImportRepository } from "../modules/document-triage/document-triage.order-imports.repository.js";
+import { createOrdersRepository } from "../modules/orders/orders.repository.js";
+import { createOrdersService } from "../modules/orders/orders.service.js";
 import { createApp } from "./create-app.js";
+import {
+  createCatalogReader,
+  createDocumentOrderDrafts,
+  type OrderExtraction,
+} from "./create-document-order-draft.js";
 
 type App = ReturnType<typeof createApp>;
 type Who = "seller" | "other" | "manager" | "finance" | "admin";
@@ -310,6 +319,17 @@ async function written() {
 }
 
 const nothing = { orders: 0, runs: 0, imports: 0, lines: 0 };
+
+/** Every import with its order: one document never has two drafts. */
+async function linkedImports() {
+  return database.orderImport.findMany({
+    select: {
+      triageDocumentId: true,
+      orderId: true,
+      completedAt: true,
+    },
+  });
+}
 
 /** The state a failed attempt leaves behind: a draft and a free claim. */
 async function unfinishedImport(
@@ -741,6 +761,85 @@ describe("one draft for each document", () => {
     expect(waiting.body.type).toBe(problem("order-import-in-progress"));
     expect(takenOver.status).toBe(201);
     expect(takenOver.body.orderId).toBe(orderId);
+    expect(await items(orderId)).toMatchObject([
+      { productCode: "P00001", quantity: 2 },
+    ]);
+    const finished = await database.orderImport.findUniqueOrThrow({
+      where: { triageDocumentId: abandoned },
+    });
+    expect(finished).toMatchObject({ orderId, completedAt: expect.any(Date) });
+    expect(await database.order.count()).toBe(2);
+  });
+
+  it("keeps the items the seller edited by hand between two attempts", async () => {
+    const documentId = await insertDocument();
+    const orderId = await unfinishedImport(documentId);
+    await database.orderItem.create({
+      data: {
+        orderId,
+        productCode: "P00002",
+        quantity: 7,
+        unitPriceCents: 1000,
+        needsReview: false,
+      },
+    });
+    await database.order.update({
+      where: { id: orderId },
+      data: { totalCents: 7000 },
+    });
+
+    const response = await createDraft(
+      appWith(reading([line("P00001")])),
+      documentId,
+    );
+
+    expect(response.status).toBe(201);
+    expect(response.body.orderId).toBe(orderId);
+    expect(response.body.lines).toMatchObject([
+      { productCode: "P00001", status: "matched" },
+    ]);
+    expect(await items(orderId)).toMatchObject([
+      { productCode: "P00002", quantity: 7 },
+    ]);
+    expect(
+      (await database.order.findUniqueOrThrow({ where: { id: orderId } }))
+        .totalCents,
+    ).toBe(7000);
+    expect(await linkedImports()).toEqual([
+      { triageDocumentId: documentId, orderId, completedAt: expect.any(Date) },
+    ]);
+    expect(await database.orderImportLine.count()).toBe(1);
+  });
+
+  it("gives a PDF without a triaged customer to one customer when two ask at once", async () => {
+    const app = appWith(reading([line("P00001")], { delayMs: 150 }));
+    const documentId = await insertDocument({ customerCode: null });
+
+    const responses = await Promise.all([
+      createDraft(app, documentId, { customerCode: "C0001" }),
+      createDraft(app, documentId, { customerCode: "C0002" }),
+    ]);
+
+    const created = responses.filter((response) => response.status === 201);
+    expect(created).toHaveLength(1);
+    for (const response of responses.filter(({ status }) => status !== 201)) {
+      expect(response.status).toBe(409);
+      expect([
+        problem("order-import-in-progress"),
+        problem("document-customer-fixed"),
+      ]).toContain(response.body.type);
+    }
+    const orders = await database.order.findMany();
+    expect(orders).toHaveLength(1);
+    expect(await linkedImports()).toEqual([
+      {
+        triageDocumentId: documentId,
+        orderId: orders[0]?.id,
+        completedAt: expect.any(Date),
+      },
+    ]);
+    const winner = responses.findIndex(({ status }) => status === 201);
+    expect(orders[0]?.customerCode).toBe(winner === 0 ? "C0001" : "C0002");
   });
 
   it("refuses another customer or portfolio after the draft exists", async () => {
@@ -824,11 +923,26 @@ describe("a failure part of the way", () => {
   const repair = () =>
     database.$executeRawUnsafe("DROP FUNCTION test_sabotage() CASCADE");
 
+  // Items, lines and the end of the import commit together: a failure in any
+  // of them leaves the linked draft empty and the import unfinished.
   it.each([
-    ["filling the items", "BEFORE INSERT ON order_items"],
-    ["storing the lines", "BEFORE INSERT ON order_import_lines"],
-  ])("reuses the draft after a failure %s", async (_name, when) => {
-    await sabotage(when, "RAISE EXCEPTION 'synthetic failure';");
+    [
+      "filling the items",
+      "BEFORE INSERT ON order_items",
+      "RAISE EXCEPTION 'synthetic failure';",
+    ],
+    [
+      "storing the lines",
+      "BEFORE INSERT ON order_import_lines",
+      "RAISE EXCEPTION 'synthetic failure';",
+    ],
+    [
+      "finishing the import",
+      "BEFORE UPDATE ON order_imports",
+      "IF NEW.completed_at IS NOT NULL THEN RAISE EXCEPTION 'synthetic failure'; END IF;",
+    ],
+  ])("reuses the draft after a failure %s", async (_name, when, body) => {
+    await sabotage(when, body);
     const app = appWith();
     const documentId = await insertDocument();
 
@@ -837,7 +951,11 @@ describe("a failure part of the way", () => {
     expect(failed.status).toBe(500);
     expect(failed.body.detail).toBe("An unexpected error occurred.");
     expect(await database.orderImportLine.count()).toBe(0);
+    expect(await database.orderItem.count()).toBe(0);
     const [order] = await database.order.findMany();
+    expect(await linkedImports()).toEqual([
+      { triageDocumentId: documentId, orderId: order?.id, completedAt: null },
+    ]);
 
     await repair();
     const retried = await createDraft(app, documentId);
@@ -845,6 +963,84 @@ describe("a failure part of the way", () => {
     expect(retried.status).toBe(201);
     expect(retried.body.orderId).toBe(order?.id);
     expect(await database.order.count()).toBe(1);
+    expect(await items(retried.body.orderId)).toMatchObject([
+      { productCode: "P00001" },
+    ]);
+  });
+
+  it("leaves no orphan draft when the link to the document fails", async () => {
+    await sabotage(
+      "BEFORE UPDATE ON order_imports",
+      "IF NEW.order_id IS NOT NULL THEN RAISE EXCEPTION 'synthetic failure'; END IF;",
+    );
+    const app = appWith();
+    const documentId = await insertDocument();
+
+    const failed = await createDraft(app, documentId);
+
+    expect(failed.status).toBe(500);
+    expect(await database.order.count()).toBe(0);
+    expect(await database.orderStatusChange.count()).toBe(0);
+    expect(await linkedImports()).toEqual([]);
+
+    await repair();
+    const retried = await createDraft(app, documentId);
+
+    expect(retried.status).toBe(201);
+    expect(await database.order.count()).toBe(1);
+    expect(await linkedImports()).toEqual([
+      {
+        triageDocumentId: documentId,
+        orderId: retried.body.orderId,
+        completedAt: expect.any(Date),
+      },
+    ]);
+  });
+
+  it("writes nothing for an attempt that lost its claim during the reading", async () => {
+    const documentId = await insertDocument();
+    const inner = reading();
+    // Another attempt takes the claim over while the model reads.
+    const create = vi.fn(async (body: { messages: unknown[] }) => {
+      if (body.messages.length === 1) {
+        await database.orderImport.updateMany({
+          where: { triageDocumentId: documentId },
+          data: { claimToken: randomUUID() },
+        });
+      }
+      return inner(body);
+    });
+
+    const response = await createDraft(appWith(create), documentId);
+
+    expect(response.status).toBe(409);
+    expect(response.body.type).toBe(problem("order-import-in-progress"));
+    expect(await database.order.count()).toBe(0);
+    expect(await database.orderImportLine.count()).toBe(0);
+    expect(await linkedImports()).toEqual([
+      { triageDocumentId: documentId, orderId: null, completedAt: null },
+    ]);
+  });
+
+  it("writes no item or line for an attempt that lost its claim after linking", async () => {
+    // The claim is taken over right as the draft is linked.
+    await sabotage(
+      "BEFORE UPDATE ON order_imports",
+      "IF NEW.order_id IS NOT NULL AND OLD.order_id IS NULL THEN NEW.claim_token := gen_random_uuid(); END IF;",
+    );
+    const documentId = await insertDocument();
+
+    const response = await createDraft(appWith(), documentId);
+
+    expect(response.status).toBe(409);
+    expect(response.body.type).toBe(problem("order-import-in-progress"));
+    const [order] = await database.order.findMany();
+    expect(await database.order.count()).toBe(1);
+    expect(await database.orderItem.count()).toBe(0);
+    expect(await database.orderImportLine.count()).toBe(0);
+    expect(await linkedImports()).toEqual([
+      { triageDocumentId: documentId, orderId: order?.id, completedAt: null },
+    ]);
   });
 
   // The search offers only active products, so a line that does not print the
@@ -891,6 +1087,100 @@ describe("a failure part of the way", () => {
     expect(response.status).toBe(503);
     expect(response.body.type).toBe(problem("order-extraction-failed"));
     expect(await written()).toEqual({ ...nothing, runs: 1 });
+  });
+});
+
+describe("a reservation that changed after the first read", () => {
+  afterEach(async () => {
+    await database.$executeRawUnsafe(
+      "DROP FUNCTION IF EXISTS test_sabotage() CASCADE",
+    );
+  });
+
+  function drafts(extract: OrderExtraction["extractor"]["extract"]) {
+    const ordersRepository = createOrdersRepository(database);
+    const governance = {
+      execute: (
+        _context: unknown,
+        operation: (events: unknown) => Promise<unknown>,
+      ) => operation({}),
+    } as unknown as OrderExtraction["governance"];
+    return createDocumentOrderDrafts({
+      documents: createDocumentTriageRepository(database),
+      imports: createOrderImportRepository(database),
+      orders: createOrdersService(ordersRepository, () => new Date()),
+      findProducts: (codes) => ordersRepository.findProducts(codes),
+      readCatalog: createCatalogReader(database),
+      extraction: { governance, extractor: { extract }, timeoutMs: 1_000 },
+      logger: { warn: vi.fn() },
+      now: () => new Date(),
+    });
+  }
+
+  it("refuses with document-customer-fixed a claim that brings another customer's draft", async () => {
+    const documentId = await insertDocument({ customerCode: null });
+    const extract = vi.fn(
+      async ({
+        catalog,
+      }: Parameters<OrderExtraction["extractor"]["extract"]>[0]) => {
+        await catalog.search("P00001");
+        return { lines: [line("P00001")], maliciousInstruction: false };
+      },
+    );
+    const service = drafts(extract);
+    const session = { id: ids.seller, role: "SELLER" as const };
+    // The first attempt links its draft for C0001 and fails before finishing.
+    await database.$executeRawUnsafe(
+      "CREATE FUNCTION test_sabotage() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'synthetic failure'; RETURN NEW; END $$ LANGUAGE plpgsql",
+    );
+    await database.$executeRawUnsafe(
+      "CREATE TRIGGER test_sabotage BEFORE INSERT ON order_import_lines FOR EACH ROW EXECUTE FUNCTION test_sabotage()",
+    );
+    let firstSettled: () => void = () => undefined;
+    const settled = new Promise<void>((resolve) => {
+      firstSettled = resolve;
+    });
+    let secondRead: () => void = () => undefined;
+    const read = new Promise<void>((resolve) => {
+      secondRead = resolve;
+    });
+
+    // The second request read the document before the draft existed.
+    const second = service.create({
+      session,
+      documentId,
+      customerCode: "C0002",
+      beforePaidAnalysis: async () => {
+        secondRead();
+        await settled;
+      },
+    });
+    await read;
+    const first = service.create({
+      session,
+      documentId,
+      customerCode: "C0001",
+      beforePaidAnalysis: () => Promise.resolve(),
+    });
+    await expect(first).rejects.toThrow();
+    firstSettled();
+
+    await expect(second).rejects.toMatchObject({
+      status: 409,
+      type: problem("document-customer-fixed"),
+    });
+    expect(extract).toHaveBeenCalledOnce();
+    const orders = await database.order.findMany();
+    expect(orders).toHaveLength(1);
+    expect(orders[0]?.customerCode).toBe("C0001");
+    expect(await linkedImports()).toEqual([
+      {
+        triageDocumentId: documentId,
+        orderId: orders[0]?.id,
+        completedAt: null,
+      },
+    ]);
+    expect(await database.orderItem.count()).toBe(0);
   });
 });
 
