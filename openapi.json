@@ -1199,7 +1199,8 @@
           "noticeDays": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 3650
+            "maximum": 3650,
+            "description": "Optional. When omitted, the proposal's extracted notice applies, or 30 days if none was extracted."
           },
           "autoRenewal": {
             "type": "boolean"
@@ -5931,7 +5932,7 @@
             "bearerAuth": []
           }
         ],
-        "description": "The only proposal operation that creates a contract. Notice defaults to 30 days if omitted. The contract write and proposal decision are atomic.",
+        "description": "The only proposal operation that creates a contract. When noticeDays is omitted, the notice extracted into the proposal applies; without an extracted notice, 30 days apply. An explicit noticeDays takes precedence. The contract write and proposal decision are atomic.",
         "parameters": [
           {
             "schema": {

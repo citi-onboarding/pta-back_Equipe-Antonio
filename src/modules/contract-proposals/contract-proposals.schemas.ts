@@ -69,7 +69,10 @@ export const confirmBodySchema = z
     number: z.string().trim().min(1).max(64),
     startsOn: date,
     endsOn: date,
-    noticeDays: z.number().int().min(0).max(3650).optional(),
+    noticeDays: z.number().int().min(0).max(3650).optional().openapi({
+      description:
+        "Optional. When omitted, the proposal's extracted notice applies, or 30 days if none was extracted.",
+    }),
     autoRenewal: z.boolean(),
     paymentTermsDays: z.number().int().min(0).max(3650),
     minimumMonthlyCents: z.number().int().min(0).max(2_147_483_647),

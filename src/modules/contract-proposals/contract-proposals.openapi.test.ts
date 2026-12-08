@@ -39,3 +39,18 @@ it("documents all manager operations and their decision/error responses", () => 
     );
   }
 });
+
+it("documents that an omitted notice prefers the extracted value before 30 days", () => {
+  const registry = new OpenAPIRegistry();
+  registerContractProposalsOpenApi(registry, "sessionScheme");
+  const confirm =
+    createOpenApiDocument(registry).paths?.[
+      "/api/v1/contract-proposals/{id}/confirm"
+    ]?.post;
+  expect(confirm?.description).toContain(
+    "the notice extracted into the proposal applies; without an extracted notice, 30 days apply",
+  );
+  expect(confirm?.description).not.toContain(
+    "Notice defaults to 30 days if omitted",
+  );
+});

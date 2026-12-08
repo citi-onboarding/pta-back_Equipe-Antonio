@@ -67,7 +67,7 @@ export function registerContractProposalsOpenApi(
     summary: "Confirm corrected contract fields",
     security,
     description:
-      "The only proposal operation that creates a contract. Notice defaults to 30 days if omitted. The contract write and proposal decision are atomic.",
+      "The only proposal operation that creates a contract. When noticeDays is omitted, the notice extracted into the proposal applies; without an extracted notice, 30 days apply. An explicit noticeDays takes precedence. The contract write and proposal decision are atomic.",
     request: {
       params: proposalIdParamSchema,
       body: {
