@@ -7,6 +7,7 @@ The manager currently copies contract terms from PDFs by hand. A wrong date can 
 - Add a manager-only, evidence-backed contract proposal flow for an already classified contract PDF: request, read, confirm and discard.
 - Validate structured AI output, calculate month-based end dates in server code, preserve absent fields as empty, and use existing AI admission and audit limits.
 - Save confirmed terms and the proposal decision atomically; reject duplicate confirmation and reject the legacy import once a screen-confirmed contract exists.
+- Enforce evidence retention by proposal status: `pending` and `discarded` excerpts expire with the source triage PDF (90 days, hidden on read and cleared by a repository purge ready for S3-15); late confirmation after source expiry clears `evidence` to `NULL` atomically; `confirmed` proposals decided within 90 days keep excerpts on the contract retention horizon (validity + 5 years after `ends_on`), while minimal decision metadata is always kept.
 - Add `renewed_automatically` to contract situations after the recorded end date when auto-renewal is enabled.
 - Generate OpenAPI for the new routes and situation value; add an additive table migration and an ADR.
 

@@ -102,6 +102,7 @@ interface CreateAppOptions {
   contractProposal?: {
     analyzer?: ReturnType<typeof createClaudeContractAnalyzer>;
     governance?: ReturnType<typeof createAiRunGovernance>;
+    now?: () => Date;
   };
   churnRisk?: { now?: () => Date };
   logger?: ReturnType<typeof createLogger>;
@@ -338,7 +339,7 @@ export function createApp({
   const proposalService = createContractProposalService(
     createContractProposalsRepository(database),
     proposalExecution,
-    () => new Date(),
+    contractProposal?.now ?? (() => new Date()),
   );
   app.use(
     "/api/v1/contract-proposals",

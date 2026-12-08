@@ -68,6 +68,7 @@ function fixture() {
     create: vi.fn().mockResolvedValue(proposal),
     find: vi.fn().mockResolvedValue(proposal),
     decide: vi.fn().mockResolvedValue({ kind: "confirmed", fields: final }),
+    purgeExpiredEvidence: vi.fn().mockResolvedValue(0),
   };
   const analyzer = { analyze: vi.fn().mockResolvedValue(extraction) };
   const governance = {
@@ -97,11 +98,13 @@ describe("contract proposal service", () => {
     expect(await service.create(id, userId)).toEqual(proposal);
     expect(governance.execute).toHaveBeenCalledOnce();
     expect(analyzer.analyze).toHaveBeenCalledOnce();
+    expect(repository.findByDocument).toHaveBeenCalledWith(id, at);
     expect(repository.create).toHaveBeenCalledWith({
       documentId: id,
       customerCode: "C001",
       userId,
       extraction,
+      at,
     });
     expect(repository.decide).not.toHaveBeenCalled();
   });
@@ -131,6 +134,7 @@ describe("contract proposal service", () => {
     const { service, repository } = fixture();
     repository.sourceIsEligible.mockResolvedValue(false);
     expect(await service.read(id)).toEqual(proposal);
+    expect(repository.find).toHaveBeenCalledWith(id, at);
     expect(await service.confirm(id, userId, final)).toMatchObject({
       number: "CT-1",
     });

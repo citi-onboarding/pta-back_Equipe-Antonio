@@ -46,16 +46,17 @@ export function createContractProposalService(
 ) {
   return {
     async create(documentId: string, userId: string) {
-      const existing = await repository.findByDocument(documentId);
+      const checkedAt = now();
+      const existing = await repository.findByDocument(documentId, checkedAt);
       if (existing) {
         if (existing.status !== "pending") throw conflict();
         // The route only proposes from an eligible source. A repeated request
         // checks it again from metadata, without reading the PDF bytes.
-        if (!(await repository.sourceIsEligible(documentId, now())))
+        if (!(await repository.sourceIsEligible(documentId, checkedAt)))
           throw missing();
         return existing;
       }
-      const source = await repository.source(documentId, now());
+      const source = await repository.source(documentId, checkedAt);
       if (!source?.customerCode) throw missing();
       if (!execution) throw unavailable();
       let raw: unknown;
@@ -84,12 +85,13 @@ export function createContractProposalService(
         customerCode: source.customerCode,
         userId,
         extraction: parsed.data,
+        at: now(),
       });
       if (proposal.status !== "pending") throw conflict();
       return proposal;
     },
     async read(id: string) {
-      const proposal = await repository.find(id);
+      const proposal = await repository.find(id, now());
       if (!proposal) throw missing();
       return proposal;
     },
@@ -104,7 +106,7 @@ export function createContractProposalService(
       if (result.kind !== "discarded") throw conflict();
     },
     async confirm(id: string, userId: string, body: unknown) {
-      const proposal = await repository.find(id);
+      const proposal = await repository.find(id, now());
       if (!proposal) throw missing();
       if (proposal.status !== "pending") throw conflict();
       const parsed = confirmBodySchema.safeParse(body);

@@ -12,7 +12,7 @@ CREATE TABLE "contract_proposals" (
     "payment_terms_days" INTEGER,
     "minimum_monthly_cents" INTEGER,
     "has_amendment" BOOLEAN,
-    "evidence" JSONB NOT NULL,
+    "evidence" JSONB,
     "status" TEXT NOT NULL DEFAULT 'pending' CHECK ("status" IN ('pending', 'confirmed', 'discarded')),
     "created_by_user_id" UUID NOT NULL REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
     "decided_by_user_id" UUID REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE,

@@ -16,14 +16,16 @@ Let a manager review PDF-backed contract terms before any extracted value can cr
 
 ## Change made
 
-- Added a `contract_proposals` table for extracted terms, bounded source excerpts, status and decision metadata. The triage ID and original customer code remain snapshots so an old PDF or customer record can be removed without erasing the decision and re-enabling legacy import.
+- Added a `contract_proposals` table for extracted terms, nullable bounded source excerpts (`evidence`), status and decision metadata. The triage ID and original customer code remain snapshots so an old PDF or customer record can be removed without erasing the decision and re-enabling legacy import.
+- Implemented status-based `evidence` retention: `pending` and `discarded` excerpts expire with the source triage PDF (`triage_documents.delete_after`, 90 days) and are masked to eleven `null` fields on read once expired or source-less; late confirmation after source expiry clears `evidence` to `NULL` inside the confirmation transaction; timely `confirmed` proposals retain excerpts on the contract retention horizon (validity + 5 years after `ends_on`); `purgeExpiredEvidence(now)` prepares idempotent physical clearing for S3-15.
 - Added governed `contract_extraction` structured output without write tools. The server calculates an end date stated in months by clamping the target anniversary to the last day of its month and subtracting one day.
 - Added manager-only routes to request, read, confirm and discard proposals. Confirmation checks the final customer and terms, then creates a contract and marks the proposal confirmed in one transaction. The legacy import shares an advisory lock with confirmation and refuses writes after any confirmed proposal.
 - Added `renewed_automatically` to the contract situation when a contract with automatic renewal has passed its recorded end date.
 
 ## Resulting behavior
 
-- Repeating a request for the same triaged PDF returns its pending proposal while the source is still eligible; once the PDF expires, the repeated request answers 404 from metadata alone, and the proposal remains readable and decidable by ID. Missing terms remain empty, and each populated term carries a source excerpt.
+- Repeating a request for the same triaged PDF returns its pending proposal while the source is still eligible; once the PDF expires, the repeated request answers 404 from metadata alone, and the proposal remains readable and decidable by ID with all eleven `evidence` fields masked to `null`. Missing terms remain empty, and each populated term carries a source excerpt while unexpired.
+- Confirming a pending proposal after its source PDF expires or is deleted still creates the contract and blocks legacy import, while atomically clearing `evidence` to `NULL`. Proposals confirmed before source expiry retain their excerpts after the source PDF expires or is removed. Minimal decision metadata always remains intact.
 - An ambiguous start clause keeps the start empty with its own excerpt. Only an absent start clause inherits the signature date and excerpt.
 - Only confirmation writes to `contracts`; the manager can correct the customer and terms, and must choose a single payment term if the PDF has several. A missing notice period defaults to 30 days at confirmation.
 - Discarding creates no contract. A repeated decision fails with 409. An invalid date, notice interval or duplicate number is rejected.
@@ -38,16 +40,19 @@ Let a manager review PDF-backed contract terms before any extracted value can cr
 
 ## Validations executed
 
-- `pnpm test:integration`: 37 files, 910 tests passed against PostgreSQL after integrating the current `develop`, including proposal decisions and the existing dashboard tests.
-- `pnpm verify`: typecheck, lint, 1,731 unit tests, architecture, strict OpenSpec validation, OpenAPI and skills checks passed after integrating the current `develop`.
-- `pnpm test:container`: passed; both new and existing migrations applied in PostgreSQL and the production API health smoke test passed.
-- `pnpm format:check`, `pnpm build` and `pnpm test:coverage`: passed after integrating `develop`; coverage ran 1,731 tests with 92.63% statement coverage. A first coverage run had one unrelated triage-evaluation timeout; the test passed alone, and the complete coverage rerun passed.
+- `pnpm vitest run src/modules/contract-proposals/ src/app/create-contract-proposal.test.ts`: 5 files, 44 tests passed.
+- `pnpm format:check`: passed.
+- `pnpm verify`: typecheck, lint, 82 unit test files (1,747 tests), architecture (3 tests), strict OpenSpec validation (24/24 items), OpenAPI check and skills check passed.
+- `pnpm test:coverage`: passed — 82 files, 1,747 tests, 92.64% statements (89.89% branches, 91.69% functions, 93.82% lines).
+- `pnpm build`: passed (`pnpm typecheck` and `tsc -p tsconfig.build.json`).
+- `pnpm test:integration`: executed in CI (`PostgreSQL integration tests`), covering `evidence` expiry masking, late-confirmation atomic `NULL`, confirmed-proposal retention and `purgeExpiredEvidence(now)` against PostgreSQL (local Docker was off).
+- `pnpm test:container`: pending before merge on the final nullable-`evidence` migration commit (local Docker was off).
 - `git diff --check`: passed after regenerating the Prisma client.
 
 ## Related artifacts
 
 - [Proposal](../../openspec/changes/propose-contract-from-triage/proposal.md), [design](../../openspec/changes/propose-contract-from-triage/design.md), [tasks](../../openspec/changes/propose-contract-from-triage/tasks.md) and the delta specifications in the same OpenSpec change.
-- [ADR-0027](../adr/0027-contract-extraction-and-human-confirmation.md).
+- [ADR-0027](../adr/0027-contract-extraction-and-human-confirmation.md) and [International transfer of personal data](../privacy/international-data-transfer.md).
 
 ## Usage
 

@@ -190,3 +190,32 @@ Each started extraction SHALL be audited with purpose `contract_extraction` and 
 
 - **WHEN** the generated OpenAPI is inspected
 - **THEN** it describes the four operations, request and response schemas, manager authorization and 201, 204, 401, 403, 404, 409, 422 and 503 outcomes as applicable.
+
+### Requirement: Proposal evidence follows source-PDF or contract retention
+
+Source excerpts in `contract_proposals.evidence` SHALL follow retention rules by proposal status. For `pending` and `discarded` proposals, excerpts expire with the source triage PDF (`triage_documents.delete_after`, 90 days): when the source triage document has `delete_after <= now` or no longer exists, or when `evidence` is already `NULL`, reading the proposal (`GET /api/v1/contract-proposals/{id}` or repeated lookup) SHALL return all eleven `evidence` fields as `null` while keeping `proposalEvidenceSchema` unchanged. Confirming a `pending` proposal after the source PDF has expired or been removed SHALL persist `evidence` as `NULL` in the same confirmation transaction so expired excerpts cannot resurface under `confirmed` status. A proposal confirmed while its source PDF is still unexpired (`delete_after > now`) SHALL keep its `evidence` readable after the source PDF expires or is deleted and SHALL follow contract retention (validity plus 5 years after `ends_on`). Minimal decision metadata (`id`, `triageDocumentId`, `customerCode`, `number`, `status`, `createdByUserId`, `decidedByUserId`, `decidedAt`, `createdAt`) SHALL always remain available. The proposal repository SHALL provide `purgeExpiredEvidence(now)` to physically clear `evidence` to `NULL` only for `pending` and `discarded` proposals whose source triage document is expired or absent, returning the exact count of updated rows.
+
+#### Scenario: Pending or discarded excerpts are readable before source expiry
+
+- **WHEN** a manager reads a pending or discarded proposal while its source triage document has `delete_after > now`
+- **THEN** the response includes the stored source excerpts.
+
+#### Scenario: Pending or discarded excerpts are hidden at or after source expiry
+
+- **WHEN** a manager reads a pending or discarded proposal at or after `triage_documents.delete_after` (`now >= delete_after`) or after the source triage document has been deleted
+- **THEN** the response returns all eleven `evidence` fields as `null` while preserving the proposal metadata and response schema.
+
+#### Scenario: Confirmed proposal before expiry retains excerpts
+
+- **WHEN** a proposal is confirmed while its source triage document is unexpired (`delete_after > now`) and is later read after the source PDF expires or is deleted
+- **THEN** the response still includes the stored source excerpts.
+
+#### Scenario: Late confirmation clears expired excerpts atomically
+
+- **WHEN** a manager confirms a pending proposal at or after `triage_documents.delete_after` or after the source triage document is absent
+- **THEN** confirmation creates the contract, activates the legacy-import guard, and clears `evidence` to `NULL` in the same transaction so subsequent reads return all eleven `evidence` fields as `null`.
+
+#### Scenario: Physical purge clears only expired pending and discarded evidence
+
+- **WHEN** `purgeExpiredEvidence(now)` runs against unexpired pending/discarded proposals, expired or source-less pending/discarded proposals, and confirmed proposals
+- **THEN** it sets `evidence` to `NULL` only on expired or source-less pending and discarded proposals, preserves confirmed proposals, unexpired proposals and minimal decision metadata, returns the exact updated count, and returns `0` on an immediate repeat.

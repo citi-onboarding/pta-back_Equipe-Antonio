@@ -11,6 +11,7 @@
 - [ ] 2.4 Write failing confirmation/discard tests for edits, the 30-day default, all validation errors, duplicate numbers, concurrent decisions and rollback; observe assertion failures.
 - [ ] 2.5 Write failing import tests for confirmed-proposal refusal, import/confirm races and source-PDF deletion; observe assertion failures.
 - [ ] 2.6 Write failing contract-list and OpenAPI tests for the fifth situation and all new routes; observe assertion failures.
+- [ ] 2.7 Write failing unit and PostgreSQL integration tests for `evidence` retention masking, late-confirmation `evidence = NULL` persistence, confirmed-proposal preservation and `purgeExpiredEvidence(now)`.
 
 ## 3. Green
 
@@ -20,6 +21,7 @@
 - [ ] 3.4 Implement validated confirmation and discard with atomic decision/contract creation and the shared import lock.
 - [ ] 3.5 Make the old import refuse after confirmation while preserving its previous all-or-nothing behavior before confirmation.
 - [ ] 3.6 Return and document `renewed_automatically`; generate the OpenAPI from the runtime schemas.
+- [ ] 3.7 Make `contract_proposals.evidence` nullable, mask expired/absent-source `pending`/`discarded` excerpts on read, clear `evidence` atomically on late confirmation and implement `purgeExpiredEvidence(now)`.
 
 ## 4. Refactor
 

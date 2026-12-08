@@ -20,7 +20,21 @@ export class ProposalStorageError extends Error {
 const asDate = (value: string | null) =>
   value === null ? null : new Date(`${value}T00:00:00Z`);
 
-function view(row: {
+const EMPTY_EVIDENCE = {
+  customer: null,
+  number: null,
+  signedOn: null,
+  startsOn: null,
+  endsOn: null,
+  durationMonths: null,
+  noticeDays: null,
+  autoRenewal: null,
+  paymentTermsDays: null,
+  minimumMonthlyCents: null,
+  hasAmendment: null,
+} as const;
+
+interface ProposalRow {
   id: string;
   triageDocumentId: string;
   customerCode: string;
@@ -40,23 +54,41 @@ function view(row: {
   decidedByUserId: string | null;
   decidedAt: Date | null;
   createdAt: Date;
-}) {
-  const evidence = proposalEvidenceSchema.safeParse(row.evidence);
-  if (
-    !evidence.success ||
-    !["pending", "confirmed", "discarded"].includes(row.status)
-  )
+}
+
+function view(row: ProposalRow, hideEvidence = false) {
+  if (!["pending", "confirmed", "discarded"].includes(row.status))
     throw new ProposalStorageError();
+  let resolvedEvidence;
+  if (hideEvidence || row.evidence === null) {
+    resolvedEvidence = { ...EMPTY_EVIDENCE };
+  } else {
+    const parsed = proposalEvidenceSchema.safeParse(row.evidence);
+    if (!parsed.success) throw new ProposalStorageError();
+    resolvedEvidence = parsed.data;
+  }
   return {
     ...row,
     signedOn: row.signedOn ? databaseDateToIsoDay(row.signedOn) : null,
     startsOn: row.startsOn ? databaseDateToIsoDay(row.startsOn) : null,
     endsOn: row.endsOn ? databaseDateToIsoDay(row.endsOn) : null,
-    evidence: evidence.data,
+    evidence: resolvedEvidence,
     status: row.status as "pending" | "confirmed" | "discarded",
     decidedAt: row.decidedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
   };
+}
+
+async function sourceIsUnexpired(
+  client: Pick<Database, "triageDocument">,
+  triageDocumentId: string,
+  at: Date,
+) {
+  const row = await client.triageDocument.findFirst({
+    where: { id: triageDocumentId, deleteAfter: { gt: at } },
+    select: { id: true },
+  });
+  return row !== null;
 }
 
 const eligibleSource = (
@@ -71,23 +103,31 @@ const eligibleSource = (
 });
 
 export function createContractProposalsRepository(database: Database) {
+  async function present(row: ProposalRow, at: Date) {
+    if (row.status === "confirmed" || row.evidence === null) {
+      return view(row, false);
+    }
+    const active = await sourceIsUnexpired(database, row.triageDocumentId, at);
+    return view(row, !active);
+  }
+
   return {
-    async findByDocument(triageDocumentId: string) {
+    async findByDocument(triageDocumentId: string, at: Date) {
       try {
         const row = await database.contractProposal.findUnique({
           where: { triageDocumentId },
         });
-        return row ? view(row) : null;
+        return row ? await present(row, at) : null;
       } catch {
         throw new ProposalStorageError();
       }
     },
-    async find(id: string) {
+    async find(id: string, at: Date) {
       try {
         const row = await database.contractProposal.findUnique({
           where: { id },
         });
-        return row ? view(row) : null;
+        return row ? await present(row, at) : null;
       } catch {
         throw new ProposalStorageError();
       }
@@ -119,6 +159,7 @@ export function createContractProposalsRepository(database: Database) {
       customerCode: string;
       userId: string;
       extraction: ContractExtraction;
+      at?: Date;
     }) {
       const { extraction } = input;
       const signedOn = extraction.signedOn.value;
@@ -179,7 +220,10 @@ export function createContractProposalsRepository(database: Database) {
           error instanceof Prisma.PrismaClientKnownRequestError &&
           error.code === "P2002"
         ) {
-          const existing = await this.findByDocument(input.documentId);
+          const existing = await this.findByDocument(
+            input.documentId,
+            input.at ?? new Date(),
+          );
           if (existing) return existing;
         }
         throw new ProposalStorageError();
@@ -234,6 +278,11 @@ export function createContractProposalsRepository(database: Database) {
             select: { id: true },
           });
           if (existing) return { kind: "duplicate" as const };
+          const sourceActive = await sourceIsUnexpired(
+            transaction,
+            proposal.triageDocumentId,
+            input.at,
+          );
           await transaction.contract.create({
             data: {
               number: fields.number,
@@ -253,6 +302,7 @@ export function createContractProposalsRepository(database: Database) {
               status: "confirmed",
               decidedByUserId: input.userId,
               decidedAt: input.at,
+              ...(sourceActive ? {} : { evidence: Prisma.DbNull }),
             },
           });
           return { kind: "confirmed" as const, fields };
@@ -263,6 +313,24 @@ export function createContractProposalsRepository(database: Database) {
           error.code === "P2002"
         )
           return { kind: "duplicate" as const };
+        throw new ProposalStorageError();
+      }
+    },
+    async purgeExpiredEvidence(now: Date): Promise<number> {
+      try {
+        return await database.$executeRaw`
+          UPDATE contract_proposals
+          SET evidence = NULL
+          WHERE evidence IS NOT NULL
+            AND status IN ('pending', 'discarded')
+            AND NOT EXISTS (
+              SELECT 1
+              FROM triage_documents d
+              WHERE d.id = contract_proposals.triage_document_id
+                AND d.delete_after > ${now}::timestamptz
+            )
+        `;
+      } catch {
         throw new ProposalStorageError();
       }
     },

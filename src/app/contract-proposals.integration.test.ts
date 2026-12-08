@@ -41,6 +41,19 @@ const evidence = {
   minimumMonthlyCents: null,
   hasAmendment: null,
 };
+const sourcedEvidence = {
+  customer: "Fictional Company",
+  number: "CT-S3-04",
+  signedOn: "05/03/2026",
+  startsOn: "05/03/2026",
+  endsOn: "04/03/2028",
+  durationMonths: "24 meses",
+  noticeDays: "45 dias",
+  autoRenewal: "renovação automática",
+  paymentTermsDays: "30 dias",
+  minimumMonthlyCents: "R$ 35.000,00",
+  hasAmendment: "Sem aditivo",
+};
 
 beforeAll(async () => {
   postgres = await startMigratedPostgres();
@@ -70,6 +83,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await database.contractProposal.deleteMany();
   await database.contract.deleteMany();
+  await database.triageDocument.deleteMany();
 });
 
 async function manager() {
@@ -85,13 +99,35 @@ async function manager() {
 async function pending(
   userId: string,
   triageDocumentId: string = randomUUID(),
+  options: {
+    evidence?: typeof evidence | typeof sourcedEvidence;
+    number?: string | null;
+  } = {},
 ) {
   return database.contractProposal.create({
     data: {
       triageDocumentId,
       customerCode: "C-S3-04",
-      evidence,
+      number: options.number ?? null,
+      evidence: options.evidence ?? evidence,
       createdByUserId: userId,
+    },
+  });
+}
+
+async function createSourceTriage(userId: string, deleteAfter: Date) {
+  return database.triageDocument.create({
+    data: {
+      uploadedByUserId: userId,
+      fileName: "synthetic-retention.pdf",
+      sizeBytes: 4,
+      pageCount: 1,
+      sha256: "3".repeat(64),
+      content: new Uint8Array([37, 80, 68, 70]),
+      status: "classified",
+      documentType: "contract",
+      customerCode: "C-S3-04",
+      deleteAfter,
     },
   });
 }
@@ -419,6 +455,312 @@ describe("contract proposal transaction", () => {
       await database.contract.count({ where: { number: "S3-04-DISCARDED" } }),
     ).toBe(0);
   });
+
+  it("masks pending and discarded evidence at and after delete_after or when the source PDF is deleted, while keeping excerpts for proposals confirmed before expiry", async () => {
+    const user = await manager();
+    const repository = createContractProposalsRepository(database);
+    const deleteAfter = new Date("2027-03-07T12:00:00.000Z");
+    const beforeExpiry = new Date("2027-03-07T11:59:59.999Z");
+    const afterExpiry = new Date("2027-03-07T12:00:00.001Z");
+
+    const pendingTriage = await createSourceTriage(user.id, deleteAfter);
+    const discardedTriage = await createSourceTriage(user.id, deleteAfter);
+    const confirmedTriage = await createSourceTriage(user.id, deleteAfter);
+
+    const pendingRow = await pending(user.id, pendingTriage.id, {
+      evidence: sourcedEvidence,
+      number: "RET-PEND",
+    });
+    const discardedRow = await pending(user.id, discardedTriage.id, {
+      evidence: sourcedEvidence,
+      number: "RET-DISC",
+    });
+    const confirmedRow = await pending(user.id, confirmedTriage.id, {
+      evidence: sourcedEvidence,
+      number: "RET-CONF",
+    });
+
+    expect(
+      (
+        await repository.decide({
+          id: discardedRow.id,
+          userId: user.id,
+          at: beforeExpiry,
+          action: "discard",
+        })
+      ).kind,
+    ).toBe("discarded");
+    expect(
+      (
+        await repository.decide({
+          id: confirmedRow.id,
+          userId: user.id,
+          at: beforeExpiry,
+          action: "confirm",
+          fields: fields("RET-CONF-1"),
+        })
+      ).kind,
+    ).toBe("confirmed");
+
+    expect(
+      (await repository.find(pendingRow.id, beforeExpiry))?.evidence,
+    ).toEqual(sourcedEvidence);
+    expect(
+      (await repository.findByDocument(pendingTriage.id, beforeExpiry))
+        ?.evidence,
+    ).toEqual(sourcedEvidence);
+    expect(
+      (await repository.find(discardedRow.id, beforeExpiry))?.evidence,
+    ).toEqual(sourcedEvidence);
+    expect(
+      (await repository.find(confirmedRow.id, beforeExpiry))?.evidence,
+    ).toEqual(sourcedEvidence);
+
+    // Exact boundary: now === delete_after
+    expect(
+      (await repository.find(pendingRow.id, deleteAfter))?.evidence,
+    ).toEqual(evidence);
+    expect(
+      (await repository.findByDocument(pendingTriage.id, deleteAfter))
+        ?.evidence,
+    ).toEqual(evidence);
+    expect(
+      (await repository.find(discardedRow.id, deleteAfter))?.evidence,
+    ).toEqual(evidence);
+    expect(
+      (await repository.find(confirmedRow.id, deleteAfter))?.evidence,
+    ).toEqual(sourcedEvidence);
+
+    // Past expiry: now > delete_after
+    expect(
+      (await repository.find(pendingRow.id, afterExpiry))?.evidence,
+    ).toEqual(evidence);
+    expect(
+      (await repository.find(discardedRow.id, afterExpiry))?.evidence,
+    ).toEqual(evidence);
+    expect(
+      (await repository.find(confirmedRow.id, afterExpiry))?.evidence,
+    ).toEqual(sourcedEvidence);
+
+    // Missing source triage_documents rows
+    await database.triageDocument.deleteMany({
+      where: {
+        id: { in: [pendingTriage.id, discardedTriage.id, confirmedTriage.id] },
+      },
+    });
+    expect(
+      (await repository.find(pendingRow.id, beforeExpiry))?.evidence,
+    ).toEqual(evidence);
+    expect(
+      (await repository.find(discardedRow.id, beforeExpiry))?.evidence,
+    ).toEqual(evidence);
+    expect(
+      (await repository.find(confirmedRow.id, beforeExpiry))?.evidence,
+    ).toEqual(sourcedEvidence);
+  });
+
+  it("clears evidence to NULL atomically on late confirmation after expiry or source deletion while creating the contract and blocking legacy import", async () => {
+    const user = await manager();
+    const repository = createContractProposalsRepository(database);
+    const deleteAfter = new Date("2027-03-07T12:00:00.000Z");
+
+    const expiredTriage = await createSourceTriage(user.id, deleteAfter);
+    const expiredProposal = await pending(user.id, expiredTriage.id, {
+      evidence: sourcedEvidence,
+      number: "LATE-EXP",
+    });
+    const sourcelessProposal = await pending(user.id, randomUUID(), {
+      evidence: sourcedEvidence,
+      number: "LATE-ABSENT",
+    });
+
+    expect(
+      (
+        await repository.decide({
+          id: expiredProposal.id,
+          userId: user.id,
+          at: deleteAfter,
+          action: "confirm",
+          fields: fields("S3-04-LATE-EXP"),
+        })
+      ).kind,
+    ).toBe("confirmed");
+    expect(
+      (
+        await repository.decide({
+          id: sourcelessProposal.id,
+          userId: user.id,
+          at: new Date("2026-12-08T12:00:00.000Z"),
+          action: "confirm",
+          fields: fields("S3-04-LATE-ABSENT"),
+        })
+      ).kind,
+    ).toBe("confirmed");
+
+    expect(
+      await database.contract.count({
+        where: { number: { in: ["S3-04-LATE-EXP", "S3-04-LATE-ABSENT"] } },
+      }),
+    ).toBe(2);
+    expect(
+      (
+        await database.contractProposal.findUniqueOrThrow({
+          where: { id: expiredProposal.id },
+        })
+      ).evidence,
+    ).toBeNull();
+    expect(
+      (
+        await database.contractProposal.findUniqueOrThrow({
+          where: { id: sourcelessProposal.id },
+        })
+      ).evidence,
+    ).toBeNull();
+    expect(
+      (await repository.find(expiredProposal.id, deleteAfter))?.evidence,
+    ).toEqual(evidence);
+    expect(
+      (await repository.find(sourcelessProposal.id, deleteAfter))?.evidence,
+    ).toEqual(evidence);
+    expect(
+      await createContractsImportRepository(database).upsertContracts([
+        fields("S3-04-LATE-LEGACY"),
+      ]),
+    ).toBe("confirmed_proposal");
+  });
+
+  it("purges only expired or source-less pending and discarded evidence while preserving confirmed, unexpired, and minimal decision metadata", async () => {
+    const user = await manager();
+    const repository = createContractProposalsRepository(database);
+    const now = new Date("2027-03-07T12:00:00.000Z");
+    const future = new Date("2027-03-07T12:00:00.001Z");
+    const past = new Date("2027-03-07T11:59:59.999Z");
+    const timelyDecision = new Date("2026-12-08T12:00:00.000Z");
+
+    const triageActivePending = await createSourceTriage(user.id, future);
+    const triageActiveDiscarded = await createSourceTriage(user.id, future);
+    const triageBoundaryPending = await createSourceTriage(user.id, now);
+    const triagePastPending = await createSourceTriage(user.id, past);
+    const triagePastDiscarded = await createSourceTriage(user.id, past);
+    const triagePastConfirmed = await createSourceTriage(user.id, past);
+    const triageDeletedConfirmed = await createSourceTriage(user.id, future);
+
+    const pendingActive = await pending(user.id, triageActivePending.id, {
+      evidence: sourcedEvidence,
+      number: "P-ACTIVE",
+    });
+    const discardedActive = await pending(user.id, triageActiveDiscarded.id, {
+      evidence: sourcedEvidence,
+      number: "D-ACTIVE",
+    });
+    const pendingBoundary = await pending(user.id, triageBoundaryPending.id, {
+      evidence: sourcedEvidence,
+      number: "P-BOUNDARY",
+    });
+    const pendingPast = await pending(user.id, triagePastPending.id, {
+      evidence: sourcedEvidence,
+      number: "P-PAST",
+    });
+    const discardedPast = await pending(user.id, triagePastDiscarded.id, {
+      evidence: sourcedEvidence,
+      number: "D-PAST",
+    });
+    const pendingMissing = await pending(user.id, randomUUID(), {
+      evidence: sourcedEvidence,
+      number: "P-MISSING",
+    });
+    const discardedMissing = await pending(user.id, randomUUID(), {
+      evidence: sourcedEvidence,
+      number: "D-MISSING",
+    });
+    const confirmedPast = await pending(user.id, triagePastConfirmed.id, {
+      evidence: sourcedEvidence,
+      number: "C-PAST",
+    });
+    const confirmedMissing = await pending(user.id, triageDeletedConfirmed.id, {
+      evidence: sourcedEvidence,
+      number: "C-MISSING",
+    });
+
+    await repository.decide({
+      id: discardedActive.id,
+      userId: user.id,
+      at: timelyDecision,
+      action: "discard",
+    });
+    await repository.decide({
+      id: discardedPast.id,
+      userId: user.id,
+      at: timelyDecision,
+      action: "discard",
+    });
+    await repository.decide({
+      id: discardedMissing.id,
+      userId: user.id,
+      at: timelyDecision,
+      action: "discard",
+    });
+    await repository.decide({
+      id: confirmedPast.id,
+      userId: user.id,
+      at: timelyDecision,
+      action: "confirm",
+      fields: fields("PURGE-C-PAST"),
+    });
+    await repository.decide({
+      id: confirmedMissing.id,
+      userId: user.id,
+      at: timelyDecision,
+      action: "confirm",
+      fields: fields("PURGE-C-MISSING"),
+    });
+    await database.triageDocument.delete({
+      where: { id: triageDeletedConfirmed.id },
+    });
+
+    expect(await repository.purgeExpiredEvidence(now)).toBe(5);
+    expect(await repository.purgeExpiredEvidence(now)).toBe(0);
+
+    for (const kept of [
+      pendingActive,
+      discardedActive,
+      confirmedPast,
+      confirmedMissing,
+    ]) {
+      const row = await database.contractProposal.findUniqueOrThrow({
+        where: { id: kept.id },
+      });
+      expect(row.evidence).toEqual(sourcedEvidence);
+    }
+
+    for (const cleared of [
+      pendingBoundary,
+      pendingPast,
+      discardedPast,
+      pendingMissing,
+      discardedMissing,
+    ]) {
+      const row = await database.contractProposal.findUniqueOrThrow({
+        where: { id: cleared.id },
+      });
+      expect(row.evidence).toBeNull();
+      expect(row).toMatchObject({
+        id: cleared.id,
+        triageDocumentId: cleared.triageDocumentId,
+        customerCode: "C-S3-04",
+        number: cleared.number,
+        createdByUserId: user.id,
+      });
+      expect(row.createdAt).toBeInstanceOf(Date);
+      if (row.status === "discarded") {
+        expect(row.decidedByUserId).toBe(user.id);
+        expect(row.decidedAt).toBeInstanceOf(Date);
+      }
+      expect((await repository.find(cleared.id, now))?.evidence).toEqual(
+        evidence,
+      );
+    }
+  });
 });
 
 describe("contract proposal requests through the application", () => {
@@ -461,7 +803,11 @@ describe("contract proposal requests through the application", () => {
     await database.triageDocument.deleteMany();
   });
 
-  function appWith(spendLimitMicros = 18_000_000, reserveMicros = 1_000_000) {
+  function appWith(
+    spendLimitMicros = 18_000_000,
+    reserveMicros = 1_000_000,
+    now?: () => Date,
+  ) {
     const create = vi.fn().mockImplementation(() =>
       Promise.resolve({
         model: "synthetic-model",
@@ -482,6 +828,7 @@ describe("contract proposal requests through the application", () => {
         AI_RUN_RESERVE_MICROS: String(reserveMicros),
       }),
       documentTriage: { client: { messages: { create } } as never },
+      ...(now ? { contractProposal: { now } } : {}),
     });
     return { app, create };
   }
@@ -606,6 +953,7 @@ describe("contract proposal requests through the application", () => {
       .get(`/api/v1/contract-proposals/${String(first.body.proposal.id)}`)
       .set("Authorization", `Bearer ${token}`);
     expect(read.status).toBe(200);
+    expect(read.body.proposal.evidence).toEqual(evidence);
     const confirmed = await request(app)
       .post(
         `/api/v1/contract-proposals/${String(first.body.proposal.id)}/confirm`,
@@ -616,5 +964,64 @@ describe("contract proposal requests through the application", () => {
     expect(
       await database.contract.count({ where: { number: "S3-04-HTTP" } }),
     ).toBe(1);
+    expect(
+      (
+        await database.contractProposal.findUniqueOrThrow({
+          where: { id: String(first.body.proposal.id) },
+        })
+      ).evidence,
+    ).toBeNull();
+    const readAfterLateConfirm = await request(app)
+      .get(`/api/v1/contract-proposals/${String(first.body.proposal.id)}`)
+      .set("Authorization", `Bearer ${token}`);
+    expect(readAfterLateConfirm.status).toBe(200);
+    expect(readAfterLateConfirm.body.proposal.evidence).toEqual(evidence);
+  });
+
+  it("serves excerpts over HTTP before expiry, hides them at delete_after for pending proposals, and retains them for timely confirmations", async () => {
+    const deleteAfter = new Date("2027-03-07T12:00:00.000Z");
+    let currentTime = new Date("2027-03-07T11:59:59.000Z");
+    const { app } = appWith(18_000_000, 1_000_000, () => currentTime);
+
+    const pendingSource = await contractTriage(deleteAfter);
+    const confirmedSource = await contractTriage(deleteAfter);
+
+    const createdPending = await propose(app, pendingSource.id);
+    const createdConfirmed = await propose(app, confirmedSource.id);
+    expect(createdPending.status).toBe(201);
+    expect(createdConfirmed.status).toBe(201);
+    expect(createdPending.body.proposal.evidence.customer).toBe(
+      "Cláusula sintética",
+    );
+
+    const confirmTimely = await request(app)
+      .post(
+        `/api/v1/contract-proposals/${String(createdConfirmed.body.proposal.id)}/confirm`,
+      )
+      .set("Authorization", `Bearer ${token}`)
+      .send(fields("S3-04-HTTP-TIMELY"));
+    expect(confirmTimely.status).toBe(201);
+
+    // Move clock to exact expiry boundary
+    currentTime = deleteAfter;
+
+    const readExpiredPending = await request(app)
+      .get(
+        `/api/v1/contract-proposals/${String(createdPending.body.proposal.id)}`,
+      )
+      .set("Authorization", `Bearer ${token}`);
+    expect(readExpiredPending.status).toBe(200);
+    expect(readExpiredPending.body.proposal.evidence).toEqual(evidence);
+
+    await database.triageDocument.delete({ where: { id: confirmedSource.id } });
+    const readConfirmedAfterDeletion = await request(app)
+      .get(
+        `/api/v1/contract-proposals/${String(createdConfirmed.body.proposal.id)}`,
+      )
+      .set("Authorization", `Bearer ${token}`);
+    expect(readConfirmedAfterDeletion.status).toBe(200);
+    expect(readConfirmedAfterDeletion.body.proposal.evidence.customer).toBe(
+      "Cláusula sintética",
+    );
   });
 });
