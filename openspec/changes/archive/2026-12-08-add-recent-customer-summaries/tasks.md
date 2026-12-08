@@ -25,7 +25,9 @@
 
 ## 5. Consolidation
 
-- [ ] 5.1 Run the applicable verification gates, including integration tests, typecheck, strict OpenSpec validation and the generated contract check. Save the command outputs.
-- [ ] 5.2 Write the change summary and an ADR for D1–D5, update the documentation indexes, and record the API contract in shared project context.
-- [ ] 5.3 Obtain explicit confirmation immediately before archiving the change. Archive and create the signed S3-14 commit.
-- [ ] 5.4 Obtain Gate 2 for the final commit and prepare the PR with both verdicts, validation evidence, and the research plan. Confirm the operator reviewer and include Antonio.
+- [x] 5.1 Run the applicable verification gates, including integration tests, typecheck, strict OpenSpec validation and the generated contract check. Save the command outputs.
+- [x] 5.2 Write the change summary and an ADR for D1–D5, and update both documentation indexes.
+
+## Release workflow
+
+Obtain explicit confirmation immediately before archiving the change. After archiving, record the API contract in shared project context and create the signed S3-14 commit. Obtain Gate 2 for that commit and prepare the PR with both verdicts, validation evidence and the research plan. The team assigns another operator to review the PR before Antonio reviews and merges it.
