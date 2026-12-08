@@ -53,7 +53,7 @@ interface Dependencies {
   imports: OrderImportRepository;
   orders: Pick<
     ReturnType<typeof createOrdersService>,
-    "assertCanDraft" | "createDraft" | "replaceItems" | "getOrder"
+    "assertCanDraft" | "createLinkedDraft" | "fillImportedDraft" | "getOrder"
   >;
   findProducts: OrdersRepository["findProducts"];
   readCatalog: () => Promise<Parameters<typeof rankCatalog>[1]>;
@@ -177,6 +177,19 @@ export function createDocumentOrderDrafts({
     return view(orderId, await imports.lines(orderId), order.items);
   }
 
+  async function assertClaimedDraft(
+    session: TriageReadScope,
+    orderId: string,
+    customer: string,
+  ) {
+    const order = await orders.getOrder(session, orderId);
+    if (!order.isOwner) throw forbidden();
+    if (order.customer.code !== customer) throw customerFixed();
+    if (order.status !== "DRAFT") {
+      throw conflict("Only an order in DRAFT can change.", orderNotDraftType);
+    }
+  }
+
   /** The governed AI reading; validated once, inside the run. */
   async function readLines(
     { governance, extractor }: OrderExtraction,
@@ -292,18 +305,37 @@ export function createDocumentOrderDrafts({
     });
 
     const { token } = claim;
-    if (!(await imports.holds(documentId, token))) throw inProgress();
-    const orderId =
-      claim.orderId ?? (await orders.createDraft(session, customer)).id;
-    if (!(await imports.attachOrder(documentId, token, orderId))) {
-      throw inProgress();
+    // The draft and its link commit together (ADR-0026): a stop between them
+    // leaves neither, and a token that lost the claim creates no order.
+    let orderId = claim.orderId;
+    if (orderId === null) {
+      const created = await orders.createLinkedDraft(
+        session,
+        customer,
+        (transaction, id) =>
+          imports.linkOrder(transaction, { documentId, token, orderId: id }),
+      );
+      if (created === null) throw inProgress();
+      orderId = created.id;
     }
+    const linked = orderId;
+    // Items, lines and the end of the import commit together, under the token.
     // Codes and quantities only: the price is the orders' own (RN-05).
-    const order = await orders.replaceItems(session, orderId, items);
-    if (!(await imports.complete(documentId, token, lines, now()))) {
-      throw inProgress();
-    }
-    return view(orderId, lines, order.items);
+    const order = await orders.fillImportedDraft(
+      session,
+      linked,
+      items,
+      (transaction) =>
+        imports.complete(transaction, {
+          documentId,
+          token,
+          orderId: linked,
+          lines,
+          at: now(),
+        }),
+    );
+    if (order === null) throw inProgress();
+    return view(linked, lines, order.items);
   }
 
   return {
@@ -360,6 +392,11 @@ export function createDocumentOrderDrafts({
       }
       if (claim.outcome === "in_progress") throw inProgress();
       try {
+        // The reservation may carry a draft that the read before it did not
+        // see: it must still be this seller's DRAFT for the chosen customer.
+        if (claim.orderId !== null) {
+          await assertClaimedDraft(session, claim.orderId, customer);
+        }
         return await fillDraft(extraction, {
           session,
           documentId,

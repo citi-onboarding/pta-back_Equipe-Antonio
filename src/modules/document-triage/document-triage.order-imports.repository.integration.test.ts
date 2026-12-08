@@ -12,7 +12,6 @@ import {
 } from "../../shared/database/create-database.js";
 import type { ImportedOrderLine } from "./document-triage.order-lines.js";
 import { createOrderImportRepository } from "./document-triage.order-imports.repository.js";
-import { TriageStorageError } from "./document-triage.repository.js";
 
 let postgres: TestPostgres | undefined;
 let database: Database | undefined;
@@ -82,6 +81,26 @@ async function claimed(
 
 describe("order import storage", () => {
   const repository = () => createOrderImportRepository(db());
+  // Both writes join the transaction of the order write; here, their own.
+  const link = (documentId: string, token: string, orderId: string) =>
+    db().$transaction((transaction) =>
+      repository().linkOrder(transaction, { documentId, token, orderId }),
+    );
+  const complete = (
+    documentId: string,
+    token: string,
+    orderId: string,
+    written: ImportedOrderLine[] = lines,
+  ) =>
+    db().$transaction((transaction) =>
+      repository().complete(transaction, {
+        documentId,
+        token,
+        orderId,
+        lines: written,
+        at,
+      }),
+    );
 
   beforeEach(async () => {
     await db().$executeRaw`TRUNCATE orders, customers, users CASCADE`;
@@ -152,34 +171,26 @@ describe("order import storage", () => {
     );
 
     expect(next.token).not.toBe(old.token);
-    await expect(repository().holds(documentId, old.token)).resolves.toBe(
-      false,
-    );
-    await expect(repository().holds(documentId, next.token)).resolves.toBe(
-      true,
-    );
-    await expect(
-      repository().attachOrder(documentId, old.token, orderId),
-    ).resolves.toBe(false);
+    await expect(link(documentId, old.token, orderId)).resolves.toBe(false);
     await repository().release(documentId, old.token);
-    await expect(
-      repository().attachOrder(documentId, next.token, orderId),
-    ).resolves.toBe(true);
-    await expect(
-      repository().complete(documentId, old.token, lines, at),
-    ).resolves.toBe(false);
+    await expect(link(documentId, next.token, orderId)).resolves.toBe(true);
+    await expect(complete(documentId, old.token, orderId)).resolves.toBe(false);
     await expect(repository().lines(orderId)).resolves.toEqual([]);
+    await expect(repository().find(documentId)).resolves.toEqual({
+      orderId,
+      completed: false,
+    });
   });
 
   it("completes with the lines and then answers with the same order", async () => {
     const documentId = randomUUID();
     const orderId = await createOrder();
     const claim = await claimed(repository(), documentId);
-    await repository().attachOrder(documentId, claim.token, orderId);
+    await link(documentId, claim.token, orderId);
 
-    await expect(
-      repository().complete(documentId, claim.token, lines, at),
-    ).resolves.toBe(true);
+    await expect(complete(documentId, claim.token, orderId)).resolves.toBe(
+      true,
+    );
 
     await expect(
       repository().claim(documentId, minutes(60), minutes(39)),
@@ -194,25 +205,46 @@ describe("order import storage", () => {
     ]);
   });
 
-  it("completes nothing before an order is attached", async () => {
+  it("completes nothing before or for another order than the linked one", async () => {
     const documentId = randomUUID();
+    const orderId = await createOrder();
+    const otherId = await createOrder();
     const claim = await claimed(repository(), documentId);
 
-    await expect(
-      repository().complete(documentId, claim.token, lines, at),
-    ).resolves.toBe(false);
+    await expect(complete(documentId, claim.token, orderId)).resolves.toBe(
+      false,
+    );
+    await link(documentId, claim.token, orderId);
+    await expect(complete(documentId, claim.token, otherId)).resolves.toBe(
+      false,
+    );
+    await expect(repository().lines(otherId)).resolves.toEqual([]);
+  });
+
+  it("links an order only once", async () => {
+    const documentId = randomUUID();
+    const orderId = await createOrder();
+    const otherId = await createOrder();
+    const claim = await claimed(repository(), documentId);
+
+    await expect(link(documentId, claim.token, orderId)).resolves.toBe(true);
+    await expect(link(documentId, claim.token, otherId)).resolves.toBe(false);
+    await expect(repository().find(documentId)).resolves.toEqual({
+      orderId,
+      completed: false,
+    });
   });
 
   it("stores no line and stays unfinished when a line cannot be written", async () => {
     const documentId = randomUUID();
     const orderId = await createOrder();
     const claim = await claimed(repository(), documentId);
-    await repository().attachOrder(documentId, claim.token, orderId);
+    await link(documentId, claim.token, orderId);
     const repeated = [...lines, ...lines];
 
     await expect(
-      repository().complete(documentId, claim.token, repeated, at),
-    ).rejects.toBeInstanceOf(TriageStorageError);
+      complete(documentId, claim.token, orderId, repeated),
+    ).rejects.toThrow();
 
     await expect(repository().lines(orderId)).resolves.toEqual([]);
     await expect(repository().find(documentId)).resolves.toEqual({
@@ -235,7 +267,7 @@ describe("order import storage", () => {
     const documentId = randomUUID();
     const orderId = await createOrder();
     const claim = await claimed(repository(), documentId);
-    await repository().attachOrder(documentId, claim.token, orderId);
+    await link(documentId, claim.token, orderId);
 
     await repository().release(documentId, claim.token);
 
@@ -248,19 +280,17 @@ describe("order import storage", () => {
     const [first, second] = [randomUUID(), randomUUID()];
     const one = await claimed(repository(), first);
     const two = await claimed(repository(), second);
-    await repository().attachOrder(first, one.token, orderId);
+    await link(first, one.token, orderId);
 
-    await expect(
-      repository().attachOrder(second, two.token, orderId),
-    ).rejects.toBeInstanceOf(TriageStorageError);
+    await expect(link(second, two.token, orderId)).rejects.toThrow();
   });
 
   it("deletes the import and its lines with the order", async () => {
     const documentId = randomUUID();
     const orderId = await createOrder();
     const claim = await claimed(repository(), documentId);
-    await repository().attachOrder(documentId, claim.token, orderId);
-    await repository().complete(documentId, claim.token, lines, at);
+    await link(documentId, claim.token, orderId);
+    await complete(documentId, claim.token, orderId);
     await expect(repository().lines(orderId)).resolves.toHaveLength(2);
 
     await db().order.delete({ where: { id: orderId } });

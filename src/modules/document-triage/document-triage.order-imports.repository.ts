@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
 import type { Database } from "../../shared/database/create-database.js";
+import type { Prisma } from "../../shared/database/generated/client.js";
 import type { ImportedOrderLine } from "./document-triage.order-lines.js";
 import { storageCall } from "./document-triage.repository.js";
 
@@ -24,18 +25,28 @@ export interface OrderImportRepository {
     at: Date,
     staleBefore: Date,
   ): Promise<OrderImportClaim>;
-  holds(documentId: string, token: string): Promise<boolean>;
-  attachOrder(
-    documentId: string,
-    token: string,
-    orderId: string,
+  /**
+   * Links a new draft to the reservation, inside the transaction that creates
+   * it (ADR-0026). False, and nothing written, when the token lost the claim.
+   */
+  linkOrder(
+    transaction: Prisma.TransactionClient,
+    link: { documentId: string; token: string; orderId: string },
   ): Promise<boolean>;
-  /** Writes the lines and marks the import finished, or neither. */
+  /**
+   * Writes the lines and marks the import finished, inside the transaction
+   * that fills the draft. False, and nothing written, when the token lost the
+   * claim or the reservation is linked to another order.
+   */
   complete(
-    documentId: string,
-    token: string,
-    lines: ImportedOrderLine[],
-    at: Date,
+    transaction: Prisma.TransactionClient,
+    completion: {
+      documentId: string;
+      token: string;
+      orderId: string;
+      lines: ImportedOrderLine[];
+      at: Date;
+    },
   ): Promise<boolean>;
   /** After a failure: forgets the claim, or frees it keeping its order. */
   release(documentId: string, token: string): Promise<void>;
@@ -97,46 +108,34 @@ export function createOrderImportRepository(
           : { outcome: "in_progress" };
       }),
 
-    holds: (documentId, token) =>
-      storageCall(
-        async () =>
-          (await database.orderImport.count({
-            where: unfinished(documentId, token),
-          })) === 1,
-      ),
+    // Run inside the caller's transaction; its storage errors roll it back.
+    linkOrder: async (transaction, { documentId, token, orderId }) => {
+      const updated = await transaction.orderImport.updateMany({
+        where: { ...unfinished(documentId, token), orderId: null },
+        data: { orderId },
+      });
+      return updated.count === 1;
+    },
 
-    attachOrder: (documentId, token, orderId) =>
-      storageCall(async () => {
-        const updated = await database.orderImport.updateMany({
-          where: unfinished(documentId, token),
-          data: { orderId },
-        });
-        return updated.count === 1;
-      }),
-
-    complete: (documentId, token, lines, at) =>
-      storageCall(() =>
-        database.$transaction(async (transaction) => {
-          // Taken first: the row stays locked until the lines are written.
-          const [row] = await transaction.orderImport.updateManyAndReturn({
-            where: {
-              ...unfinished(documentId, token),
-              orderId: { not: null },
-            },
-            data: { completedAt: at },
-          });
-          const orderId = row?.orderId;
-          if (!orderId) return false;
-          await transaction.orderImportLine.createMany({
-            data: lines.map((line) => ({
-              ...line,
-              orderId,
-              triageDocumentId: documentId,
-            })),
-          });
-          return true;
-        }),
-      ),
+    complete: async (
+      transaction,
+      { documentId, token, orderId, lines, at },
+    ) => {
+      // The row stays locked until the lines are written.
+      const marked = await transaction.orderImport.updateMany({
+        where: { ...unfinished(documentId, token), orderId },
+        data: { completedAt: at },
+      });
+      if (marked.count !== 1) return false;
+      await transaction.orderImportLine.createMany({
+        data: lines.map((line) => ({
+          ...line,
+          orderId,
+          triageDocumentId: documentId,
+        })),
+      });
+      return true;
+    },
 
     release: (documentId, token) =>
       storageCall(async () => {
