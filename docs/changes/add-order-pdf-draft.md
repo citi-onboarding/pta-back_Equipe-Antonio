@@ -28,6 +28,8 @@ listing every printed line (US-019).
 - Migration `20261208000000_add_order_import`: new tables `order_imports` and
   `order_import_lines` only.
 - `assertCanDraft` extracted from `createDraft`, and the draft limits exported.
+- `createLinkedDraft` and `fillImportedDraft` in the orders service run an
+  injected order-import step in the same transaction (ADR-0026).
 
 ## Resulting behavior
 
@@ -35,7 +37,10 @@ listing every printed line (US-019).
 - Each printed line is `matched`, `needs_review` or `not_found`, with the printed
   price beside the ERP price; items use the ERP price only.
 - Repeating or racing the request never creates a second draft, and a retry after
-  a failure completes the same one.
+  a failure completes the same one. The draft and its link are stored together,
+  and so are the items, lines and end of the import, under the claim token.
+- A retry keeps items the seller put by hand in the unfinished draft. An attempt
+  that lost its claim writes nothing.
 - An instruction written in the PDF changes nothing and is recorded as a fixed
   step of the run.
 - An inactive product is `needs_review` when the PDF prints its code, and
@@ -90,5 +95,6 @@ customer.
   model call, and both readings use the run repository that recovers abandoned
   runs. The churn risk and sales dashboard integration tests list the new tables
   in their cleanup.
-- A process that dies between creating the draft and recording it leaves one
-  empty draft.
+- Review fix (08/12): the draft and its link, and the items, lines and end of
+  the import, are each one transaction; the claimed draft is checked again
+  after the claim.

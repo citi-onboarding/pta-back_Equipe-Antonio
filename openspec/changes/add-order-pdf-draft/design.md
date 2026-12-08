@@ -29,7 +29,7 @@ See proposal.md. Triage (ADR-0015) already stores the document, its type and, wh
 
 **Catalog search.** A pure ranking by normalized tokens over active products, top 8, no price. Rejected: the existing product search, a whole-string substring match that fails on printed descriptions.
 
-**Claim table.** `order_imports` has the document id as primary key and a claim token; `order_import_lines` alone cannot prevent two drafts, because the draft exists before the first line. A claim can be taken over only when unfinished and older than 8 × the provider timeout (4 turns × 2 attempts) plus 5 minutes. A failure before the order is attached deletes the claim; after it, the claim keeps the order id and becomes claimable at once. Rejected: one database transaction around the whole use case (it would span the model call and cross two modules).
+**Claim table.** `order_imports` has the document id as primary key and a claim token; `order_import_lines` alone cannot prevent two drafts, because the draft exists before the first line. A claim can be taken over only when unfinished and older than 8 × the provider timeout (4 turns × 2 attempts) plus 5 minutes. A failure before the order is attached deletes the claim; after it, the claim keeps the order id and becomes claimable at once. Two short transactions cross the modules, outside the model call: the draft (with its first status change) and the link to the claim; then the items, the lines and the end of the import, which also checks the claim token. The orders module exposes the order write with an injected step that runs in the same transaction; the application passes the order-import write as that step, as ADR-0025 does with the triage recovery. A draft that already has items keeps them: with the second transaction atomic, those items were put by hand. After the claim, the draft it carries is checked again (owner, customer, `DRAFT`). Rejected: one database transaction around the whole use case (it would span the model call).
 
 **No foreign key to the document.** The lines and the claim outlive the PDF, which expires after 90 days. Both cascade with the order.
 
@@ -43,7 +43,8 @@ An ADR records the tool, the matching rules, the claim, the cost ceiling and the
 
 - [Prompt injection] → no price or action field, one read-only tool, items carry code and quantity only.
 - [One wrong candidate passes as matched] → the printed excerpt sits beside the product for the seller to check.
-- [Process dies between creating the draft and attaching its id] → one empty draft can remain; accepted and recorded.
+- [Process dies between creating the draft and attaching its id] → both are one transaction; nothing remains.
+- [Seller edits the draft between attempts] → a draft with items keeps them; the lines are still stored. A seller who emptied the draft by hand gets it filled again.
 - [Hourly limit shared with uploads] → accepted (D8).
 - [Printed text outlives the PDF] → readable only by SELLER and MANAGER; retention undefined (D9), recorded in the privacy document.
 - [Conflicts with #51 and #52] → small edits to shared files; after a merge, rebase, adopt the new `beforeModelCall` return value, renumber the ADR and regenerate the contract and client.

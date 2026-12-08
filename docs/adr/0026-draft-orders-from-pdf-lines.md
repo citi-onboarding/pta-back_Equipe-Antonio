@@ -48,6 +48,19 @@ draft, under the run governance of ADR-0016 and the draft rules of ADR-0012.
   provider timeout (4 turns × 2 attempts) plus 5 minutes, 21 minutes by default.
   A failure before the order exists deletes the claim; after it, the claim keeps
   the order and the next request completes it.
+- **Writes that cross modules.** Two short transactions, both outside the model
+  call. The first creates the draft, its first status change (RN-12) and the
+  link to the claim. The second writes the items, the lines and the end of the
+  import, and checks the claim token: an attempt that lost the claim writes
+  nothing. The orders module keeps its rules (portfolio, eligibility, list
+  price, limits) and takes the order-import write as an injected step that runs
+  in its transaction; the application composes both, as it already does for the
+  triage recovery of ADR-0025. No module imports another.
+- **Manual edits survive a retry.** Because the second transaction is atomic,
+  items in the draft of an unfinished import were put by hand: they are kept,
+  and only the lines and the end of the import are stored. After the claim, the
+  draft it brings must still be the seller's `DRAFT` for the chosen customer;
+  another customer answers 409 `document-customer-fixed`.
 - **Customer.** The one triage identified; otherwise the seller names one of the
   own portfolio. Eligibility is checked before the model is paid.
 - **Reading the lines.** SELLER and MANAGER with order visibility; not FINANCE,
@@ -74,8 +87,11 @@ draft, under the run governance of ADR-0016 and the draft rules of ADR-0012.
 
 - A single wrong candidate is shown as matched; the printed excerpt beside the
   product is what lets the seller catch it.
-- A process that dies between creating the draft and recording it leaves one
-  empty draft.
+- A seller who emptied an unfinished draft by hand gets it filled again on the
+  retry.
+- The orders module exposes a transaction step typed with the Prisma
+  transaction client; a future change of the persistence layer touches both
+  modules.
 - Uploads and drafts share the hourly limit (10 by default).
 - Printed text outlives the PDF.
 
@@ -87,7 +103,12 @@ Rejected: a wrong choice would look like a read value.
 
 ### One database transaction around the whole request
 
-Rejected: it would stay open during the model call and cross two modules.
+Rejected: it would stay open during the model call.
+
+### Write the order rows from the order-import repository
+
+Rejected: it would copy the orders rules (RN-05 price, eligibility, RN-12
+history) into another module.
 
 ### Search inactive products too
 

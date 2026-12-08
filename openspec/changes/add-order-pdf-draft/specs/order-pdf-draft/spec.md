@@ -187,13 +187,39 @@ The system MUST NOT create a second order for a document. Once a draft was creat
 
 ### Requirement: A failed attempt can be repeated safely
 
-A failure before the order exists SHALL leave no order. A failure after it SHALL leave no line stored, and the next request MUST complete that same order, for the same customer.
+A failure before the order exists SHALL leave no order. The order and its link to the document SHALL be stored together, so no stop between them leaves a draft without its document. The items, the lines and the end of the import SHALL be stored together, under the attempt's claim: a failure there SHALL leave no item, no line and the import unfinished, and the next request MUST complete that same order, for the same customer. An attempt that lost its claim MUST NOT write an order, an item or a line. Items already in an unfinished draft were put by hand and MUST be kept on a retry.
 
 #### Scenario: Failure while filling the draft
 
 - **WHEN** filling the draft fails after the order was created
 - **THEN** the response is a generic problem with no internal detail and no line is stored
 - **AND** a new request completes with the same `orderId` and only one order exists
+
+#### Scenario: Stop between creating the draft and recording it
+
+- **WHEN** storing the link between the new draft and the document fails
+- **THEN** no order and no status change remain, and a new request creates and completes one draft
+
+#### Scenario: Failure while finishing the import
+
+- **WHEN** marking the import finished fails after the items and lines were written in the same attempt
+- **THEN** no item and no line remain and the import stays unfinished
+- **AND** a new request completes the same `orderId`
+
+#### Scenario: Attempt that lost its claim
+
+- **WHEN** another attempt takes the claim over while the first one is reading or after it linked the draft
+- **THEN** the first attempt answers 409 `order-import-in-progress` and writes no order, item or line
+
+#### Scenario: Seller edited the draft between attempts
+
+- **WHEN** a seller changed the items of an unfinished draft before the retry
+- **THEN** the retry keeps those items and stores the lines and the end of the import
+
+#### Scenario: Claim brings a draft for another customer
+
+- **WHEN** a request without a triaged customer read no draft, but its claim brings a draft another request made for a different customer
+- **THEN** the response is 409 `document-customer-fixed`, no model call is made and only that draft exists
 
 #### Scenario: Product deactivated during the request
 
