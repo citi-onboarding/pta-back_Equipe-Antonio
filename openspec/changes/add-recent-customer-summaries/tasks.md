@@ -17,11 +17,11 @@
 - [x] 3.1 Add scoped snapshot queries for recent customers and unpaid due dates. Keep current portfolio conditions in the queries.
 - [x] 3.2 Wire both customer lists to snapshot reads, preserve search behavior, and share the overdue calculation with the customer record.
 - [x] 3.3 Add the validated recent route and response schema, regenerate OpenAPI, and keep the record schemas intact.
-- [ ] 3.4 Rerun the focused tests, record the passing results, and obtain explicit confirmation for Refactor.
+- [x] 3.4 Rerun the focused tests, record the passing results, and obtain explicit confirmation for Refactor.
 
 ## 4. Refactor
 
-- [ ] 4.1 Review the query and service changes for duplication and module boundaries, extract only shared behavior, and rerun the focused tests.
+- [x] 4.1 Review the query and service changes for duplication and module boundaries, extract only shared behavior, and rerun the focused tests.
 
 ## 5. Consolidation
 

@@ -204,32 +204,39 @@ export function createCustomersService(
     };
   }
 
-  return {
-    async search(session: CustomerSession, text: string) {
-      return repository.withRecordSnapshot(async (snapshot) => {
-        const scope = await resolveScope(session, snapshot);
-        if (scope.kind === "nothing") return { customers: [] };
+  function readCustomerList(
+    session: CustomerSession,
+    select: (
+      snapshot: CustomerReads,
+      portfolio: string | undefined,
+    ) => Promise<CustomerSummary[]>,
+  ): Promise<{ customers: CustomerListItem[] }> {
+    return repository.withRecordSnapshot(async (snapshot) => {
+      const scope = await resolveScope(session, snapshot);
+      if (scope.kind === "nothing") return { customers: [] };
 
-        const portfolio = portfolioOf(scope);
+      const portfolio = portfolioOf(scope);
+      const customers = await select(snapshot, portfolio);
+      return summarizeList(customers, snapshot, portfolio);
+    });
+  }
+
+  return {
+    search(session: CustomerSession, text: string) {
+      return readCustomerList(session, async (snapshot, portfolio) => {
         const matches = createMatcher(text);
         const candidates = await snapshot.listCustomers(portfolio);
-        const selected = sortByNameThenCode(candidates.filter(matches)).slice(
+        return sortByNameThenCode(candidates.filter(matches)).slice(
           0,
           maxSearchResults,
         );
-        return summarizeList(selected, snapshot, portfolio);
       });
     },
 
-    async recent(session: CustomerSession) {
-      return repository.withRecordSnapshot(async (snapshot) => {
-        const scope = await resolveScope(session, snapshot);
-        if (scope.kind === "nothing") return { customers: [] };
-
-        const portfolio = portfolioOf(scope);
-        const customers = await snapshot.listRecentCustomers(portfolio);
-        return summarizeList(customers, snapshot, portfolio);
-      });
+    recent(session: CustomerSession) {
+      return readCustomerList(session, (snapshot, portfolio) =>
+        snapshot.listRecentCustomers(portfolio),
+      );
     },
 
     async getRecord(
