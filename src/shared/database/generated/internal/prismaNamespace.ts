@@ -416,6 +416,7 @@ export const ModelName = {
   Session: 'Session',
   LoginAttempt: 'LoginAttempt',
   Contract: 'Contract',
+  ContractProposal: 'ContractProposal',
   TriageDocument: 'TriageDocument',
   Order: 'Order',
   OrderItem: 'OrderItem',
@@ -439,7 +440,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "customer" | "customerSellerChange" | "product" | "receivable" | "syncState" | "erpSyncStatus" | "syncRun" | "historyOrder" | "historyOrderItem" | "historyReceivable" | "historyLoadIssue" | "historyLoadCount" | "agentRun" | "agentRunStep" | "erpSyncLease" | "user" | "session" | "loginAttempt" | "contract" | "triageDocument" | "order" | "orderItem" | "orderStatusChange" | "churnScore" | "churnContact" | "orderImport" | "orderImportLine"
+    modelProps: "customer" | "customerSellerChange" | "product" | "receivable" | "syncState" | "erpSyncStatus" | "syncRun" | "historyOrder" | "historyOrderItem" | "historyReceivable" | "historyLoadIssue" | "historyLoadCount" | "agentRun" | "agentRunStep" | "erpSyncLease" | "user" | "session" | "loginAttempt" | "contract" | "contractProposal" | "triageDocument" | "order" | "orderItem" | "orderStatusChange" | "churnScore" | "churnContact" | "orderImport" | "orderImportLine"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1849,6 +1850,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    ContractProposal: {
+      payload: Prisma.$ContractProposalPayload<ExtArgs>
+      fields: Prisma.ContractProposalFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.ContractProposalFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContractProposalPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.ContractProposalFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContractProposalPayload>
+        }
+        findFirst: {
+          args: Prisma.ContractProposalFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContractProposalPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.ContractProposalFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContractProposalPayload>
+        }
+        findMany: {
+          args: Prisma.ContractProposalFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContractProposalPayload>[]
+        }
+        create: {
+          args: Prisma.ContractProposalCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContractProposalPayload>
+        }
+        createMany: {
+          args: Prisma.ContractProposalCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.ContractProposalCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContractProposalPayload>[]
+        }
+        delete: {
+          args: Prisma.ContractProposalDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContractProposalPayload>
+        }
+        update: {
+          args: Prisma.ContractProposalUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContractProposalPayload>
+        }
+        deleteMany: {
+          args: Prisma.ContractProposalDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.ContractProposalUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.ContractProposalUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContractProposalPayload>[]
+        }
+        upsert: {
+          args: Prisma.ContractProposalUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContractProposalPayload>
+        }
+        aggregate: {
+          args: Prisma.ContractProposalAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateContractProposal>
+        }
+        groupBy: {
+          args: Prisma.ContractProposalGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ContractProposalGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.ContractProposalCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ContractProposalCountAggregateOutputType> | number
+        }
+      }
+    }
     TriageDocument: {
       payload: Prisma.$TriageDocumentPayload<ExtArgs>
       fields: Prisma.TriageDocumentFieldRefs
@@ -2741,6 +2816,31 @@ export const ContractScalarFieldEnum = {
 export type ContractScalarFieldEnum = (typeof ContractScalarFieldEnum)[keyof typeof ContractScalarFieldEnum]
 
 
+export const ContractProposalScalarFieldEnum = {
+  id: 'id',
+  triageDocumentId: 'triageDocumentId',
+  customerCode: 'customerCode',
+  number: 'number',
+  signedOn: 'signedOn',
+  startsOn: 'startsOn',
+  endsOn: 'endsOn',
+  endsOnCalculated: 'endsOnCalculated',
+  noticeDays: 'noticeDays',
+  autoRenewal: 'autoRenewal',
+  paymentTermsDays: 'paymentTermsDays',
+  minimumMonthlyCents: 'minimumMonthlyCents',
+  hasAmendment: 'hasAmendment',
+  evidence: 'evidence',
+  status: 'status',
+  createdByUserId: 'createdByUserId',
+  decidedByUserId: 'decidedByUserId',
+  decidedAt: 'decidedAt',
+  createdAt: 'createdAt'
+} as const
+
+export type ContractProposalScalarFieldEnum = (typeof ContractProposalScalarFieldEnum)[keyof typeof ContractProposalScalarFieldEnum]
+
+
 export const TriageDocumentScalarFieldEnum = {
   id: 'id',
   uploadedByUserId: 'uploadedByUserId',
@@ -3070,6 +3170,20 @@ export type ListEnumRoleFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaM
 
 
 /**
+ * Reference to a field of type 'Json'
+ */
+export type JsonFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Json'>
+    
+
+
+/**
+ * Reference to a field of type 'QueryMode'
+ */
+export type EnumQueryModeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'QueryMode'>
+    
+
+
+/**
  * Reference to a field of type 'Bytes'
  */
 export type BytesFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Bytes'>
@@ -3108,20 +3222,6 @@ export type EnumTriageDocumentTypeFieldRefInput<$PrismaModel> = FieldRefInputTyp
  * Reference to a field of type 'TriageDocumentType[]'
  */
 export type ListEnumTriageDocumentTypeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'TriageDocumentType[]'>
-    
-
-
-/**
- * Reference to a field of type 'Json'
- */
-export type JsonFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Json'>
-    
-
-
-/**
- * Reference to a field of type 'QueryMode'
- */
-export type EnumQueryModeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'QueryMode'>
     
 
 
@@ -3322,6 +3422,7 @@ export type GlobalOmitConfig = {
   session?: Prisma.SessionOmit
   loginAttempt?: Prisma.LoginAttemptOmit
   contract?: Prisma.ContractOmit
+  contractProposal?: Prisma.ContractProposalOmit
   triageDocument?: Prisma.TriageDocumentOmit
   order?: Prisma.OrderOmit
   orderItem?: Prisma.OrderItemOmit

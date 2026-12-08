@@ -12,7 +12,7 @@ const MAX_OUTPUT_TOKENS = 16_000;
 
 // Classified by the type of the SDK error, never by its message. The order
 // matters: a timeout is also a connection error, and a server error is any 5xx.
-function providerFailure(error: unknown): ClaudeAnalysisError {
+export function providerFailure(error: unknown): ClaudeAnalysisError {
   const details: { status?: number; requestId?: string } = {};
   if (error instanceof Anthropic.APIError) {
     if (typeof error.status === "number") details.status = error.status;

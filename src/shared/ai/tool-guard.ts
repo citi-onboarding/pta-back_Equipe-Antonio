@@ -1,4 +1,8 @@
-export const aiRunPurposes = ["document_triage", "order_extraction"] as const;
+export const aiRunPurposes = [
+  "document_triage",
+  "order_extraction",
+  "contract_extraction",
+] as const;
 
 export type AiRunPurpose = (typeof aiRunPurposes)[number];
 
@@ -6,6 +10,7 @@ export type AiRunPurpose = (typeof aiRunPurposes)[number];
 const purposeTools: Record<AiRunPurpose, readonly string[]> = {
   document_triage: ["findCustomerByCnpj", "searchCustomers"],
   order_extraction: ["searchCatalog"],
+  contract_extraction: [],
 };
 
 export function toolsFor(purpose: string): readonly string[] {

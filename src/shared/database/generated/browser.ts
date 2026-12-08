@@ -113,6 +113,11 @@ export type LoginAttempt = Prisma.LoginAttemptModel
  */
 export type Contract = Prisma.ContractModel
 /**
+ * Model ContractProposal
+ * 
+ */
+export type ContractProposal = Prisma.ContractProposalModel
+/**
  * Model TriageDocument
  * 
  */

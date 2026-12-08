@@ -227,6 +227,9 @@ describe("tool admission by purpose", () => {
     ["order_extraction", "searchCatalog", true],
     ["order_extraction", "findCustomerByCnpj", false],
     ["order_extraction", "searchCustomers", false],
+    ["contract_extraction", "findCustomerByCnpj", false],
+    ["contract_extraction", "searchCustomers", false],
+    ["contract_extraction", "searchCatalog", false],
     ["another_purpose", "searchCatalog", false],
   ])("in %s allows %s: %s", async (purpose, name, allowed) => {
     const guard = createToolGuard(purpose, every, () => Promise.resolve());
