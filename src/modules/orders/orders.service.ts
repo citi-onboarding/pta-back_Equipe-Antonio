@@ -491,6 +491,31 @@ export function createOrdersService(
     return { customer, credit };
   }
 
+  // The rules of every write of a draft's items, by hand or from a document:
+  // the seller's own DRAFT, the customer checked again as when the draft was
+  // created, the limits, and the list price read by the server (RN-05).
+  async function priceDraftItems(
+    session: OrderSession,
+    id: string,
+    requested: { productCode: string; quantity: number }[],
+  ) {
+    const { order, customer } = await loadOwnOrder(session, id);
+    if (order.status !== "DRAFT") {
+      throw notDraft();
+    }
+
+    const changedAt = now();
+    const credit = await creditOf(customer, changedAt);
+    assertEligible(customer, credit.overdueReceivables.length > 0);
+
+    const quantities = sumQuantities(requested);
+    const codes = [...quantities.keys()].sort(compareText);
+    const found =
+      codes.length === 0 ? [] : await repository.findProducts(codes);
+    const { items, totalCents } = priceItems(codes, quantities, found);
+    return { order, customer, credit, changedAt, items, totalCents };
+  }
+
   return {
     listFinanceQueue: () => approval.listFinanceQueue(),
     approveOrder: (
@@ -704,20 +729,8 @@ export function createOrdersService(
       requested: { productCode: string; quantity: number }[],
       step: OrderTransactionStep,
     ): Promise<OrderView | null> {
-      const { order, customer } = await loadOwnOrder(session, id);
-      if (order.status !== "DRAFT") {
-        throw notDraft();
-      }
-
-      const changedAt = now();
-      const credit = await creditOf(customer, changedAt);
-      assertEligible(customer, credit.overdueReceivables.length > 0);
-
-      const quantities = sumQuantities(requested);
-      const codes = [...quantities.keys()].sort(compareText);
-      const found =
-        codes.length === 0 ? [] : await repository.findProducts(codes);
-      const { items, totalCents } = priceItems(codes, quantities, found);
+      const { order, customer, credit, changedAt, items, totalCents } =
+        await priceDraftItems(session, id, requested);
 
       const outcome = await repository.fillImportedItems(
         {
@@ -782,21 +795,8 @@ export function createOrdersService(
       id: string,
       requested: { productCode: string; quantity: number }[],
     ): Promise<OrderView> {
-      const { order, customer } = await loadOwnOrder(session, id);
-      if (order.status !== "DRAFT") {
-        throw notDraft();
-      }
-
-      // The customer is checked again, as when the draft was created.
-      const changedAt = now();
-      const credit = await creditOf(customer, changedAt);
-      assertEligible(customer, credit.overdueReceivables.length > 0);
-
-      const quantities = sumQuantities(requested);
-      const codes = [...quantities.keys()].sort(compareText);
-      const found =
-        codes.length === 0 ? [] : await repository.findProducts(codes);
-      const { items, totalCents } = priceItems(codes, quantities, found);
+      const { order, customer, credit, changedAt, items, totalCents } =
+        await priceDraftItems(session, id, requested);
 
       const saved = await repository.replaceItems({
         orderId: order.id,
