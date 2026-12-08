@@ -8,7 +8,7 @@ import {
 } from "./ai-run-events.js";
 import { SpendLimitError } from "./spend-guard.js";
 import { InvalidStructuredOutputError } from "./structured-output.js";
-import { createToolGuard } from "./tool-guard.js";
+import { createToolGuard, toolsFor, type AiRunPurpose } from "./tool-guard.js";
 
 export interface ModelUsage {
   inputTokens: number;
@@ -95,12 +95,15 @@ export function createAiRunGovernance(
      * Asked before a document is stored. It does not replace the check made when
      * the run is opened, which is the serialized one.
      */
-    assertCanStart: async (context: { userId: string }): Promise<void> => {
+    assertCanStart: async (context: {
+      userId: string;
+      purpose?: AiRunPurpose;
+    }): Promise<void> => {
       let outcome: Awaited<ReturnType<AgentRunStore["checkBudget"]>>;
       try {
         outcome = await store.checkBudget({
           ...context,
-          purpose: "document_triage",
+          purpose: context.purpose ?? "document_triage",
           reserveMicros: options.reserveMicros,
           limitMicros: options.spendLimitMicros,
         });
@@ -110,14 +113,19 @@ export function createAiRunGovernance(
       if (outcome === "refused") throw new SpendLimitError();
     },
     execute: async (
-      context: { documentId: string; userId: string },
+      context: { documentId: string; userId: string; purpose?: AiRunPurpose },
       operation: (events: AiRunEvents) => Promise<unknown>,
+      checks: {
+        /** Whether the validated result says the document gave instructions. */
+        reportedInstruction?: (result: unknown) => boolean;
+      } = {},
     ): Promise<unknown> => {
+      const purpose = context.purpose ?? "document_triage";
       let admission: Awaited<ReturnType<AgentRunStore["openWithinBudget"]>>;
       try {
         admission = await store.openWithinBudget({
           ...context,
-          purpose: "document_triage",
+          purpose,
           reserveMicros: options.reserveMicros,
           limitMicros: options.spendLimitMicros,
         });
@@ -160,8 +168,8 @@ export function createAiRunGovernance(
         }
       }
       const guard = createToolGuard(
-        "document_triage",
-        ["findCustomerByCnpj", "searchCustomers"],
+        purpose,
+        toolsFor(purpose),
         async (decision) => {
           await recordLifecycleStep({
             ...decision,
@@ -246,6 +254,16 @@ export function createAiRunGovernance(
           result = await operation(events);
         }
         assertNoFatalEvent();
+        // A fixed text: the words of the document are never recorded.
+        if (checks.reportedInstruction?.(result)) {
+          await recordLifecycleStep({
+            kind: "conclusion",
+            toolName: null,
+            summary:
+              "Instructions in the document were treated as text and ignored.",
+            allowed: null,
+          });
+        }
         await recordLifecycleStep({
           kind: "conclusion",
           toolName: null,

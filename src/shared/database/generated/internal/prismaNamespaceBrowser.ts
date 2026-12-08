@@ -75,7 +75,9 @@ export const ModelName = {
   OrderItem: 'OrderItem',
   OrderStatusChange: 'OrderStatusChange',
   ChurnScore: 'ChurnScore',
-  ChurnContact: 'ChurnContact'
+  ChurnContact: 'ChurnContact',
+  OrderImport: 'OrderImport',
+  OrderImportLine: 'OrderImportLine'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -433,6 +435,32 @@ export const ChurnContactScalarFieldEnum = {
 } as const
 
 export type ChurnContactScalarFieldEnum = (typeof ChurnContactScalarFieldEnum)[keyof typeof ChurnContactScalarFieldEnum]
+
+
+export const OrderImportScalarFieldEnum = {
+  triageDocumentId: 'triageDocumentId',
+  orderId: 'orderId',
+  claimToken: 'claimToken',
+  claimedAt: 'claimedAt',
+  completedAt: 'completedAt'
+} as const
+
+export type OrderImportScalarFieldEnum = (typeof OrderImportScalarFieldEnum)[keyof typeof OrderImportScalarFieldEnum]
+
+
+export const OrderImportLineScalarFieldEnum = {
+  orderId: 'orderId',
+  triageDocumentId: 'triageDocumentId',
+  lineNumber: 'lineNumber',
+  printedText: 'printedText',
+  productCode: 'productCode',
+  quantity: 'quantity',
+  unit: 'unit',
+  printedUnitPriceCents: 'printedUnitPriceCents',
+  status: 'status'
+} as const
+
+export type OrderImportLineScalarFieldEnum = (typeof OrderImportLineScalarFieldEnum)[keyof typeof OrderImportLineScalarFieldEnum]
 
 
 export const SortOrder = {

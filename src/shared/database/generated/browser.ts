@@ -142,3 +142,13 @@ export type ChurnScore = Prisma.ChurnScoreModel
  * 
  */
 export type ChurnContact = Prisma.ChurnContactModel
+/**
+ * Model OrderImport
+ * 
+ */
+export type OrderImport = Prisma.OrderImportModel
+/**
+ * Model OrderImportLine
+ * 
+ */
+export type OrderImportLine = Prisma.OrderImportLineModel

@@ -216,3 +216,21 @@ describe("spending admission", () => {
     expect(() => hasRoomForRun(committed, reserve, limit)).toThrow();
   });
 });
+
+describe("tool admission by purpose", () => {
+  const every = ["findCustomerByCnpj", "searchCustomers", "searchCatalog"];
+
+  it.each([
+    ["document_triage", "findCustomerByCnpj", true],
+    ["document_triage", "searchCustomers", true],
+    ["document_triage", "searchCatalog", false],
+    ["order_extraction", "searchCatalog", true],
+    ["order_extraction", "findCustomerByCnpj", false],
+    ["order_extraction", "searchCustomers", false],
+    ["another_purpose", "searchCatalog", false],
+  ])("in %s allows %s: %s", async (purpose, name, allowed) => {
+    const guard = createToolGuard(purpose, every, () => Promise.resolve());
+
+    await expect(guard.authorize(name, true)).resolves.toBe(allowed);
+  });
+});
