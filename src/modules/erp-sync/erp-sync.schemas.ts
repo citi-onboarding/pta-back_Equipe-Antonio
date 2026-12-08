@@ -1,4 +1,5 @@
 import { z } from "../../shared/http/openapi-zod.js";
+import { SCHEDULER_SECRET_HEADER } from "../../shared/http/scheduler-secret.js";
 
 export const syncStatusResponseSchema = z
   .object({
@@ -24,7 +25,7 @@ export const syncRunResponseSchema = z
   })
   .openapi("ErpSyncRunResult");
 
-export const SYNC_SECRET_HEADER = "X-Sync-Secret";
+export const SYNC_SECRET_HEADER = SCHEDULER_SECRET_HEADER;
 
 const MAX_RUNS_PAGE_SIZE = 100;
 

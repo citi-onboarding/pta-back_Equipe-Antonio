@@ -278,7 +278,7 @@ export function createDocumentOrderDrafts({
     },
   ): Promise<OrderImportView> {
     const file = await documents.file(session, documentId, now());
-    if (file === null) throw documentNotFound();
+    if (file === null || "purged" in file) throw documentNotFound();
     const reading = await readLines(
       extraction,
       session,

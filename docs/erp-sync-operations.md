@@ -219,6 +219,42 @@ meant for development or administration machines, not for the production image.
   with Lucas, through the PM; if it does, customers could return to incremental
   reads to save quota.
 
+## Daily triage PDF purge
+
+After the S3-15 deployment, Antonio configures the external scheduler to call once per day:
+
+```http
+POST /api/v1/document-triage/purge-expired
+X-Sync-Secret: <SYNC_CRON_SECRET>
+```
+
+Use the same server-side `SYNC_CRON_SECRET` as ERP synchronization. No user
+session role can start this operation. A missing, wrong or unconfigured secret
+returns 401 without touching documents. A successful call returns `200` with
+`{"purged": <count>}`. The local operator command is `pnpm triage:purge`; it
+requires the database configuration and does not require the HTTP secret.
+
+The purge clears PDF bytes and printed line text from PDF order imports at or
+after each document's `delete_after` deadline
+and replaces its filename with `apagado`. It keeps the triage result, steps,
+and AI execution cost. Repeating the call is safe; an already purged document
+does not add to the next count. An expired document awaiting the daily purge is
+not downloadable. After purge, the authorized list and detail show the triage
+with filename `apagado`, and the file route answers 410 with `O arquivo foi
+apagado depois de 90 dias`.
+
+The `Expired triage PDFs purged` log event carries only `purged` and `at` (UTC
+ISO timestamp) from the operation; it never includes document IDs, filenames,
+content or the secret. The ordinary HTTP access log records the route without
+document identifiers. A failure leaves the current database batch rolled back;
+retry the command or let the next daily call resume. Check PostgreSQL and the
+scheduled request if the count unexpectedly stays zero. Historical database
+backups remain subject to the provider's retention policy.
+
+For rollback, disable this scheduler call and deploy the previous application.
+Already cleared PDF bytes cannot be restored by application rollback. Keep the
+triage and AI execution tables; the purge does not remove rows or migrations.
+
 ## Document triage upload errors
 
 `POST /api/v1/document-triage` returns `500` Problem Details when a result

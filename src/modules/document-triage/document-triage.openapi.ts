@@ -8,12 +8,14 @@ import {
   validationProblemSchema,
 } from "../../shared/http/problem.js";
 import { z } from "../../shared/http/openapi-zod.js";
+import { SCHEDULER_SECRET_HEADER } from "../../shared/http/scheduler-secret.js";
 import {
   orderDraftBodySchema,
   orderImportResponseSchema,
   triageIdParamSchema,
   triageListResponseSchema,
   triagePageQuerySchema,
+  triagePurgeResponseSchema,
   triageResultSchema,
 } from "./document-triage.schemas.js";
 import { unexpectedErrorResponse } from "../../shared/http/openapi.js";
@@ -27,6 +29,11 @@ export function registerDocumentTriageOpenApi(
   sessionScheme: string,
 ): void {
   const security = [{ [sessionScheme]: [] }];
+  const purgeSecret = registry.registerComponent(
+    "securitySchemes",
+    "documentTriagePurgeSecret",
+    { type: "apiKey", in: "header", name: SCHEDULER_SECRET_HEADER },
+  );
   const problem = (description: string) => ({
     description,
     content: { "application/problem+json": { schema: problemSchema } },
@@ -45,6 +52,23 @@ export function registerDocumentTriageOpenApi(
   const unauthorized = problem("A valid session is required.");
   const forbidden = problem("The role may not use document triage.");
   const missing = problem("The triage does not exist in this reader's scope.");
+
+  registry.registerPath({
+    method: "post",
+    path: "/api/v1/document-triage/purge-expired",
+    summary: "Purge expired triage PDF files",
+    description:
+      "Scheduler-only daily operation. Clears due PDF bytes and replaces filenames while preserving triage and AI execution history.",
+    security: [{ [purgeSecret.name]: [] }],
+    responses: {
+      200: {
+        description: "Count of PDFs purged in this invocation.",
+        content: { "application/json": { schema: triagePurgeResponseSchema } },
+      },
+      401: problem("The scheduler secret is missing, wrong, or unconfigured."),
+      500: unexpectedErrorResponse,
+    },
+  });
 
   registry.registerPath({
     method: "post",
@@ -90,7 +114,7 @@ export function registerDocumentTriageOpenApi(
     responses: {
       200: {
         description:
-          "Only terminal, non-expired triages in the reader's scope.",
+          "Only terminal, non-expired or purged triages in the reader's scope.",
         content: { "application/json": { schema: triageListResponseSchema } },
       },
       400: invalid("Page must be a positive integer."),
@@ -138,6 +162,7 @@ export function registerDocumentTriageOpenApi(
       401: unauthorized,
       403: forbidden,
       404: missing,
+      410: problem("The PDF was purged after 90 days."),
     },
   });
 

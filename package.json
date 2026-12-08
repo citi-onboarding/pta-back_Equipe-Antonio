@@ -30,6 +30,7 @@
     "openapi:generate": "node --import tsx scripts/generate-openapi.ts",
     "openapi:check": "node --import tsx scripts/check-openapi.ts",
     "sync:erp": "node --import tsx scripts/sync-erp.ts",
+    "triage:purge": "node --import tsx scripts/purge-triage-files.ts",
     "history:load": "node --import tsx scripts/load-history.ts",
     "import:contracts": "node --import tsx scripts/import-contracts.ts",
     "churn:import": "node --import tsx scripts/import-churn-scores.ts",

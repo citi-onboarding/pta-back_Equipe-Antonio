@@ -21,6 +21,11 @@
         "type": "apiKey",
         "in": "header",
         "name": "X-Sync-Secret"
+      },
+      "documentTriagePurgeSecret": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Sync-Secret"
       }
     },
     "schemas": {
@@ -866,6 +871,18 @@
           "expired"
         ],
         "description": "on_track: more than the warning window to the notice deadline. notify_by: the warning window or less. notice_overdue: the deadline passed and the contract is still in force. expired: the validity ended."
+      },
+      "DocumentTriagePurgeResult": {
+        "type": "object",
+        "properties": {
+          "purged": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "purged"
+        ]
       },
       "DocumentTriageResult": {
         "type": "object",
@@ -5712,6 +5729,105 @@
         }
       }
     },
+    "/api/v1/document-triage/purge-expired": {
+      "post": {
+        "summary": "Purge expired triage PDF files",
+        "description": "Scheduler-only daily operation. Clears due PDF bytes and replaces filenames while preserving triage and AI execution history.",
+        "security": [
+          {
+            "documentTriagePurgeSecret": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Count of PDFs purged in this invocation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentTriagePurgeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The scheduler secret is missing, wrong, or unconfigured.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected error occurred, such as a response that did not match its schema. The requestId leads to the log entry.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/document-triage": {
       "post": {
         "summary": "Upload a PDF for reviewable AI triage",
@@ -6079,7 +6195,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Only terminal, non-expired triages in the reader's scope.",
+            "description": "Only terminal, non-expired or purged triages in the reader's scope.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6670,6 +6786,44 @@
           },
           "404": {
             "description": "The triage does not exist in this reader's scope.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The PDF was purged after 90 days.",
             "content": {
               "application/problem+json": {
                 "schema": {

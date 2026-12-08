@@ -1,0 +1,150 @@
+import { describe, expect, it, vi } from "vitest";
+
+import type { Database } from "../../shared/database/create-database.js";
+import { createDocumentTriageRepository } from "./document-triage.repository.js";
+
+const now = new Date("2027-03-08T00:00:00.000Z");
+interface Row {
+  id: string;
+  deleteAfter: Date;
+  content: Uint8Array;
+  fileName: string;
+  result: Record<string, unknown> | null;
+}
+
+function fakeDatabase(initial: Row[], failOnUpdate = 0) {
+  let rows = structuredClone(initial);
+  let failed = false;
+  const findMany = vi.fn();
+  const updateMany = vi.fn();
+  const database = {
+    $transaction: async (
+      operation: (transaction: unknown) => Promise<unknown>,
+    ) => {
+      const working = structuredClone(rows);
+      let updates = 0;
+      const transaction = {
+        triageDocument: {
+          findMany: (query: {
+            where: { deleteAfter: { lte: Date }; content: { not: Uint8Array } };
+            take: number;
+          }) => {
+            findMany(query);
+            return Promise.resolve(
+              working
+                .filter(
+                  (row) =>
+                    row.deleteAfter <= query.where.deleteAfter.lte &&
+                    row.content.length > 0,
+                )
+                .sort(
+                  (left, right) =>
+                    left.deleteAfter.getTime() - right.deleteAfter.getTime() ||
+                    left.id.localeCompare(right.id),
+                )
+                .slice(0, query.take),
+            );
+          },
+          updateMany: (query: {
+            where: {
+              id: string;
+              deleteAfter: { lte: Date };
+              content: { not: Uint8Array };
+            };
+            data: {
+              content: Uint8Array;
+              fileName: string;
+              result?: Record<string, unknown>;
+            };
+          }) => {
+            updateMany(query);
+            updates += 1;
+            if (updates === failOnUpdate && !failed) {
+              failed = true;
+              throw new Error("synthetic storage failure");
+            }
+            const row = working.find(
+              (candidate) =>
+                candidate.id === query.where.id &&
+                candidate.deleteAfter <= query.where.deleteAfter.lte &&
+                candidate.content.length > 0,
+            );
+            if (!row) return Promise.resolve({ count: 0 });
+            row.content = query.data.content;
+            row.fileName = query.data.fileName;
+            if (query.data.result) row.result = query.data.result;
+            return Promise.resolve({ count: 1 });
+          },
+        },
+      };
+      const outcome = await operation(transaction);
+      rows = working;
+      return outcome;
+    },
+  } as unknown as Database;
+  return { database, rows: () => rows, findMany, updateMany };
+}
+
+describe("expired triage PDF purge", () => {
+  const due: Row = {
+    id: "00000000-0000-4000-8000-000000000001",
+    deleteAfter: now,
+    content: Buffer.from("private pdf"),
+    fileName: "private-name.pdf",
+    result: {
+      fileName: "private-name.pdf",
+      status: "classified",
+      steps: [{ kind: "reading" }],
+    },
+  };
+  const future: Row = {
+    ...due,
+    id: "00000000-0000-4000-8000-000000000002",
+    deleteAfter: new Date(now.getTime() + 1),
+  };
+
+  it("purges only due bytes and name while preserving the row and result, then counts zero", async () => {
+    const fake = fakeDatabase([due, future]);
+    const repository = createDocumentTriageRepository(fake.database);
+
+    expect(await repository.purgeExpired(now)).toBe(1);
+    expect(fake.rows()).toHaveLength(2);
+    expect(fake.rows()[0]).toMatchObject({
+      fileName: "apagado",
+      result: {
+        fileName: "apagado",
+        status: "classified",
+        steps: [{ kind: "reading" }],
+      },
+    });
+    expect(fake.rows()[0]?.content).toHaveLength(0);
+    expect(fake.rows()[1]).toMatchObject({ fileName: "private-name.pdf" });
+    expect(fake.rows()[1]?.content).toHaveLength(
+      Buffer.from("private pdf").length,
+    );
+    expect(await repository.purgeExpired(now)).toBe(0);
+    expect(fake.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ deleteAfter: { lte: now } }),
+        take: expect.any(Number),
+      }),
+    );
+  });
+
+  it("rolls back a failing batch so a later invocation can retry", async () => {
+    const secondDue = { ...due, id: "00000000-0000-4000-8000-000000000003" };
+    const fake = fakeDatabase([due, secondDue], 2);
+    const repository = createDocumentTriageRepository(fake.database);
+
+    await expect(repository.purgeExpired(now)).rejects.toThrow();
+    expect(fake.rows().map((row) => row.fileName)).toEqual([
+      "private-name.pdf",
+      "private-name.pdf",
+    ]);
+    expect(await repository.purgeExpired(now)).toBe(2);
+    expect(fake.rows().map((row) => row.fileName)).toEqual([
+      "apagado",
+      "apagado",
+    ]);
+  });
+});

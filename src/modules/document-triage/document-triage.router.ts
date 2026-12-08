@@ -7,6 +7,10 @@ import { HttpProblem } from "../../shared/http/problem.js";
 import { requireRole } from "../../shared/http/require-role.js";
 import { sendValidated } from "../../shared/http/send-validated.js";
 import {
+  matchesSchedulerSecret,
+  SCHEDULER_SECRET_HEADER,
+} from "../../shared/http/scheduler-secret.js";
+import {
   TriageStorageError,
   type DocumentTriageRepository,
 } from "./document-triage.repository.js";
@@ -23,6 +27,7 @@ import {
   triageIdParamSchema,
   triageListResponseSchema,
   triagePageQuerySchema,
+  triagePurgeResponseSchema,
   triageResultSchema,
   triageSessionSchema,
 } from "./document-triage.schemas.js";
@@ -40,6 +45,41 @@ interface DocumentTriageRouterDependencies {
   logger: Pick<Logger, "warn">;
   /** The server always passes it; without it the route does not exist. */
   orderDrafts?: DocumentOrderDrafts;
+}
+
+interface PurgeRouterDependencies {
+  repository: DocumentTriageRepository;
+  now: () => Date;
+  schedulerSecret: string | undefined;
+  logger: Pick<Logger, "info">;
+}
+
+export function createDocumentTriagePurgeRouter({
+  repository,
+  now,
+  schedulerSecret,
+  logger,
+}: PurgeRouterDependencies): Router {
+  const router = Router();
+  router.post("/purge-expired", async (request, response) => {
+    if (
+      !matchesSchedulerSecret(
+        request.get(SCHEDULER_SECRET_HEADER),
+        schedulerSecret,
+      )
+    ) {
+      throw new HttpProblem(
+        401,
+        "Unauthorized",
+        "A valid scheduler secret is required.",
+      );
+    }
+    const at = now();
+    const purged = await repository.purgeExpired(at);
+    logger.info({ purged, at: at.toISOString() }, "Expired triage PDFs purged");
+    sendValidated(response, triagePurgeResponseSchema, { purged });
+  });
+  return router;
 }
 
 function sessionOf(response: Response) {
@@ -215,6 +255,13 @@ export function createDocumentTriageRouter({
       id,
     );
     if (result === null) throw notFound();
+    if ("purged" in result) {
+      throw new HttpProblem(
+        410,
+        "Gone",
+        "O arquivo foi apagado depois de 90 dias",
+      );
+    }
     response.setHeader(
       "Content-Disposition",
       attachmentDisposition(result.fileName),

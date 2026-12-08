@@ -80,3 +80,6 @@ export const orderImportResponseSchema = z
     ),
   })
   .openapi("OrderImport");
+export const triagePurgeResponseSchema = z
+  .object({ purged: z.int().nonnegative() })
+  .openapi("DocumentTriagePurgeResult");

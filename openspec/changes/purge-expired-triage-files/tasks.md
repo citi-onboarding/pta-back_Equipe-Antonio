@@ -1,0 +1,24 @@
+## 1. SDD and review
+
+- [x] 1.1 Align the retention scenarios, task plan and API contract with S3-02 and obtain independent Gate 1 approval.
+
+## 2. Red
+
+- [x] 2.1 Write repository integration tests for exact deadline, future documents, retained triage and AI costs, overlapping purge, batch rollback and retry, and late analysis completion after purge; observe assertion failures.
+- [x] 2.2 Write HTTP and command tests for secret authorization, 200 count, 410 `application/problem+json` with the exact prescribed `detail`, retained list/detail result and steps before/after purge, and safe logs; observe assertion failures.
+
+## 3. Green
+
+- [x] 3.1 Implement the bounded repository purge and app-level operation.
+- [x] 3.2 Extract secret comparison, add the scheduler route and local command, and update read behavior.
+- [x] 3.3 Update runtime response validation and generated OpenAPI from the same schemas.
+
+## 4. Refactor
+
+- [x] 4.1 Simplify the implementation without changing behavior and rerun affected tests.
+
+## 5. Consolidation
+
+- [x] 5.1 Run install, format, lint, typecheck, unit, integration, OpenAPI, strict OpenSpec, coverage and build gates; record real outputs.
+- [x] 5.2 Update operations guide, write ADR-0027 and the change summary using repository templates.
+- [x] 5.3 Obtain independent Gate 2 review; prepare the PR description with the plan and evidence for Kaio's later publication request.
