@@ -22,3 +22,8 @@
 - [x] 5.1 Run install, format, lint, typecheck, unit, integration, OpenAPI, strict OpenSpec, coverage and build gates; record real outputs.
 - [x] 5.2 Update operations guide, write ADR-0030 and the change summary using repository templates.
 - [x] 5.3 Obtain independent Gate 2 review; prepare the PR description with the plan and evidence for Kaio's later publication request.
+
+## 6. Review follow-up (after merging develop with S3-04)
+
+- [x] 6.1 Red: unit and application tests expect the purge to clear expired pending and discarded contract proposal excerpts before the PDF bytes and to keep timely confirmed excerpts.
+- [x] 6.2 Green: call `purgeExpiredEvidence` from `purgeExpiredTriageData` in the scheduler route and in `pnpm triage:purge`.

@@ -16,6 +16,7 @@ See `proposal.md`. `triage_documents.content` is non-null `bytea`; `delete_after
 4. The download route checks retention before serving bytes. A purged authorized row returns 410; an expired unpurged row remains non-downloadable until cleanup. List/detail retain terminal rows after purge. A seller's ownership check precedes distinguishing 410 from 404.
 5. Users with AI executions remain undeletable through the existing `ON DELETE RESTRICT` foreign key. Operational offboarding uses deactivation, to be recorded in ADR-0030; implementing deactivation is outside this task.
 6. S3-03 stores excerpts in `order_import_lines.printed_text` and supplies `purgeExpiredPrintedText(now)`. Invoke it before the PDF batch loop in both scheduler and local command, using the same instant. Its row count does not enter `{ purged }`, which counts PDFs only. If text cleanup fails, do not begin the PDF purge; retry the operation.
+7. S3-04 stores PDF excerpts in `contract_proposals.evidence` and supplies `purgeExpiredEvidence(now)` for this task (ADR-0027). Invoke it after the printed text and before the PDF batch loop, with the same instant, in both scheduler and local command. It clears only `pending` and `discarded` proposals whose source is expired or missing; its count does not enter `{ purged }`.
 
 ## Risks / Trade-offs
 

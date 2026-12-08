@@ -25,7 +25,10 @@ local command invokes the same repository operation. List, detail and file
 reads distinguish a purged document from an expired document still awaiting
 purge. OpenAPI is generated from the route schemas.
 The operation also clears expired `order_import_lines.printed_text` introduced
-by S3-03, before clearing PDF bytes; the returned count remains PDF-only.
+by S3-03 and, through S3-04's `purgeExpiredEvidence`, the PDF excerpts of
+pending and discarded contract proposals whose source PDF expired (ADR-0027),
+before clearing PDF bytes; the returned count remains PDF-only. Excerpts of a
+proposal confirmed before its PDF expired follow the contract's retention.
 
 ## Resulting behavior
 

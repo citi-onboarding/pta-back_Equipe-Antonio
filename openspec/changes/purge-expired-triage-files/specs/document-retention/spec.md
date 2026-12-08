@@ -6,7 +6,7 @@ Ensures customer PDF bytes are removed after their recorded retention deadline w
 
 ### Requirement: Deadline-bounded PDF purge
 
-The system SHALL clear the PDF content and replace the filename with `apagado` only for triage documents whose `delete_after` is at or before the purge instant. It SHALL also clear `order_import_lines.printed_text` derived from expired or missing triage documents. It MUST retain triage records, results, other order line fields, and AI execution records and costs.
+The system SHALL clear the PDF content and replace the filename with `apagado` only for triage documents whose `delete_after` is at or before the purge instant. It SHALL also clear `order_import_lines.printed_text` derived from expired or missing triage documents. It SHALL also clear `contract_proposals.evidence` of `pending` and `discarded` proposals whose source triage document is expired or missing, through the S3-04 `purgeExpiredEvidence`, and SHALL keep the excerpts of proposals confirmed before their source expired (ADR-0027). It MUST retain triage records, results, other order line fields, and AI execution records and costs.
 
 #### Scenario: Boundary and retained history
 
@@ -22,6 +22,11 @@ The system SHALL clear the PDF content and replace the filename with `apagado` o
 
 - **WHEN** the daily or local purge runs with printed text sourced from a due triage document and another source whose deadline is in the future
 - **THEN** only the due source's printed text is cleared, other order line fields remain, and the response count includes only PDF documents cleared
+
+#### Scenario: Contract proposal excerpts expire
+
+- **WHEN** the daily or local purge runs after the source PDFs of a pending proposal and of a proposal confirmed before expiry reached `delete_after`
+- **THEN** the pending proposal's `evidence` becomes `NULL`, the confirmed proposal keeps its excerpts, and the response count includes only PDF documents cleared
 
 #### Scenario: Failure before a batch commits
 

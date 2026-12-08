@@ -236,6 +236,8 @@ export function createApp({
   };
   const triageRepository = createDocumentTriageRepository(database);
   const orderImportRepository = createOrderImportRepository(database);
+  const contractProposalsRepository =
+    createContractProposalsRepository(database);
   app.use("/api/v1/auth", createLoginRouter(authService));
   // The scheduler authenticates with X-Sync-Secret, not a session, so the run
   // route mounts before the session middleware rejects anonymous requests.
@@ -249,7 +251,11 @@ export function createApp({
           documentTriage?.purge
             ? documentTriage.purge(at)
             : purgeExpiredTriageData(
-                { documents: triageRepository, imports: orderImportRepository },
+                {
+                  documents: triageRepository,
+                  imports: orderImportRepository,
+                  proposals: contractProposalsRepository,
+                },
                 at,
               ),
       },
@@ -365,7 +371,7 @@ export function createApp({
         }
       : undefined;
   const proposalService = createContractProposalService(
-    createContractProposalsRepository(database),
+    contractProposalsRepository,
     proposalExecution,
     contractProposal?.now ?? (() => new Date()),
   );

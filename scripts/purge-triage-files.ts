@@ -4,6 +4,7 @@ import pino from "pino";
 
 import { runTriagePurgeCommand } from "../src/app/run-triage-purge-command.js";
 import { purgeExpiredTriageData } from "../src/app/purge-expired-triage-data.js";
+import { createContractProposalsRepository } from "../src/modules/contract-proposals/contract-proposals.repository.js";
 import { createOrderImportRepository } from "../src/modules/document-triage/document-triage.order-imports.repository.js";
 import { createDocumentTriageRepository } from "../src/modules/document-triage/document-triage.repository.js";
 import { env } from "../src/shared/config/env.js";
@@ -13,10 +14,12 @@ import { createLogger } from "../src/shared/logging/logger.js";
 const database = createDatabase();
 const documents = createDocumentTriageRepository(database);
 const imports = createOrderImportRepository(database);
+const proposals = createContractProposalsRepository(database);
 
 try {
   await runTriagePurgeCommand({
-    purge: (at) => purgeExpiredTriageData({ documents, imports }, at),
+    purge: (at) =>
+      purgeExpiredTriageData({ documents, imports, proposals }, at),
     now: () => new Date(),
     log: createLogger(env, pino.destination(2)).child({
       module: "document-triage",

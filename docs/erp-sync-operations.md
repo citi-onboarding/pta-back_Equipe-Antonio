@@ -234,8 +234,9 @@ returns 401 without touching documents. A successful call returns `200` with
 `{"purged": <count>}`. The local operator command is `pnpm triage:purge`; it
 requires the database configuration and does not require the HTTP secret.
 
-The purge clears PDF bytes and printed line text from PDF order imports at or
-after each document's `delete_after` deadline
+The purge clears PDF bytes, printed line text from PDF order imports and the PDF
+excerpts of pending or discarded contract proposals at or after each document's
+`delete_after` deadline
 and replaces its filename with `apagado`. It keeps the triage result, steps,
 and AI execution cost. Repeating the call is safe; an already purged document
 does not add to the next count. An expired document awaiting the daily purge is
