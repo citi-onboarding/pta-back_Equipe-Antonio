@@ -2,9 +2,13 @@ import type { Database } from "../../shared/database/create-database.js";
 import { Prisma } from "../../shared/database/generated/client.js";
 import { databaseDateToIsoDay } from "../../shared/time/business-date.js";
 import type {
+  ImportedItemsOutcome,
+  ItemsReplacement,
   ItemToStore,
+  NewDraft,
   OrderFilters,
   OrdersRepository,
+  OrderTransactionStep,
   ReadScope,
 } from "./orders.service.js";
 import { createOrdersApprovalRepository } from "./orders-approval.repository.js";
@@ -38,6 +42,68 @@ function sameItems(
       );
     })
   );
+}
+
+// Thrown inside a transaction to roll it back when an injected step refuses.
+class StepDeclined extends Error {
+  constructor() {
+    super("The transaction step refused the write.");
+  }
+}
+
+async function unlessDeclined<T>(
+  run: () => Promise<T>,
+  declined: T,
+): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof StepDeclined) return declined;
+    throw error;
+  }
+}
+
+// The order and its first status change are saved together (RN-12).
+async function insertDraft(
+  transaction: Prisma.TransactionClient,
+  draft: NewDraft,
+) {
+  const order = await transaction.order.create({
+    data: {
+      customerCode: draft.customerCode,
+      createdByUserId: draft.createdByUserId,
+      sellerCode: draft.sellerCode,
+      status: "DRAFT",
+      totalCents: 0,
+      createdAt: draft.createdAt,
+    },
+    select: { id: true },
+  });
+  await transaction.orderStatusChange.create({
+    data: {
+      orderId: order.id,
+      fromStatus: null,
+      toStatus: "DRAFT",
+      changedByUserId: draft.createdByUserId,
+      changedAt: draft.createdAt,
+    },
+  });
+  return order;
+}
+
+async function writeItems(
+  transaction: Prisma.TransactionClient,
+  replacement: ItemsReplacement,
+) {
+  await transaction.orderItem.deleteMany({
+    where: { orderId: replacement.orderId },
+  });
+  await transaction.orderItem.createMany({
+    data: replacement.items.map((item) => ({
+      orderId: replacement.orderId,
+      ...item,
+    })),
+  });
 }
 
 // Who may see which order (RN-08). It is part of every read query, never a
@@ -318,17 +384,46 @@ export function createOrdersRepository(database: Database): OrdersRepository {
           if (locked.count === 0) {
             return false;
           }
-          await transaction.orderItem.deleteMany({
-            where: { orderId: replacement.orderId },
-          });
-          await transaction.orderItem.createMany({
-            data: replacement.items.map((item) => ({
-              orderId: replacement.orderId,
-              ...item,
-            })),
-          });
+          await writeItems(transaction, replacement);
           return true;
         }),
+      ),
+
+    // The row lock is taken first, as in replaceItems, so a manual edit and
+    // this fill run one after the other. Items already in the draft were put
+    // by hand (ADR-0026) and are kept.
+    fillImportedItems: (replacement, step) =>
+      failSafely(() =>
+        unlessDeclined<ImportedItemsOutcome>(
+          () =>
+            database.$transaction(async (transaction) => {
+              const [order] = await transaction.$queryRaw<{ status: string }[]>`
+                SELECT status FROM orders
+                WHERE id = ${replacement.orderId}::uuid
+                FOR UPDATE
+              `;
+              if (order?.status !== "DRAFT") return "not_draft";
+              const kept =
+                (await transaction.orderItem.count({
+                  where: { orderId: replacement.orderId },
+                })) > 0;
+              if (!kept) {
+                await transaction.order.update({
+                  where: { id: replacement.orderId },
+                  data: {
+                    totalCents: replacement.totalCents,
+                    updatedAt: replacement.changedAt,
+                  },
+                });
+                await writeItems(transaction, replacement);
+              }
+              if (!(await step(transaction, replacement.orderId))) {
+                throw new StepDeclined();
+              }
+              return kept ? "kept" : "filled";
+            }),
+          "declined",
+        ),
       ),
 
     commitSubmission: (submission) =>
@@ -473,32 +568,24 @@ export function createOrdersRepository(database: Database): OrdersRepository {
         }),
       ),
 
-    // The order and its first status change are saved together (RN-12).
     createDraft: (draft) =>
       failSafely(() =>
-        database.$transaction(async (transaction) => {
-          const order = await transaction.order.create({
-            data: {
-              customerCode: draft.customerCode,
-              createdByUserId: draft.createdByUserId,
-              sellerCode: draft.sellerCode,
-              status: "DRAFT",
-              totalCents: 0,
-              createdAt: draft.createdAt,
-            },
-            select: { id: true },
-          });
-          await transaction.orderStatusChange.create({
-            data: {
-              orderId: order.id,
-              fromStatus: null,
-              toStatus: "DRAFT",
-              changedByUserId: draft.createdByUserId,
-              changedAt: draft.createdAt,
-            },
-          });
-          return order;
-        }),
+        database.$transaction((transaction) => insertDraft(transaction, draft)),
+      ),
+
+    createLinkedDraft: (draft, step: OrderTransactionStep) =>
+      failSafely(() =>
+        unlessDeclined<{ id: string } | null>(
+          () =>
+            database.$transaction(async (transaction) => {
+              const order = await insertDraft(transaction, draft);
+              if (!(await step(transaction, order.id))) {
+                throw new StepDeclined();
+              }
+              return order;
+            }),
+          null,
+        ),
       ),
   };
 }

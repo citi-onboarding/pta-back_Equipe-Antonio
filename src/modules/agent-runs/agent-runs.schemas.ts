@@ -1,3 +1,4 @@
+import { aiRunPurposes } from "../../shared/ai/tool-guard.js";
 import { z } from "../../shared/http/openapi-zod.js";
 
 const nonNegative = z.number().int().min(0);
@@ -16,7 +17,7 @@ export const agentRunSchema = z
     documentId: z.uuid().nullable().openapi({
       description: "Null when the run was refused before a PDF was stored.",
     }),
-    purpose: z.enum(["document_triage", "contract_extraction"]),
+    purpose: z.enum(aiRunPurposes),
     startedAt: z.iso.datetime(),
     endedAt: z.iso.datetime().nullable(),
     status: z.enum(["running", "completed", "failed", "refused"]),

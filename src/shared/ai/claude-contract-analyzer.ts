@@ -2,7 +2,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 
 import type { AiRunEvents } from "./ai-run-events.js";
 import { ClaudeAnalysisError } from "./ai-errors.js";
-import { providerFailure } from "./claude-document-analyzer.js";
+import { providerFailure } from "./claude-tool-loop.js";
 import { contractExtractionSchema } from "./contract-extraction.js";
 import { InvalidStructuredOutputError } from "./structured-output.js";
 

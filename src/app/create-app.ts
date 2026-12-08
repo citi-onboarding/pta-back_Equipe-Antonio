@@ -35,7 +35,11 @@ import {
 import { createCustomersRepository } from "../modules/customers/customers.repository.js";
 import { createCustomersRouter } from "../modules/customers/customers.router.js";
 import { createCustomersService } from "../modules/customers/customers.service.js";
-import { createDocumentTriageRouter } from "../modules/document-triage/document-triage.router.js";
+import {
+  createDocumentTriageRouter,
+  createOrderImportLinesRouter,
+} from "../modules/document-triage/document-triage.router.js";
+import { createOrderImportRepository } from "../modules/document-triage/document-triage.order-imports.repository.js";
 import {
   createDocumentTriageRepository,
   recoverAbandonedTriageDocuments,
@@ -43,6 +47,7 @@ import {
 import type { DocumentTriageExecution } from "../modules/document-triage/document-triage.service.js";
 import { createClaudeDocumentAnalyzer } from "../shared/ai/claude-document-analyzer.js";
 import { createClaudeContractAnalyzer } from "../shared/ai/claude-contract-analyzer.js";
+import { createClaudeOrderExtractor } from "../shared/ai/claude-order-extractor.js";
 import {
   createErpSyncRunRouter,
   createErpSyncStatusRouter,
@@ -74,6 +79,11 @@ import { createAiRunGovernance } from "../shared/ai/agent-run-recorder.js";
 import { resolveModelPrices } from "../shared/ai/model-prices.js";
 import { createApiContract } from "./create-api-contract.js";
 import { createContractProposalService } from "./create-contract-proposal.js";
+import {
+  createCatalogReader,
+  createDocumentOrderDrafts,
+  type OrderExtraction,
+} from "./create-document-order-draft.js";
 import { createDocumentTriageCustomers } from "./create-document-triage-customers.js";
 import {
   createOrderSubmission,
@@ -90,6 +100,7 @@ interface DocumentTriageOptions {
   customers?: DocumentTriageExecution["customers"];
   analyzer?: DocumentTriageExecution["analyzer"];
   client?: Pick<Anthropic, "messages">;
+  now?: () => Date;
 }
 
 interface CreateAppOptions {
@@ -272,40 +283,46 @@ export function createApp({
       "AI analysis is off: the configured model has no price.",
     );
   }
-  const triageExecution: DocumentTriageExecution | undefined =
+  // One client, governance and model for both readings of a document.
+  const ai =
     triageRequested && aiPrices
       ? {
-          governance:
-            documentTriage?.governance ??
-            createAiRunGovernance(agentRuns, {
-              model: aiModel,
-              logger: logger.child({ module: "ai-runs" }),
-              prices: aiPrices,
-              spendLimitMicros: environment.AI_SPEND_LIMIT_MICROS,
-              reserveMicros: environment.AI_RUN_RESERVE_MICROS,
+          client:
+            documentTriage?.client ??
+            new Anthropic({
+              apiKey: environment.ANTHROPIC_API_KEY,
+              maxRetries: 0,
+              timeout: environment.AI_REQUEST_TIMEOUT_MS ?? 120_000,
             }),
-          customers:
-            documentTriage?.customers ??
-            createDocumentTriageCustomers(database),
-          analyzer:
-            documentTriage?.analyzer ??
-            createClaudeDocumentAnalyzer(
-              documentTriage?.client ??
-                new Anthropic({
-                  apiKey: environment.ANTHROPIC_API_KEY,
-                  maxRetries: 0,
-                  timeout: environment.AI_REQUEST_TIMEOUT_MS ?? 120_000,
-                }),
-              {
-                model: aiModel,
-                effort: environment.AI_EFFORT ?? "low",
-                timeoutMs: environment.AI_REQUEST_TIMEOUT_MS ?? 120_000,
-              },
-            ),
+          governance: createAiRunGovernance(agentRuns, {
+            model: aiModel,
+            logger: logger.child({ module: "ai-runs" }),
+            prices: aiPrices,
+            spendLimitMicros: environment.AI_SPEND_LIMIT_MICROS,
+            reserveMicros: environment.AI_RUN_RESERVE_MICROS,
+          }),
+          model: {
+            model: aiModel,
+            effort: environment.AI_EFFORT ?? "low",
+            timeoutMs: environment.AI_REQUEST_TIMEOUT_MS ?? 120_000,
+          },
         }
       : undefined;
+  const triageExecution: DocumentTriageExecution | undefined = ai && {
+    governance: documentTriage?.governance ?? ai.governance,
+    customers:
+      documentTriage?.customers ?? createDocumentTriageCustomers(database),
+    analyzer:
+      documentTriage?.analyzer ??
+      createClaudeDocumentAnalyzer(ai.client, ai.model),
+  };
+  const orderExtraction: OrderExtraction | undefined = ai && {
+    governance: ai.governance,
+    extractor: createClaudeOrderExtractor(ai.client, ai.model),
+    timeoutMs: ai.model.timeoutMs,
+  };
   const proposalExecution =
-    triageRequested && aiPrices
+    ai && aiPrices
       ? {
           governance:
             contractProposal?.governance ??
@@ -321,19 +338,7 @@ export function createApp({
             }),
           analyzer:
             contractProposal?.analyzer ??
-            createClaudeContractAnalyzer(
-              documentTriage?.client ??
-                new Anthropic({
-                  apiKey: environment.ANTHROPIC_API_KEY,
-                  maxRetries: 0,
-                  timeout: environment.AI_REQUEST_TIMEOUT_MS ?? 120_000,
-                }),
-              {
-                model: aiModel,
-                effort: environment.AI_EFFORT ?? "low",
-                timeoutMs: environment.AI_REQUEST_TIMEOUT_MS ?? 120_000,
-              },
-            ),
+            createClaudeContractAnalyzer(ai.client, ai.model),
         }
       : undefined;
   const proposalService = createContractProposalService(
@@ -371,16 +376,6 @@ export function createApp({
       );
     },
   });
-  app.use(
-    "/api/v1/document-triage",
-    createDocumentTriageRouter({
-      repository: createDocumentTriageRepository(database),
-      execution: triageExecution,
-      uploadLimiter,
-      now: () => new Date(),
-      logger: logger.child({ module: "document-triage" }),
-    }),
-  );
   app.use(
     "/api/v1/products",
     createProductsRouter(
@@ -429,11 +424,37 @@ export function createApp({
       );
     },
   });
+  const ordersRepository = createOrdersRepository(database);
   const ordersService = createOrdersService(
-    createOrdersRepository(database),
+    ordersRepository,
     ordersNow,
     orderDependencies,
   );
+  const triageRepository = createDocumentTriageRepository(database);
+  const triageLogger = logger.child({ module: "document-triage" });
+  const triageNow = documentTriage?.now ?? (() => new Date());
+  const orderDrafts = createDocumentOrderDrafts({
+    documents: triageRepository,
+    imports: createOrderImportRepository(database),
+    orders: ordersService,
+    findProducts: (codes) => ordersRepository.findProducts(codes),
+    readCatalog: createCatalogReader(database),
+    extraction: orderExtraction,
+    logger: triageLogger,
+    now: triageNow,
+  });
+  app.use(
+    "/api/v1/document-triage",
+    createDocumentTriageRouter({
+      repository: triageRepository,
+      execution: triageExecution,
+      uploadLimiter,
+      orderDrafts,
+      now: triageNow,
+      logger: triageLogger,
+    }),
+  );
+  app.use("/api/v1/orders", createOrderImportLinesRouter(orderDrafts));
   app.use(
     "/api/v1/orders",
     createOrdersRouter(ordersService, { submitLimiter }),
