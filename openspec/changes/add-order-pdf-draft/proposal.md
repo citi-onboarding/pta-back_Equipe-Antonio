@@ -6,7 +6,7 @@ Customers send orders as PDF files and the seller types every line again. Triage
 
 - A seller can ask for a draft from an own PDF that triage classified as an order: `POST /api/v1/document-triage/{id}/order-draft` with an optional `{ customerCode }`, answering `201 { orderId, lines }`. Repeating the request returns the same draft.
 - Every printed line is stored and listed as `matched`, `needs_review` or `not_found`, with the printed price beside the ERP price. Nothing disappears silently.
-- `GET /api/v1/orders/{id}/import-lines` returns those lines to the screen (SELLER and MANAGER).
+- `GET /api/v1/orders/{id}/import-lines` returns those lines to the screen (SELLER and MANAGER), returning `printedText: null` once the source PDF's 90-day retention has expired or the source PDF is gone.
 - A second kind of agent run, `order_extraction`, with one read-only catalog search tool, recorded with cost and steps under the existing spending limit.
 - The `purpose` value of `/api/v1/agent-runs` gains `order_extraction`.
 - New migration with two new tables, `order_imports` and `order_import_lines`.
@@ -33,7 +33,7 @@ None. The draft rules of `order-draft` are reused without change. The governance
 - API: two new routes with new problem types; one added enum value on the administrator's run history. No existing request or response changes.
 - Database: additive migration, new tables only.
 - Security: an AI agent reads a customer document and the result writes a draft. High risk. The document is untrusted data, the only tool is read-only, the model output carries no price, discount or action, and access is limited by role, document ownership and portfolio.
-- Privacy: the PDF is sent to the provider a second time, with catalog code, description and unit. The printed text of each line stays with the order after the PDF's 90 days.
+- Privacy: the PDF is sent to the provider a second time, with catalog code, description and unit. Each line's `printedText` shares the source PDF's 90-day retention (hidden once `delete_after` passes or the PDF is removed, and cleared in storage by the 90-day purge routine), while product code, quantity, unit, printed price and status remain with the order.
 - Observability: the run appears in the run history with tokens, cost and steps. Logs carry no document content.
 - Documentation: new ADR, change document, international data transfer record, `openapi.json`.
 - Coordination: open pull requests #51 (S3-02) and #52 (S3-01) touch some of the same files.

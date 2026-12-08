@@ -215,7 +215,7 @@ export type OrderImportLineGroupByOutputType = {
   orderId: string
   triageDocumentId: string
   lineNumber: number
-  printedText: string
+  printedText: string | null
   productCode: string | null
   quantity: number | null
   unit: string | null
@@ -250,7 +250,7 @@ export type OrderImportLineWhereInput = {
   orderId?: Prisma.UuidFilter<"OrderImportLine"> | string
   triageDocumentId?: Prisma.UuidFilter<"OrderImportLine"> | string
   lineNumber?: Prisma.IntFilter<"OrderImportLine"> | number
-  printedText?: Prisma.StringFilter<"OrderImportLine"> | string
+  printedText?: Prisma.StringNullableFilter<"OrderImportLine"> | string | null
   productCode?: Prisma.StringNullableFilter<"OrderImportLine"> | string | null
   quantity?: Prisma.IntNullableFilter<"OrderImportLine"> | number | null
   unit?: Prisma.StringNullableFilter<"OrderImportLine"> | string | null
@@ -263,7 +263,7 @@ export type OrderImportLineOrderByWithRelationInput = {
   orderId?: Prisma.SortOrder
   triageDocumentId?: Prisma.SortOrder
   lineNumber?: Prisma.SortOrder
-  printedText?: Prisma.SortOrder
+  printedText?: Prisma.SortOrderInput | Prisma.SortOrder
   productCode?: Prisma.SortOrderInput | Prisma.SortOrder
   quantity?: Prisma.SortOrderInput | Prisma.SortOrder
   unit?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -280,7 +280,7 @@ export type OrderImportLineWhereUniqueInput = Prisma.AtLeast<{
   orderId?: Prisma.UuidFilter<"OrderImportLine"> | string
   triageDocumentId?: Prisma.UuidFilter<"OrderImportLine"> | string
   lineNumber?: Prisma.IntFilter<"OrderImportLine"> | number
-  printedText?: Prisma.StringFilter<"OrderImportLine"> | string
+  printedText?: Prisma.StringNullableFilter<"OrderImportLine"> | string | null
   productCode?: Prisma.StringNullableFilter<"OrderImportLine"> | string | null
   quantity?: Prisma.IntNullableFilter<"OrderImportLine"> | number | null
   unit?: Prisma.StringNullableFilter<"OrderImportLine"> | string | null
@@ -293,7 +293,7 @@ export type OrderImportLineOrderByWithAggregationInput = {
   orderId?: Prisma.SortOrder
   triageDocumentId?: Prisma.SortOrder
   lineNumber?: Prisma.SortOrder
-  printedText?: Prisma.SortOrder
+  printedText?: Prisma.SortOrderInput | Prisma.SortOrder
   productCode?: Prisma.SortOrderInput | Prisma.SortOrder
   quantity?: Prisma.SortOrderInput | Prisma.SortOrder
   unit?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -313,7 +313,7 @@ export type OrderImportLineScalarWhereWithAggregatesInput = {
   orderId?: Prisma.UuidWithAggregatesFilter<"OrderImportLine"> | string
   triageDocumentId?: Prisma.UuidWithAggregatesFilter<"OrderImportLine"> | string
   lineNumber?: Prisma.IntWithAggregatesFilter<"OrderImportLine"> | number
-  printedText?: Prisma.StringWithAggregatesFilter<"OrderImportLine"> | string
+  printedText?: Prisma.StringNullableWithAggregatesFilter<"OrderImportLine"> | string | null
   productCode?: Prisma.StringNullableWithAggregatesFilter<"OrderImportLine"> | string | null
   quantity?: Prisma.IntNullableWithAggregatesFilter<"OrderImportLine"> | number | null
   unit?: Prisma.StringNullableWithAggregatesFilter<"OrderImportLine"> | string | null
@@ -324,7 +324,7 @@ export type OrderImportLineScalarWhereWithAggregatesInput = {
 export type OrderImportLineCreateInput = {
   triageDocumentId: string
   lineNumber: number
-  printedText: string
+  printedText?: string | null
   productCode?: string | null
   quantity?: number | null
   unit?: string | null
@@ -337,7 +337,7 @@ export type OrderImportLineUncheckedCreateInput = {
   orderId: string
   triageDocumentId: string
   lineNumber: number
-  printedText: string
+  printedText?: string | null
   productCode?: string | null
   quantity?: number | null
   unit?: string | null
@@ -348,7 +348,7 @@ export type OrderImportLineUncheckedCreateInput = {
 export type OrderImportLineUpdateInput = {
   triageDocumentId?: Prisma.StringFieldUpdateOperationsInput | string
   lineNumber?: Prisma.IntFieldUpdateOperationsInput | number
-  printedText?: Prisma.StringFieldUpdateOperationsInput | string
+  printedText?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   productCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   quantity?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   unit?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -361,7 +361,7 @@ export type OrderImportLineUncheckedUpdateInput = {
   orderId?: Prisma.StringFieldUpdateOperationsInput | string
   triageDocumentId?: Prisma.StringFieldUpdateOperationsInput | string
   lineNumber?: Prisma.IntFieldUpdateOperationsInput | number
-  printedText?: Prisma.StringFieldUpdateOperationsInput | string
+  printedText?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   productCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   quantity?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   unit?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -373,7 +373,7 @@ export type OrderImportLineCreateManyInput = {
   orderId: string
   triageDocumentId: string
   lineNumber: number
-  printedText: string
+  printedText?: string | null
   productCode?: string | null
   quantity?: number | null
   unit?: string | null
@@ -384,7 +384,7 @@ export type OrderImportLineCreateManyInput = {
 export type OrderImportLineUpdateManyMutationInput = {
   triageDocumentId?: Prisma.StringFieldUpdateOperationsInput | string
   lineNumber?: Prisma.IntFieldUpdateOperationsInput | number
-  printedText?: Prisma.StringFieldUpdateOperationsInput | string
+  printedText?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   productCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   quantity?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   unit?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -396,7 +396,7 @@ export type OrderImportLineUncheckedUpdateManyInput = {
   orderId?: Prisma.StringFieldUpdateOperationsInput | string
   triageDocumentId?: Prisma.StringFieldUpdateOperationsInput | string
   lineNumber?: Prisma.IntFieldUpdateOperationsInput | number
-  printedText?: Prisma.StringFieldUpdateOperationsInput | string
+  printedText?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   productCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   quantity?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   unit?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -512,7 +512,7 @@ export type OrderImportLineUncheckedUpdateManyWithoutOrderNestedInput = {
 export type OrderImportLineCreateWithoutOrderInput = {
   triageDocumentId: string
   lineNumber: number
-  printedText: string
+  printedText?: string | null
   productCode?: string | null
   quantity?: number | null
   unit?: string | null
@@ -523,7 +523,7 @@ export type OrderImportLineCreateWithoutOrderInput = {
 export type OrderImportLineUncheckedCreateWithoutOrderInput = {
   triageDocumentId: string
   lineNumber: number
-  printedText: string
+  printedText?: string | null
   productCode?: string | null
   quantity?: number | null
   unit?: string | null
@@ -564,7 +564,7 @@ export type OrderImportLineScalarWhereInput = {
   orderId?: Prisma.UuidFilter<"OrderImportLine"> | string
   triageDocumentId?: Prisma.UuidFilter<"OrderImportLine"> | string
   lineNumber?: Prisma.IntFilter<"OrderImportLine"> | number
-  printedText?: Prisma.StringFilter<"OrderImportLine"> | string
+  printedText?: Prisma.StringNullableFilter<"OrderImportLine"> | string | null
   productCode?: Prisma.StringNullableFilter<"OrderImportLine"> | string | null
   quantity?: Prisma.IntNullableFilter<"OrderImportLine"> | number | null
   unit?: Prisma.StringNullableFilter<"OrderImportLine"> | string | null
@@ -575,7 +575,7 @@ export type OrderImportLineScalarWhereInput = {
 export type OrderImportLineCreateManyOrderInput = {
   triageDocumentId: string
   lineNumber: number
-  printedText: string
+  printedText?: string | null
   productCode?: string | null
   quantity?: number | null
   unit?: string | null
@@ -586,7 +586,7 @@ export type OrderImportLineCreateManyOrderInput = {
 export type OrderImportLineUpdateWithoutOrderInput = {
   triageDocumentId?: Prisma.StringFieldUpdateOperationsInput | string
   lineNumber?: Prisma.IntFieldUpdateOperationsInput | number
-  printedText?: Prisma.StringFieldUpdateOperationsInput | string
+  printedText?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   productCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   quantity?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   unit?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -597,7 +597,7 @@ export type OrderImportLineUpdateWithoutOrderInput = {
 export type OrderImportLineUncheckedUpdateWithoutOrderInput = {
   triageDocumentId?: Prisma.StringFieldUpdateOperationsInput | string
   lineNumber?: Prisma.IntFieldUpdateOperationsInput | number
-  printedText?: Prisma.StringFieldUpdateOperationsInput | string
+  printedText?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   productCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   quantity?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   unit?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -608,7 +608,7 @@ export type OrderImportLineUncheckedUpdateWithoutOrderInput = {
 export type OrderImportLineUncheckedUpdateManyWithoutOrderInput = {
   triageDocumentId?: Prisma.StringFieldUpdateOperationsInput | string
   lineNumber?: Prisma.IntFieldUpdateOperationsInput | number
-  printedText?: Prisma.StringFieldUpdateOperationsInput | string
+  printedText?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   productCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   quantity?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   unit?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -689,7 +689,7 @@ export type $OrderImportLinePayload<ExtArgs extends runtime.Types.Extensions.Int
     orderId: string
     triageDocumentId: string
     lineNumber: number
-    printedText: string
+    printedText: string | null
     productCode: string | null
     quantity: number | null
     unit: string | null

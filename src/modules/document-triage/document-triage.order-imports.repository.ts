@@ -12,6 +12,13 @@ export type OrderImportClaim =
   | { outcome: "completed"; orderId: string }
   | { outcome: "in_progress" };
 
+export interface StoredImportedOrderLine extends Omit<
+  ImportedOrderLine,
+  "printedText"
+> {
+  printedText: string | null;
+}
+
 export interface OrderImportRepository {
   find(
     documentId: string,
@@ -50,7 +57,13 @@ export interface OrderImportRepository {
   ): Promise<boolean>;
   /** After a failure: forgets the claim, or frees it keeping its order. */
   release(documentId: string, token: string): Promise<void>;
-  lines(orderId: string): Promise<ImportedOrderLine[]>;
+  lines(orderId: string, now: Date): Promise<StoredImportedOrderLine[]>;
+  /**
+   * Clears stored `printed_text` to NULL for lines whose source triage PDF has
+   * expired (`delete_after <= now`) or no longer exists, returning the count of
+   * cleared rows.
+   */
+  purgeExpiredPrintedText(now: Date): Promise<number>;
 }
 
 const statusSchema = z.enum(["matched", "needs_review", "not_found"]);
@@ -150,15 +163,29 @@ export function createOrderImportRepository(
         }
       }),
 
-    lines: (orderId) =>
+    lines: (orderId, now) =>
       storageCall(async () => {
         const rows = await database.orderImportLine.findMany({
           where: { orderId },
           orderBy: { lineNumber: "asc" },
         });
+        if (rows.length === 0) return [];
+        const documentIds = [
+          ...new Set(rows.map((row) => row.triageDocumentId)),
+        ];
+        const validDocuments = new Set(
+          (
+            await database.triageDocument.findMany({
+              where: { id: { in: documentIds }, deleteAfter: { gt: now } },
+              select: { id: true },
+            })
+          ).map((document) => document.id),
+        );
         return rows.map((row) => ({
           lineNumber: row.lineNumber,
-          printedText: row.printedText,
+          printedText: validDocuments.has(row.triageDocumentId)
+            ? row.printedText
+            : null,
           productCode: row.productCode,
           quantity: row.quantity,
           unit: row.unit,
@@ -166,5 +193,21 @@ export function createOrderImportRepository(
           status: statusSchema.parse(row.status),
         }));
       }),
+
+    purgeExpiredPrintedText: (now) =>
+      storageCall(
+        () =>
+          database.$executeRaw`
+          UPDATE "order_import_lines" AS line
+          SET "printed_text" = NULL
+          WHERE line."printed_text" IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1
+              FROM "triage_documents" AS doc
+              WHERE doc."id" = line."triage_document_id"
+                AND doc."delete_after" > ${now}::timestamptz
+            )
+        `,
+      ),
   };
 }

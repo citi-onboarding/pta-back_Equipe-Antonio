@@ -33,6 +33,8 @@ See proposal.md. Triage (ADR-0015) already stores the document, its type and, wh
 
 **No foreign key to the document.** The lines and the claim outlive the PDF, which expires after 90 days. Both cascade with the order.
 
+**90-day retention of printed text (D9).** `order_import_lines.printed_text` is nullable and shares the 90-day retention (`triage_documents.delete_after`) of its source PDF, while `product_code`, `quantity`, `unit`, `printed_unit_price_cents` and `status` stay with the order. `OrderImportRepository.lines(orderId, now)` checks the source `triage_documents` row (using an index on `order_import_lines.triage_document_id`) and returns `printedText: null` whenever `delete_after <= now`, the document row no longer exists, or `printed_text` is already `NULL` — both in `GET /api/v1/orders/{id}/import-lines` and in the reuse path `existing(...)` of `create-document-order-draft.ts`. `OrderImportRepository.purgeExpiredPrintedText(now)` updates `order_import_lines` to `printed_text = NULL` where `printed_text IS NOT NULL` and the source `triage_documents` row has `delete_after <= now` or is absent, returning the cleared row count for the daily 90-day purge routine (S3-15), without adding a new CLI script or HTTP route in this change.
+
 **ERP price is not stored in the lines.** It is read from the order item, or from the product when the product is out of the order.
 
 **Eligibility before paying.** `assertCanDraft` is extracted from `createDraft` with no behavior change.
@@ -46,9 +48,9 @@ An ADR records the tool, the matching rules, the claim, the cost ceiling and the
 - [Process dies between creating the draft and attaching its id] → both are one transaction; nothing remains.
 - [Seller edits the draft between attempts] → a draft with items keeps them; the lines are still stored. A seller who emptied the draft by hand gets it filled again.
 - [Hourly limit shared with uploads] → accepted (D8).
-- [Printed text outlives the PDF] → readable only by SELLER and MANAGER; retention undefined (D9), recorded in the privacy document.
+- [Printed text carries raw PDF excerpt] → readable only by SELLER and MANAGER during the PDF's 90-day retention; hidden as `null` once `delete_after` passes or the PDF is deleted, and physically cleared to `NULL` by `purgeExpiredPrintedText` (D9).
 - [Conflicts with #51 and #52] → small edits to shared files; after a merge, rebase, adopt the new `beforeModelCall` return value, renumber the ADR and regenerate the contract and client.
 
 ## Migration Plan
 
-Additive migration `20261208000000_add_order_import` creates two tables. Rollback is deploying the previous version; the tables stay unused. The feature follows `AI_TRIAGE_ENABLED`.
+Additive migration `20261208000000_add_order_import` creates two tables (`order_imports` and `order_import_lines`, with nullable `printed_text` and an index on `triage_document_id`). Rollback is deploying the previous version; the tables stay unused. The feature follows `AI_TRIAGE_ENABLED`.

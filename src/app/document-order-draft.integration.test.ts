@@ -279,8 +279,11 @@ function appWith(
       AI_TRIAGE_ENABLED: "true",
       ...environment,
     }),
-    documentTriage: { client: { messages: { create } } as never },
     ...extra,
+    documentTriage: {
+      client: { messages: { create } } as never,
+      ...extra.documentTriage,
+    },
   });
 }
 
@@ -1379,5 +1382,114 @@ describe("reading the imported lines of an order", () => {
 
     expect(anonymous.status).toBe(401);
     expect(malformed.status).toBe(400);
+  });
+
+  it("hides printedText once delete_after is reached or the triage document is deleted, keeping all other line fields", async () => {
+    let currentNow = new Date();
+    const extracted = [
+      line("P00001", {
+        quantity: 3,
+        printedUnit: "un",
+        printedUnitPriceCents: 950,
+      }),
+      line(null, {
+        quantity: null,
+        printedUnit: null,
+        printedUnitPriceCents: 700,
+      }),
+    ];
+    const app = appWith(
+      reading(extracted),
+      {},
+      { documentTriage: { now: () => currentNow } },
+    );
+
+    const expiringDocId = await insertDocument();
+    const expiringDoc = await database.triageDocument.findUniqueOrThrow({
+      where: { id: expiringDocId },
+    });
+    const createdExpiring = await createDraft(app, expiringDocId);
+    expect(createdExpiring.status).toBe(201);
+    const expiringOrderId = createdExpiring.body.orderId as string;
+
+    currentNow = new Date(expiringDoc.deleteAfter.getTime() - 1);
+    const beforeExpiry = await readLines(app, expiringOrderId);
+    expect(beforeExpiry.status).toBe(200);
+    expect(beforeExpiry.body).toEqual({
+      orderId: expiringOrderId,
+      lines: [
+        {
+          lineNumber: 1,
+          printedText: `${secretText} P00001`,
+          productCode: "P00001",
+          quantity: 3,
+          unit: "un",
+          erpUnitPriceCents: 1000,
+          printedUnitPriceCents: 950,
+          status: "matched",
+        },
+        {
+          lineNumber: 2,
+          printedText: `${secretText} sem produto`,
+          productCode: null,
+          quantity: null,
+          unit: null,
+          erpUnitPriceCents: null,
+          printedUnitPriceCents: 700,
+          status: "not_found",
+        },
+      ],
+    });
+
+    const redactedLines = [
+      {
+        lineNumber: 1,
+        printedText: null,
+        productCode: "P00001",
+        quantity: 3,
+        unit: "un",
+        erpUnitPriceCents: 1000,
+        printedUnitPriceCents: 950,
+        status: "matched",
+      },
+      {
+        lineNumber: 2,
+        printedText: null,
+        productCode: null,
+        quantity: null,
+        unit: null,
+        erpUnitPriceCents: null,
+        printedUnitPriceCents: 700,
+        status: "not_found",
+      },
+    ];
+
+    currentNow = expiringDoc.deleteAfter;
+    const atExpiry = await readLines(app, expiringOrderId);
+    const managerAtExpiry = await readLines(app, expiringOrderId, "manager");
+    expect(atExpiry.status).toBe(200);
+    expect(atExpiry.body).toEqual({
+      orderId: expiringOrderId,
+      lines: redactedLines,
+    });
+    expect(managerAtExpiry.status).toBe(200);
+    expect(managerAtExpiry.body).toEqual({
+      orderId: expiringOrderId,
+      lines: redactedLines,
+    });
+
+    currentNow = new Date();
+    const deletedDocId = await insertDocument();
+    const createdDeleted = await createDraft(app, deletedDocId);
+    expect(createdDeleted.status).toBe(201);
+    const deletedOrderId = createdDeleted.body.orderId as string;
+    await database.triageDocument.delete({ where: { id: deletedDocId } });
+
+    const afterDocumentDeleted = await readLines(app, deletedOrderId);
+    expect(afterDocumentDeleted.status).toBe(200);
+    expect(afterDocumentDeleted.body).toEqual({
+      orderId: deletedOrderId,
+      lines: redactedLines,
+    });
   });
 });

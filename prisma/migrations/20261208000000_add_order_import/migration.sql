@@ -16,7 +16,7 @@ CREATE TABLE "order_import_lines" (
     "order_id" UUID NOT NULL,
     "triage_document_id" UUID NOT NULL,
     "line_number" INTEGER NOT NULL,
-    "printed_text" VARCHAR(500) NOT NULL,
+    "printed_text" VARCHAR(500),
     "product_code" TEXT,
     "quantity" INTEGER,
     "unit" VARCHAR(20),
@@ -29,3 +29,5 @@ CREATE TABLE "order_import_lines" (
     CONSTRAINT "order_import_lines_price_non_negative" CHECK ("printed_unit_price_cents" >= 0),
     CONSTRAINT "order_import_lines_status_known" CHECK ("status" IN ('matched', 'needs_review', 'not_found'))
 );
+
+CREATE INDEX "order_import_lines_triage_document_id_idx" ON "order_import_lines"("triage_document_id");

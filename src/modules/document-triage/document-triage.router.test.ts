@@ -7,7 +7,11 @@ import { captureLog } from "../../../tests/support/captured-log.js";
 import type { AiRunEvents } from "../../shared/ai/ai-run-events.js";
 import { problemHandler } from "../../shared/http/problem.js";
 import type { DocumentTriageRepository } from "./document-triage.repository.js";
-import { createDocumentTriageRouter } from "./document-triage.router.js";
+import type { DocumentOrderDrafts } from "./document-triage.order-drafts.js";
+import {
+  createDocumentTriageRouter,
+  createOrderImportLinesRouter,
+} from "./document-triage.router.js";
 
 it("answers a generic 500 and logs nothing of the document when a triage result breaks its schema", async () => {
   const log = captureLog();
@@ -130,3 +134,42 @@ it.each([
     expect(uploadLimiter).not.toHaveBeenCalled();
   },
 );
+
+it("serves import lines whose printed text is null after the PDF retention expires", async () => {
+  const orderId = "00000000-0000-4000-8000-000000000010";
+  const payload = {
+    orderId,
+    lines: [
+      {
+        lineNumber: 1,
+        printedText: null,
+        productCode: "P00001",
+        quantity: 2,
+        unit: "un",
+        erpUnitPriceCents: 4490,
+        printedUnitPriceCents: 4100,
+        status: "matched" as const,
+      },
+    ],
+  };
+  const orderDrafts: DocumentOrderDrafts = {
+    create: vi.fn(),
+    lines: vi.fn().mockResolvedValue(payload),
+  };
+  const app = express();
+  app.use((_req, res, next) => {
+    res.locals.authenticatedUser = {
+      id: "00000000-0000-4000-8000-000000000001",
+      email: "seller@example.test",
+      role: "SELLER",
+    };
+    next();
+  });
+  app.use(createOrderImportLinesRouter(orderDrafts));
+  app.use(problemHandler);
+
+  const response = await request(app).get(`/${orderId}/import-lines`);
+
+  expect(response.status).toBe(200);
+  expect(response.body).toEqual(payload);
+});

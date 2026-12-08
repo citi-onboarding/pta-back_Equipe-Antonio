@@ -29,6 +29,9 @@ Each Red, Green and Refactor step needs the developer's confirmation before the 
 - [x] 5.2 Refactor from green to green: extract `assertCanDraft` and export the draft limits from the orders service
 - [x] 5.3 Green: use case, routes, composition and OpenAPI registration
 - [x] 5.4 Refactor with tests green
+- [x] 5.5 Red: write unit and integration tests for 90-day `printedText` expiry hiding and `purgeExpiredPrintedText(now)` (D9) and see them fail
+- [x] 5.6 Green: make `printed_text` nullable, index `order_import_lines(triage_document_id)`, hide expired/missing `printedText` on read, and implement `purgeExpiredPrintedText(now)`
+- [x] 5.7 Refactor with tests green
 
 ## 6. Consolidation
 

@@ -26,7 +26,9 @@ listing every printed line (US-019).
   without behavior change, and the tool guard now has a policy per purpose.
 - Pure line rules and catalog ranking in the `document-triage` module.
 - Migration `20261208000000_add_order_import`: new tables `order_imports` and
-  `order_import_lines` only.
+  `order_import_lines` (nullable `printed_text`, indexed on
+  `triage_document_id`) only, plus `OrderImportRepository.purgeExpiredPrintedText`
+  for the daily 90-day triage purge routine (S3-15).
 - `assertCanDraft` extracted from `createDraft`, and the draft limits exported.
 - `createLinkedDraft` and `fillImportedDraft` in the orders service run an
   injected order-import step in the same transaction (ADR-0026).
@@ -35,7 +37,10 @@ listing every printed line (US-019).
 
 - A seller gets one `DRAFT` for an own order PDF; nothing is sent to the ERP.
 - Each printed line is `matched`, `needs_review` or `not_found`, with the printed
-  price beside the ERP price; items use the ERP price only.
+  price beside the ERP price; items use the ERP price only. `printedText` shares
+  the source PDF's 90-day retention (`delete_after`): once the PDF expires or is
+  deleted, reads return `printedText: null` while keeping code, quantity, unit,
+  prices and status.
 - Repeating or racing the request never creates a second draft, and a retry after
   a failure completes the same one. The draft and its link are stored together,
   and so are the items, lines and end of the import, under the claim token.
@@ -53,24 +58,29 @@ listing every printed line (US-019).
 - Database: additive migration. The sales dashboard integration test now lists
   the new tables in its cleanup, because they reference `orders`.
 - Uploads and drafts share `AI_TRIAGE_USER_LIMIT_PER_HOUR`.
-- Privacy: the PDF is sent to the provider a second time; the printed lines stay
-  with the order after the PDF expires. See the international transfer record.
+- Privacy: the PDF bytes (without the file name) and the searched catalog items
+  are sent to the provider on `order_extraction`; `printed_text` is hidden at
+  `delete_after` (90 days) or when the PDF is gone and cleared to `NULL` by the
+  daily triage purge routine (S3-15), while structured line fields stay with the
+  order (D9). See the international transfer record.
 - No new environment variable.
 
 ## Validations executed
 
-Run on 2026-12-07 with Node 22 and Docker, after merging `develop` with S3-01 and
-S3-02.
+Run on 2026-12-08 with Node 22 after implementing D9 (`printed_text` 90-day
+retention and `purgeExpiredPrintedText`); PostgreSQL integration tests ran in CI
+while Docker was offline locally, and `pnpm test:container` was executed on the
+initial 2026-12-07 branch build (pending re-run before merge once Docker is on).
 
-| Command                                          | Result                                                                          |
-| ------------------------------------------------ | ------------------------------------------------------------------------------- |
-| `pnpm format:check`                              | All matched files use Prettier code style                                       |
-| `pnpm verify`                                    | exit 0: 78 files / 1763 tests; architecture 3 tests; specs 24 passed, 0 failed  |
-| `pnpm test:coverage`                             | 1763 passed; statements 92.43%, branches 89.68%, functions 91.06%, lines 93.55% |
-| `pnpm test:integration`                          | 38 files / 967 tests passed                                                     |
-| `pnpm build`                                     | exit 0                                                                          |
-| `pnpm test:container`                            | Production container smoke test passed                                          |
-| `openspec validate add-order-pdf-draft --strict` | Change 'add-order-pdf-draft' is valid                                           |
+| Command                                          | Result                                                                         |
+| ------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `pnpm format:check`                              | All matched files use Prettier code style                                      |
+| `pnpm verify`                                    | exit 0: 80 files / 1787 tests; architecture 3 tests; specs 24 passed, 0 failed |
+| `pnpm test:coverage`                             | 1787 passed; statements 92.64%, branches 89.68%, functions 91.44%, lines 93.8% |
+| `pnpm test:integration`                          | Verified in GitHub Actions `PostgreSQL integration tests` (38 files)           |
+| `pnpm build`                                     | exit 0                                                                         |
+| `pnpm test:container`                            | Passed on 2026-12-07; pending local re-run on D9 head before merge             |
+| `openspec validate add-order-pdf-draft --strict` | Change 'add-order-pdf-draft' is valid                                          |
 
 No call to the real model was made. The cost and the reading quality on real
 PDFs were not measured.
@@ -97,4 +107,7 @@ customer.
   in their cleanup.
 - Review fix (08/12): the draft and its link, and the items, lines and end of
   the import, are each one transaction; the claimed draft is checked again
-  after the claim.
+  after the claim; `order_import_lines.printed_text` is nullable, hidden as
+  `null` once `triage_documents.delete_after` passes or the PDF row is deleted,
+  and cleared to `NULL` by `OrderImportRepository.purgeExpiredPrintedText(now)`
+  (D9).

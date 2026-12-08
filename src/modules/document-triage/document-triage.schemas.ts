@@ -69,7 +69,7 @@ export const orderImportResponseSchema = z
     lines: z.array(
       z.object({
         lineNumber: z.int().positive(),
-        printedText: z.string(),
+        printedText: z.string().nullable(),
         productCode: z.string().nullable(),
         quantity: z.int().positive().nullable(),
         unit: z.string().nullable(),

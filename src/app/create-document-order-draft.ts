@@ -6,11 +6,11 @@ import type {
   DocumentOrderDrafts,
   OrderImportView,
 } from "../modules/document-triage/document-triage.order-drafts.js";
-import type { OrderImportRepository } from "../modules/document-triage/document-triage.order-imports.repository.js";
-import {
-  classifyOrderLines,
-  type ImportedOrderLine,
-} from "../modules/document-triage/document-triage.order-lines.js";
+import type {
+  OrderImportRepository,
+  StoredImportedOrderLine,
+} from "../modules/document-triage/document-triage.order-imports.repository.js";
+import { classifyOrderLines } from "../modules/document-triage/document-triage.order-lines.js";
 import type {
   DocumentTriageRepository,
   TriageReadScope,
@@ -137,7 +137,7 @@ export function createDocumentOrderDrafts({
   // product in it, today's list price for one left out.
   async function view(
     orderId: string,
-    lines: ImportedOrderLine[],
+    lines: StoredImportedOrderLine[],
     items: { productCode: string; unitPriceCents: number }[],
   ): Promise<OrderImportView> {
     const prices = new Map(
@@ -174,7 +174,7 @@ export function createDocumentOrderDrafts({
     if (customerCode !== undefined && customerCode !== order.customer.code) {
       throw customerFixed();
     }
-    return view(orderId, await imports.lines(orderId), order.items);
+    return view(orderId, await imports.lines(orderId, now()), order.items);
   }
 
   async function assertClaimedDraft(
@@ -413,7 +413,7 @@ export function createDocumentOrderDrafts({
     async lines(session, orderId) {
       // The visibility of the order is the visibility of its lines.
       const order = await orders.getOrder(session, orderId);
-      return view(orderId, await imports.lines(orderId), order.items);
+      return view(orderId, await imports.lines(orderId, now()), order.items);
     },
   };
 }

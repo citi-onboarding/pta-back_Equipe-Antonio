@@ -76,6 +76,7 @@ function claimBringing(order: {
       complete: vi.fn(),
       release,
       lines: vi.fn(),
+      purgeExpiredPrintedText: vi.fn(),
     },
     orders,
     findProducts: vi.fn(),
@@ -140,6 +141,126 @@ describe("a reservation that brings a draft the first read did not see", () => {
         claimed.documentId,
         claimed.token,
       );
+    },
+  );
+});
+
+describe("reading imported lines when printed text has expired", () => {
+  const currentNow = new Date("2027-03-02T12:00:00.000Z");
+  const expiredLine = {
+    lineNumber: 1,
+    printedText: null,
+    productCode: "P00001",
+    quantity: 3,
+    unit: "un",
+    printedUnitPriceCents: 4100,
+    status: "matched" as const,
+  };
+
+  function setup(mode: "read" | "reused-before-claim" | "reused-at-claim") {
+    const documentId = randomUUID();
+    const orderId = randomUUID();
+    const lines = vi.fn(() => Promise.resolve([expiredLine]));
+    const drafts = createDocumentOrderDrafts({
+      documents: {
+        detail: vi.fn(() =>
+          Promise.resolve({
+            id: documentId,
+            fileName: "synthetic.pdf",
+            createdAt: "2026-12-01T12:00:00.000Z",
+            status: "classified",
+            documentType: "order",
+            reason: null,
+            customer: { code: "C0001", companyName: "Cliente C0001" },
+            customerOptions: [],
+            observations: [],
+            steps: [],
+          }),
+        ),
+        file: vi.fn(),
+      } as never,
+      imports: {
+        find: vi.fn(() =>
+          Promise.resolve(
+            mode === "reused-before-claim"
+              ? { orderId, completed: true }
+              : null,
+          ),
+        ),
+        claim: vi.fn(() =>
+          Promise.resolve({ outcome: "completed" as const, orderId }),
+        ),
+        linkOrder: vi.fn(),
+        complete: vi.fn(),
+        release: vi.fn(),
+        lines,
+        purgeExpiredPrintedText: vi.fn(),
+      },
+      orders: {
+        assertCanDraft: vi.fn(() => Promise.resolve()),
+        createLinkedDraft: vi.fn(),
+        fillImportedDraft: vi.fn(),
+        getOrder: vi.fn(() =>
+          Promise.resolve({
+            id: orderId,
+            status: "DRAFT" as const,
+            customer: { code: "C0001", companyName: "Cliente C0001" },
+            items: [
+              {
+                productCode: "P00001",
+                description: "Produto P00001",
+                unit: "UN",
+                quantity: 3,
+                unitPriceCents: 4490,
+                subtotalCents: 13470,
+                needsReview: false,
+              },
+            ],
+            totalCents: 13470,
+            credit: null,
+            erpOrderNumber: null,
+            history: [],
+            isOwner: true,
+            submissionEnabled: true,
+          }),
+        ),
+      },
+      findProducts: vi.fn(() => Promise.resolve([])),
+      readCatalog: vi.fn(),
+      extraction: {
+        governance: {
+          execute: vi.fn(),
+        } as unknown as OrderExtraction["governance"],
+        extractor: { extract: vi.fn() },
+        timeoutMs: 1_000,
+      },
+      logger: { warn: vi.fn() },
+      now: () => currentNow,
+    });
+    return { drafts, documentId, orderId, lines };
+  }
+
+  it.each(["read", "reused-before-claim", "reused-at-claim"] as const)(
+    "passes now() to imports.lines and preserves null printedText (%s)",
+    async (mode) => {
+      const { drafts, documentId, orderId, lines } = setup(mode);
+      const session = { id: randomUUID(), role: "SELLER" as const };
+
+      const result =
+        mode === "read"
+          ? await drafts.lines(session, orderId)
+          : await drafts.create({
+              session,
+              documentId,
+              customerCode: undefined,
+              beforePaidAnalysis: () => Promise.resolve(),
+            });
+
+      expect(lines).toHaveBeenCalledExactlyOnceWith(orderId, currentNow);
+      expect(result).toEqual({
+        orderId,
+        lines: [{ ...expiredLine, erpUnitPriceCents: 4490 }],
+      });
     },
   );
 });

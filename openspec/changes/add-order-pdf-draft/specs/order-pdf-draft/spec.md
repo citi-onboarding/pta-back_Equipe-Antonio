@@ -306,12 +306,18 @@ Each order reading SHALL be recorded as a run with purpose `order_extraction`, w
 
 ### Requirement: Reading the imported lines of an order
 
-The system SHALL expose `GET /api/v1/orders/{id}/import-lines` to SELLER and MANAGER users who may read the order, answering `200 { orderId, lines }` with the same line fields as the creation. An order that did not come from a PDF SHALL have an empty list.
+The system SHALL expose `GET /api/v1/orders/{id}/import-lines` to SELLER and MANAGER users who may read the order, answering `200 { orderId, lines }` with the same line fields as the creation. An order that did not come from a PDF SHALL have an empty list. `printedText` SHALL share the 90-day retention of its source document: once the source document has expired or no longer exists, `printedText` MUST be null on every line of the order while `lineNumber`, `productCode`, `quantity`, `unit`, `erpUnitPriceCents`, `printedUnitPriceCents` and `status` remain available.
 
 #### Scenario: Owner and manager read
 
-- **WHEN** the owning seller or a MANAGER reads the lines
+- **WHEN** the owning seller or a MANAGER reads the lines while the source document is within its 90-day retention
 - **THEN** they match what the creation returned, with nulls and cents unchanged
+
+#### Scenario: Source document expired or deleted
+
+- **WHEN** the 90-day retention of the source document has elapsed or the source document no longer exists
+- **THEN** `GET /api/v1/orders/{id}/import-lines` answers 200 with `printedText` set to null on every line of the order
+- **AND** `lineNumber`, `productCode`, `quantity`, `unit`, `erpUnitPriceCents`, `printedUnitPriceCents` and `status` are preserved
 
 #### Scenario: Product left out of the order
 

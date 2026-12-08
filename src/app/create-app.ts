@@ -93,6 +93,7 @@ interface DocumentTriageOptions {
   customers?: DocumentTriageExecution["customers"];
   analyzer?: DocumentTriageExecution["analyzer"];
   client?: Pick<Anthropic, "messages">;
+  now?: () => Date;
 }
 
 interface CreateAppOptions {
@@ -385,6 +386,7 @@ export function createApp({
   );
   const triageRepository = createDocumentTriageRepository(database);
   const triageLogger = logger.child({ module: "document-triage" });
+  const triageNow = documentTriage?.now ?? (() => new Date());
   const orderDrafts = createDocumentOrderDrafts({
     documents: triageRepository,
     imports: createOrderImportRepository(database),
@@ -393,7 +395,7 @@ export function createApp({
     readCatalog: createCatalogReader(database),
     extraction: orderExtraction,
     logger: triageLogger,
-    now: () => new Date(),
+    now: triageNow,
   });
   app.use(
     "/api/v1/document-triage",
@@ -402,7 +404,7 @@ export function createApp({
       execution: triageExecution,
       uploadLimiter,
       orderDrafts,
-      now: () => new Date(),
+      now: triageNow,
       logger: triageLogger,
     }),
   );

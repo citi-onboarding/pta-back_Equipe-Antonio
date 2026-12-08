@@ -194,7 +194,8 @@ export function registerDocumentTriageOpenApi(
     request: { params: triageIdParamSchema },
     responses: {
       200: {
-        description: "Empty lines for an order not made from a PDF.",
+        description:
+          "Empty lines for an order not made from a PDF; printedText becomes null once the source PDF's 90-day retention expires or the PDF is deleted.",
         content: { "application/json": { schema: orderImportResponseSchema } },
       },
       400: invalid("The order ID is invalid."),

@@ -68,6 +68,25 @@ async function createOrder(): Promise<string> {
   return order.id;
 }
 
+async function createTriageDocument(deleteAfter: Date): Promise<string> {
+  const document = await db().triageDocument.create({
+    data: {
+      uploadedByUserId: (await db().user.findFirstOrThrow()).id,
+      fileName: "synthetic.pdf",
+      sizeBytes: 4,
+      pageCount: 1,
+      sha256: "0".repeat(64),
+      content: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+      status: "classified",
+      documentType: "order",
+      customerCode: "C0001",
+      createdAt: at,
+      deleteAfter,
+    },
+  });
+  return document.id;
+}
+
 async function claimed(
   repository: ReturnType<typeof createOrderImportRepository>,
   documentId: string,
@@ -103,7 +122,8 @@ describe("order import storage", () => {
     );
 
   beforeEach(async () => {
-    await db().$executeRaw`TRUNCATE orders, customers, users CASCADE`;
+    await db()
+      .$executeRaw`TRUNCATE order_imports, order_import_lines, triage_documents, orders, customers, users CASCADE`;
     await db().user.create({
       data: {
         email: "order-import@example.test",
@@ -175,7 +195,7 @@ describe("order import storage", () => {
     await repository().release(documentId, old.token);
     await expect(link(documentId, next.token, orderId)).resolves.toBe(true);
     await expect(complete(documentId, old.token, orderId)).resolves.toBe(false);
-    await expect(repository().lines(orderId)).resolves.toEqual([]);
+    await expect(repository().lines(orderId, at)).resolves.toEqual([]);
     await expect(repository().find(documentId)).resolves.toEqual({
       orderId,
       completed: false,
@@ -183,7 +203,7 @@ describe("order import storage", () => {
   });
 
   it("completes with the lines and then answers with the same order", async () => {
-    const documentId = randomUUID();
+    const documentId = await createTriageDocument(minutes(60));
     const orderId = await createOrder();
     const claim = await claimed(repository(), documentId);
     await link(documentId, claim.token, orderId);
@@ -199,7 +219,7 @@ describe("order import storage", () => {
       orderId,
       completed: true,
     });
-    await expect(repository().lines(orderId)).resolves.toEqual([
+    await expect(repository().lines(orderId, at)).resolves.toEqual([
       lines[1],
       lines[0],
     ]);
@@ -218,7 +238,7 @@ describe("order import storage", () => {
     await expect(complete(documentId, claim.token, otherId)).resolves.toBe(
       false,
     );
-    await expect(repository().lines(otherId)).resolves.toEqual([]);
+    await expect(repository().lines(otherId, at)).resolves.toEqual([]);
   });
 
   it("links an order only once", async () => {
@@ -246,7 +266,7 @@ describe("order import storage", () => {
       complete(documentId, claim.token, orderId, repeated),
     ).rejects.toThrow();
 
-    await expect(repository().lines(orderId)).resolves.toEqual([]);
+    await expect(repository().lines(orderId, at)).resolves.toEqual([]);
     await expect(repository().find(documentId)).resolves.toEqual({
       orderId,
       completed: false,
@@ -291,11 +311,118 @@ describe("order import storage", () => {
     const claim = await claimed(repository(), documentId);
     await link(documentId, claim.token, orderId);
     await complete(documentId, claim.token, orderId);
-    await expect(repository().lines(orderId)).resolves.toHaveLength(2);
+    await expect(repository().lines(orderId, at)).resolves.toHaveLength(2);
 
     await db().order.delete({ where: { id: orderId } });
 
     await expect(repository().find(documentId)).resolves.toBeNull();
-    await expect(repository().lines(orderId)).resolves.toEqual([]);
+    await expect(repository().lines(orderId, at)).resolves.toEqual([]);
+  });
+
+  it("hides printedText at or after delete_after or when the triage document is absent", async () => {
+    const expiringDocumentId = await createTriageDocument(minutes(90));
+    const expiringOrderId = await createOrder();
+    const firstClaim = await claimed(repository(), expiringDocumentId);
+    await link(expiringDocumentId, firstClaim.token, expiringOrderId);
+    await complete(expiringDocumentId, firstClaim.token, expiringOrderId);
+
+    const missingDocumentId = randomUUID();
+    const missingDocOrderId = await createOrder();
+    const secondClaim = await claimed(repository(), missingDocumentId);
+    await link(missingDocumentId, secondClaim.token, missingDocOrderId);
+    await complete(missingDocumentId, secondClaim.token, missingDocOrderId);
+
+    const expectedRedacted = [
+      { ...lines[1], printedText: null },
+      { ...lines[0], printedText: null },
+    ];
+
+    await expect(
+      repository().lines(expiringOrderId, minutes(89)),
+    ).resolves.toEqual([lines[1], lines[0]]);
+    await expect(
+      repository().lines(expiringOrderId, minutes(90)),
+    ).resolves.toEqual(expectedRedacted);
+    await expect(
+      repository().lines(expiringOrderId, minutes(91)),
+    ).resolves.toEqual(expectedRedacted);
+    await expect(
+      repository().lines(missingDocOrderId, minutes(89)),
+    ).resolves.toEqual(expectedRedacted);
+  });
+
+  it("purges stored printed_text only for expired or absent documents and returns the cleared count", async () => {
+    const expiredDocumentId = await createTriageDocument(minutes(90));
+    const expiredOrderId = await createOrder();
+    const expiredClaim = await claimed(repository(), expiredDocumentId);
+    await link(expiredDocumentId, expiredClaim.token, expiredOrderId);
+    await complete(expiredDocumentId, expiredClaim.token, expiredOrderId);
+
+    const missingDocumentId = randomUUID();
+    const missingOrderId = await createOrder();
+    const missingClaim = await claimed(repository(), missingDocumentId);
+    await link(missingDocumentId, missingClaim.token, missingOrderId);
+    await complete(missingDocumentId, missingClaim.token, missingOrderId);
+
+    const activeDocumentId = await createTriageDocument(minutes(91));
+    const activeOrderId = await createOrder();
+    const activeClaim = await claimed(repository(), activeDocumentId);
+    await link(activeDocumentId, activeClaim.token, activeOrderId);
+    await complete(activeDocumentId, activeClaim.token, activeOrderId);
+
+    await expect(
+      repository().purgeExpiredPrintedText(minutes(90)),
+    ).resolves.toBe(4);
+    await expect(
+      repository().purgeExpiredPrintedText(minutes(90)),
+    ).resolves.toBe(0);
+
+    const storedAfterFirstPurge = await db().orderImportLine.findMany({
+      orderBy: [{ orderId: "asc" }, { lineNumber: "asc" }],
+    });
+    expect(
+      storedAfterFirstPurge.filter((row) => row.orderId === expiredOrderId),
+    ).toMatchObject([
+      {
+        lineNumber: 1,
+        printedText: null,
+        productCode: "P00001",
+        quantity: 2,
+        unit: "un",
+        printedUnitPriceCents: 4100,
+        status: "matched",
+      },
+      {
+        lineNumber: 2,
+        printedText: null,
+        productCode: null,
+        quantity: null,
+        unit: null,
+        printedUnitPriceCents: null,
+        status: "not_found",
+      },
+    ]);
+    expect(
+      storedAfterFirstPurge
+        .filter((row) => row.orderId === missingOrderId)
+        .map((row) => row.printedText),
+    ).toEqual([null, null]);
+    expect(
+      storedAfterFirstPurge
+        .filter((row) => row.orderId === activeOrderId)
+        .map((row) => row.printedText),
+    ).toEqual(["2 un disjuntor", "disjuntor especial 3P"]);
+
+    await expect(
+      repository().purgeExpiredPrintedText(minutes(91)),
+    ).resolves.toBe(2);
+    const activeAfterSecondPurge = await db().orderImportLine.findMany({
+      where: { orderId: activeOrderId },
+      orderBy: { lineNumber: "asc" },
+    });
+    expect(activeAfterSecondPurge.map((row) => row.printedText)).toEqual([
+      null,
+      null,
+    ]);
   });
 });

@@ -63,9 +63,15 @@ draft, under the run governance of ADR-0016 and the draft rules of ADR-0012.
   another customer answers 409 `document-customer-fixed`.
 - **Customer.** The one triage identified; otherwise the seller names one of the
   own portfolio. Eligibility is checked before the model is paid.
-- **Reading the lines.** SELLER and MANAGER with order visibility; not FINANCE,
-  because the printed text is document content. It stays with the order after
-  the PDF's 90 days, with no retention period defined yet.
+- **Reading the lines and 90-day retention (D9).** SELLER and MANAGER with
+  order visibility; not FINANCE, because `printedText` is document content.
+  `order_import_lines.printed_text` shares the 90-day retention
+  (`triage_documents.delete_after`) of its source PDF: reads hide it as `null`
+  as soon as `delete_after` passes or the `triage_documents` row no longer
+  exists, and `OrderImportRepository.purgeExpiredPrintedText(now)` clears
+  `printed_text = NULL` in storage for the daily 90-day purge routine (S3-15).
+  Product code, quantity, unit, printed unit price and status remain with the
+  order.
 - **Data sent to the provider.** The PDF, a second time, without its file name,
   plus the catalog code, description and unit the searches return.
 - **Cost.** Each run reserves `AI_RUN_RESERVE_MICROS` (US$ 1.00 by default),
@@ -93,7 +99,10 @@ draft, under the run governance of ADR-0016 and the draft rules of ADR-0012.
   transaction client; a future change of the persistence layer touches both
   modules.
 - Uploads and drafts share the hourly limit (10 by default).
-- Printed text outlives the PDF.
+- After 90 days (or once the source triage PDF is deleted), `printedText` is no
+  longer available (`null`) and is cleared to `NULL` by the daily triage purge
+  routine (S3-15); only the structured line fields (`productCode`, `quantity`,
+  `unit`, `printedUnitPriceCents`, `status`) remain with the order.
 
 ## Alternatives considered
 

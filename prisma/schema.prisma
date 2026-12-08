@@ -463,7 +463,7 @@ model OrderImportLine {
   orderId               String  @map("order_id") @db.Uuid
   triageDocumentId      String  @map("triage_document_id") @db.Uuid
   lineNumber            Int     @map("line_number")
-  printedText           String  @map("printed_text") @db.VarChar(500)
+  printedText           String? @map("printed_text") @db.VarChar(500)
   productCode           String? @map("product_code")
   quantity              Int?
   unit                  String? @db.VarChar(20)
@@ -472,5 +472,6 @@ model OrderImportLine {
   order                 Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@id([orderId, lineNumber])
+  @@index([triageDocumentId])
   @@map("order_import_lines")
 }
