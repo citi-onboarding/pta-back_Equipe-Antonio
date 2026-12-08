@@ -499,6 +499,10 @@
           },
           "status": {
             "$ref": "#/components/schemas/CustomerStatus"
+          },
+          "hasOverdue": {
+            "type": "boolean",
+            "description": "Whether an unpaid ERP receivable is due before today in Recife. False also represents undisclosed credit information for a former seller."
           }
         },
         "required": [
@@ -508,7 +512,8 @@
           "city",
           "state",
           "seller",
-          "status"
+          "status",
+          "hasOverdue"
         ]
       },
       "CustomerStatus": {
@@ -517,6 +522,21 @@
           "ATIVO",
           "BLOQUEADO",
           "INATIVO"
+        ]
+      },
+      "CustomerRecentResult": {
+        "type": "object",
+        "properties": {
+          "customers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerSummary"
+            },
+            "maxItems": 5
+          }
+        },
+        "required": [
+          "customers"
         ]
       },
       "CustomerRecord": {
@@ -4446,7 +4466,7 @@
     "/api/v1/customers": {
       "get": {
         "summary": "Search customers",
-        "description": "Finds customers by part of the company name or of the code, ignoring case and accents, or by CNPJ digits when the text is numeric. A seller finds customers in the current portfolio or with a recorded transfer from that seller. At most 20 results, in alphabetical order.",
+        "description": "Finds customers by part of the company name or of the code, ignoring case and accents, or by CNPJ digits when the text is numeric. A seller finds customers in the current portfolio or with a recorded transfer from that seller. At most 20 results, in alphabetical order. Each summary includes hasOverdue, which is false for customers outside the seller's current portfolio.",
         "security": [
           {
             "bearerAuth": []
@@ -4575,6 +4595,143 @@
           },
           "403": {
             "description": "The signed-in user may not search customers.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected error occurred, such as a response that did not match its schema. The requestId leads to the log entry.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/customers/recent": {
+      "get": {
+        "summary": "List recent customers",
+        "description": "Returns up to five customers ranked by the latest Recife calendar day of a non-draft portal order or issued billing title, with ties broken by customer code ascending. Sellers see their current portfolio. Managers and finance see all portfolios.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The customers with recent activity, possibly none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerRecentResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid session is required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The signed-in user may not list recent customers.",
             "content": {
               "application/problem+json": {
                 "schema": {

@@ -635,6 +635,7 @@ describe("customers service search matching", () => {
         state: "PE",
         seller: "Juliana Freitas",
         status: "ATIVO",
+        hasOverdue: false,
       },
     ]);
   });

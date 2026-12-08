@@ -10,13 +10,13 @@
 - [x] 2.2 Write and run integration tests for non-draft statuses, historical sources, and Recife boundaries (T05–T06).
 - [x] 2.3 Write and run integration and injected-clock unit tests for overdue disclosure, parity with the record, and preservation of search order, cap and empty results (T07–T10).
 - [x] 2.4 Write and run tests for redaction, stored-data reads, response time, and the generated OpenAPI contract (T11–T13). Extend exact summary assertions and integration cleanup.
-- [ ] 2.5 Record the Red commands and expected failures, then obtain explicit confirmation for Green.
+- [x] 2.5 Record the Red commands and expected failures, then obtain explicit confirmation for Green.
 
 ## 3. Green
 
-- [ ] 3.1 Add scoped snapshot queries for recent customers and unpaid due dates. Keep current portfolio conditions in the queries.
-- [ ] 3.2 Wire both customer lists to snapshot reads, preserve search behavior, and share the overdue calculation with the customer record.
-- [ ] 3.3 Add the validated recent route and response schema, regenerate OpenAPI, and keep the record schemas intact.
+- [x] 3.1 Add scoped snapshot queries for recent customers and unpaid due dates. Keep current portfolio conditions in the queries.
+- [x] 3.2 Wire both customer lists to snapshot reads, preserve search behavior, and share the overdue calculation with the customer record.
+- [x] 3.3 Add the validated recent route and response schema, regenerate OpenAPI, and keep the record schemas intact.
 - [ ] 3.4 Rerun the focused tests, record the passing results, and obtain explicit confirmation for Refactor.
 
 ## 4. Refactor
