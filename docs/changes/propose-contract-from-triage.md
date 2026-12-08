@@ -4,7 +4,7 @@ date: 2026-12-07
 status: in-progress
 owners: [Kaio Ruan]
 tags: [contracts, document-triage, ai]
-related_adrs: [ADR-0026]
+related_adrs: [ADR-0027]
 openspec_change: openspec/changes/propose-contract-from-triage/
 ---
 
@@ -23,7 +23,8 @@ Let a manager review PDF-backed contract terms before any extracted value can cr
 
 ## Resulting behavior
 
-- Repeating a request for the same triaged PDF returns its pending proposal. Missing terms remain empty, and each populated term carries a source excerpt.
+- Repeating a request for the same triaged PDF returns its pending proposal while the source is still eligible; once the PDF expires, the repeated request answers 404 from metadata alone, and the proposal remains readable and decidable by ID. Missing terms remain empty, and each populated term carries a source excerpt.
+- An ambiguous start clause keeps the start empty with its own excerpt. Only an absent start clause inherits the signature date and excerpt.
 - Only confirmation writes to `contracts`; the manager can correct the customer and terms, and must choose a single payment term if the PDF has several. A missing notice period defaults to 30 days at confirmation.
 - Discarding creates no contract. A repeated decision fails with 409. An invalid date, notice interval or duplicate number is rejected.
 - An automatically renewed contract appears as “Renovado automaticamente” after its recorded end date; no new end date is inferred.
@@ -33,6 +34,7 @@ Let a manager review PDF-backed contract terms before any extracted value can cr
 - The API has four proposal operations and a new contract situation value. The sibling web change `show-renewed-contract-situation` accepts and displays the new value.
 - The migration only creates a table; existing contract rows and deadlines are unchanged. AI output and PDF excerpts are not logged.
 - A proposal does not grant authority to create a contract. Every write route requires MANAGER.
+- Contract extraction shares the application's AI run repository with triage, so admission that closes an abandoned triage run also fails its document. The contract analyzer runs the governance freshness check immediately before calling the provider.
 
 ## Validations executed
 
@@ -45,7 +47,7 @@ Let a manager review PDF-backed contract terms before any extracted value can cr
 ## Related artifacts
 
 - [Proposal](../../openspec/changes/propose-contract-from-triage/proposal.md), [design](../../openspec/changes/propose-contract-from-triage/design.md), [tasks](../../openspec/changes/propose-contract-from-triage/tasks.md) and the delta specifications in the same OpenSpec change.
-- [ADR-0026](../adr/0026-contract-extraction-and-human-confirmation.md).
+- [ADR-0027](../adr/0027-contract-extraction-and-human-confirmation.md).
 
 ## Usage
 
