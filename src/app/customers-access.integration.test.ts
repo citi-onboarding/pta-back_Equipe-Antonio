@@ -520,6 +520,7 @@ describe("recent customers", () => {
     }
     await insertOrder("RECENT-0", "SENT", "2026-11-19T14:00:00Z");
     await insertOrder("RECENT-2", "SENT", "2026-11-18T14:00:00Z");
+    await insertOrder("RECENT-6", "SENT", "2026-11-10T14:00:00Z");
 
     const response = await recent(sessions.juliana.token).expect(200);
     expect(Object.keys(response.body as object)).toEqual(["customers"]);
@@ -678,12 +679,13 @@ describe("recent customers", () => {
     expect((await recent(sessions.juliana.token).expect(200)).body).toEqual({
       customers: [],
     });
-    await insertOrder("DRAFT-ONLY", "REJECTED", "2026-11-19T12:00:00Z");
+    await insertCustomer({ erpCode: "REJECTED-ONLY" });
+    await insertOrder("REJECTED-ONLY", "REJECTED", "2026-11-19T12:00:00Z");
     expect(
       found(await recent(sessions.juliana.token).expect(200)).map(
         ({ code }) => code,
       ),
-    ).toEqual(["DRAFT-ONLY"]);
+    ).toEqual(["REJECTED-ONLY"]);
   });
 
   const nonDraftStatuses = [
