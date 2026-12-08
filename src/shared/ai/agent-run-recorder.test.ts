@@ -99,6 +99,36 @@ function fakeStore() {
 }
 
 describe("AI run governance", () => {
+  it("audits contract extraction under its own purpose with no allowed tools", async () => {
+    const store = fakeStore();
+    const governance = createAiRunGovernance(store, {
+      ...options,
+      purpose: "contract_extraction",
+    });
+    await governance.assertCanStart({ userId: context.userId });
+    await expect(
+      governance.execute(context, async (events) => {
+        expect(await events.authorizeTool("findCustomerByCnpj", true)).toBe(
+          false,
+        );
+        return null;
+      }),
+    ).rejects.toThrow("AI execution failed.");
+    expect(store.checkBudget).toHaveBeenCalledWith(
+      expect.objectContaining({ purpose: "contract_extraction" }),
+    );
+    expect(store.openWithinBudget).toHaveBeenCalledWith(
+      expect.objectContaining({ purpose: "contract_extraction" }),
+    );
+    expect(store.recordStep).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ kind: "tool", allowed: false }),
+    );
+    expect(store.finish).toHaveBeenCalledWith(expect.any(String), {
+      status: "failed",
+      errorKind: "unknown_tool",
+    });
+  });
   it("opens before the model operation and records safe steps, usage, and completion", async () => {
     const store = fakeStore();
     const governance = createAiRunGovernance(store, options);

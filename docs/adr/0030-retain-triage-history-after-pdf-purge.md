@@ -1,5 +1,5 @@
 ---
-title: ADR-0027
+title: ADR-0030
 status: proposed
 date: 2026-12-08
 owners: [Kaio Ruan da Silva Barros]
@@ -8,7 +8,7 @@ supersedes: null
 superseded_by: null
 ---
 
-# 0027: Retain triage and AI costs after the PDF is purged
+# 0030: Retain triage and AI costs after the PDF is purged
 
 ## Context
 

@@ -88,8 +88,10 @@ export function createAiRunGovernance(
     spendLimitMicros: number;
     reserveMicros: number;
     logger: Pick<Logger, "warn">;
+    purpose?: AiRunPurpose;
   },
 ) {
+  const defaultPurpose: AiRunPurpose = options.purpose ?? "document_triage";
   return {
     /**
      * Asked before a document is stored. It does not replace the check made when
@@ -103,7 +105,7 @@ export function createAiRunGovernance(
       try {
         outcome = await store.checkBudget({
           ...context,
-          purpose: context.purpose ?? "document_triage",
+          purpose: context.purpose ?? defaultPurpose,
           reserveMicros: options.reserveMicros,
           limitMicros: options.spendLimitMicros,
         });
@@ -120,7 +122,7 @@ export function createAiRunGovernance(
         reportedInstruction?: (result: unknown) => boolean;
       } = {},
     ): Promise<unknown> => {
-      const purpose = context.purpose ?? "document_triage";
+      const purpose = context.purpose ?? defaultPurpose;
       let admission: Awaited<ReturnType<AgentRunStore["openWithinBudget"]>>;
       try {
         admission = await store.openWithinBudget({

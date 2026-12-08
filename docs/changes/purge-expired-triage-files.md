@@ -4,7 +4,7 @@ date: 2026-12-08
 status: in-progress
 owners: [Kaio Ruan da Silva Barros]
 tags: [triage, privacy, retention]
-related_adrs: [ADR-0027]
+related_adrs: [ADR-0030]
 openspec_change: openspec/changes/purge-expired-triage-files/
 ---
 
@@ -78,7 +78,7 @@ follow provider retention.
 - [Document triage delta](../../openspec/changes/purge-expired-triage-files/specs/document-triage/spec.md)
 - [Design](../../openspec/changes/purge-expired-triage-files/design.md)
 - [Tasks](../../openspec/changes/purge-expired-triage-files/tasks.md)
-- [ADR-0027](../adr/0027-retain-triage-history-after-pdf-purge.md)
+- [ADR-0030](../adr/0030-retain-triage-history-after-pdf-purge.md)
 
 ## Usage
 

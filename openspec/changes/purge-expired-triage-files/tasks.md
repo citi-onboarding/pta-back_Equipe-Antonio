@@ -20,5 +20,5 @@
 ## 5. Consolidation
 
 - [x] 5.1 Run install, format, lint, typecheck, unit, integration, OpenAPI, strict OpenSpec, coverage and build gates; record real outputs.
-- [x] 5.2 Update operations guide, write ADR-0027 and the change summary using repository templates.
+- [x] 5.2 Update operations guide, write ADR-0030 and the change summary using repository templates.
 - [x] 5.3 Obtain independent Gate 2 review; prepare the PR description with the plan and evidence for Kaio's later publication request.

@@ -27,6 +27,11 @@ import { createChurnRiskService } from "../modules/churn-risk/churn-risk.service
 import { createContractsRepository } from "../modules/contracts/contracts.repository.js";
 import { createContractsRouter } from "../modules/contracts/contracts.router.js";
 import { createContractsService } from "../modules/contracts/contracts.service.js";
+import { createContractProposalsRepository } from "../modules/contract-proposals/contract-proposals.repository.js";
+import {
+  createContractProposalsRouter,
+  createProposalFromTriageRouter,
+} from "../modules/contract-proposals/contract-proposals.router.js";
 import { createCustomersRepository } from "../modules/customers/customers.repository.js";
 import { createCustomersRouter } from "../modules/customers/customers.router.js";
 import { createCustomersService } from "../modules/customers/customers.service.js";
@@ -42,6 +47,7 @@ import {
 } from "../modules/document-triage/document-triage.repository.js";
 import type { DocumentTriageExecution } from "../modules/document-triage/document-triage.service.js";
 import { createClaudeDocumentAnalyzer } from "../shared/ai/claude-document-analyzer.js";
+import { createClaudeContractAnalyzer } from "../shared/ai/claude-contract-analyzer.js";
 import { createClaudeOrderExtractor } from "../shared/ai/claude-order-extractor.js";
 import {
   createErpSyncRunRouter,
@@ -73,6 +79,7 @@ import { createAgentRunRepository } from "../shared/ai/agent-run-repository.js";
 import { createAiRunGovernance } from "../shared/ai/agent-run-recorder.js";
 import { resolveModelPrices } from "../shared/ai/model-prices.js";
 import { createApiContract } from "./create-api-contract.js";
+import { createContractProposalService } from "./create-contract-proposal.js";
 import {
   createCatalogReader,
   createDocumentOrderDrafts,
@@ -106,6 +113,11 @@ interface CreateAppOptions {
   orderSubmission?: OrderSubmissionOverrides;
   salesDashboard?: SalesDashboardOptions;
   documentTriage?: DocumentTriageOptions;
+  contractProposal?: {
+    analyzer?: ReturnType<typeof createClaudeContractAnalyzer>;
+    governance?: ReturnType<typeof createAiRunGovernance>;
+    now?: () => Date;
+  };
   churnRisk?: { now?: () => Date };
   logger?: ReturnType<typeof createLogger>;
 }
@@ -117,6 +129,7 @@ export function createApp({
   orderSubmission,
   salesDashboard = {},
   documentTriage,
+  contractProposal,
   churnRisk,
   logger: suppliedLogger,
 }: CreateAppOptions): Express {
@@ -331,6 +344,39 @@ export function createApp({
     extractor: createClaudeOrderExtractor(ai.client, ai.model),
     timeoutMs: ai.model.timeoutMs,
   };
+  const proposalExecution =
+    ai && aiPrices
+      ? {
+          governance:
+            contractProposal?.governance ??
+            // The shared repository carries the triage recovery: admission may
+            // close an abandoned triage run, and its document must fail too.
+            createAiRunGovernance(agentRuns, {
+              model: aiModel,
+              logger: logger.child({ module: "ai-runs" }),
+              prices: aiPrices,
+              spendLimitMicros: environment.AI_SPEND_LIMIT_MICROS,
+              reserveMicros: environment.AI_RUN_RESERVE_MICROS,
+              purpose: "contract_extraction",
+            }),
+          analyzer:
+            contractProposal?.analyzer ??
+            createClaudeContractAnalyzer(ai.client, ai.model),
+        }
+      : undefined;
+  const proposalService = createContractProposalService(
+    createContractProposalsRepository(database),
+    proposalExecution,
+    contractProposal?.now ?? (() => new Date()),
+  );
+  app.use(
+    "/api/v1/contract-proposals",
+    createContractProposalsRouter(proposalService),
+  );
+  app.use(
+    "/api/v1/document-triage",
+    createProposalFromTriageRouter(proposalService),
+  );
   // Unlike the general limiter, it is also on in tests. The count lives in the
   // process memory and includes the attempts refused afterwards.
   const uploadLimiter = rateLimit({
