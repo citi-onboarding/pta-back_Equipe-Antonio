@@ -45,6 +45,7 @@ function generate() {
     read: paths?.["/api/v1/orders/{id}"]?.get,
     replace: paths?.["/api/v1/orders/{id}/items"]?.put,
     submit: paths?.["/api/v1/orders/{id}/submit"]?.post,
+    backToDraft: paths?.["/api/v1/orders/{id}/back-to-draft"]?.post,
     retry: paths?.["/api/v1/orders/{id}/retry"]?.post,
     forward: paths?.["/api/v1/orders/{id}/forward"]?.post,
     approve: paths?.["/api/v1/orders/{id}/approve"]?.post,
@@ -268,6 +269,7 @@ describe("registerOrdersOpenApi", () => {
     expect(responseRef(read)).toBe("#/components/schemas/OrderDetail");
     const detail = component(schemas, "OrderDetail");
     expect(keys(detail)).toEqual([
+      "canReturnToDraft",
       "credit",
       "customer",
       "erpOrderNumber",
@@ -285,6 +287,12 @@ describe("registerOrdersOpenApi", () => {
     expect(detail?.required).toContain("credit");
     expect(detail?.required).toContain("history");
     expect(allowsNull(detail?.properties?.credit)).toBe(true);
+    expect(detail?.required).toContain("canReturnToDraft");
+    expect(detail?.properties?.canReturnToDraft?.type).toBe("boolean");
+    expect(detail?.properties?.credit?.properties?.source?.enum).toEqual([
+      "erp",
+      "synced",
+    ]);
 
     const entry = detail?.properties?.history?.items;
     expect(keys(entry)).toEqual([
@@ -561,10 +569,18 @@ describe("registerOrdersOpenApi financial approval", () => {
     const response = JSON.stringify(
       operation?.responses[status]?.content ?? {},
     );
-    const named = [...response.matchAll(/#\/components\/schemas\/(\w+)/g)].map(
-      ([, name]) => schemas?.[name ?? ""],
-    );
-    return response + JSON.stringify(named);
+    const documents = [response];
+    const visited = new Set<string>();
+    for (const document of documents) {
+      for (const [, name] of document.matchAll(
+        /#\/components\/schemas\/(\w+)/g,
+      )) {
+        if (name === undefined || visited.has(name)) continue;
+        visited.add(name);
+        documents.push(JSON.stringify(schemas?.[name] ?? {}));
+      }
+    }
+    return documents.join("");
   }
 
   it.each([
@@ -604,6 +620,7 @@ describe("registerOrdersOpenApi financial approval", () => {
         "/order-not-awaiting-finance",
         "/order-being-sent",
         "/customer-not-eligible",
+        "/order-over-approval-ceiling",
         "CUSTOMER_TRANSFERRED",
       ],
     },
@@ -622,6 +639,37 @@ describe("registerOrdersOpenApi financial approval", () => {
     },
   );
 
+  it("publishes the back-to-draft route and every return conflict", () => {
+    const { backToDraft, schemas } = generate();
+
+    expect(backToDraft?.security).toEqual([{ sessionScheme: [] }]);
+    expect(statuses(backToDraft)).toEqual([
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "409",
+      "415",
+      "429",
+      "503",
+    ]);
+    expect(backToDraft?.requestBody?.required).not.toBe(true);
+    expect(bodySchema(backToDraft)).toEqual(ref("ReturnToDraftRequest"));
+    expect(keys(component(schemas, "ReturnToDraftRequest"))).toEqual([]);
+    expect(responseRef(backToDraft)).toBe(ref("ReturnToDraft").$ref);
+    expect(keys(component(schemas, "ReturnToDraft"))).toEqual(["status"]);
+
+    const conflict = described(backToDraft, "409", schemas);
+    for (const type of [
+      "/order-being-sent",
+      "/order-not-returnable",
+      "/order-in-erp",
+      "/order-erp-presence-unknown",
+    ]) {
+      expect(conflict).toContain(type);
+    }
+  });
   it("requires the forward and reject bodies, and not the approval body", () => {
     const { forward, reject, approve, schemas } = generate();
 
@@ -650,7 +698,7 @@ describe("registerOrdersOpenApi financial approval", () => {
     });
   });
 
-  it("publishes the finance queue with the eight fields of an order", () => {
+  it("publishes the finance queue with the credit limit and ceiling figures", () => {
     const { queue, schemas } = generate();
 
     expect(queue?.security).toEqual([{ sessionScheme: [] }]);
@@ -658,13 +706,16 @@ describe("registerOrdersOpenApi financial approval", () => {
     expect(responseRef(queue)).toBe(ref("FinanceQueue").$ref);
     expect(keys(component(schemas, "FinanceQueueItem"))).toEqual([
       "availableCents",
+      "creditLimitCents",
       "customer",
+      "exceedsBasisPoints",
       "exceedsCents",
       "forwardedAt",
       "id",
       "justification",
       "seller",
       "totalCents",
+      "withinApprovalCeiling",
     ]);
   });
 

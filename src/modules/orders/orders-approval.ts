@@ -9,15 +9,31 @@ export interface RejectWrite extends StatusWrite {
   reason: string;
 }
 
+export interface ApprovalCeilingFigures {
+  creditLimitCents: number;
+  totalCents: number;
+  exceedsCents: number;
+  exceedsBasisPoints: number | null;
+}
+
+export type ApprovalCeilingDecision =
+  | { withinCeiling: true }
+  | { withinCeiling: false; figures: ApprovalCeilingFigures };
 export interface ApprovalWrite extends StatusWrite {
   /** The creator, who must still be the seller of the customer. */
   creatorId: string;
   sellerCode: string;
   authorizedBy: string | undefined;
+  erpOrderNumbers: number[];
+  decide: (inTransitCents: number) => ApprovalCeilingDecision;
 }
 
 /** `lost`: no longer waiting. `transferred`: the creator lost the customer. */
-export type ApprovalResult = "approved" | "lost" | "transferred";
+export type ApprovalResult =
+  | "approved"
+  | "lost"
+  | "transferred"
+  | ({ kind: "over_ceiling" } & ApprovalCeilingFigures);
 
 export interface WaitingOrder {
   id: string;
@@ -29,6 +45,12 @@ export interface WaitingOrder {
 }
 
 /** Everything the queue figures need, read at one moment. */
+export interface ApprovalFigures {
+  totalCents: number;
+  creditLimitCents: number;
+  unpaidReceivables: UnpaidReceivable[];
+  inTransitCents: number;
+}
 export interface FinanceQueueSnapshot {
   orders: WaitingOrder[];
   unpaidReceivables: (UnpaidReceivable & { customerCode: string })[];
@@ -44,6 +66,7 @@ export interface OrderApprovalRepository {
    * is left approved and unsent.
    */
   approveWaiting(approval: ApprovalWrite): Promise<ApprovalResult>;
+  readApprovalFigures(orderId: string): Promise<ApprovalFigures | null>;
   readFinanceQueue(): Promise<FinanceQueueSnapshot>;
   /** AWAITING_FINANCE to REJECTED; false when it is no longer waiting. */
   rejectWaiting(rejection: RejectWrite): Promise<boolean>;

@@ -38,6 +38,7 @@ export function fakeErp() {
   let creditLimitCents = 1_000_000;
   let customerSeller = "Patrícia Lins";
   let customerFailure: number | undefined;
+  let hangCustomerRead = false;
   let titles: Record<string, unknown>[] = [];
 
   function create(key: string, body: SentBody) {
@@ -80,6 +81,19 @@ export function fakeErp() {
       body,
     });
     if (url.pathname === "/v1/clientes/C0010") {
+      if (hangCustomerRead) {
+        return new Promise<Response>((_resolve, reject) => {
+          message.signal.addEventListener(
+            "abort",
+            () => {
+              reject(
+                new DOMException("Synthetic ERP read aborted", "AbortError"),
+              );
+            },
+            { once: true },
+          );
+        });
+      }
       if (customerFailure !== undefined) {
         return upstreamProblem(customerFailure);
       }
@@ -153,6 +167,25 @@ export function fakeErp() {
     },
     setCreditLimit: (cents: number) => {
       creditLimitCents = cents;
+    },
+    addTitle: (title: {
+      numero: number;
+      valorCentavos: number;
+      vencimento: string;
+      emissao: string;
+      pedidoErp: number;
+      pagamento: string | null;
+    }) => {
+      titles.push({
+        cliente: "C0010",
+        parcela: "1/1",
+        status: title.vencimento < "2026-12-04" ? "VENCIDO" : "EM_ABERTO",
+        atualizadoEm: "2026-12-01T00:00:00Z",
+        ...title,
+      });
+    },
+    hangCustomerReads: () => {
+      hangCustomerRead = true;
     },
     /** One unpaid title of the customer, in the receivables coverage. */
     addUnpaidTitle: (amountCents: number, dueOn: string) => {

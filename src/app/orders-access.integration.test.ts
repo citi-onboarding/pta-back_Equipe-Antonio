@@ -683,6 +683,7 @@ describe("order submission composition", () => {
       try {
         const { fetch, server } = await fixture({ writes, configured });
 
+        fetch.mockImplementation(acceptingErp);
         for (const session of [
           sessions.patricia,
           sessions.manager,
@@ -693,8 +694,9 @@ describe("order submission composition", () => {
             .set(auth(session));
           expect(response.status).toBe(200);
           expect(response.body.submissionEnabled).toBe(enabled);
+          expect(response.body.credit.source).toBe(enabled ? "erp" : "synced");
         }
-        expect(fetch).not.toHaveBeenCalled();
+        expect(fetch).toHaveBeenCalledTimes(enabled ? 6 : 0);
         expect(global).not.toHaveBeenCalled();
       } finally {
         global.mockRestore();
@@ -1026,6 +1028,8 @@ describe("products and orders behind the session", () => {
     expect(read.status).toBe(200);
     expect(read.body).toEqual({
       ...(filled.body as object),
+      credit: { availableCents: 2_000_000, exceedsCents: 0, source: "synced" },
+      canReturnToDraft: false,
       isOwner: true,
       submissionEnabled: false,
       erpOrderNumber: null,
@@ -1233,6 +1237,9 @@ describe("finance queue", () => {
           totalCents: 2_680_000,
           availableCents: 2_500_000,
           exceedsCents: 180_000,
+          creditLimitCents: 3_500_000,
+          exceedsBasisPoints: 515,
+          withinApprovalCeiling: true,
           justification: "Paga os títulos na sexta",
           forwardedAt: "2026-12-01T14:00:00.000Z",
         },
@@ -1369,7 +1376,7 @@ describe("finance queue", () => {
             cidade: "Recife",
             uf: "PE",
             segmento: "Commercial",
-            limiteCreditoCentavos: 1_000,
+            limiteCreditoCentavos: 1_800,
             vendedor: "Patrícia Lins",
             dataCadastro: "2026-10-01",
             status: "ATIVO",
@@ -1622,7 +1629,8 @@ describe("logs and failures", () => {
       cidade: "Recife",
       uf: "PE",
       segmento: "Commercial",
-      limiteCreditoCentavos: 1_890,
+      // Leave room for both attempts when the failed delivery remains in transit.
+      limiteCreditoCentavos: 4_000,
       vendedor: "Patrícia Lins",
       dataCadastro: "2026-10-01",
       status: "ATIVO",

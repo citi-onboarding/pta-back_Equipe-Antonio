@@ -30,6 +30,8 @@ const order = {
 
 const detail = {
   ...order,
+  canReturnToDraft: false,
+  credit: { ...order.credit, source: "synced" as const },
   items: [],
   erpOrderNumber: null,
   history: [],
@@ -39,6 +41,7 @@ const detail = {
 
 function fakeService(overrides: Partial<Service> = {}): Service {
   const service = {
+    returnToDraft: vi.fn(() => Promise.resolve({ status: "DRAFT" as const })),
     createDraft: vi.fn(() => Promise.resolve({ ...order, items: [] })),
     getOrder: vi.fn(() => Promise.resolve({ ...detail })),
     replaceItems: vi.fn(() => Promise.resolve({ ...order, items: [] })),
@@ -162,6 +165,7 @@ describe("orders router POST /", () => {
 
   it("carries a 409 problem with its type and reasons", async () => {
     const service = fakeService({
+      returnToDraft: vi.fn(() => Promise.resolve({ status: "DRAFT" as const })),
       createDraft: vi.fn(() =>
         Promise.reject(
           new HttpProblem(
@@ -188,6 +192,7 @@ describe("orders router POST /", () => {
 
   it("answers 500 with a generic detail when the answer breaks its schema", async () => {
     const service = fakeService({
+      returnToDraft: vi.fn(() => Promise.resolve({ status: "DRAFT" as const })),
       createDraft: vi.fn(() =>
         Promise.resolve({ ...order, items: [], totalCents: 1.5 }),
       ),
@@ -586,7 +591,7 @@ describe("orders router POST /:id/submit", () => {
   it("returns a safe 503 when order submission is not configured", async () => {
     const fake = fakeService();
     const { createDraft, forwardOrder, getOrder, listOrders } = fake;
-    const { rejectOrder, replaceItems } = fake;
+    const { rejectOrder, replaceItems, returnToDraft } = fake;
     const app = appWith(
       {
         createDraft,
@@ -595,6 +600,7 @@ describe("orders router POST /:id/submit", () => {
         listOrders,
         rejectOrder,
         replaceItems,
+        returnToDraft,
       },
       "SELLER",
     );
@@ -1269,5 +1275,25 @@ describe("orders router POST /:id/approve", () => {
     await request(as("FINANCE")).post(url).expect(429);
     expect(submitLimiter).toHaveBeenCalledOnce();
     expect(service.approveOrder).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /orders/:id/back-to-draft", () => {
+  it("validates an empty request and sends the validated draft result", async () => {
+    const service = fakeService();
+    const app = appWith(service, "SELLER");
+    const path = `/orders/${orderId}/back-to-draft`;
+
+    expect((await request(app).post(path).send({ extra: true })).status).toBe(
+      400,
+    );
+    expect(service.returnToDraft).not.toHaveBeenCalled();
+    const result = await request(app).post(path);
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ status: "DRAFT" });
+    expect(service.returnToDraft).toHaveBeenCalledExactlyOnceWith(orderId, {
+      id: "user-1",
+      role: "SELLER",
+    });
   });
 });

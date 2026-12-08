@@ -5,8 +5,8 @@ import type { OrderApprovalRepository } from "./orders-approval.js";
 import type { StatusWrite } from "./orders-delivery.js";
 import {
   failSafely,
-  inTransitStatuses,
   lockSellerAndCustomer,
+  sumInTransitCents,
 } from "./orders-storage.js";
 
 export function createOrdersApprovalRepository(
@@ -42,6 +42,75 @@ export function createOrdersApprovalRepository(
     );
   }
 
+  const readQueueSnapshot = (orderId?: string) =>
+    failSafely(() =>
+      database.$transaction(
+        async (transaction) => {
+          const waiting = await transaction.order.findMany({
+            where: {
+              status: "AWAITING_FINANCE",
+              ...(orderId === undefined ? {} : { id: orderId }),
+            },
+            select: {
+              id: true,
+              sellerCode: true,
+              totalCents: true,
+              customer: {
+                select: {
+                  erpCode: true,
+                  companyName: true,
+                  creditLimitCents: true,
+                },
+              },
+              statusChanges: {
+                where: { toStatus: "AWAITING_FINANCE" },
+                orderBy: { id: "desc" },
+                take: 1,
+                select: { changedAt: true, note: true },
+              },
+            },
+          });
+          const codes = [
+            ...new Set(waiting.map((order) => order.customer.erpCode)),
+          ];
+          // Only titles issued since the coverage start, as the submission
+          // counts them, so the queue shows the block the seller saw.
+          const receivables = await transaction.receivable.findMany({
+            where: {
+              customerCode: { in: codes },
+              paidOn: null,
+              issuedOn: {
+                gte: new Date(`${ERP_RECEIVABLES_START}T00:00:00Z`),
+              },
+            },
+            select: {
+              customerCode: true,
+              erpNumber: true,
+              amountCents: true,
+              dueOn: true,
+            },
+          });
+          const inTransitCents = await sumInTransitCents(transaction, {
+            customerCodes: codes,
+            billedBy: "synced-receivables",
+          });
+
+          return {
+            waiting,
+            unpaidReceivables: receivables.map((receivable) => ({
+              customerCode: receivable.customerCode,
+              number: receivable.erpNumber,
+              amountCents: receivable.amountCents,
+              dueOn: receivable.dueOn.toISOString().slice(0, 10),
+            })),
+            inTransitCents,
+          };
+        },
+        // The figures of an order and of its customer come from one moment.
+        { isolationLevel: "RepeatableRead" },
+      ),
+    );
+
   return {
     findSellerPortfolio: (userId) =>
       failSafely(async () => {
@@ -61,6 +130,8 @@ export function createOrdersApprovalRepository(
       changedByUserId,
       changedAt,
       authorizedBy,
+      erpOrderNumbers,
+      decide,
     }) =>
       failSafely(() =>
         database.$transaction(async (transaction) => {
@@ -78,6 +149,15 @@ export function createOrdersApprovalRepository(
             sellerCode,
           });
           if (!stillHeld) return "transferred";
+
+          const inTransit = await sumInTransitCents(transaction, {
+            customerCodes: [current.customerCode],
+            excludeOrderId: orderId,
+            billedBy: { erpOrderNumbers },
+          });
+          const ceiling = decide(inTransit.get(current.customerCode) ?? 0);
+          if (!ceiling.withinCeiling)
+            return { kind: "over_ceiling", ...ceiling.figures };
 
           await transaction.order.update({
             where: { id: orderId },
@@ -101,96 +181,39 @@ export function createOrdersApprovalRepository(
       ),
 
     readFinanceQueue: () =>
-      failSafely(() =>
-        database.$transaction(
-          async (transaction) => {
-            const waiting = await transaction.order.findMany({
-              where: { status: "AWAITING_FINANCE" },
-              select: {
-                id: true,
-                sellerCode: true,
-                totalCents: true,
-                customer: {
-                  select: {
-                    erpCode: true,
-                    companyName: true,
-                    creditLimitCents: true,
-                  },
-                },
-                statusChanges: {
-                  where: { toStatus: "AWAITING_FINANCE" },
-                  orderBy: { id: "desc" },
-                  take: 1,
-                  select: { changedAt: true, note: true },
-                },
-              },
-            });
-            const codes = [
-              ...new Set(waiting.map((order) => order.customer.erpCode)),
-            ];
-            // Only titles issued since the coverage start, as the submission
-            // counts them, so the queue shows the block the seller saw.
-            const receivables = await transaction.receivable.findMany({
-              where: {
-                customerCode: { in: codes },
-                paidOn: null,
-                issuedOn: {
-                  gte: new Date(`${ERP_RECEIVABLES_START}T00:00:00Z`),
-                },
-              },
-              select: {
-                customerCode: true,
-                erpNumber: true,
-                amountCents: true,
-                dueOn: true,
-              },
-            });
-            // The orders in transit of ADR-0019: a receivable of the customer,
-            // paid or not, carrying the ERP number already counts the order.
-            const inTransit = await transaction.$queryRaw<
-              { code: string; cents: bigint }[]
-            >`
-              SELECT o.customer_code AS code, SUM(o.total_cents)::bigint AS cents
-              FROM orders o
-              WHERE o.customer_code = ANY(${codes}::text[])
-                AND o.status IN ${inTransitStatuses}
-                AND NOT EXISTS (
-                  SELECT 1 FROM receivables r
-                  WHERE r.customer_code = o.customer_code
-                    AND r.erp_order_number = o.erp_order_number
-                )
-              GROUP BY o.customer_code
-            `;
-
+      failSafely(async () => {
+        const { waiting, unpaidReceivables, inTransitCents } =
+          await readQueueSnapshot();
+        return {
+          unpaidReceivables,
+          inTransitCents,
+          orders: waiting.map(({ customer, statusChanges, ...order }) => {
+            const [forward] = statusChanges;
+            if (!forward?.note) {
+              throw new Error("A waiting order has no justification.");
+            }
+            const { erpCode: code, ...rest } = customer;
             return {
-              orders: waiting.map(({ customer, statusChanges, ...order }) => {
-                const [forward] = statusChanges;
-                if (!forward?.note) {
-                  throw new Error("A waiting order has no justification.");
-                }
-                const { erpCode: code, ...rest } = customer;
-                return {
-                  ...order,
-                  customer: { code, ...rest },
-                  justification: forward.note,
-                  forwardedAt: forward.changedAt,
-                };
-              }),
-              unpaidReceivables: receivables.map((receivable) => ({
-                customerCode: receivable.customerCode,
-                number: receivable.erpNumber,
-                amountCents: receivable.amountCents,
-                dueOn: receivable.dueOn.toISOString().slice(0, 10),
-              })),
-              inTransitCents: new Map(
-                inTransit.map(({ code, cents }) => [code, Number(cents)]),
-              ),
+              ...order,
+              customer: { code, ...rest },
+              justification: forward.note,
+              forwardedAt: forward.changedAt,
             };
-          },
-          // The figures of an order and of its customer come from one moment.
-          { isolationLevel: "RepeatableRead" },
-        ),
-      ),
+          }),
+        };
+      }),
+    readApprovalFigures: async (orderId) => {
+      const { waiting, unpaidReceivables, inTransitCents } =
+        await readQueueSnapshot(orderId);
+      const [order] = waiting;
+      if (order === undefined) return null;
+      return {
+        totalCents: order.totalCents,
+        creditLimitCents: order.customer.creditLimitCents,
+        unpaidReceivables,
+        inTransitCents: inTransitCents.get(order.customer.erpCode) ?? 0,
+      };
+    },
 
     forwardToFinance: ({ justification, ...write }) =>
       transition(write, "CREDIT_BLOCKED", "AWAITING_FINANCE", justification),

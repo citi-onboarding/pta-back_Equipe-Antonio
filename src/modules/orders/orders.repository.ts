@@ -1,5 +1,7 @@
 import type { Database } from "../../shared/database/create-database.js";
+import type { OrderStatus } from "../../shared/database/generated/enums.js";
 import { Prisma } from "../../shared/database/generated/client.js";
+import { ERP_RECEIVABLES_START } from "../../shared/erp/erp-receivables-start.js";
 import { databaseDateToIsoDay } from "../../shared/time/business-date.js";
 import type {
   ItemToStore,
@@ -11,8 +13,8 @@ import { createOrdersApprovalRepository } from "./orders-approval.repository.js"
 import { createOrdersDeliveryRepository } from "./orders-delivery.repository.js";
 import {
   failSafely,
-  inTransitStatuses,
   lockSellerAndCustomer,
+  sumInTransitCents,
 } from "./orders-storage.js";
 
 function samePriceAndReview(
@@ -98,6 +100,7 @@ export function createOrdersRepository(database: Database): OrdersRepository {
   const approval = createOrdersApprovalRepository(database);
   return {
     readFinanceQueue: () => approval.readFinanceQueue(),
+    readApprovalFigures: (id) => approval.readApprovalFigures(id),
     findSellerPortfolio: (userId) => approval.findSellerPortfolio(userId),
     approveWaiting: (write) => approval.approveWaiting(write),
     forwardToFinance: (forward) => approval.forwardToFinance(forward),
@@ -106,6 +109,75 @@ export function createOrdersRepository(database: Database): OrdersRepository {
     markSendFailed: (failure) => delivery.markSendFailed(failure),
     readFirstSendingAt: (orderId) => delivery.readFirstSendingAt(orderId),
 
+    returnToDraft: (write) =>
+      failSafely(() =>
+        database.$transaction(async (transaction) => {
+          const {
+            orderId,
+            changedByUserId,
+            changedAt,
+            expectedStatus,
+            expectedUpdatedAt,
+            sellerCode,
+            requireCreator,
+            notes,
+          } = write;
+          const [current] = await transaction.$queryRaw<
+            {
+              status: OrderStatus;
+              updatedAt: Date;
+              customerCode: string;
+              createdByUserId: string;
+            }[]
+          >`
+            SELECT status::text AS status, updated_at AS "updatedAt",
+              customer_code AS "customerCode", created_by_user_id AS "createdByUserId"
+            FROM orders WHERE id = ${orderId}::uuid
+            FOR NO KEY UPDATE
+          `;
+          const conflict =
+            current?.status === "SENDING" ? "being_sent" : "lost";
+          if (
+            current?.status !== expectedStatus ||
+            current.updatedAt.getTime() !== expectedUpdatedAt.getTime() ||
+            (requireCreator && current.createdByUserId !== changedByUserId)
+          )
+            return conflict;
+
+          const stillHeld = await lockSellerAndCustomer(transaction, {
+            sellerId: changedByUserId,
+            customerCode: current.customerCode,
+            sellerCode,
+          });
+          if (!stillHeld) return conflict;
+
+          await transaction.order.update({
+            where: { id: orderId },
+            data: { status: "DRAFT", updatedAt: changedAt },
+          });
+          const entry = { orderId, changedByUserId, changedAt };
+          if (current.status === "SENDING") {
+            await transaction.orderStatusChange.create({
+              data: {
+                ...entry,
+                fromStatus: "SENDING",
+                toStatus: "SEND_ERROR",
+                note: notes.takeover,
+              },
+            });
+          }
+          await transaction.orderStatusChange.create({
+            data: {
+              ...entry,
+              fromStatus:
+                current.status === "SENDING" ? "SEND_ERROR" : current.status,
+              toStatus: "DRAFT",
+              note: notes.returned,
+            },
+          });
+          return "returned";
+        }),
+      ),
     findSellerCode: (userId) =>
       failSafely(async () => {
         const user = await database.user.findUnique({
@@ -162,6 +234,44 @@ export function createOrdersRepository(database: Database): OrdersRepository {
           dueOn: databaseDateToIsoDay(receivable.dueOn),
         }));
       }),
+
+    readOrderCredit: (orderId, customerCode, billedBy) =>
+      failSafely(() =>
+        database.$transaction(
+          async (transaction) => {
+            const { creditLimitCents } =
+              await transaction.customer.findUniqueOrThrow({
+                where: { erpCode: customerCode },
+                select: { creditLimitCents: true },
+              });
+            const receivables = await transaction.receivable.findMany({
+              where: {
+                customerCode,
+                paidOn: null,
+                issuedOn: {
+                  gte: new Date(`${ERP_RECEIVABLES_START}T00:00:00Z`),
+                },
+              },
+              select: { erpNumber: true, amountCents: true, dueOn: true },
+            });
+            const inTransit = await sumInTransitCents(transaction, {
+              customerCodes: [customerCode],
+              excludeOrderId: orderId,
+              billedBy,
+            });
+            return {
+              creditLimitCents,
+              unpaidReceivables: receivables.map((receivable) => ({
+                number: receivable.erpNumber,
+                amountCents: receivable.amountCents,
+                dueOn: databaseDateToIsoDay(receivable.dueOn),
+              })),
+              inTransitCents: inTransit.get(customerCode) ?? 0,
+            };
+          },
+          { isolationLevel: "RepeatableRead" },
+        ),
+      ),
 
     findOrder: (id) =>
       failSafely(async () => {
@@ -422,15 +532,14 @@ export function createOrdersRepository(database: Database): OrdersRepository {
 
           // Orders already handed off that the ERP has not billed yet: no
           // title read carries their ERP order number (D29).
-          const [inTransit] = await transaction.$queryRaw<{ cents: bigint }[]>`
-            SELECT COALESCE(SUM(total_cents), 0)::bigint AS cents FROM orders
-            WHERE customer_code = ${current.customerCode}
-              AND id <> ${order.id}::uuid
-              AND status IN ${inTransitStatuses}
-              AND (erp_order_number IS NULL
-                OR erp_order_number <> ALL(${erpOrderNumbers}::int[]))
-          `;
-          const decision = submission.decide(Number(inTransit?.cents ?? 0));
+          const inTransit = await sumInTransitCents(transaction, {
+            customerCodes: [current.customerCode],
+            excludeOrderId: order.id,
+            billedBy: { erpOrderNumbers },
+          });
+          const decision = submission.decide(
+            inTransit.get(current.customerCode) ?? 0,
+          );
           // A read-only decision still needs the same locks and rechecks.
           if (decision.status === "REVALIDATE") return decision;
           const { status } = decision;

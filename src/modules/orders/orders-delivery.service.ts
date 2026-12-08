@@ -17,6 +17,7 @@ import type {
   OrderSession,
   OrdersRepository,
   OrderSubmissionDependencies,
+  RecheckedCredit,
   SendOutcome,
   StoredOrder,
 } from "./orders.service.js";
@@ -45,7 +46,7 @@ export function createDeliveryUseCases({
     order: StoredOrder,
     customer: OrderCustomer,
     submission: OrderSubmissionDependencies,
-  ) => Promise<void>;
+  ) => Promise<RecheckedCredit>;
 }) {
   // The single handoff of submit, retry and approval. The sender
   // already stored the state of every outcome it returns.
@@ -171,7 +172,7 @@ export function beingSent(): HttpProblem {
  * 35.3: the type of a delivery in progress, so the S2-06 contract holds, with
  * a detail of its own and the whole seconds left until the retry is accepted.
  */
-function retryTooEarly(waitMs: number): HttpProblem {
+export function retryTooEarly(waitMs: number): HttpProblem {
   return new HttpProblem(
     409,
     "Conflict",

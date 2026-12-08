@@ -25,6 +25,8 @@ import {
   rejectOrderResponseSchema,
   replaceItemsBodySchema,
   retryOrderBodySchema,
+  returnToDraftBodySchema,
+  returnToDraftResponseSchema,
   submitOrderBodySchema,
   submitOrderResultSchema,
   submitOrderSentSchema,
@@ -244,6 +246,23 @@ export function createOrdersRouter(
     },
   );
 
+  router.post(
+    "/:id/back-to-draft",
+    sellersOnly,
+    submitLimiter,
+    async (request, response) => {
+      const { id } = orderIdParamSchema.parse(request.params);
+      assertJsonIfPresent(request);
+      returnToDraftBodySchema.parse(
+        request.body === undefined ? {} : request.body,
+      );
+      sendValidated(
+        response,
+        returnToDraftResponseSchema,
+        await service.returnToDraft(id, sessionOf(response)),
+      );
+    },
+  );
   router.post(
     "/:id/approve",
     deciders,

@@ -85,6 +85,13 @@ function fakeRepository(
     findCustomer: vi.fn(() => Promise.resolve(customer())),
     customerExists: vi.fn(() => Promise.resolve(true)),
     listUnpaidReceivables: vi.fn(() => Promise.resolve([])),
+    readOrderCredit: vi.fn(() =>
+      Promise.resolve({
+        creditLimitCents: 2_000_000,
+        unpaidReceivables: [],
+        inTransitCents: 0,
+      }),
+    ),
     createDraft: vi.fn(() => Promise.resolve({ id: "order-1" })),
     findOrder: vi.fn(() => Promise.resolve(storedOrder())),
     findProducts: vi.fn((codes: string[]) =>
@@ -94,6 +101,8 @@ function fakeRepository(
     claimForSending: vi.fn(() => Promise.resolve(true)),
     markSendFailed: vi.fn(() => Promise.resolve(true)),
     readFirstSendingAt: vi.fn(() => Promise.resolve(firstSendingAt)),
+    returnToDraft: vi.fn(() => Promise.resolve("returned" as const)),
+    readApprovalFigures: vi.fn(() => Promise.resolve(null)),
     readFinanceQueue: vi.fn(() =>
       Promise.resolve({
         orders: [],
@@ -1175,6 +1184,52 @@ describe("orders service submitOrder", () => {
     expect(repository.claimForSending).not.toHaveBeenCalled();
   });
 
+  describe("return to draft", () => {
+    it("does not look up the ERP before the failure wait window expires", async () => {
+      const { service, repository, erp } = setupDelivery();
+      repository.findOrder.mockResolvedValue(failedSince(29_999));
+
+      await expect(
+        service.returnToDraft(orderId, seller),
+      ).rejects.toMatchObject({
+        status: 409,
+        type: problemType("order-being-sent"),
+      });
+      expect(erp.findOrdersByReference).not.toHaveBeenCalled();
+      expect(repository.returnToDraft).not.toHaveBeenCalled();
+    });
+
+    it("hides a non-owned order before checking the portfolio", async () => {
+      const repository = fakeRepository({
+        findOrder: vi.fn(() =>
+          Promise.resolve(
+            storedOrder({
+              status: "REJECTED",
+              createdByUserId: "other-seller",
+            }),
+          ),
+        ),
+      });
+
+      await expect(
+        createOrdersService(repository, now).returnToDraft(orderId, seller),
+      ).rejects.toMatchObject({
+        status: 404,
+      });
+      expect(repository.findCustomer).not.toHaveBeenCalled();
+    });
+
+    it("rejects a second return when the order is already a draft", async () => {
+      const repository = fakeRepository();
+      await expect(
+        createOrdersService(repository, now).returnToDraft(orderId, seller),
+      ).rejects.toMatchObject({
+        status: 409,
+        type: problemType("order-not-returnable"),
+      });
+      expect(repository.returnToDraft).not.toHaveBeenCalled();
+    });
+  });
   describe("approval", () => {
     const waiting = storedOrder({ ...draft, status: "AWAITING_FINANCE" });
     const finance = { id: "user-finance", role: "FINANCE" } as const;
@@ -1189,6 +1244,25 @@ describe("orders service submitOrder", () => {
       };
     }
 
+    it("returns only the credit figures when the repository refuses an approval at the ceiling", async () => {
+      const { approve, repository, sender } = arrange();
+      const figures = {
+        creditLimitCents: 100,
+        totalCents: 121,
+        exceedsCents: 21,
+        exceedsBasisPoints: 2100,
+      };
+      vi.mocked(repository.approveWaiting).mockResolvedValue({
+        kind: "over_ceiling",
+        ...figures,
+      });
+      await expect(approve()).rejects.toMatchObject({
+        status: 409,
+        type: problemType("order-over-approval-ceiling"),
+        extensions: figures,
+      });
+      expect(sender.send).not.toHaveBeenCalled();
+    });
     it("claims the order and hands it to the sender as the approver", async () => {
       const { approve, repository, sender } = arrange();
 
@@ -1201,6 +1275,8 @@ describe("orders service submitOrder", () => {
         changedByUserId: "user-finance",
         changedAt: now(),
         authorizedBy: "Diretoria",
+        erpOrderNumbers: [],
+        decide: expect.any(Function),
       });
       expect(sender.send).toHaveBeenCalledExactlyOnceWith(
         orderId,
@@ -1427,9 +1503,17 @@ describe("orders service getOrder", () => {
       ...overrides,
     });
 
-  const withReceivable = (amountCents: number, dueOn = "2026-12-20") => ({
-    listUnpaidReceivables: vi.fn(() =>
-      Promise.resolve([{ number: 1, amountCents, dueOn }]),
+  const withReceivable = (
+    amountCents: number,
+    dueOn = "2026-12-20",
+    creditLimitCents = 2_000_000,
+  ) => ({
+    readOrderCredit: vi.fn(() =>
+      Promise.resolve({
+        creditLimitCents,
+        unpaidReceivables: [{ number: 1, amountCents, dueOn }],
+        inTransitCents: 0,
+      }),
     ),
   });
 
@@ -1470,7 +1554,7 @@ describe("orders service getOrder", () => {
       ],
       totalCents: 108_000,
       erpOrderNumber: null,
-      credit: { availableCents: 2_000_000, exceedsCents: 0 },
+      credit: { availableCents: 2_000_000, exceedsCents: 0, source: "synced" },
       history: [
         {
           fromStatus: null,
@@ -1488,6 +1572,7 @@ describe("orders service getOrder", () => {
         },
       ],
       isOwner: true,
+      canReturnToDraft: false,
       submissionEnabled: false,
     });
     expect(repository.findVisibleOrder).toHaveBeenCalledWith("order-1", {
@@ -1523,6 +1608,7 @@ describe("orders service getOrder", () => {
       expect(order.credit).toEqual({
         availableCents: 1_500_000,
         exceedsCents: 1,
+        source: "synced",
       });
       expect(repository.findVisibleOrder).toHaveBeenCalledWith("order-1", null);
       expect(repository.findSellerCode).not.toHaveBeenCalled();
@@ -1549,6 +1635,7 @@ describe("orders service getOrder", () => {
       expect(order.credit).toEqual({
         availableCents: 1_500_000,
         exceedsCents: exceeds,
+        source: "synced",
       });
     },
   );
@@ -1559,7 +1646,7 @@ describe("orders service getOrder", () => {
         totalCents: 1000,
         customer: customer({ creditLimitCents: 100_000 }),
       },
-      withReceivable(600_000, "2026-11-17"),
+      withReceivable(600_000, "2026-11-17", 100_000),
     );
 
     const order = await createOrdersService(repository, now).getOrder(
@@ -1570,6 +1657,7 @@ describe("orders service getOrder", () => {
     expect(order.credit).toEqual({
       availableCents: -500_000,
       exceedsCents: 501_000,
+      source: "synced",
     });
   });
 
@@ -1598,7 +1686,7 @@ describe("orders service getOrder", () => {
     );
 
     expect(order.credit).toBeNull();
-    expect(repository.listUnpaidReceivables).not.toHaveBeenCalled();
+    expect(repository.readOrderCredit).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -1683,12 +1771,16 @@ describe("orders service getOrder", () => {
       const sender = {
         send: vi.fn<OrderSubmissionDependencies["sender"]["send"]>(),
       };
-      const service = createOrdersService(reading(order), now, {
-        erp,
-        sender,
-        quoteSecret: "synthetic-test-secret-for-order-quotes",
-        logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
-      });
+      const service = createOrdersService(
+        reading({ ...order, status: "SENT" }),
+        now,
+        {
+          erp,
+          sender,
+          quoteSecret: "synthetic-test-secret-for-order-quotes",
+          logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        },
+      );
 
       const detail = await service.getOrder(session, "order-1");
 
@@ -1711,7 +1803,7 @@ describe("orders service getOrder", () => {
 
     expect(problem.status).toBe(404);
     expect(problem.message).toBe("Order was not found.");
-    expect(repository.listUnpaidReceivables).not.toHaveBeenCalled();
+    expect(repository.readOrderCredit).not.toHaveBeenCalled();
   });
 
   it.each([null, "", "  "])(

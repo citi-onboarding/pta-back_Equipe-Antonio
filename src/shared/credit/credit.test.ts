@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { calculateCredit, decideNewOrder } from "./credit.js";
+import {
+  calculateCredit,
+  decideNewOrder,
+  judgeApprovalCeiling,
+  orderCreditPosition,
+} from "./credit.js";
 import type { UnpaidReceivable } from "./credit.js";
 
 const asOf = "2026-11-29";
@@ -113,6 +118,42 @@ describe("decideNewOrder", () => {
       expect(decideNewOrder(status, overdue)).toEqual({
         allowed: reasons.length === 0,
         reasons,
+      });
+    },
+  );
+});
+
+describe("orderCreditPosition", () => {
+  it("deducts in-transit orders before calculating the excess", () => {
+    expect(orderCreditPosition(2_000_000, 2_500_000, 500_000)).toEqual({
+      availableCents: -500_000,
+      exceedsCents: 1_000_000,
+    });
+  });
+
+  it("reports no excess when the order fits within the remaining credit", () => {
+    expect(orderCreditPosition(2_000_000, 500_000, 1_000_000)).toEqual({
+      availableCents: 1_500_000,
+      exceedsCents: 0,
+    });
+  });
+});
+
+describe("judgeApprovalCeiling", () => {
+  it.each([
+    [10_000_000, 1_500_000, 1_500, true],
+    [10_000_000, 2_000_000, 2_000, true],
+    [10_000_000, 2_000_001, 2_001, false],
+    [0, 1, null, false],
+    [0, 0, 0, true],
+    [-5, 0, 0, true],
+    [3, 1, 3_334, false],
+  ] as const)(
+    "judges a limit of %i cents and an excess of %i cents",
+    (limitCents, exceedsCents, exceedsBasisPoints, withinCeiling) => {
+      expect(judgeApprovalCeiling(limitCents, exceedsCents)).toEqual({
+        exceedsBasisPoints,
+        withinCeiling,
       });
     },
   );

@@ -144,6 +144,17 @@ const financeQueueItemSchema = z
         "Synchronized credit limit minus unpaid receivables and other orders in transit; may be negative.",
     }),
     exceedsCents: z.int().nonnegative(),
+    creditLimitCents: z.int().openapi({
+      description: "Synchronized customer credit limit in cents.",
+    }),
+    exceedsBasisPoints: z.int().nonnegative().nullable().openapi({
+      description:
+        "Excess as a share of the credit limit, rounded up to basis points. Null when the excess is positive and the limit is zero or negative.",
+    }),
+    withinApprovalCeiling: z.boolean().openapi({
+      description:
+        "Whether the synchronized figures satisfy the 20% approval ceiling.",
+    }),
     justification: z.string(),
     forwardedAt: z.iso.datetime(),
   })
@@ -373,7 +384,10 @@ const statusChangeSchema = z.object({
 export const orderDetailResponseSchema = z
   .object({
     ...orderResponseSchema.shape,
-    credit: orderResponseSchema.shape.credit.nullable(),
+    credit: orderResponseSchema.shape.credit
+      .extend({ source: z.enum(["erp", "synced"]) })
+      .nullable(),
+    canReturnToDraft: z.boolean(),
     // 8.2: "Enviado ao ERP" with the number, also after a reload.
     erpOrderNumber: z.int().positive().nullable(),
     history: z.array(statusChangeSchema),
@@ -403,9 +417,50 @@ export const forwardOrderConflictSchema = problemSchema
   })
   .openapi("OrderNotForwardableProblem");
 
+export const orderOverApprovalCeilingType =
+  "https://node-boilerplate.dev/problems/order-over-approval-ceiling";
+
+export const orderNotReturnableType =
+  "https://node-boilerplate.dev/problems/order-not-returnable";
+export const orderInErpType =
+  "https://node-boilerplate.dev/problems/order-in-erp";
+export const orderErpPresenceUnknownType =
+  "https://node-boilerplate.dev/problems/order-erp-presence-unknown";
+
+export const returnToDraftBodySchema = z
+  .strictObject({})
+  .openapi("ReturnToDraftRequest");
+export const returnToDraftResponseSchema = z
+  .object({ status: z.literal("DRAFT") })
+  .openapi("ReturnToDraft");
+export const returnToDraftConflictSchema = z
+  .union([
+    orderBeingSentProblemSchema,
+    problemSchema.extend({
+      status: z.literal(409),
+      type: z.literal(orderNotReturnableType),
+    }),
+    problemSchema.extend({
+      status: z.literal(409),
+      type: z.literal(orderInErpType),
+    }),
+    problemSchema.extend({
+      status: z.literal(409),
+      type: z.literal(orderErpPresenceUnknownType),
+    }),
+  ])
+  .openapi("ReturnToDraftConflict");
 export const approveOrderConflictSchema = z
   .union([
     rejectOrderConflictSchema,
+    problemSchema.extend({
+      type: z.literal(orderOverApprovalCeilingType),
+      status: z.literal(409),
+      creditLimitCents: z.int(),
+      totalCents: z.int().nonnegative(),
+      exceedsCents: z.int().nonnegative(),
+      exceedsBasisPoints: z.int().nonnegative().nullable(),
+    }),
     orderBeingSentProblemSchema,
     // D1 and D2: the order stays AWAITING_FINANCE.
     problemSchema
