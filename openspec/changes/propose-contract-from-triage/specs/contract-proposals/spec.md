@@ -18,6 +18,11 @@ Allow a sales manager to review an evidence-backed proposal from an already clas
 - **WHEN** the manager requests a proposal again for a document with a pending proposal
 - **THEN** the same proposal ID is returned and no additional model call or proposal is made.
 
+#### Scenario: Repeated request after the source expires
+
+- **WHEN** the manager requests a proposal again for a document with a pending proposal, but the source PDF has expired or is no longer an eligible classified contract
+- **THEN** the response is 404 without reading the PDF bytes or calling the model, and the pending proposal can still be read, confirmed or discarded by its ID.
+
 #### Scenario: Invalid source document
 
 - **WHEN** the source is absent, expired, not classified as a contract, or has no verified customer
@@ -65,6 +70,11 @@ The model SHALL provide the source text, signature date and duration in months w
 
 - **WHEN** a PDF gives a signature date of 2028-01-31 and a one-month term without an explicit end
 - **THEN** the server clamps the February anniversary to 2028-02-29 and proposes 2028-02-28 as the last day of validity, marked as calculated.
+
+#### Scenario: Ambiguous start clause
+
+- **WHEN** the PDF has a signature date and a start clause the model cannot resolve to a civil date
+- **THEN** the proposal keeps the start date null with the start clause as its excerpt, does not fill it from the signature, and still calculates a month-based end from the signature date.
 
 #### Scenario: Written-out date
 

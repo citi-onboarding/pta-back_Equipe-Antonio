@@ -102,6 +102,61 @@ describe("contract proposal persistence", () => {
     );
   });
 
+  it.each([
+    {
+      clause: "an ambiguous start clause",
+      startsOn: field<string>(null, "vigência a partir da entrega da obra"),
+      expected: {
+        startsOn: null,
+        excerpt: "vigência a partir da entrega da obra",
+      },
+    },
+    {
+      clause: "an absent start clause",
+      startsOn: field<string>(null),
+      expected: {
+        startsOn: "2026-03-05",
+        excerpt: "assinatura em 5 de março de 2026",
+      },
+    },
+    {
+      clause: "an explicit start clause",
+      startsOn: field("2026-04-01", "início em 01/04/2026"),
+      expected: { startsOn: "2026-04-01", excerpt: "início em 01/04/2026" },
+    },
+  ])(
+    "stores $clause with matching start evidence and an end from the signature",
+    async ({ startsOn, expected }) => {
+      const create = vi
+        .fn()
+        .mockImplementation((args: { data: Record<string, unknown> }) =>
+          Promise.resolve({
+            id,
+            triageDocumentId: id,
+            customerCode: "C1",
+            ...args.data,
+            createdAt: new Date("2026-12-07T12:00:00Z"),
+            decidedAt: null,
+            decidedByUserId: null,
+          }),
+        );
+      const result = await createContractProposalsRepository({
+        contractProposal: { create },
+      } as unknown as Database).create({
+        documentId: id,
+        customerCode: "C1",
+        userId: id,
+        extraction: { ...extraction, startsOn },
+      });
+
+      expect(result.startsOn).toBe(expected.startsOn);
+      expect(result.evidence.startsOn).toBe(expected.excerpt);
+      expect(result.signedOn).toBe("2026-03-05");
+      expect(result.endsOn).toBe("2028-03-04");
+      expect(result.endsOnCalculated).toBe(true);
+    },
+  );
+
   it("persists the latest amendment's explicit end and volume excerpts", async () => {
     const create = vi
       .fn()

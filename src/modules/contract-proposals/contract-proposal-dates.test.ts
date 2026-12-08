@@ -16,11 +16,34 @@ describe("contract proposal dates", () => {
   });
 
   it("uses signature as start only when no separate start is written", () => {
-    expect(startsOnFromExtraction("2026-03-05", null)).toBe("2026-03-05");
-    expect(startsOnFromExtraction("2026-03-05", "2026-04-01")).toBe(
-      "2026-04-01",
-    );
-    expect(startsOnFromExtraction(null, null)).toBeNull();
+    const signed = { value: "2026-03-05", excerpt: "assinado em 05/03/2026" };
+    expect(
+      startsOnFromExtraction(signed, { value: null, excerpt: null }),
+    ).toEqual(signed);
+    expect(
+      startsOnFromExtraction(signed, {
+        value: "2026-04-01",
+        excerpt: "vigência a partir de 01/04/2026",
+      }),
+    ).toEqual({
+      value: "2026-04-01",
+      excerpt: "vigência a partir de 01/04/2026",
+    });
+    expect(
+      startsOnFromExtraction(
+        { value: null, excerpt: null },
+        { value: null, excerpt: null },
+      ),
+    ).toEqual({ value: null, excerpt: null });
+  });
+
+  it("keeps an ambiguous start clause empty with its own excerpt", () => {
+    expect(
+      startsOnFromExtraction(
+        { value: "2026-03-05", excerpt: "assinado em 05/03/2026" },
+        { value: null, excerpt: "vigência a partir da entrega da obra" },
+      ),
+    ).toEqual({ value: null, excerpt: "vigência a partir da entrega da obra" });
   });
 
   it("refuses a calculated date outside the supported civil range", () => {

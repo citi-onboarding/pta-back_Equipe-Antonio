@@ -4,12 +4,23 @@ import {
   isCivilDate,
 } from "../../shared/time/business-date.js";
 
-/** A separately stated effective date takes precedence over the signature. */
+interface ExtractedDate {
+  value: string | null;
+  excerpt: string | null;
+}
+
+/**
+ * A separately stated effective date takes precedence over the signature.
+ * A start clause the model read but could not resolve (null value with an
+ * excerpt) stays empty with its own excerpt; only an absent clause (null
+ * value and excerpt) inherits the signature date and its excerpt.
+ */
 export function startsOnFromExtraction(
-  signedOn: string | null,
-  startsOn: string | null,
-): string | null {
-  return startsOn ?? signedOn;
+  signedOn: ExtractedDate,
+  startsOn: ExtractedDate,
+): ExtractedDate {
+  if (startsOn.value !== null || startsOn.excerpt !== null) return startsOn;
+  return signedOn;
 }
 
 /** The last day is the target month's anniversary, clamped, minus one day. */

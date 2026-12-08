@@ -64,6 +64,7 @@ function fixture() {
       customerCode: "C001",
       content: new Uint8Array([37, 80, 68, 70]),
     }),
+    sourceIsEligible: vi.fn().mockResolvedValue(true),
     create: vi.fn().mockResolvedValue(proposal),
     find: vi.fn().mockResolvedValue(proposal),
     decide: vi.fn().mockResolvedValue({ kind: "confirmed", fields: final }),
@@ -106,11 +107,40 @@ describe("contract proposal service", () => {
   });
 
   it("returns a pending proposal without another model call", async () => {
-    const { service, repository, analyzer } = fixture();
+    const { service, repository, analyzer, governance } = fixture();
     repository.findByDocument.mockResolvedValue(proposal);
     expect(await service.create(id, userId)).toEqual(proposal);
+    expect(repository.sourceIsEligible).toHaveBeenCalledWith(id, at);
     expect(repository.source).not.toHaveBeenCalled();
     expect(analyzer.analyze).not.toHaveBeenCalled();
+    expect(governance.execute).not.toHaveBeenCalled();
+  });
+
+  it("refuses a repeated request once the source is no longer eligible", async () => {
+    const { service, repository, analyzer } = fixture();
+    repository.findByDocument.mockResolvedValue(proposal);
+    repository.sourceIsEligible.mockResolvedValue(false);
+    await expect(service.create(id, userId)).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(repository.source).not.toHaveBeenCalled();
+    expect(analyzer.analyze).not.toHaveBeenCalled();
+  });
+
+  it("still reads and decides a proposal by ID after the source expires", async () => {
+    const { service, repository } = fixture();
+    repository.sourceIsEligible.mockResolvedValue(false);
+    expect(await service.read(id)).toEqual(proposal);
+    expect(await service.confirm(id, userId, final)).toMatchObject({
+      number: "CT-1",
+    });
+    repository.decide.mockResolvedValue({ kind: "discarded" });
+    await service.discard(id, userId);
+    expect(repository.sourceIsEligible).not.toHaveBeenCalled();
+    expect(repository.source).not.toHaveBeenCalled();
+    expect(repository.decide).toHaveBeenCalledWith(
+      expect.objectContaining({ id, action: "discard" }),
+    );
   });
 
   it("refuses a non-contract source before model admission", async () => {

@@ -49,6 +49,10 @@ export function createContractProposalService(
       const existing = await repository.findByDocument(documentId);
       if (existing) {
         if (existing.status !== "pending") throw conflict();
+        // The route only proposes from an eligible source. A repeated request
+        // checks it again from metadata, without reading the PDF bytes.
+        if (!(await repository.sourceIsEligible(documentId, now())))
+          throw missing();
         return existing;
       }
       const source = await repository.source(documentId, now());

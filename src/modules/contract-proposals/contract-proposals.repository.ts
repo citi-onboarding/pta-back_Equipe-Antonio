@@ -59,6 +59,17 @@ function view(row: {
   };
 }
 
+const eligibleSource = (
+  id: string,
+  at: Date,
+): Prisma.TriageDocumentWhereInput => ({
+  id,
+  status: "classified",
+  documentType: "contract",
+  customerCode: { not: null },
+  deleteAfter: { gt: at },
+});
+
 export function createContractProposalsRepository(database: Database) {
   return {
     async findByDocument(triageDocumentId: string) {
@@ -84,15 +95,21 @@ export function createContractProposalsRepository(database: Database) {
     async source(id: string, at: Date) {
       try {
         return await database.triageDocument.findFirst({
-          where: {
-            id,
-            status: "classified",
-            documentType: "contract",
-            customerCode: { not: null },
-            deleteAfter: { gt: at },
-          },
+          where: eligibleSource(id, at),
           select: { id: true, customerCode: true, content: true },
         });
+      } catch {
+        throw new ProposalStorageError();
+      }
+    },
+    /** The same eligibility as `source`, without reading the PDF bytes. */
+    async sourceIsEligible(id: string, at: Date) {
+      try {
+        const row = await database.triageDocument.findFirst({
+          where: eligibleSource(id, at),
+          select: { id: true },
+        });
+        return row !== null;
       } catch {
         throw new ProposalStorageError();
       }
@@ -105,9 +122,9 @@ export function createContractProposalsRepository(database: Database) {
     }) {
       const { extraction } = input;
       const signedOn = extraction.signedOn.value;
-      const startsOn = startsOnFromExtraction(
-        signedOn,
-        extraction.startsOn.value,
+      const start = startsOnFromExtraction(
+        extraction.signedOn,
+        extraction.startsOn,
       );
       const explicitEnd = extraction.endsOn.value;
       const calculated =
@@ -126,9 +143,7 @@ export function createContractProposalsRepository(database: Database) {
           customer: extraction.customer.excerpt,
           number: extraction.number.excerpt,
           signedOn: extraction.signedOn.excerpt,
-          startsOn:
-            extraction.startsOn.excerpt ??
-            (startsOn === signedOn ? extraction.signedOn.excerpt : null),
+          startsOn: start.excerpt,
           endsOn: calculated
             ? extraction.durationMonths.excerpt
             : extraction.endsOn.excerpt,
@@ -145,7 +160,7 @@ export function createContractProposalsRepository(database: Database) {
             customerCode: input.customerCode,
             number: extraction.number.value,
             signedOn: asDate(signedOn),
-            startsOn: asDate(startsOn),
+            startsOn: asDate(start.value),
             endsOn: asDate(endsOn),
             endsOnCalculated: calculated,
             noticeDays: extraction.noticeDays.value,
