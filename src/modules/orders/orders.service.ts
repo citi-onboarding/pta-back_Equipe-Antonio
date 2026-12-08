@@ -18,6 +18,7 @@ import {
   ErpRequestError,
   ErpUnexpectedStatusError,
 } from "../../shared/erp/erp-request-error.js";
+import type { Prisma } from "../../shared/database/generated/client.js";
 import { HttpProblem } from "../../shared/http/problem.js";
 import { todayInRecife } from "../../shared/time/business-date.js";
 import {
@@ -182,6 +183,23 @@ export interface NewDraft {
   createdAt: Date;
 }
 
+/**
+ * A write of another module that must commit with an order write, injected by
+ * the application (ADR-0026). It runs inside the same transaction, after the
+ * order row is written and locked; false rolls both writes back.
+ */
+export type OrderTransactionStep = (
+  transaction: Prisma.TransactionClient,
+  orderId: string,
+) => Promise<boolean>;
+
+/**
+ * "filled": the items were replaced. "kept": the draft already had items,
+ * which stay as they are. "not_draft": nothing was written. "declined": the
+ * step refused and nothing was written.
+ */
+export type ImportedItemsOutcome = "filled" | "kept" | "not_draft" | "declined";
+
 type CreditBlock = Extract<
   SubmitOrderResult,
   { kind: "blocked"; credit: { availableCents: number } }
@@ -262,6 +280,19 @@ export interface OrdersRepository
   customerExists(code: string): Promise<boolean>;
   listUnpaidReceivables(customerCode: string): Promise<UnpaidReceivable[]>;
   createDraft(draft: NewDraft): Promise<{ id: string }>;
+  /** The draft and the step commit together; null when the step refused. */
+  createLinkedDraft(
+    draft: NewDraft,
+    step: OrderTransactionStep,
+  ): Promise<{ id: string } | null>;
+  /**
+   * Writes imported items only into a DRAFT without items, then runs the step,
+   * all in one transaction under the order row lock.
+   */
+  fillImportedItems(
+    replacement: ItemsReplacement,
+    step: OrderTransactionStep,
+  ): Promise<ImportedItemsOutcome>;
   findOrder(id: string): Promise<StoredOrder | null>;
   findVisibleOrder(
     id: string,
@@ -624,6 +655,92 @@ export function createOrdersService(
         customer,
         credit.availableCents,
       );
+    },
+
+    /**
+     * As createDraft, with the caller's step in the same transaction (RN-12
+     * still records the first status change). Null when the step refused:
+     * then no order exists.
+     */
+    async createLinkedDraft(
+      session: OrderSession,
+      customerCode: string,
+      step: OrderTransactionStep,
+    ): Promise<OrderView | null> {
+      const createdAt = now();
+      const { customer, credit } = await draftableCustomer(
+        session,
+        customerCode,
+        createdAt,
+      );
+
+      const created = await repository.createLinkedDraft(
+        {
+          customerCode: customer.code,
+          createdByUserId: session.id,
+          sellerCode: customer.sellerCode,
+          createdAt,
+        },
+        step,
+      );
+      if (created === null) return null;
+
+      return toView(
+        { id: created.id, status: "DRAFT", totalCents: 0, items: [] },
+        customer,
+        credit.availableCents,
+      );
+    },
+
+    /**
+     * Fills a draft made from a document, under the same rules as
+     * replaceItems, and commits the caller's step with it. A draft that
+     * already has items keeps them: they were put by hand. Null when the step
+     * refused: then nothing was written.
+     */
+    async fillImportedDraft(
+      session: OrderSession,
+      id: string,
+      requested: { productCode: string; quantity: number }[],
+      step: OrderTransactionStep,
+    ): Promise<OrderView | null> {
+      const { order, customer } = await loadOwnOrder(session, id);
+      if (order.status !== "DRAFT") {
+        throw notDraft();
+      }
+
+      const changedAt = now();
+      const credit = await creditOf(customer, changedAt);
+      assertEligible(customer, credit.overdueReceivables.length > 0);
+
+      const quantities = sumQuantities(requested);
+      const codes = [...quantities.keys()].sort(compareText);
+      const found =
+        codes.length === 0 ? [] : await repository.findProducts(codes);
+      const { items, totalCents } = priceItems(codes, quantities, found);
+
+      const outcome = await repository.fillImportedItems(
+        {
+          orderId: order.id,
+          items: items.map(toStoredItem),
+          totalCents,
+          changedAt,
+        },
+        step,
+      );
+      if (outcome === "not_draft") throw notDraft();
+      if (outcome === "declined") return null;
+      if (outcome === "filled") {
+        return toView(
+          { id: order.id, status: order.status, totalCents, items },
+          customer,
+          credit.availableCents,
+        );
+      }
+      // Kept: what the draft has now, read after the commit.
+      const current = await repository.findOrder(order.id);
+      if (current === null) throw orderNotFound();
+      return toView(current, customer, credit.availableCents);
     },
 
     // Reading never checks eligibility: a draft stays readable after its
