@@ -11,6 +11,7 @@ import {
   SCHEDULER_SECRET_HEADER,
 } from "../../shared/http/scheduler-secret.js";
 import {
+  goneProblem,
   TriageStorageError,
   type DocumentTriageRepository,
 } from "./document-triage.repository.js";
@@ -256,11 +257,7 @@ export function createDocumentTriageRouter({
     );
     if (result === null) throw notFound();
     if ("purged" in result) {
-      throw new HttpProblem(
-        410,
-        "Gone",
-        "O arquivo foi apagado depois de 90 dias",
-      );
+      throw goneProblem();
     }
     response.setHeader(
       "Content-Disposition",

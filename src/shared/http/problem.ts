@@ -131,7 +131,9 @@ export const problemHandler: ErrorRequestHandler = (
 ) => {
   const instance = request.originalUrl.startsWith("/api/v1/document-triage")
     ? "/api/v1/document-triage"
-    : request.originalUrl;
+    : request.originalUrl.startsWith("/api/v1/document-forwards")
+      ? "/api/v1/document-forwards"
+      : request.originalUrl;
   if (error instanceof ZodError) {
     response
       .status(400)

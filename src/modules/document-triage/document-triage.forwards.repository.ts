@@ -34,6 +34,16 @@ export interface ForwardListItem extends StoredForward {
   fileAvailable: boolean;
 }
 
+export interface ForwardReader {
+  id: string;
+  role: "SELLER" | "MANAGER" | "FINANCE";
+}
+
+export interface ForwardState {
+  canForward: boolean;
+  forward: { destination: ForwardDestination; forwardedAt: string } | null;
+}
+
 export interface DocumentForwardsRepository {
   forward(input: {
     documentId: string;
@@ -46,6 +56,18 @@ export interface DocumentForwardsRepository {
     page: number,
     at: Date,
   ): Promise<{ items: ForwardListItem[]; page: number; totalPages: number }>;
+  /** The PDF for its sender or the destination role; null for anyone else. */
+  file(
+    documentId: string,
+    reader: ForwardReader,
+    at: Date,
+  ): Promise<{ content: Buffer; fileName: string } | { purged: true } | null>;
+  /** What the uploader can do with an own triage; null if it is not theirs. */
+  state(
+    documentId: string,
+    uploaderId: string,
+    at: Date,
+  ): Promise<ForwardState | null>;
 }
 
 const pageSize = 20;
@@ -183,6 +205,66 @@ export function createDocumentForwardsRepository(
         })),
         page,
         totalPages: Math.ceil(count / pageSize),
+      };
+    },
+    async file(documentId, reader, at) {
+      const row = await storageCall(() =>
+        database.documentForward.findFirst({
+          where: {
+            triageDocumentId: documentId,
+            OR: [
+              { forwardedByUserId: reader.id },
+              ...(reader.role === "SELLER"
+                ? []
+                : [{ destination: reader.role }]),
+            ],
+          },
+          select: {
+            deleteAfter: true,
+            triageDocument: { select: { content: true, fileName: true } },
+          },
+        }),
+      );
+      if (row === null) return null;
+      if (row.deleteAfter <= at || row.triageDocument.content.length === 0) {
+        return { purged: true };
+      }
+      return {
+        content: Buffer.from(row.triageDocument.content),
+        fileName: row.triageDocument.fileName,
+      };
+    },
+    async state(documentId, uploaderId, at) {
+      const row = await storageCall(() =>
+        database.triageDocument.findFirst({
+          where: {
+            id: documentId,
+            uploadedByUserId: uploaderId,
+            status: { in: ["classified", "unreadable", "failed"] },
+          },
+          select: {
+            status: true,
+            documentType: true,
+            deleteAfter: true,
+            forward: { select: { destination: true, forwardedAt: true } },
+          },
+        }),
+      );
+      if (row === null) return null;
+      const forward =
+        row.forward === null
+          ? null
+          : {
+              destination: row.forward.destination as ForwardDestination,
+              forwardedAt: row.forward.forwardedAt.toISOString(),
+            };
+      return {
+        canForward:
+          forward === null &&
+          row.status === "classified" &&
+          row.documentType === "other" &&
+          row.deleteAfter > at,
+        forward,
       };
     },
   };

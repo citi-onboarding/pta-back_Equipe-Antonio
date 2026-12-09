@@ -3,7 +3,10 @@ import { createHash } from "node:crypto";
 import type { AiCallerScope } from "../../shared/ai/customer-lookup.js";
 import type { Database } from "../../shared/database/create-database.js";
 import { Prisma } from "../../shared/database/generated/client.js";
-import { SafeOperationalError } from "../../shared/http/problem.js";
+import {
+  HttpProblem,
+  SafeOperationalError,
+} from "../../shared/http/problem.js";
 import { triageResultSchema } from "./document-triage.schemas.js";
 import type { PdfUpload } from "./document-triage.upload.js";
 
@@ -73,6 +76,15 @@ export class TriageStorageError extends SafeOperationalError {
     super("Document triage storage failed.");
     this.name = "TriageStorageError";
   }
+}
+
+/** The answer for a PDF whose 90 days have passed, shared by both file routes. */
+export function goneProblem(): HttpProblem {
+  return new HttpProblem(
+    410,
+    "Gone",
+    "O arquivo foi apagado depois de 90 dias",
+  );
 }
 
 export async function storageCall<T>(operation: () => Promise<T>): Promise<T> {

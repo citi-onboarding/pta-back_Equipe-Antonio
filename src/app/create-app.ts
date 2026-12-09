@@ -40,6 +40,8 @@ import {
   createDocumentTriageRouter,
   createOrderImportLinesRouter,
 } from "../modules/document-triage/document-triage.router.js";
+import { createDocumentForwardsRepository } from "../modules/document-triage/document-triage.forwards.repository.js";
+import { createDocumentForwardsRouter } from "../modules/document-triage/document-triage.forwards.router.js";
 import { createOrderImportRepository } from "../modules/document-triage/document-triage.order-imports.repository.js";
 import {
   createDocumentTriageRepository,
@@ -156,7 +158,9 @@ export function createApp({
           method: request.method,
           url: request.url?.startsWith("/api/v1/document-triage")
             ? "/api/v1/document-triage"
-            : request.url?.split("?", 1)[0],
+            : request.url?.startsWith("/api/v1/document-forwards")
+              ? "/api/v1/document-forwards"
+              : request.url?.split("?", 1)[0],
         }),
         res: (response: ServerResponse) => ({
           statusCode: response.statusCode,
@@ -478,6 +482,14 @@ export function createApp({
       execution: triageExecution,
       uploadLimiter,
       orderDrafts,
+      now: triageNow,
+      logger: triageLogger,
+    }),
+  );
+  app.use(
+    "/api/v1/document-forwards",
+    createDocumentForwardsRouter({
+      repository: createDocumentForwardsRepository(database),
       now: triageNow,
       logger: triageLogger,
     }),

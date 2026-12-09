@@ -17,9 +17,9 @@
 
 ## 4. Block C — routes and permissions (T07–T09, T13)
 
-- [ ] 4.1 Red: router and integration tests for every role, foreign document, expired document and paging.
-- [ ] 4.2 Green: forwards router mounted at `/api/v1/document-forwards`.
-- [ ] 4.3 Refactor.
+- [x] 4.1 Red: router and integration tests for every role, foreign document, expired document and paging.
+- [x] 4.2 Green: forwards router mounted at `/api/v1/document-forwards`.
+- [x] 4.3 Refactor.
 
 ## 5. Block D — purge (T10)
 
