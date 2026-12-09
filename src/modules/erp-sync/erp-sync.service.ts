@@ -10,6 +10,11 @@ import {
   type ErpFailureKind,
 } from "../../shared/erp/erp-request-error.js";
 import {
+  createOrderCounter,
+  type OrderCountClient,
+  type OrderCountStore,
+} from "./erp-order-count.js";
+import {
   LeaseLostError,
   SyncDeadlineError,
   type createErpSyncRepository,
@@ -135,6 +140,8 @@ function erpStatus(error: unknown): number | undefined {
 type ScanMode = "incremental" | "full";
 type SyncState = Awaited<ReturnType<ErpSyncStore["findSyncState"]>>;
 const CLEANUP_GRACE_MS = 5_000;
+/** The order count stops this long before the round deadline. */
+const ORDER_COUNT_MARGIN_MS = 5_000;
 /** A wrong Retry-After (years, or milliseconds sent as seconds) must not stop the sync for longer than a day. */
 const MAX_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
@@ -150,6 +157,8 @@ export interface ErpSyncServiceOptions {
   wait?: (ms: number) => Promise<void>;
   /** Receives every round result; silent by default. */
   log?: RoundLog;
+  /** S3-19: counts the ERP orders at the end of a finished round. */
+  orderCount?: { client: OrderCountClient; store: OrderCountStore };
 }
 
 export function createErpSyncService(options: ErpSyncServiceOptions) {
@@ -162,6 +171,10 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
         setTimeout(resolve, ms);
       }));
   type Query = Parameters<typeof client.listCustomers>[0];
+  const orderCounter =
+    options.orderCount === undefined
+      ? undefined
+      : createOrderCounter({ ...options.orderCount, now, log });
 
   async function listWithRetry<Page>(
     list: (query: Query) => Promise<Page>,
@@ -477,6 +490,19 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
         (await copyAll(round)) && now() < round.deadlineMs
           ? "completed"
           : "interrupted";
+      // S3-19: only a finished round counts orders, and the count can never
+      // change its outcome: the outcome is decided before and the count has
+      // its own, earlier deadline.
+      if (outcome === "completed") {
+        await orderCounter?.run({
+          deadlineMs: round.deadlineMs - ORDER_COUNT_MARGIN_MS,
+          lease: round.lease,
+          rateLimited: round.retries.rateLimitWaits > 0,
+          onRetry: (kind) => {
+            countRetry(round.retries, kind);
+          },
+        });
+      }
       await repository.recordOutcome(
         { outcome, at: new Date(now()) },
         round.lease(),
