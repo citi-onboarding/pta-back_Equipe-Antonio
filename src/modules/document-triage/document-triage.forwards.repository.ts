@@ -186,7 +186,9 @@ export function createDocumentForwardsRepository(
             SELECT f.triage_document_id, f.destination,
                    CASE WHEN f.delete_after > ${at} THEN f.summary END
                      AS summary,
-                   f.forwarded_at, f.forwarded_by_role, t.file_name,
+                   f.forwarded_at, f.forwarded_by_role,
+                   CASE WHEN f.delete_after > ${at} THEN t.file_name ELSE 'apagado' END
+                     AS file_name,
                    (f.delete_after > ${at} AND octet_length(t.content) > 0)
                      AS file_available
             FROM document_forwards f

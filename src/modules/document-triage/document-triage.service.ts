@@ -26,8 +26,8 @@ const modelOutcomeSchema = z.discriminatedUnion("kind", [
     customerSearch: z.string().trim().max(100).nullable(),
     maliciousInstruction: z.boolean().optional(),
     // Optional: answers recorded before the summary existed carry neither.
-    summary: z.string().nullable().optional(),
-    forwardTo: z.enum(["finance", "manager"]).nullable().optional(),
+    summary: z.unknown().optional(),
+    forwardTo: z.unknown().optional(),
   }),
 ]);
 
@@ -70,14 +70,18 @@ function forwardingOf(outcome: ClassifiedOutcome) {
     return summary == null && forwardTo == null ? undefined : null;
   }
   const parsed = forwardingSummarySchema.safeParse(summary);
-  if (!parsed.success) return null;
+  const destination = z
+    .enum(["finance", "manager"])
+    .nullable()
+    .safeParse(forwardTo);
+  if (!parsed.success || !destination.success) return null;
   // A PDF that gives orders to the assistant must not choose the queue.
   return {
     summary: parsed.data,
     suggestedDestination:
-      forwardTo == null || outcome.maliciousInstruction
+      destination.data == null || outcome.maliciousInstruction
         ? null
-        : destinations[forwardTo],
+        : destinations[destination.data],
   };
 }
 

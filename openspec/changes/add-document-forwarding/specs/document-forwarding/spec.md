@@ -96,4 +96,9 @@ The daily purge SHALL clear the forward summary, and the summary inside the stor
 #### Scenario: Summary between the deadline and the purge
 
 - **WHEN** a forward's `delete_after` has passed and the purge has not run yet, and the queue and the sender's list are read
-- **THEN** the item carries `summary: null` and `fileAvailable: false`, while a forward still inside its deadline keeps its summary
+- **THEN** the item carries `summary: null`, `fileName: "apagado"` and `fileAvailable: false`, while a forward still inside its deadline keeps its summary and file name
+
+#### Scenario: Classification finishes after PDF purge
+
+- **WHEN** a document still being classified reaches its retention deadline, its PDF is purged, and the classification then finishes with a summary
+- **THEN** the stored triage result keeps the classification but has a null forwarding summary; the finished analysis does not restore expired text

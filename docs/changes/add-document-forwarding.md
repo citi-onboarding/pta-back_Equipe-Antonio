@@ -50,8 +50,8 @@ confirms a forward that appears in the queue of finance or the manager
   `sent` shows SELLER and MANAGER their own. The PDF is delivered only to the
   sender and the destination role, and never at or after `delete_after`
   (410 `O arquivo foi apagado depois de 90 dias`).
-- From `delete_after` on, a list returns `summary: null` and
-  `fileAvailable: false` even before the purge runs.
+- From `delete_after` on, a list returns `summary: null`, `fileName: "apagado"`
+  and `fileAvailable: false` even before the purge runs.
 - At the deadline the daily purge clears the summary of the forward and of the
   stored result; destination, sender and date stay.
 - The log of a forward carries `DOCUMENT_FORWARDED`, the document id and the
@@ -113,3 +113,10 @@ manager: `GET /api/v1/document-forwards?box=received`, then
 - The `document-triage` capability is not synchronized into `openspec/specs/`
   yet, so the new behavior is an ADDED capability, `document-forwarding`.
 - Scope audit fixes (2026-12-09): the forward stores `forwarded_by_role`, so a later role change of the sender does not alter the lists; a result whose model flagged `maliciousInstruction` carries `suggestedDestination: null`, so the PDF cannot choose the queue. Rolling back the migration must not drop `document_forwards`: the daily purge reads it, and dropping it would stop expired PDFs from being deleted. Revert the code first, or keep the table.
+- Review fixes (2026-12-09): malformed model `summary` or `forwardTo` no longer
+  fails the entire classification; it drops only `forwarding`. The retention
+  path also clears a summary if classification finishes after PDF purge, and
+  the queue masks the original file name at the deadline. Focused unit tests,
+  typecheck, lint and strict OpenSpec validation passed. The added PostgreSQL
+  regression test still needs CI because no container runtime was available in
+  the review environment.

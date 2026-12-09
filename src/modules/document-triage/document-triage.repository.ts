@@ -101,6 +101,16 @@ function verifiedResult(value: unknown) {
   return parsed.data;
 }
 
+/** A result may finish after its PDF has already been purged. */
+function withoutPurgedSummary(result: Record<string, unknown>) {
+  const forwarding = result.forwarding;
+  return forwarding !== null &&
+    typeof forwarding === "object" &&
+    !Array.isArray(forwarding)
+    ? { ...result, forwarding: { ...forwarding, summary: null } }
+    : result;
+}
+
 function visibleWhere(scope: TriageReadScope, at: Date) {
   return {
     ...(scope.role === "SELLER" ? { uploadedByUserId: scope.id } : {}),
@@ -145,7 +155,12 @@ export function createDocumentTriageRepository(
           const resultObject = result as Record<string, Prisma.InputJsonValue>;
           await transaction.triageDocument.update({
             where: { id },
-            data: { result: { ...resultObject, fileName: purgedFileName } },
+            data: {
+              result: {
+                ...withoutPurgedSummary(resultObject),
+                fileName: purgedFileName,
+              },
+            },
           });
         }
       }),
@@ -173,7 +188,7 @@ export function createDocumentTriageRepository(
                 typeof row.result === "object" &&
                 !Array.isArray(row.result)
                   ? ({
-                      ...row.result,
+                      ...withoutPurgedSummary(row.result),
                       fileName: purgedFileName,
                     } as Prisma.InputJsonValue)
                   : undefined;

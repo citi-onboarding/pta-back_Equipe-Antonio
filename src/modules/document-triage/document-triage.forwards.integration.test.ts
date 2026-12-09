@@ -398,6 +398,32 @@ describe("the forward summary at the retention deadline (T10)", () => {
     expect(await resultOf(withoutSummary)).not.toHaveProperty("forwarding");
   });
 
+  it("does not restore a summary when classification finishes after the PDF purge", async () => {
+    const patricia = await user("patricia@example.test", "SELLER");
+    const documentId = await triage(patricia.id, {
+      status: "processing",
+      deleteAfter: now,
+    });
+    const documents = createDocumentTriageRepository(connected());
+    await documents.purgeExpired(now);
+
+    await documents.finishClassified(documentId, "other", null, {
+      id: documentId,
+      fileName: "synthetic-receipt.pdf",
+      createdAt: "2026-12-01T12:00:00.000Z",
+      status: "classified",
+      documentType: "other",
+      reason: "Documento sintético.",
+      customer: null,
+      customerOptions: [],
+      observations: [],
+      steps: [],
+      forwarding: suggestion,
+    });
+
+    expect((await resultOf(documentId)).forwarding?.summary).toBeNull();
+  });
+
   it("is repeatable and leaves the queue entry pointing at the purged file", async () => {
     const patricia = await user("patricia@example.test", "SELLER");
     const due = await triage(patricia.id, {
@@ -467,6 +493,7 @@ describe("the forward summary at the retention deadline (T10)", () => {
       const byId = new Map(items.map((item) => [item.documentId, item]));
       expect(byId.get(due)).toMatchObject({
         summary: null,
+        fileName: "apagado",
         fileAvailable: false,
       });
       expect(byId.get(notDue)).toMatchObject({

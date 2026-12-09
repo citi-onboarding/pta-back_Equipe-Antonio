@@ -153,6 +153,33 @@ function setupValid(outcome: Record<string, unknown>) {
 const twoLines = "Comprovante de pagamento sintético.\nSem pedido associado.";
 
 describe("the summary and destination of an other document", () => {
+  it.each([
+    ["summary", 42, "finance"],
+    ["destination", twoLines, "unrecognized"],
+  ])(
+    "drops an invalid %s without losing classification",
+    async (_field, summary, forwardTo) => {
+      const { classify, repository, logger } = setupValid({
+        documentType: "other",
+        summary,
+        forwardTo,
+      });
+
+      const result = await classify();
+
+      expect(result).toMatchObject({
+        status: "classified",
+        documentType: "other",
+        forwarding: null,
+      });
+      expect(repository.finishClassified).toHaveBeenCalledOnce();
+      expect(logger.warn.mock.calls).toContainEqual([
+        { code: "TRIAGE_FORWARDING_INVALID", documentId },
+        expect.any(String),
+      ]);
+    },
+  );
+
   it("keeps a valid summary and maps the suggested destination", async () => {
     const { classify, repository } = setupValid({
       documentType: "other",
