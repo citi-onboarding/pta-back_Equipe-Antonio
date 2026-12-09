@@ -99,7 +99,9 @@ describe("importContracts", () => {
   function fakeRepository(existing: string[]) {
     return {
       findExistingCustomerCodes: vi.fn(() => Promise.resolve(existing)),
-      upsertContracts: vi.fn(() => Promise.resolve()),
+      upsertContracts: vi.fn(() =>
+        Promise.resolve<"written" | "confirmed_proposal">("written"),
+      ),
     } satisfies ContractsImportRepository;
   }
 
@@ -124,6 +126,17 @@ describe("importContracts", () => {
 
     expect(result).toEqual({ ok: false, unknownCustomers: 1 });
     expect(repository.upsertContracts).not.toHaveBeenCalled();
+  });
+
+  it("refuses a legacy import after a manager-confirmed proposal", async () => {
+    const repository = fakeRepository(["C9001", "C9002"]);
+    repository.upsertContracts.mockResolvedValue("confirmed_proposal");
+
+    expect(await importContracts(repository, rows)).toEqual({
+      ok: false,
+      confirmedProposal: true,
+    });
+    expect(repository.upsertContracts).toHaveBeenCalledOnce();
   });
 });
 

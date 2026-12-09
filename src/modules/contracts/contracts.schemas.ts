@@ -1,10 +1,16 @@
 import { z } from "../../shared/http/openapi-zod.js";
 
 export const contractSituationSchema = z
-  .enum(["on_track", "notify_by", "notice_overdue", "expired"])
+  .enum([
+    "on_track",
+    "notify_by",
+    "notice_overdue",
+    "expired",
+    "renewed_automatically",
+  ])
   .openapi("ContractSituation", {
     description:
-      "on_track: more than the warning window to the notice deadline. notify_by: the warning window or less. notice_overdue: the deadline passed and the contract is still in force. expired: the validity ended.",
+      "on_track: more than the warning window to the notice deadline. notify_by: the warning window or less. notice_overdue: the deadline passed and the contract is still in force. expired: the validity ended without automatic renewal. renewed_automatically: the recorded validity ended with automatic renewal; the recorded end and deadline are unchanged.",
   });
 
 const contractItemSchema = z

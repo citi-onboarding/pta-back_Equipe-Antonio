@@ -35,8 +35,16 @@ import type { createOrdersService } from "./orders.service.js";
 
 type Service = ReturnType<typeof createOrdersService>;
 type Delivery = "submitOrder" | "retryOrder" | "approveOrder";
-// The queue has its own router, below.
-type OrdersService = Omit<Service, Delivery | "listFinanceQueue"> &
+// The queue has its own router, below. The document import composes the
+// draft steps in the application.
+type OrdersService = Omit<
+  Service,
+  | Delivery
+  | "listFinanceQueue"
+  | "assertCanDraft"
+  | "createLinkedDraft"
+  | "fillImportedDraft"
+> &
   Partial<Pick<Service, Delivery>>;
 
 // Only the id and the role reach the service; the e-mail is dropped. The

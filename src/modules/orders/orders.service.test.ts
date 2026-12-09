@@ -93,6 +93,8 @@ function fakeRepository(
       }),
     ),
     createDraft: vi.fn(() => Promise.resolve({ id: "order-1" })),
+    createLinkedDraft: vi.fn(() => Promise.resolve({ id: "order-1" })),
+    fillImportedItems: vi.fn(() => Promise.resolve("filled" as const)),
     findOrder: vi.fn(() => Promise.resolve(storedOrder())),
     findProducts: vi.fn((codes: string[]) =>
       Promise.resolve(codes.map((code) => product(code))),
@@ -2388,4 +2390,192 @@ describe("orders service listOrders", () => {
       expect(repository.listOrders).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("orders service drafts made from a document", () => {
+  const step = vi.fn(() => Promise.resolve(true));
+  const body = [{ productCode: "A", quantity: 2 }];
+
+  it("creates a linked draft under the createDraft rules and passes the step", async () => {
+    const repository = fakeRepository();
+
+    const view = await createOrdersService(repository, now).createLinkedDraft(
+      seller,
+      "C0007",
+      step,
+    );
+
+    expect(view).toMatchObject({ id: "order-1", status: "DRAFT", items: [] });
+    expect(repository.createLinkedDraft).toHaveBeenCalledWith(
+      {
+        customerCode: "C0007",
+        createdByUserId: "user-patricia",
+        sellerCode: "Patrícia Lins",
+        createdAt: now(),
+      },
+      step,
+    );
+    expect(repository.createDraft).not.toHaveBeenCalled();
+  });
+
+  it("answers null when the step refused the linked draft", async () => {
+    const repository = fakeRepository({
+      createLinkedDraft: vi.fn(() => Promise.resolve(null)),
+    });
+
+    await expect(
+      createOrdersService(repository, now).createLinkedDraft(
+        seller,
+        "C0007",
+        step,
+      ),
+    ).resolves.toBeNull();
+  });
+
+  it("refuses a linked draft for a customer outside the portfolio before writing", async () => {
+    const repository = fakeRepository({
+      findCustomer: vi.fn(() => Promise.resolve(null)),
+    });
+
+    const problem = await rejection(
+      createOrdersService(repository, now).createLinkedDraft(
+        seller,
+        "C0009",
+        step,
+      ),
+    );
+
+    expect(problem.status).toBe(403);
+    expect(repository.createLinkedDraft).not.toHaveBeenCalled();
+  });
+
+  it("fills the draft at the ERP list price with the step in the same write", async () => {
+    const repository = fakeRepository({
+      findProducts: vi.fn(() =>
+        Promise.resolve([product("A", { listPriceCents: 1500 })]),
+      ),
+    });
+
+    const view = await createOrdersService(repository, now).fillImportedDraft(
+      seller,
+      "order-1",
+      body,
+      step,
+    );
+
+    expect(view?.items).toMatchObject([
+      { productCode: "A", quantity: 2, unitPriceCents: 1500 },
+    ]);
+    expect(repository.fillImportedItems).toHaveBeenCalledWith(
+      {
+        orderId: "order-1",
+        items: [
+          {
+            productCode: "A",
+            quantity: 2,
+            unitPriceCents: 1500,
+            needsReview: false,
+          },
+        ],
+        totalCents: 3000,
+        changedAt: now(),
+      },
+      step,
+    );
+    expect(repository.replaceItems).not.toHaveBeenCalled();
+  });
+
+  it("returns the items put by hand when the draft kept them", async () => {
+    const manual = {
+      productCode: "B",
+      description: "Produto B",
+      unit: "UN",
+      quantity: 7,
+      unitPriceCents: 900,
+      needsReview: false,
+    };
+    const repository = fakeRepository({
+      fillImportedItems: vi.fn(() => Promise.resolve("kept" as const)),
+      findOrder: vi
+        .fn()
+        .mockResolvedValueOnce(storedOrder())
+        .mockResolvedValueOnce(
+          storedOrder({ totalCents: 6300, items: [manual] }),
+        ),
+    });
+
+    const view = await createOrdersService(repository, now).fillImportedDraft(
+      seller,
+      "order-1",
+      body,
+      step,
+    );
+
+    expect(view?.items).toMatchObject([{ productCode: "B", quantity: 7 }]);
+    expect(view?.totalCents).toBe(6300);
+  });
+
+  it("answers null when the step refused, and 409 when the order left DRAFT", async () => {
+    const declined = fakeRepository({
+      fillImportedItems: vi.fn(() => Promise.resolve("declined" as const)),
+    });
+    const left = fakeRepository({
+      fillImportedItems: vi.fn(() => Promise.resolve("not_draft" as const)),
+    });
+
+    await expect(
+      createOrdersService(declined, now).fillImportedDraft(
+        seller,
+        "order-1",
+        body,
+        step,
+      ),
+    ).resolves.toBeNull();
+    const problem = await rejection(
+      createOrdersService(left, now).fillImportedDraft(
+        seller,
+        "order-1",
+        body,
+        step,
+      ),
+    );
+    expect(problem.status).toBe(409);
+    expect(problem.type).toBe(
+      "https://node-boilerplate.dev/problems/order-not-draft",
+    );
+  });
+
+  it("refuses an inactive product or an overdue customer before writing", async () => {
+    const inactive = fakeRepository({
+      findProducts: vi.fn(() =>
+        Promise.resolve([product("A", { active: false })]),
+      ),
+    });
+    const overdue = fakeRepository({
+      listUnpaidReceivables: vi.fn(() =>
+        Promise.resolve([{ number: 3, amountCents: 100, dueOn: "2026-11-17" }]),
+      ),
+    });
+
+    const product422 = await rejection(
+      createOrdersService(inactive, now).fillImportedDraft(
+        seller,
+        "order-1",
+        body,
+        step,
+      ),
+    );
+    expect(product422.status).toBe(422);
+    expect(inactive.fillImportedItems).not.toHaveBeenCalled();
+    const overdue409 = await rejection(
+      createOrdersService(overdue, now).fillImportedDraft(
+        seller,
+        "order-1",
+        body,
+        step,
+      ),
+    );
+    expect(overdue409.status).toBe(409);
+    expect(overdue.fillImportedItems).not.toHaveBeenCalled();
+  });
 });
