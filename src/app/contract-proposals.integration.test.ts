@@ -829,6 +829,7 @@ describe("contract proposal requests through the application", () => {
     minimumMonthlyCents: extracted(3_000_000),
     hasAmendment: extracted(false),
   };
+  const schedulerSecret = "synthetic-scheduler-secret-for-tests";
   let token: string;
   let managerId: string;
 
@@ -874,6 +875,7 @@ describe("contract proposal requests through the application", () => {
         AI_TRIAGE_ENABLED: "true",
         AI_SPEND_LIMIT_MICROS: String(spendLimitMicros),
         AI_RUN_RESERVE_MICROS: String(reserveMicros),
+        SYNC_CRON_SECRET: schedulerSecret,
       }),
       documentTriage: { client: { messages: { create } } as never },
       ...(now ? { contractProposal: { now } } : {}),
@@ -1024,6 +1026,45 @@ describe("contract proposal requests through the application", () => {
       .set("Authorization", `Bearer ${token}`);
     expect(readAfterLateConfirm.status).toBe(200);
     expect(readAfterLateConfirm.body.proposal.evidence).toEqual(evidence);
+  });
+
+  it("clears expired pending excerpts in the daily purge and keeps excerpts of timely confirmations", async () => {
+    const { app } = appWith();
+    const pendingSource = await contractTriage();
+    const confirmedSource = await contractTriage();
+    const pendingProposal = await propose(app, pendingSource.id);
+    const confirmedProposal = await propose(app, confirmedSource.id);
+    expect(pendingProposal.status).toBe(201);
+    expect(confirmedProposal.status).toBe(201);
+    const confirmed = await request(app)
+      .post(
+        `/api/v1/contract-proposals/${String(confirmedProposal.body.proposal.id)}/confirm`,
+      )
+      .set("Authorization", `Bearer ${token}`)
+      .send(fields("S3-15-PURGE-TIMELY"));
+    expect(confirmed.status).toBe(201);
+    await database.triageDocument.updateMany({
+      where: { id: { in: [pendingSource.id, confirmedSource.id] } },
+      data: { deleteAfter: new Date(Date.now() - 1_000) },
+    });
+
+    const purge = await request(app)
+      .post("/api/v1/document-triage/purge-expired")
+      .set("X-Sync-Secret", schedulerSecret);
+
+    expect(purge.status).toBe(200);
+    expect(purge.body).toEqual({ purged: 2 });
+    const stored = await database.contractProposal.findMany({
+      orderBy: { status: "asc" },
+      select: { status: true, evidence: true },
+    });
+    expect(stored).toEqual([
+      {
+        status: "confirmed",
+        evidence: expect.objectContaining({ customer: "Cláusula sintética" }),
+      },
+      { status: "pending", evidence: null },
+    ]);
   });
 
   it("serves excerpts over HTTP before expiry, hides them at delete_after for pending proposals, and retains them for timely confirmations", async () => {

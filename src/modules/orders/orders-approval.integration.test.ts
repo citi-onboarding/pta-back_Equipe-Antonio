@@ -25,7 +25,10 @@ import { createErpClient } from "../../shared/erp/erp-client.js";
 import { problemHandler } from "../../shared/http/problem.js";
 import { createOrdersDeliveryRepository } from "./orders-delivery.repository.js";
 import { createOrdersRepository } from "./orders.repository.js";
-import { createOrdersRouter } from "./orders.router.js";
+import {
+  createFinanceQueueRouter,
+  createOrdersRouter,
+} from "./orders.router.js";
 import { createOrderSender } from "./orders.sender.js";
 import { createOrdersService } from "./orders.service.js";
 
@@ -125,6 +128,7 @@ function server(ordersService = service()) {
     },
   );
   app.use("/orders", createOrdersRouter(ordersService));
+  app.use("/finance-queue", createFinanceQueueRouter(ordersService));
   app.use(problemHandler);
   return app;
 }
@@ -260,7 +264,7 @@ async function read(id: string) {
 
 /** An order that a real submission blocked by the limit alone. */
 async function blockedByLimit() {
-  erp.setCreditLimit(1_000);
+  erp.setCreditLimit(3_500);
   const id = await insertOrder();
   const blocked = await submit(id);
   expect(blocked.body).toMatchObject({ reasons: ["CREDIT_LIMIT"] });
@@ -684,6 +688,155 @@ function heldPost() {
   return { arrived: arrived.opened, release: released.open };
 }
 
+describe("finance queue approval ceiling figures", () => {
+  it("reports the limit and distinguishes 15% from 32% over the limit", async () => {
+    await db().customer.update({
+      where: { erpCode: "C0010" },
+      data: { creditLimitCents: 10_000_000 },
+    });
+    const transit = await insertOrder("SENDING");
+    await db().order.update({
+      where: { id: transit },
+      data: { totalCents: 5_500_000 },
+    });
+
+    async function queueOrder(totalCents: number) {
+      const id = await insertOrder("AWAITING_FINANCE");
+      await db().order.update({ where: { id }, data: { totalCents } });
+      await db().orderStatusChange.create({
+        data: {
+          orderId: id,
+          fromStatus: "CREDIT_BLOCKED",
+          toStatus: "AWAITING_FINANCE",
+          changedByUserId: users.patricia,
+          changedAt: start,
+          note: justification,
+        },
+      });
+      return id;
+    }
+
+    const within = await queueOrder(6_000_000);
+    const over = await queueOrder(7_700_000);
+    sign("finance", "FINANCE");
+    const response = await request(server()).get("/finance-queue");
+
+    expect(response.status).toBe(200);
+    expect(response.body.orders).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: within,
+          creditLimitCents: 10_000_000,
+          totalCents: 6_000_000,
+          availableCents: 4_500_000,
+          exceedsCents: 1_500_000,
+          exceedsBasisPoints: 1500,
+          withinApprovalCeiling: true,
+        }),
+        expect.objectContaining({
+          id: over,
+          creditLimitCents: 10_000_000,
+          totalCents: 7_700_000,
+          availableCents: 4_500_000,
+          exceedsCents: 3_200_000,
+          exceedsBasisPoints: 3200,
+          withinApprovalCeiling: false,
+        }),
+      ]),
+    );
+    expect(erp.calls).toHaveLength(0);
+  });
+});
+describe("enforcing the approval ceiling", () => {
+  async function prepare(creditLimitCents: number, totalCents: number) {
+    const id = await awaitingFinance();
+    await db().customer.update({
+      where: { erpCode: "C0010" },
+      data: { creditLimitCents },
+    });
+    await db().order.update({ where: { id }, data: { totalCents } });
+    erp.setCreditLimit(creditLimitCents);
+    erp.calls.length = 0;
+    return id;
+  }
+
+  it("approves an order exactly 20% over the limit", async () => {
+    const id = await prepare(10_000, 12_000);
+    const response = await approve(id);
+
+    expect(response.status).toBe(200);
+    expect(response.body.status).toBe("SENT");
+    expect(erp.postCount()).toBe(1);
+  });
+
+  it.each([
+    {
+      creditLimitCents: 10_000,
+      totalCents: 12_001,
+      exceedsCents: 2_001,
+      exceedsBasisPoints: 2_001,
+    },
+    {
+      creditLimitCents: 0,
+      totalCents: 3_780,
+      exceedsCents: 3_780,
+      exceedsBasisPoints: null,
+    },
+  ])(
+    "rejects a ceiling conflict with limit $creditLimitCents before reading the ERP",
+    async (figures) => {
+      const id = await prepare(figures.creditLimitCents, figures.totalCents);
+      const before = await read(id);
+
+      const response = await approve(id);
+
+      expect(response.status).toBe(409);
+      expect(response.body).toMatchObject({
+        type: problemType("order-over-approval-ceiling"),
+        ...figures,
+      });
+      expect(await read(id)).toEqual(before);
+      expect(erp.calls).toHaveLength(0);
+
+      expect((await reject(id)).status).toBe(200);
+      expect((await read(id)).status).toBe("REJECTED");
+    },
+  );
+
+  it("rechecks the ceiling when another order enters transit during the ERP read", async () => {
+    const id = await prepare(10_000, 11_500);
+    const before = await read(id);
+    let inserted = false;
+    erp.holdTitles(async () => {
+      if (inserted) return;
+      await db().order.create({
+        data: {
+          customerCode: "C0010",
+          createdByUserId: users.patricia,
+          sellerCode: "Patrícia Lins",
+          status: "SENDING",
+          totalCents: 1_000,
+        },
+      });
+      inserted = true;
+    });
+
+    const response = await approve(id);
+    erp.holdTitles(() => Promise.resolve());
+
+    expect(inserted).toBe(true);
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      type: problemType("order-over-approval-ceiling"),
+      creditLimitCents: 10_000,
+      totalCents: 11_500,
+      exceedsCents: 2_500,
+      exceedsBasisPoints: 2_500,
+    });
+    expect(await read(id)).toEqual(before);
+    expect(erp.postCount()).toBe(0);
+  });
+});
 describe("approving a waiting order", () => {
   it("sends it once and records who approved and who authorized", async () => {
     const id = await awaitingFinance();
@@ -1137,6 +1290,57 @@ describe("deciding once", () => {
     ]);
   });
 
+  it("does not approve a newly forwarded revision using the previous credit decision", async () => {
+    const id = await awaitingFinance();
+    await db().customer.update({
+      where: { erpCode: "C0010" },
+      data: { creditLimitCents: 3_500 },
+    });
+    const reading = gate();
+    const release = gate();
+    erp.holdTitles(async () => {
+      erp.holdTitles(() => Promise.resolve());
+      reading.open();
+      await release.opened;
+    });
+
+    const oldApproval = approve(id);
+    let versionBeforeDecision: Awaited<ReturnType<typeof read>>;
+    try {
+      await Promise.race([reading.opened, oldApproval]);
+      expect((await reject(id)).status).toBe(200);
+
+      sign("patricia", "SELLER");
+      expect(
+        (await request(server()).post(`/orders/${id}/back-to-draft`)).status,
+      ).toBe(200);
+      const edit = await request(server())
+        .put(`/orders/${id}/items`)
+        .send({
+          items: [{ productCode: "P00012", quantity: 3 }],
+        });
+      expect(edit.status).toBe(200);
+      expect(edit.body.totalCents).toBe(5_670);
+      expect((await submit(id)).body).toMatchObject({
+        reasons: ["CREDIT_LIMIT"],
+      });
+      expect((await forward(id)).status).toBe(200);
+      versionBeforeDecision = await read(id);
+    } finally {
+      sign("finance", "FINANCE");
+      release.open();
+    }
+
+    const refused = await oldApproval;
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject(notAwaitingFinance);
+    expect(await read(id)).toEqual(versionBeforeDecision);
+    expect(erp.postCount()).toBe(0);
+
+    const fresh = await approve(id);
+    expect(fresh.status).toBe(409);
+    expect(fresh.body.type).toBe(problemType("order-over-approval-ceiling"));
+  });
   it("refuses a rejection once the approval is being sent", async () => {
     const id = await awaitingFinance();
     const post = heldPost();

@@ -40,6 +40,7 @@ function claimBringing(order: {
         erpOrderNumber: null,
         history: [],
         isOwner: order.isOwner,
+        canReturnToDraft: order.isOwner && order.status === "CREDIT_BLOCKED",
         submissionEnabled: true,
       }),
     ),
@@ -145,6 +146,29 @@ describe("a reservation that brings a draft the first read did not see", () => {
   );
 });
 
+describe("an order draft from a purged PDF", () => {
+  it("answers 410 Gone, without paying the AI, and frees the reservation", async () => {
+    const claimed = claimBringing({
+      isOwner: true,
+      status: "DRAFT",
+      customerCode: "C0001",
+    });
+    claimed.documents.file.mockResolvedValue({ purged: true });
+
+    await expect(claimed.create()).rejects.toMatchObject({
+      status: 410,
+      message: "O arquivo foi apagado depois de 90 dias",
+    });
+
+    expect(claimed.release).toHaveBeenCalledExactlyOnceWith(
+      claimed.documentId,
+      claimed.token,
+    );
+    expect(claimed.extract).not.toHaveBeenCalled();
+    expect(claimed.execute).not.toHaveBeenCalled();
+  });
+});
+
 describe("reading imported lines when printed text has expired", () => {
   const currentNow = new Date("2027-03-02T12:00:00.000Z");
   const expiredLine = {
@@ -221,6 +245,7 @@ describe("reading imported lines when printed text has expired", () => {
             erpOrderNumber: null,
             history: [],
             isOwner: true,
+            canReturnToDraft: false,
             submissionEnabled: true,
           }),
         ),

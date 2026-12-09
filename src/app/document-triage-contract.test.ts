@@ -47,6 +47,7 @@ describe("document triage OpenAPI contract", () => {
       "401",
       "403",
       "404",
+      "410",
     ]);
     expect(upload?.requestBody).toMatchObject({
       content: { "multipart/form-data": expect.any(Object) },
@@ -57,6 +58,26 @@ describe("document triage OpenAPI contract", () => {
     ).toEqual(
       upload?.responses?.["413"]?.content?.["application/problem+json"]?.schema,
     );
+  });
+});
+
+it("documents the scheduler-only purge and its validated count", () => {
+  const contract = createApiContract();
+  const purge = contract.paths?.["/api/v1/document-triage/purge-expired"]?.post;
+
+  expect(purge?.security).toEqual([{ documentTriagePurgeSecret: [] }]);
+  expect(
+    purge?.responses?.["200"]?.content?.["application/json"],
+  ).toBeDefined();
+  expect(
+    purge?.responses?.["401"]?.content?.["application/problem+json"],
+  ).toBeDefined();
+  expect(
+    contract.components?.securitySchemes?.documentTriagePurgeSecret,
+  ).toMatchObject({
+    type: "apiKey",
+    in: "header",
+    name: "X-Sync-Secret",
   });
 });
 

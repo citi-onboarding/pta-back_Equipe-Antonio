@@ -10,6 +10,7 @@ import { registerDocumentTriageOpenApi } from "../modules/document-triage/docume
 import { registerErpSyncOpenApi } from "../modules/erp-sync/erp-sync.openapi.js";
 import { registerHistoryLoadOpenApi } from "../modules/history-load/history-load.openapi.js";
 import { registerMonitoringMetricsOpenApi } from "../modules/monitoring-metrics/monitoring-metrics.openapi.js";
+import { registerNoticesOpenApi } from "../modules/notices/notices.openapi.js";
 import { registerOrdersOpenApi } from "../modules/orders/orders.openapi.js";
 import { registerProductsOpenApi } from "../modules/products/products.openapi.js";
 import { registerSalesDashboardOpenApi } from "../modules/sales-dashboard/sales-dashboard.openapi.js";
@@ -30,6 +31,7 @@ export function createApiContract() {
   registerChurnRiskOpenApi(registry, "bearerAuth");
   registerDocumentTriageOpenApi(registry, "bearerAuth");
   registerProductsOpenApi(registry, "bearerAuth");
+  registerNoticesOpenApi(registry, "bearerAuth");
   registerOrdersOpenApi(registry, "bearerAuth");
   registerSalesDashboardOpenApi(registry, "bearerAuth");
   registerHistoryLoadOpenApi(registry, "bearerAuth");

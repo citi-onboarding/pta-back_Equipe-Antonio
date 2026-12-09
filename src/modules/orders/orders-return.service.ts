@@ -1,0 +1,148 @@
+import type { OrderStatus } from "../../shared/database/generated/enums.js";
+import { HttpProblem } from "../../shared/http/problem.js";
+import {
+  beingSent,
+  retryTooEarly,
+  submitUnavailable,
+} from "./orders-delivery.service.js";
+import {
+  retryableFailureBefore,
+  searchAnchor,
+  staleSendingBefore,
+  takeoverNote,
+} from "./orders-delivery.js";
+import {
+  orderErpPresenceUnknownType,
+  orderInErpType,
+  orderNotReturnableType,
+} from "./orders.schemas.js";
+import { searchErpOrders } from "./orders.sender.js";
+import type {
+  OrderSession,
+  OrdersRepository,
+  OrderSubmissionDependencies,
+} from "./orders.service.js";
+
+export interface ReturnToDraftWrite {
+  orderId: string;
+  changedByUserId: string;
+  changedAt: Date;
+  expectedStatus: OrderStatus;
+  expectedUpdatedAt: Date;
+  sellerCode: string;
+  requireCreator: boolean;
+  notes: { returned: string | null; takeover: string | null };
+}
+
+export type ReturnToDraftResult = "returned" | "being_sent" | "lost";
+
+function orderNotFound() {
+  return new HttpProblem(404, "Not Found", "Order was not found.");
+}
+
+function notReturnable() {
+  return new HttpProblem(
+    409,
+    "Conflict",
+    "Este pedido não pode voltar ao rascunho.",
+    orderNotReturnableType,
+  );
+}
+
+function assertRecoveryWindow(status: OrderStatus, updatedAt: Date, at: Date) {
+  if (status === "SENDING" && updatedAt >= staleSendingBefore(at)) {
+    throw beingSent();
+  }
+  if (status === "SEND_ERROR") {
+    const waitMs = updatedAt.getTime() - retryableFailureBefore(at).getTime();
+    if (waitMs > 0) throw retryTooEarly(waitMs);
+  }
+}
+export function createReturnUseCases({
+  repository,
+  now,
+  submission,
+  sellerCodeOf,
+}: {
+  repository: Pick<
+    OrdersRepository,
+    "findOrder" | "findCustomer" | "readFirstSendingAt" | "returnToDraft"
+  >;
+  now: () => Date;
+  submission: OrderSubmissionDependencies | undefined;
+  sellerCodeOf: (session: OrderSession) => Promise<string>;
+}) {
+  return {
+    async returnToDraft(id: string, session: OrderSession) {
+      const sellerCode = await sellerCodeOf(session);
+      const order = await repository.findOrder(id);
+      if (!order) throw orderNotFound();
+
+      const recoveringDelivery =
+        order.status === "SEND_ERROR" || order.status === "SENDING";
+      const requireCreator = !recoveringDelivery;
+      if (requireCreator && order.createdByUserId !== session.id) {
+        throw orderNotFound();
+      }
+      if (!(await repository.findCustomer(order.customerCode, sellerCode))) {
+        throw orderNotFound();
+      }
+      if (
+        requireCreator &&
+        order.status !== "CREDIT_BLOCKED" &&
+        order.status !== "REJECTED"
+      ) {
+        throw notReturnable();
+      }
+      const expectedUpdatedAt = order.updatedAt;
+      if (!expectedUpdatedAt) throw notReturnable();
+
+      if (recoveringDelivery) {
+        if (!submission) throw submitUnavailable();
+        assertRecoveryWindow(order.status, expectedUpdatedAt, now());
+        const searched = await searchErpOrders(
+          submission.erp,
+          order.id,
+          submission.logger,
+          now,
+          searchAnchor(await repository.readFirstSendingAt(order.id)),
+        );
+        if (searched.kind === "failed") {
+          throw new HttpProblem(
+            409,
+            "Conflict",
+            "Ainda não dá para saber se o pedido está no ERP.",
+            orderErpPresenceUnknownType,
+          );
+        }
+        if (searched.orders.length !== 0) {
+          throw new HttpProblem(
+            409,
+            "Conflict",
+            "O pedido está no ERP. Use Tentar de novo para registrá-lo.",
+            orderInErpType,
+          );
+        }
+      }
+
+      const result = await repository.returnToDraft({
+        orderId: order.id,
+        changedByUserId: session.id,
+        changedAt: now(),
+        expectedStatus: order.status,
+        expectedUpdatedAt,
+        sellerCode,
+        requireCreator,
+        notes: {
+          returned: recoveringDelivery
+            ? "Conferido no ERP: o pedido não está lá."
+            : null,
+          takeover: order.status === "SENDING" ? takeoverNote : null,
+        },
+      });
+      if (result === "being_sent") throw beingSent();
+      if (result === "lost") throw notReturnable();
+      return { status: "DRAFT" as const };
+    },
+  };
+}

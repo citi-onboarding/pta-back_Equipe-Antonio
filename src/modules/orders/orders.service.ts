@@ -1,6 +1,10 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-import { calculateCredit, decideNewOrder } from "../../shared/credit/credit.js";
+import {
+  calculateCredit,
+  decideNewOrder,
+  orderCreditPosition,
+} from "../../shared/credit/credit.js";
 import type { UnpaidReceivable } from "../../shared/credit/credit.js";
 import type {
   CustomerStatus,
@@ -27,6 +31,11 @@ import {
   submitUnavailable,
 } from "./orders-delivery.service.js";
 import { createApprovalUseCases } from "./orders-approval.service.js";
+import {
+  createReturnUseCases,
+  type ReturnToDraftResult,
+  type ReturnToDraftWrite,
+} from "./orders-return.service.js";
 import type { OrderApprovalRepository } from "./orders-approval.js";
 import type { ErpSearch, OrderDeliveryRepository } from "./orders-delivery.js";
 import {
@@ -79,6 +88,7 @@ export interface StoredOrder {
   totalCents: number;
   items: OrderItemToView[];
   updatedAt?: Date;
+  financeRevision?: number | null;
 }
 
 // What a seller may read: the own creations and the orders of the customers in
@@ -134,7 +144,7 @@ export interface StoredOrderDetail {
 }
 
 export interface OrderDetailView extends Omit<OrderView, "credit"> {
-  credit: OrderView["credit"] | null;
+  credit: (OrderView["credit"] & { source: "erp" | "synced" }) | null;
   erpOrderNumber: number | null;
   history: {
     fromStatus: OrderStatus | null;
@@ -145,6 +155,7 @@ export interface OrderDetailView extends Omit<OrderView, "credit"> {
   }[];
   /** The ownership that submitting, retrying and replacing items require. */
   isOwner: boolean;
+  canReturnToDraft: boolean;
   /** Whether the order delivery exists (ERP_ORDER_WRITES on, D64). */
   submissionEnabled: boolean;
 }
@@ -268,6 +279,12 @@ export interface OrderSubmissionDependencies {
   logger: Pick<Logger, "info" | "warn" | "error">;
 }
 
+export interface RecheckedCredit {
+  creditLimitCents: number;
+  availableCents: number;
+  erpOrderNumbers: number[];
+}
+
 export interface OrdersRepository
   extends
     Pick<
@@ -279,6 +296,16 @@ export interface OrdersRepository
   findCustomer(code: string, portfolio: string): Promise<OrderCustomer | null>;
   customerExists(code: string): Promise<boolean>;
   listUnpaidReceivables(customerCode: string): Promise<UnpaidReceivable[]>;
+  readOrderCredit(
+    orderId: string,
+    customerCode: string,
+    billedBy: "synced-receivables" | { erpOrderNumbers: number[] },
+  ): Promise<{
+    creditLimitCents: number;
+    unpaidReceivables: UnpaidReceivable[];
+    inTransitCents: number;
+  }>;
+  returnToDraft(write: ReturnToDraftWrite): Promise<ReturnToDraftResult>;
   createDraft(draft: NewDraft): Promise<{ id: string }>;
   /** The draft and the step commit together; null when the step refused. */
   createLinkedDraft(
@@ -293,7 +320,10 @@ export interface OrdersRepository
     replacement: ItemsReplacement,
     step: OrderTransactionStep,
   ): Promise<ImportedItemsOutcome>;
-  findOrder(id: string): Promise<StoredOrder | null>;
+  findOrder(
+    id: string,
+    options?: { includeFinanceRevision: true },
+  ): Promise<StoredOrder | null>;
   findVisibleOrder(
     id: string,
     scope: ReadScope,
@@ -390,6 +420,94 @@ export function createOrdersService(
     );
   }
 
+  // The credit of a draft write (creation, items, document fill), read as the
+  // detail reads it with synchronized figures: titles since the receivables
+  // coverage and orders in transit. It never reads the ERP.
+  async function draftCreditPosition(
+    orderId: string,
+    customerCode: string,
+    totalCents: number,
+    at: Date,
+  ): Promise<CreditPosition> {
+    const stored = await repository.readOrderCredit(
+      orderId,
+      customerCode,
+      "synced-receivables",
+    );
+    return orderCreditPosition(
+      calculateCredit(
+        stored.creditLimitCents,
+        stored.unpaidReceivables,
+        todayInRecife(at),
+      ).availableCents,
+      stored.inTransitCents,
+      totalCents,
+    );
+  }
+
+  // Detail: at most one ERP read per customer per minute (RN-15). A failed
+  // read is kept for the minute too, so a spent key is not asked again on
+  // every opening. Submission, retry and approval never use this memory.
+  const liveCreditMemo = new Map<
+    string,
+    { readAt: number; value: LiveCredit | null }
+  >();
+
+  async function detailLiveCredit(
+    orderId: string,
+    customerCode: string,
+    dependencies: OrderSubmissionDependencies,
+    at: Date,
+  ): Promise<LiveCredit | null> {
+    const kept = liveCreditMemo.get(customerCode);
+    if (kept !== undefined) {
+      if (at.getTime() - kept.readAt < detailLiveCreditMemoMs) {
+        return kept.value;
+      }
+      liveCreditMemo.delete(customerCode);
+    }
+    const value = await readLiveCredit(orderId, customerCode, dependencies, at);
+    liveCreditMemo.set(customerCode, { readAt: at.getTime(), value });
+    return value;
+  }
+
+  async function readOrderCredit(
+    order: StoredOrderDetail,
+  ): Promise<OrderDetailView["credit"]> {
+    const live =
+      submission && detailReadsLiveCredit(order.status)
+        ? await detailLiveCredit(
+            order.id,
+            order.customer.code,
+            submission,
+            now(),
+          )
+        : null;
+    const billedBy = live
+      ? { erpOrderNumbers: live.titles.map((title) => title.pedidoErp) }
+      : "synced-receivables";
+    const stored = await repository.readOrderCredit(
+      order.id,
+      order.customer.code,
+      billedBy,
+    );
+    const availableBeforeTransit = live
+      ? liveCreditOf(live.creditLimitCents, live.titles, now()).availableCents
+      : calculateCredit(
+          stored.creditLimitCents,
+          stored.unpaidReceivables,
+          todayInRecife(now()),
+        ).availableCents;
+    return {
+      ...orderCreditPosition(
+        availableBeforeTransit,
+        stored.inTransitCents,
+        order.totalCents,
+      ),
+      source: live ? "erp" : "synced",
+    };
+  }
+
   // The customer and its titles as the ERP has them now, read within one
   // deadline; null when the ERP no longer has the customer, and "reassigned",
   // without reading the titles, when the ERP gives it to another seller.
@@ -428,7 +546,7 @@ export function createOrdersService(
     customer: OrderCustomer,
     submission: OrderSubmissionDependencies,
     reassigned: () => HttpProblem = forbidden,
-  ): Promise<void> {
+  ): Promise<RecheckedCredit> {
     const live = await readLiveCustomer(order, customer.sellerCode, submission);
     if (live === null) throw notEligible(["CUSTOMER_NOT_FOUND"]);
     if (live === "reassigned") throw reassigned();
@@ -443,6 +561,11 @@ export function createOrdersService(
       credit.overdueReceivables.length > 0,
     );
     if (!eligibility.allowed) throw notEligible(eligibility.reasons);
+    return {
+      creditLimitCents: liveCustomer.limiteCreditoCentavos,
+      availableCents: credit.availableCents,
+      erpOrderNumbers: titles.map((title) => title.pedidoErp),
+    };
   }
 
   const delivery = createDeliveryUseCases({
@@ -453,11 +576,23 @@ export function createOrdersService(
     recheckCustomer,
   });
 
-  async function loadOrder(id: string) {
-    const order = await repository.findOrder(id);
+  async function loadOrder(
+    id: string,
+    options?: { includeFinanceRevision: true },
+  ) {
+    const order = options
+      ? await repository.findOrder(id, options)
+      : await repository.findOrder(id);
     if (order === null) throw orderNotFound();
     return order;
   }
+
+  const returns = createReturnUseCases({
+    repository,
+    now,
+    submission,
+    sellerCodeOf,
+  });
 
   const approval = createApprovalUseCases({
     repository,
@@ -517,6 +652,8 @@ export function createOrdersService(
   }
 
   return {
+    returnToDraft: (id: string, session: OrderSession) =>
+      returns.returnToDraft(id, session),
     listFinanceQueue: () => approval.listFinanceQueue(),
     approveOrder: (
       id: string,
@@ -580,8 +717,9 @@ export function createOrdersService(
       );
       const decide = (inTransitCents: number): SubmissionDecision => {
         const credit = {
-          ...creditPosition(
-            liveCredit.availableCents - inTransitCents,
+          ...orderCreditPosition(
+            liveCredit.availableCents,
+            inTransitCents,
             priced.totalCents,
           ),
           totalCents: priced.totalCents,
@@ -662,7 +800,7 @@ export function createOrdersService(
       customerCode: string,
     ): Promise<OrderView> {
       const createdAt = now();
-      const { customer, credit } = await draftableCustomer(
+      const { customer } = await draftableCustomer(
         session,
         customerCode,
         createdAt,
@@ -678,7 +816,7 @@ export function createOrdersService(
       return toView(
         { id, status: "DRAFT", totalCents: 0, items: [] },
         customer,
-        credit.availableCents,
+        await draftCreditPosition(id, customer.code, 0, createdAt),
       );
     },
 
@@ -693,7 +831,7 @@ export function createOrdersService(
       step: OrderTransactionStep,
     ): Promise<OrderView | null> {
       const createdAt = now();
-      const { customer, credit } = await draftableCustomer(
+      const { customer } = await draftableCustomer(
         session,
         customerCode,
         createdAt,
@@ -713,7 +851,7 @@ export function createOrdersService(
       return toView(
         { id: created.id, status: "DRAFT", totalCents: 0, items: [] },
         customer,
-        credit.availableCents,
+        await draftCreditPosition(created.id, customer.code, 0, createdAt),
       );
     },
 
@@ -729,7 +867,7 @@ export function createOrdersService(
       requested: { productCode: string; quantity: number }[],
       step: OrderTransactionStep,
     ): Promise<OrderView | null> {
-      const { order, customer, credit, changedAt, items, totalCents } =
+      const { order, customer, changedAt, items, totalCents } =
         await priceDraftItems(session, id, requested);
 
       const outcome = await repository.fillImportedItems(
@@ -747,13 +885,27 @@ export function createOrdersService(
         return toView(
           { id: order.id, status: order.status, totalCents, items },
           customer,
-          credit.availableCents,
+          await draftCreditPosition(
+            order.id,
+            customer.code,
+            totalCents,
+            changedAt,
+          ),
         );
       }
       // Kept: what the draft has now, read after the commit.
       const current = await repository.findOrder(order.id);
       if (current === null) throw orderNotFound();
-      return toView(current, customer, credit.availableCents);
+      return toView(
+        current,
+        customer,
+        await draftCreditPosition(
+          current.id,
+          customer.code,
+          current.totalCents,
+          changedAt,
+        ),
+      );
     },
 
     // Reading never checks eligibility: a draft stays readable after its
@@ -773,18 +925,20 @@ export function createOrdersService(
       const inPortfolio =
         scope !== null && customer.sellerCode === scope.sellerCode;
       const showsCredit = scope === null || inPortfolio;
-      const credit = showsCredit
-        ? creditPosition(
-            (await creditOf(customer, now())).availableCents,
-            order.totalCents,
-          )
-        : null;
+      const credit = showsCredit ? await readOrderCredit(order) : null;
+      const isOwner = inPortfolio && order.createdByUserId === scope.userId;
+      const failedOrStuck =
+        order.status === "SEND_ERROR" || order.status === "SENDING";
+      const blockedOrRejected =
+        order.status === "CREDIT_BLOCKED" || order.status === "REJECTED";
       return {
         ...orderBody(order, customer),
         erpOrderNumber: order.erpOrderNumber,
         credit,
         history: order.history.map(toHistoryEntry),
-        isOwner: inPortfolio && order.createdByUserId === scope.userId,
+        isOwner,
+        canReturnToDraft:
+          (inPortfolio && failedOrStuck) || (isOwner && blockedOrRejected),
         // The condition under which submit, retry and approval answer 503.
         submissionEnabled: submission !== undefined,
       };
@@ -795,7 +949,7 @@ export function createOrdersService(
       id: string,
       requested: { productCode: string; quantity: number }[],
     ): Promise<OrderView> {
-      const { order, customer, credit, changedAt, items, totalCents } =
+      const { order, customer, changedAt, items, totalCents } =
         await priceDraftItems(session, id, requested);
 
       const saved = await repository.replaceItems({
@@ -812,7 +966,12 @@ export function createOrdersService(
       return toView(
         { id: order.id, status: order.status, totalCents, items },
         customer,
-        credit.availableCents,
+        await draftCreditPosition(
+          order.id,
+          customer.code,
+          totalCents,
+          changedAt,
+        ),
       );
     },
   };
@@ -970,15 +1129,17 @@ function priceItems(
 
 type OrderToView = Pick<StoredOrder, "id" | "status" | "totalCents" | "items">;
 
+interface CreditPosition {
+  availableCents: number;
+  exceedsCents: number;
+}
+
 function toView(
   order: OrderToView,
   customer: OrderCustomer,
-  availableCents: number,
+  credit: CreditPosition,
 ): OrderView {
-  return {
-    ...orderBody(order, customer),
-    credit: creditPosition(availableCents, order.totalCents),
-  };
+  return { ...orderBody(order, customer), credit };
 }
 
 function orderBody(order: OrderToView, customer: OrderCustomerRef) {
@@ -1015,14 +1176,6 @@ function compareText(left: string, right: string): number {
     return -1;
   }
   return left > right ? 1 : 0;
-}
-
-// exceedsCents is never negative.
-function creditPosition(availableCents: number, totalCents: number) {
-  return {
-    availableCents,
-    exceedsCents: Math.max(0, totalCents - availableCents),
-  };
 }
 
 // Only ERP failures become the 503; any other error is a bug and surfaces as
@@ -1069,6 +1222,54 @@ function erpReader(
       throw error;
     }
   };
+}
+
+const detailLiveCreditMemoMs = 60_000;
+
+interface LiveCredit {
+  creditLimitCents: number;
+  titles: ErpReceivable[];
+}
+
+function detailReadsLiveCredit(status: OrderStatus): boolean {
+  return (
+    status === "DRAFT" ||
+    status === "CREDIT_BLOCKED" ||
+    status === "AWAITING_FINANCE" ||
+    status === "REJECTED"
+  );
+}
+
+async function readLiveCredit(
+  orderId: string,
+  customerCode: string,
+  { erp, logger }: OrderSubmissionDependencies,
+  at: Date,
+): Promise<LiveCredit | null> {
+  const options = { deadlineMs: at.getTime() + 5_000 };
+  try {
+    const customer = await erp.getCustomer(customerCode, options);
+    const titles = await erp.listCustomerReceivables(customerCode, options);
+    return { creditLimitCents: customer.limiteCreditoCentavos, titles };
+  } catch (error) {
+    if (!(
+      error instanceof ErpRequestError ||
+      error instanceof ErpUnexpectedStatusError
+    )) {
+      throw error;
+    }
+    logger.warn(
+      {
+        code: "ORDER_DETAIL_ERP_FAILED",
+        orderId,
+        kind:
+          error instanceof ErpRequestError ? error.kind : "unexpected_status",
+        status: error.status,
+      },
+      "An ERP credit read for order detail failed.",
+    );
+    return null;
+  }
 }
 
 // Only unpaid titles issued since the receivables coverage count.

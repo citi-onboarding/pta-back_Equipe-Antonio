@@ -36,6 +36,7 @@ import { createCustomersRepository } from "../modules/customers/customers.reposi
 import { createCustomersRouter } from "../modules/customers/customers.router.js";
 import { createCustomersService } from "../modules/customers/customers.service.js";
 import {
+  createDocumentTriagePurgeRouter,
   createDocumentTriageRouter,
   createOrderImportLinesRouter,
 } from "../modules/document-triage/document-triage.router.js";
@@ -86,11 +87,13 @@ import {
   type OrderExtraction,
 } from "./create-document-order-draft.js";
 import { createDocumentTriageCustomers } from "./create-document-triage-customers.js";
+import { createNoticesHttp } from "./create-notices-http.js";
 import {
   createOrderSubmission,
   type OrderSubmissionOverrides,
 } from "./create-order-submission.js";
 import { createErpSyncHttpDependencies } from "./create-erp-sync-http.js";
+import { purgeExpiredTriageData } from "./purge-expired-triage-data.js";
 import {
   createMonitoringMetricsHttpDependencies,
   type MonitoringMetricsOptions,
@@ -101,6 +104,7 @@ import {
 } from "./create-sales-dashboard-http.js";
 
 interface DocumentTriageOptions {
+  purge?: (now: Date) => Promise<number>;
   governance?: DocumentTriageExecution["governance"];
   customers?: DocumentTriageExecution["customers"];
   analyzer?: DocumentTriageExecution["analyzer"];
@@ -238,10 +242,36 @@ export function createApp({
     ),
     ...erpSync,
   };
+  const triageRepository = createDocumentTriageRepository(database);
+  const orderImportRepository = createOrderImportRepository(database);
+  const contractProposalsRepository =
+    createContractProposalsRepository(database);
   app.use("/api/v1/auth", createLoginRouter(authService));
   // The scheduler authenticates with X-Sync-Secret, not a session, so the run
   // route mounts before the session middleware rejects anonymous requests.
   app.use("/api/v1/erp-sync", createErpSyncRunRouter(erpSyncDependencies));
+  app.use(
+    "/api/v1/document-triage",
+    createDocumentTriagePurgeRouter({
+      repository: {
+        ...triageRepository,
+        purgeExpired: (at) =>
+          documentTriage?.purge
+            ? documentTriage.purge(at)
+            : purgeExpiredTriageData(
+                {
+                  documents: triageRepository,
+                  imports: orderImportRepository,
+                  proposals: contractProposalsRepository,
+                },
+                at,
+              ),
+      },
+      now: () => new Date(),
+      schedulerSecret: environment.SYNC_CRON_SECRET,
+      logger: logger.child({ module: "document-triage" }),
+    }),
+  );
   app.use("/api/v1", authenticate);
   app.use("/api/v1/auth", createSessionRouter(authService));
   const agentRuns = createAgentRunRepository(
@@ -266,6 +296,10 @@ export function createApp({
     createContractsRepository(database),
     () => new Date(),
     environment.CONTRACT_NOTICE_WARNING_DAYS,
+  );
+  app.use(
+    "/api/v1/notices",
+    createNoticesHttp(database, environment.CONTRACT_NOTICE_WARNING_DAYS),
   );
   app.use("/api/v1/contracts", createContractsRouter(contractsService));
   const churnRiskService = createChurnRiskService(
@@ -349,7 +383,7 @@ export function createApp({
         }
       : undefined;
   const proposalService = createContractProposalService(
-    createContractProposalsRepository(database),
+    contractProposalsRepository,
     proposalExecution,
     contractProposal?.now ?? (() => new Date()),
   );
@@ -437,12 +471,11 @@ export function createApp({
     ordersNow,
     orderDependencies,
   );
-  const triageRepository = createDocumentTriageRepository(database);
   const triageLogger = logger.child({ module: "document-triage" });
   const triageNow = documentTriage?.now ?? (() => new Date());
   const orderDrafts = createDocumentOrderDrafts({
     documents: triageRepository,
-    imports: createOrderImportRepository(database),
+    imports: orderImportRepository,
     orders: ordersService,
     findProducts: (codes) => ordersRepository.findProducts(codes),
     readCatalog: createCatalogReader(database),
