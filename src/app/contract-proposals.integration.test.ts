@@ -281,6 +281,54 @@ describe("contract proposal transaction", () => {
     ).toBe(3_500_000);
   });
 
+  it("records the count of corrected fields with the confirmation, once (T07)", async () => {
+    const user = await manager();
+    // Proposed: another number and no notice; everything else as confirmed.
+    const proposal = await database.contractProposal.create({
+      data: {
+        triageDocumentId: randomUUID(),
+        customerCode: "C-S3-04",
+        number: "S3-19-PROPOSED",
+        startsOn: date("2026-03-05"),
+        endsOn: date("2028-03-04"),
+        noticeDays: null,
+        autoRenewal: true,
+        paymentTermsDays: 30,
+        minimumMonthlyCents: 3_500_000,
+        hasAmendment: false,
+        evidence,
+        createdByUserId: user.id,
+      },
+    });
+    const repository = createContractProposalsRepository(database);
+    const correctedFields = async () =>
+      (
+        await database.$queryRaw<{ corrected_fields: number | null }[]>`
+          SELECT corrected_fields FROM contract_proposals
+           WHERE id = ${proposal.id}::uuid`
+      )[0]?.corrected_fields;
+
+    expect(await correctedFields()).toBeNull();
+    await repository.decide({
+      id: proposal.id,
+      userId: user.id,
+      at: new Date(),
+      action: "confirm",
+      fields: fields("S3-19-A"),
+    });
+    expect(await correctedFields()).toBe(2);
+
+    const again = await repository.decide({
+      id: proposal.id,
+      userId: user.id,
+      at: new Date(),
+      action: "confirm",
+      fields: { ...fields("S3-19-B"), noticeDays: 90 },
+    });
+    expect(again.kind).toBe("decided");
+    expect(await correctedFields()).toBe(2);
+  });
+
   it("refuses an import queued after confirmation", async () => {
     const user = await manager();
     const proposal = await pending(user.id);
