@@ -3379,6 +3379,363 @@
           "pageSize",
           "total"
         ]
+      },
+      "MonitoringMetrics": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-09T12:00:00.000Z"
+          },
+          "timezone": {
+            "type": "string",
+            "enum": [
+              "America/Recife"
+            ]
+          },
+          "from": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "example": "2026-11"
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "example": "2026-11"
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "month": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+                  "example": "2026-11"
+                },
+                "coverage": {
+                  "type": "string",
+                  "enum": [
+                    "complete",
+                    "partial"
+                  ],
+                  "description": "partial for the current month, which has not ended."
+                },
+                "portalShare": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "portalOrders": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Distinct portal orders the ERP accepted in the month (an accepted send in the order history). A send repeated after an error counts once; sending, uncertain or only approved orders do not count."
+                    },
+                    "erpOrders": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "description": "ERP orders counted for the month, or null when the month ended before counting started."
+                    },
+                    "erpOrdersWithPortalReference": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "description": "How many of the counted ERP orders carry a portal reference, or null with erpOrders."
+                    },
+                    "shareBasisPoints": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "description": "floor(portalOrders × 10000 ÷ erpOrders), 5000 = 50%. Null, with a reason, whenever the ERP count is not complete, is 0 or is below portalOrders, or order sending is off."
+                    },
+                    "erpCoverage": {
+                      "type": "string",
+                      "enum": [
+                        "complete",
+                        "partial",
+                        "unavailable"
+                      ],
+                      "description": "complete: counting started before the month and reached past its end with no problem. unavailable: the month ended before counting started. partial: anything else."
+                    },
+                    "reason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "portal_writes_off",
+                        "erp_count_not_started",
+                        "erp_order_listing_unordered",
+                        "erp_order_date_missing",
+                        "erp_count_partial",
+                        "erp_count_zero",
+                        "erp_count_below_portal",
+                        null
+                      ],
+                      "description": "Why shareBasisPoints is null, the first that applies in this order: portal_writes_off, erp_count_not_started, erp_order_listing_unordered, erp_order_date_missing, erp_count_partial, erp_count_zero, erp_count_below_portal. Null when the share is given."
+                    }
+                  },
+                  "required": [
+                    "portalOrders",
+                    "erpOrders",
+                    "erpOrdersWithPortalReference",
+                    "shareBasisPoints",
+                    "erpCoverage",
+                    "reason"
+                  ],
+                  "description": "Null for a month that ended before orders existed."
+                },
+                "credit": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "blockedOrders": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Distinct orders that entered credit block in the month."
+                    },
+                    "decisions": {
+                      "type": "object",
+                      "properties": {
+                        "approvedByFinance": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "rejectedByFinance": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "approvedByManager": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "rejectedByManager": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "approvedByFinance",
+                        "rejectedByFinance",
+                        "approvedByManager",
+                        "rejectedByManager"
+                      ],
+                      "description": "Finance decisions of the month, one per decision event, by the decider's current role."
+                    },
+                    "decidedOrders": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Distinct orders with at least one decision in the month."
+                    }
+                  },
+                  "required": [
+                    "blockedOrders",
+                    "decisions",
+                    "decidedOrders"
+                  ],
+                  "description": "Null for a month that ended before orders existed."
+                },
+                "triageCorrections": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "orderDrafts": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "description": "Orders made from a PDF whose first exit from draft happened in the month; null before PDF order imports existed."
+                    },
+                    "orderFieldsExtracted": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "description": "2 per extracted line with a product (product and quantity) of those orders; null with orderDrafts."
+                    },
+                    "orderFieldsCorrected": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "description": "2 per extracted line whose product is no longer in the order, 1 when only its quantity differs; null with orderDrafts."
+                    },
+                    "contractsMeasured": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Contract proposals confirmed in the month with their corrections recorded."
+                    },
+                    "contractFieldsProposed": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "9 confirmable fields per measured contract."
+                    },
+                    "contractFieldsCorrected": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Confirmed fields that differ from the proposal, a field proposed empty and filled included."
+                    },
+                    "contractsNotMeasured": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Proposals confirmed in the month before corrections were recorded."
+                    }
+                  },
+                  "required": [
+                    "orderDrafts",
+                    "orderFieldsExtracted",
+                    "orderFieldsCorrected",
+                    "contractsMeasured",
+                    "contractFieldsProposed",
+                    "contractFieldsCorrected",
+                    "contractsNotMeasured"
+                  ],
+                  "description": "Null for a month that ended before PDF order imports and contract corrections existed."
+                },
+                "churnContacts": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "contactedCustomers": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Distinct customers with a churn contact in the month."
+                    },
+                    "returnedCustomers": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Of those, customers with a billed title issued on a Recife date after their first contact in the month and within 90 days of it. A purchase after the contact, not caused by it."
+                    },
+                    "stillObserving": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Contacted customers without such a title whose 90 days have not ended."
+                    }
+                  },
+                  "required": [
+                    "contactedCustomers",
+                    "returnedCustomers",
+                    "stillObserving"
+                  ],
+                  "description": "Null for a month that ended before the first churn contact."
+                }
+              },
+              "required": [
+                "month",
+                "coverage",
+                "portalShare",
+                "credit",
+                "triageCorrections",
+                "churnContacts"
+              ]
+            }
+          },
+          "pendingFinanceNow": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Orders awaiting finance at the time of the request, apart from the months."
+          },
+          "erpCountedThrough": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "example": "2026-12-09T12:00:00.000Z",
+            "description": "How far the ERP order count reached (the date of the denominator), or null before counting started."
+          },
+          "lastErpSyncAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "example": "2026-12-09T12:00:00.000Z",
+            "description": "The last successful synchronization round, or null."
+          },
+          "measuredSince": {
+            "type": "object",
+            "properties": {
+              "orders": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "example": "2026-12-07"
+              },
+              "erpOrderCount": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "example": "2026-12-07"
+              },
+              "orderImports": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "example": "2026-12-07"
+              },
+              "contractCorrections": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "example": "2026-12-07"
+              },
+              "churnContacts": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "example": "2026-12-07"
+              }
+            },
+            "required": [
+              "orders",
+              "erpOrderCount",
+              "orderImports",
+              "contractCorrections",
+              "churnContacts"
+            ],
+            "description": "Recife date of the first stored record of each source, or null when it has none. No past is reconstructed."
+          }
+        },
+        "required": [
+          "generatedAt",
+          "timezone",
+          "from",
+          "to",
+          "months",
+          "pendingFinanceNow",
+          "erpCountedThrough",
+          "lastErpSyncAt",
+          "measuredSince"
+        ]
       }
     },
     "parameters": {}
@@ -13891,6 +14248,268 @@
           },
           "403": {
             "description": "Administrator access is required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected error occurred, such as a response that did not match its schema. The requestId leads to the log entry.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/monitoring-metrics": {
+      "get": {
+        "summary": "Read the monthly monitoring metrics of the portal",
+        "description": "Only a manager may read it. The metrics are per Recife month, from `from` to `to` (both or neither, at most 12 months, none before 2025-01); without them the response is the last closed month. A month that has not started answers 400 with reason future_month. A block is null for a month before its source started being measured; erpCoverage tells whether the ERP order count of the month is complete, partial or unavailable. The response carries counts only: no customer, order, seller or contract data.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+              "example": "2026-11",
+              "description": "First month of the period, on Recife's calendar. Give both from and to, or neither for the last closed month."
+            },
+            "required": false,
+            "description": "First month of the period, on Recife's calendar. Give both from and to, or neither for the last closed month.",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+              "example": "2026-11",
+              "description": "Last month of the period, not after the current month in Recife."
+            },
+            "required": false,
+            "description": "Last month of the period, not after the current month in Recife.",
+            "name": "to",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The metrics of each month of the period.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoringMetrics"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An invalid or repeated period, or a month that has not started (reason future_month).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "integer"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "instance": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "errors": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "message"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "title",
+                        "status",
+                        "detail",
+                        "instance",
+                        "errors"
+                      ],
+                      "additionalProperties": {}
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "integer"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "instance": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string",
+                          "enum": [
+                            "future_month"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "title",
+                        "status",
+                        "detail",
+                        "instance",
+                        "reason"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid session is required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only a manager may read the metrics.",
             "content": {
               "application/problem+json": {
                 "schema": {

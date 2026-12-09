@@ -65,6 +65,7 @@ import { createOrdersService } from "../modules/orders/orders.service.js";
 import { createProductsRepository } from "../modules/products/products.repository.js";
 import { createProductsRouter } from "../modules/products/products.router.js";
 import { createProductsService } from "../modules/products/products.service.js";
+import { createMonitoringMetricsRouter } from "../modules/monitoring-metrics/monitoring-metrics.router.js";
 import { createSalesDashboardRouter } from "../modules/sales-dashboard/sales-dashboard.router.js";
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
@@ -91,6 +92,10 @@ import {
 } from "./create-order-submission.js";
 import { createErpSyncHttpDependencies } from "./create-erp-sync-http.js";
 import {
+  createMonitoringMetricsHttpDependencies,
+  type MonitoringMetricsOptions,
+} from "./create-monitoring-metrics-http.js";
+import {
   createSalesDashboardHttpDependencies,
   type SalesDashboardOptions,
 } from "./create-sales-dashboard-http.js";
@@ -109,6 +114,7 @@ interface CreateAppOptions {
   erpSync?: Partial<ErpSyncHttpDependencies>;
   orderSubmission?: OrderSubmissionOverrides;
   salesDashboard?: SalesDashboardOptions;
+  monitoringMetrics?: MonitoringMetricsOptions;
   documentTriage?: DocumentTriageOptions;
   contractProposal?: {
     analyzer?: ReturnType<typeof createClaudeContractAnalyzer>;
@@ -125,6 +131,7 @@ export function createApp({
   erpSync = {},
   orderSubmission,
   salesDashboard = {},
+  monitoringMetrics = {},
   documentTriage,
   contractProposal,
   churnRisk,
@@ -464,6 +471,16 @@ export function createApp({
     "/api/v1/sales-dashboard",
     createSalesDashboardRouter(
       createSalesDashboardHttpDependencies(database, salesDashboard),
+    ),
+  );
+  app.use(
+    "/api/v1/monitoring-metrics",
+    createMonitoringMetricsRouter(
+      createMonitoringMetricsHttpDependencies(
+        database,
+        environment,
+        monitoringMetrics,
+      ),
     ),
   );
   app.use(notFoundHandler);
