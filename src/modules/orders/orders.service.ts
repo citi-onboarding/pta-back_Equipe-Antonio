@@ -1224,7 +1224,6 @@ function erpReader(
   };
 }
 
-// Only unpaid titles issued since the receivables coverage count.
 const detailLiveCreditMemoMs = 60_000;
 
 interface LiveCredit {
@@ -1273,6 +1272,7 @@ async function readLiveCredit(
   }
 }
 
+// Only unpaid titles issued since the receivables coverage count.
 function liveCreditOf(limitCents: number, titles: ErpReceivable[], at: Date) {
   return calculateCredit(
     limitCents,

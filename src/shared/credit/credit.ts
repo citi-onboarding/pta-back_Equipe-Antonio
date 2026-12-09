@@ -110,6 +110,7 @@ export function judgeApprovalCeiling(
     exceedsBasisPoints: Math.floor(
       (exceedsCents * 10_000 + creditLimitCents - 1) / creditLimitCents,
     ),
-    withinCeiling: exceedsCents * 5 <= creditLimitCents,
+    withinCeiling:
+      exceedsCents * 10_000 <= creditLimitCents * approvalCeilingBasisPoints,
   };
 }

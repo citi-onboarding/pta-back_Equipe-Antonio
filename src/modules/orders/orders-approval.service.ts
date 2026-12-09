@@ -201,7 +201,8 @@ export function createApprovalUseCases({
           inTransitCents,
         });
         if (!ceiling.withinCeiling) throw overCeiling(ceiling.figures);
-      } // D2: after a failed send only the creator can retry.
+      }
+      // D2: after a failed send only the creator can retry.
       const sellerCode = await repository.findSellerPortfolio(
         order.createdByUserId,
       );
