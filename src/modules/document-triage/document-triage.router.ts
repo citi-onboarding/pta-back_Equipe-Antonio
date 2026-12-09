@@ -27,6 +27,7 @@ import {
   triageIdParamSchema,
   triageListResponseSchema,
   triagePageQuerySchema,
+  purgedFileDetail,
   triagePurgeResponseSchema,
   triageResultSchema,
   triageSessionSchema,
@@ -256,11 +257,7 @@ export function createDocumentTriageRouter({
     );
     if (result === null) throw notFound();
     if ("purged" in result) {
-      throw new HttpProblem(
-        410,
-        "Gone",
-        "O arquivo foi apagado depois de 90 dias",
-      );
+      throw new HttpProblem(410, "Gone", purgedFileDetail);
     }
     response.setHeader(
       "Content-Disposition",

@@ -61,3 +61,8 @@ A PDF SHALL become inaccessible when the current instant reaches `delete_after`,
 
 - **WHEN** the uploader or MANAGER lists, reads or downloads a purged terminal triage
 - **THEN** list and detail show filename `apagado` and preserve the prior result and steps, while file returns 410 Problem Details with the prescribed detail
+
+#### Scenario: Order draft from a purged PDF
+
+- **WHEN** the uploader requests an order draft from a purged order triage
+- **THEN** the response is 410 Problem Details with detail `O arquivo foi apagado depois de 90 dias`, no AI reading starts and the import reservation is released
