@@ -1,0 +1,39 @@
+## 1. SDD
+
+- [x] 1.1 Plan the task (prompts/S3-18-back.md), Gate 1 approved by Alam on 2026-12-09.
+- [x] 1.2 Write this change with the new capability `document-forwarding`.
+
+## 2. Block A — summary and suggestion (T01–T04, T11)
+
+- [x] 2.1 Red: the developer writes analyzer, service and application tests; observe assertion failures.
+- [x] 2.2 Green: extend the output schema, instructions, model outcome validation and the optional `forwarding` in the result.
+- [x] 2.3 Refactor and rerun the affected tests.
+
+## 3. Block B — table and repository (T05, T06)
+
+- [ ] 3.1 Red: repository integration tests for the confirmation, double click and other destination.
+- [ ] 3.2 Green: additive migration, Prisma model and repository.
+- [ ] 3.3 Refactor.
+
+## 4. Block C — routes and permissions (T07–T09, T13)
+
+- [ ] 4.1 Red: router and integration tests for every role, foreign document, expired document and paging.
+- [ ] 4.2 Green: forwards router mounted at `/api/v1/document-forwards`.
+- [ ] 4.3 Refactor.
+
+## 5. Block D — purge (T10)
+
+- [ ] 5.1 Red: purge boundary test with a forwarded document.
+- [ ] 5.2 Green: `purgeExpiredSummaries` before the PDF step.
+- [ ] 5.3 Refactor.
+
+## 6. Block E — OpenAPI (T12)
+
+- [ ] 6.1 Red: contract test for the four routes, their errors and the optional `forwarding`.
+- [ ] 6.2 Green: registration and `pnpm openapi:generate`.
+
+## 7. Consolidation
+
+- [ ] 7.1 Run format, verify (lint, typecheck, unit), coverage, build, integration, container and `openspec validate --strict`; record real outputs.
+- [ ] 7.2 Write `docs/changes/add-document-forwarding.md` and the ADR with the next free number.
+- [ ] 7.3 Gate 2 review by one subagent; prepare the PR description with the plan, Gate 1 points and the contract for the web.
