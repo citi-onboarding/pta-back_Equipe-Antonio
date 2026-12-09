@@ -1349,6 +1349,46 @@ describe("GET /orders/:id credit and return eligibility", () => {
     };
   }
 
+  it("answers the item replacement with the same credit as the detail, counting orders in transit (59.2)", async () => {
+    await insertProduct("P00012", { listPriceCents: 1000 });
+    // In transit: sent, and no synchronized title carries its number yet.
+    await insertOrder("patricia", "C0007", {
+      status: "SENT",
+      totalCents: 1000,
+    });
+    // An unpaid title issued before the receivables coverage: the detail,
+    // the queue and the submission leave it out.
+    await db().receivable.create({
+      data: {
+        erpNumber: 4999,
+        customerCode: "C0007",
+        erpOrderNumber: 2,
+        installment: "1/1",
+        amountCents: 300_000,
+        issuedOn: new Date("2026-09-01T00:00:00Z"),
+        dueOn: new Date("2026-12-20T00:00:00Z"),
+        paidOn: null,
+        status: "EM_ABERTO",
+        erpUpdatedAt: new Date("2026-11-24T13:00:00Z"),
+      },
+    });
+    const id = await insertOrder("patricia", "C0007");
+    const server = app();
+
+    const put = await request(server)
+      .put(`/orders/${id}/items`)
+      .send({ items: [{ productCode: "P00012", quantity: 1 }] });
+    const detail = await request(server).get(`/orders/${id}`);
+
+    expect(put.status).toBe(200);
+    expect(detail.status).toBe(200);
+    expect(put.body.credit).toEqual({
+      availableCents: detail.body.credit.availableCents,
+      exceedsCents: detail.body.credit.exceedsCents,
+    });
+    expect(detail.body.credit.availableCents).toBe(2_000_000 - 1000);
+  });
+
   it("uses the same live credit as submission when the synced figures disagree", async () => {
     const erp = fakeErp();
     erp.setCreditLimit(2_500_000);

@@ -1323,11 +1323,17 @@ describe("orders service submitOrder", () => {
 
 describe("orders service createDraft", () => {
   it("creates an empty draft for an eligible customer of the portfolio", async () => {
+    // The credit shown comes from the same reading as the detail: titles
+    // since the receivables coverage and orders in transit.
     const repository = fakeRepository({
-      listUnpaidReceivables: vi.fn(() =>
-        Promise.resolve([
-          { number: 1, amountCents: 500_000, dueOn: "2026-12-20" },
-        ]),
+      readOrderCredit: vi.fn(() =>
+        Promise.resolve({
+          creditLimitCents: 2_000_000,
+          unpaidReceivables: [
+            { number: 1, amountCents: 300_000, dueOn: "2026-12-20" },
+          ],
+          inTransitCents: 200_000,
+        }),
       ),
     });
 
@@ -1354,6 +1360,11 @@ describe("orders service createDraft", () => {
       sellerCode: "Patrícia Lins",
       createdAt: now(),
     });
+    expect(repository.readOrderCredit).toHaveBeenCalledWith(
+      "order-1",
+      "C0007",
+      "synced-receivables",
+    );
   });
 
   it("refuses a seller without a seller code, even for an unknown customer", async () => {
@@ -1466,11 +1477,14 @@ describe("orders service createDraft", () => {
   it("keeps a negative available credit and counts it in exceedsCents", async () => {
     // exceedsCents = max(0, total - available); a new draft has total 0.
     const repository = fakeRepository({
-      findCustomer: vi.fn(() =>
-        Promise.resolve(customer({ creditLimitCents: 100 })),
-      ),
-      listUnpaidReceivables: vi.fn(() =>
-        Promise.resolve([{ number: 1, amountCents: 150, dueOn: "2026-12-30" }]),
+      readOrderCredit: vi.fn(() =>
+        Promise.resolve({
+          creditLimitCents: 100,
+          unpaidReceivables: [
+            { number: 1, amountCents: 150, dueOn: "2026-12-30" },
+          ],
+          inTransitCents: 0,
+        }),
       ),
     });
 

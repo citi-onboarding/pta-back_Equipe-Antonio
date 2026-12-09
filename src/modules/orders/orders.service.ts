@@ -420,6 +420,31 @@ export function createOrdersService(
     );
   }
 
+  // The credit of a draft write (creation, items, document fill), read as the
+  // detail reads it with synchronized figures: titles since the receivables
+  // coverage and orders in transit. It never reads the ERP.
+  async function draftCreditPosition(
+    orderId: string,
+    customerCode: string,
+    totalCents: number,
+    at: Date,
+  ): Promise<CreditPosition> {
+    const stored = await repository.readOrderCredit(
+      orderId,
+      customerCode,
+      "synced-receivables",
+    );
+    return orderCreditPosition(
+      calculateCredit(
+        stored.creditLimitCents,
+        stored.unpaidReceivables,
+        todayInRecife(at),
+      ).availableCents,
+      stored.inTransitCents,
+      totalCents,
+    );
+  }
+
   async function readOrderCredit(
     order: StoredOrderDetail,
   ): Promise<OrderDetailView["credit"]> {
@@ -744,7 +769,7 @@ export function createOrdersService(
       customerCode: string,
     ): Promise<OrderView> {
       const createdAt = now();
-      const { customer, credit } = await draftableCustomer(
+      const { customer } = await draftableCustomer(
         session,
         customerCode,
         createdAt,
@@ -760,7 +785,7 @@ export function createOrdersService(
       return toView(
         { id, status: "DRAFT", totalCents: 0, items: [] },
         customer,
-        credit.availableCents,
+        await draftCreditPosition(id, customer.code, 0, createdAt),
       );
     },
 
@@ -775,7 +800,7 @@ export function createOrdersService(
       step: OrderTransactionStep,
     ): Promise<OrderView | null> {
       const createdAt = now();
-      const { customer, credit } = await draftableCustomer(
+      const { customer } = await draftableCustomer(
         session,
         customerCode,
         createdAt,
@@ -795,7 +820,7 @@ export function createOrdersService(
       return toView(
         { id: created.id, status: "DRAFT", totalCents: 0, items: [] },
         customer,
-        credit.availableCents,
+        await draftCreditPosition(created.id, customer.code, 0, createdAt),
       );
     },
 
@@ -811,7 +836,7 @@ export function createOrdersService(
       requested: { productCode: string; quantity: number }[],
       step: OrderTransactionStep,
     ): Promise<OrderView | null> {
-      const { order, customer, credit, changedAt, items, totalCents } =
+      const { order, customer, changedAt, items, totalCents } =
         await priceDraftItems(session, id, requested);
 
       const outcome = await repository.fillImportedItems(
@@ -829,13 +854,27 @@ export function createOrdersService(
         return toView(
           { id: order.id, status: order.status, totalCents, items },
           customer,
-          credit.availableCents,
+          await draftCreditPosition(
+            order.id,
+            customer.code,
+            totalCents,
+            changedAt,
+          ),
         );
       }
       // Kept: what the draft has now, read after the commit.
       const current = await repository.findOrder(order.id);
       if (current === null) throw orderNotFound();
-      return toView(current, customer, credit.availableCents);
+      return toView(
+        current,
+        customer,
+        await draftCreditPosition(
+          current.id,
+          customer.code,
+          current.totalCents,
+          changedAt,
+        ),
+      );
     },
 
     // Reading never checks eligibility: a draft stays readable after its
@@ -879,7 +918,7 @@ export function createOrdersService(
       id: string,
       requested: { productCode: string; quantity: number }[],
     ): Promise<OrderView> {
-      const { order, customer, credit, changedAt, items, totalCents } =
+      const { order, customer, changedAt, items, totalCents } =
         await priceDraftItems(session, id, requested);
 
       const saved = await repository.replaceItems({
@@ -896,7 +935,12 @@ export function createOrdersService(
       return toView(
         { id: order.id, status: order.status, totalCents, items },
         customer,
-        credit.availableCents,
+        await draftCreditPosition(
+          order.id,
+          customer.code,
+          totalCents,
+          changedAt,
+        ),
       );
     },
   };
@@ -1054,15 +1098,17 @@ function priceItems(
 
 type OrderToView = Pick<StoredOrder, "id" | "status" | "totalCents" | "items">;
 
+interface CreditPosition {
+  availableCents: number;
+  exceedsCents: number;
+}
+
 function toView(
   order: OrderToView,
   customer: OrderCustomer,
-  availableCents: number,
+  credit: CreditPosition,
 ): OrderView {
-  return {
-    ...orderBody(order, customer),
-    credit: orderCreditPosition(availableCents, 0, order.totalCents),
-  };
+  return { ...orderBody(order, customer), credit };
 }
 
 function orderBody(order: OrderToView, customer: OrderCustomerRef) {
