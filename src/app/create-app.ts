@@ -85,6 +85,7 @@ import {
   type OrderExtraction,
 } from "./create-document-order-draft.js";
 import { createDocumentTriageCustomers } from "./create-document-triage-customers.js";
+import { createNoticesHttp } from "./create-notices-http.js";
 import {
   createOrderSubmission,
   type OrderSubmissionOverrides,
@@ -259,6 +260,10 @@ export function createApp({
     createContractsRepository(database),
     () => new Date(),
     environment.CONTRACT_NOTICE_WARNING_DAYS,
+  );
+  app.use(
+    "/api/v1/notices",
+    createNoticesHttp(database, environment.CONTRACT_NOTICE_WARNING_DAYS),
   );
   app.use("/api/v1/contracts", createContractsRouter(contractsService));
   const churnRiskService = createChurnRiskService(

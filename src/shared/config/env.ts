@@ -49,7 +49,9 @@ const envSchema = z.object({
       })
       .optional(),
   ),
-  // Days before a contract's notice deadline when its situation turns "notify_by".
+  // Days before the notice deadline when a contract with a monthly minimum up to
+  // BRL 50,000.00 turns "notify_by" (1-365, default 30). Contracts above
+  // BRL 50,000.00 always use 60 days, even when this value is higher.
   CONTRACT_NOTICE_WARNING_DAYS: z.preprocess(
     emptyAsUndefined,
     z.coerce.number().int().positive().max(365).default(30),
