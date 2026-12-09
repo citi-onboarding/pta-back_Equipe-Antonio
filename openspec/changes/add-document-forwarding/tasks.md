@@ -23,9 +23,9 @@
 
 ## 5. Block D — purge (T10)
 
-- [ ] 5.1 Red: purge boundary test with a forwarded document.
-- [ ] 5.2 Green: `purgeExpiredSummaries` before the PDF step.
-- [ ] 5.3 Refactor.
+- [x] 5.1 Red: purge boundary test with a forwarded document.
+- [x] 5.2 Green: `purgeExpiredSummaries` before the PDF step.
+- [x] 5.3 Refactor.
 
 ## 6. Block E — OpenAPI (T12)
 

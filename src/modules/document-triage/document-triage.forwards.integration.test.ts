@@ -8,6 +8,7 @@ import {
   createDatabase,
   type Database,
 } from "../../shared/database/create-database.js";
+import { createDocumentTriageRepository } from "./document-triage.repository.js";
 import { createDocumentForwardsRepository } from "./document-triage.forwards.repository.js";
 
 let postgres: TestPostgres | undefined;
@@ -283,5 +284,123 @@ describe("forwarding an other document to a role", () => {
       at,
     );
     expect(finance.items).toEqual([]);
+  });
+});
+
+describe("the forward summary at the retention deadline (T10)", () => {
+  const now = new Date("2027-03-08T03:00:00.000Z");
+  const later = new Date(now.getTime() + 1);
+  const suggestion = { summary, suggestedDestination: "FINANCE" };
+
+  beforeEach(async () => {
+    await connected().$executeRaw`TRUNCATE triage_documents, users CASCADE`;
+  });
+
+  const resultOf = async (documentId: string) =>
+    (
+      await connected().triageDocument.findUniqueOrThrow({
+        where: { id: documentId },
+      })
+    ).result as { forwarding?: { summary: string | null } };
+
+  it("clears the summary of the due forward only and keeps who, where and when", async () => {
+    const patricia = await user("patricia@example.test", "SELLER");
+    const due = await triage(patricia.id, {
+      forwarding: suggestion,
+      deleteAfter: now,
+    });
+    const notDue = await triage(patricia.id, {
+      forwarding: suggestion,
+      deleteAfter: later,
+    });
+    const forwards = createDocumentForwardsRepository(connected());
+    for (const documentId of [due, notDue]) {
+      await forwards.forward({
+        documentId,
+        destination: "FINANCE",
+        sender: { id: patricia.id, role: "SELLER" },
+        at: new Date("2026-12-09T12:00:00.000Z"),
+      });
+    }
+
+    const cleared = await forwards.purgeExpiredSummaries(now);
+
+    expect(cleared).toBe(1);
+    const rows = await connected().documentForward.findMany({
+      orderBy: { deleteAfter: "asc" },
+    });
+    expect(rows).toMatchObject([
+      {
+        triageDocumentId: due,
+        summary: null,
+        destination: "FINANCE",
+        forwardedByUserId: patricia.id,
+        forwardedAt: new Date("2026-12-09T12:00:00.000Z"),
+      },
+      { triageDocumentId: notDue, summary },
+    ]);
+    expect((await resultOf(due)).forwarding?.summary).toBeNull();
+    expect((await resultOf(notDue)).forwarding?.summary).toBe(summary);
+  });
+
+  it("clears the summary of a due suggestion that was never forwarded", async () => {
+    const patricia = await user("patricia@example.test", "SELLER");
+    const due = await triage(patricia.id, {
+      forwarding: suggestion,
+      deleteAfter: now,
+    });
+    const withoutSummary = await triage(patricia.id, { deleteAfter: now });
+
+    const cleared =
+      await createDocumentForwardsRepository(connected()).purgeExpiredSummaries(
+        now,
+      );
+
+    expect(cleared).toBe(0);
+    expect((await resultOf(due)).forwarding).toEqual({
+      summary: null,
+      suggestedDestination: "FINANCE",
+    });
+    expect(await resultOf(withoutSummary)).not.toHaveProperty("forwarding");
+  });
+
+  it("is repeatable and leaves the queue entry pointing at the purged file", async () => {
+    const patricia = await user("patricia@example.test", "SELLER");
+    const due = await triage(patricia.id, {
+      forwarding: suggestion,
+      deleteAfter: now,
+    });
+    const forwards = createDocumentForwardsRepository(connected());
+    await forwards.forward({
+      documentId: due,
+      destination: "FINANCE",
+      sender: { id: patricia.id, role: "SELLER" },
+      at: new Date("2026-12-09T12:00:00.000Z"),
+    });
+
+    await forwards.purgeExpiredSummaries(now);
+    const again = await forwards.purgeExpiredSummaries(now);
+    await createDocumentTriageRepository(connected()).purgeExpired(now);
+
+    expect(again).toBe(0);
+    const queue = await forwards.list(
+      { box: "received", role: "FINANCE" },
+      1,
+      now,
+    );
+    expect(queue.items).toMatchObject([
+      {
+        documentId: due,
+        fileName: "apagado",
+        summary: null,
+        destination: "FINANCE",
+        fileAvailable: false,
+      },
+    ]);
+    expect(
+      await forwards.file(due, { id: patricia.id, role: "SELLER" }, now),
+    ).toEqual({
+      purged: true,
+    });
   });
 });

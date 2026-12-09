@@ -240,6 +240,7 @@ export function createApp({
   };
   const triageRepository = createDocumentTriageRepository(database);
   const orderImportRepository = createOrderImportRepository(database);
+  const forwardsRepository = createDocumentForwardsRepository(database);
   const contractProposalsRepository =
     createContractProposalsRepository(database);
   app.use("/api/v1/auth", createLoginRouter(authService));
@@ -259,6 +260,7 @@ export function createApp({
                   documents: triageRepository,
                   imports: orderImportRepository,
                   proposals: contractProposalsRepository,
+                  forwards: forwardsRepository,
                 },
                 at,
               ),
@@ -489,7 +491,7 @@ export function createApp({
   app.use(
     "/api/v1/document-forwards",
     createDocumentForwardsRouter({
-      repository: createDocumentForwardsRepository(database),
+      repository: forwardsRepository,
       now: triageNow,
       logger: triageLogger,
     }),

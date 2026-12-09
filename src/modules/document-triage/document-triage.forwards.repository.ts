@@ -56,6 +56,11 @@ export interface DocumentForwardsRepository {
     page: number,
     at: Date,
   ): Promise<{ items: ForwardListItem[]; page: number; totalPages: number }>;
+  /**
+   * Clears the summary of every forward and stored triage result whose PDF is
+   * due (`delete_after <= now`); answers how many summaries were cleared.
+   */
+  purgeExpiredSummaries(now: Date): Promise<number>;
   /** The PDF for its sender or the destination role; null for anyone else. */
   file(
     documentId: string,
@@ -207,6 +212,23 @@ export function createDocumentForwardsRepository(
         totalPages: Math.ceil(count / pageSize),
       };
     },
+    purgeExpiredSummaries: (now) =>
+      storageCall(() =>
+        database.$transaction(async (transaction) => {
+          // The result first: it holds a copy of the summary of every due
+          // document, forwarded or not. A result with no `forwarding`, or with
+          // a null summary, is not selected, so a repeat changes nothing.
+          await transaction.$executeRaw`
+            UPDATE triage_documents
+            SET result = jsonb_set(result, '{forwarding,summary}', 'null'::jsonb)
+            WHERE delete_after <= ${now}::timestamptz
+              AND result -> 'forwarding' ->> 'summary' IS NOT NULL`;
+          return transaction.$executeRaw`
+            UPDATE document_forwards SET summary = NULL
+            WHERE delete_after <= ${now}::timestamptz
+              AND summary IS NOT NULL`;
+        }),
+      ),
     async file(documentId, reader, at) {
       const row = await storageCall(() =>
         database.documentForward.findFirst({
