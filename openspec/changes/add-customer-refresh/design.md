@@ -23,9 +23,9 @@ See proposal.md. The record read and the credit calculation already exist; the s
 
 ## Risks / Trade-offs
 
-- [Bursts over different customers are not limited] → the ERP answers 429 and the user sees 503; recorded in the ADR.
+- [Bursts over different customers are not limited] → the ERP answers 429, the user sees 503 and the recorded wait stops further calls; accepted with the review (D6) and recorded in the ADR.
 - [A round triggered within a wait recorded by a refresh is skipped instead of waiting and going on] → accepted with the review (D2); the wait is capped at 5 minutes and a completed round clears it.
-- [A scheduler trigger during a refresh skips that hour's round, so data may be ~2 h old (RN-15: 1 h)] → the lease is held only for the refresh; propose a 30-minute schedule.
+- [A scheduler trigger during a refresh skips that round] → the lease is held only for the refresh, and the trigger runs every 30 minutes, so data is about 1 h old at worst (US-002); accepted with the review (D1).
 - [A database failure between writes leaves part of the new data] → `refreshed_at` does not advance.
 - [`preserve-former-seller-history` is implemented but not archived, and modifies three of the same requirements] → the deltas here are based on its text. It must be archived before this change, or its archive would drop `dataAsOf`.
 - [Open PRs #53 and #54 touch `create-app.ts`, the Prisma schema, `openapi.json` and ADR numbers] → take the next free ADR number and resolve conflicts.

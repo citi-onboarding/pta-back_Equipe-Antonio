@@ -1,6 +1,6 @@
 ## Why
 
-The synchronization runs hourly, and before closing an order a seller needs to be sure of the customer's available credit (US-003, task S3-13).
+The synchronization runs every 30 minutes, and before closing an order a seller needs to be sure of the customer's available credit (US-003, task S3-13).
 
 ## What Changes
 

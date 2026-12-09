@@ -12,7 +12,7 @@ openspec_change: openspec/changes/add-customer-refresh/
 
 ## Objective
 
-Let a seller, manager or finance user bring one customer's registration and titles up to date before closing an order, without waiting for the hourly synchronization (US-003), and without letting clicks exhaust the ERP quota (RN-15).
+Let a seller, manager or finance user bring one customer's registration and titles up to date before closing an order, without waiting for the synchronization, which runs every 30 minutes (US-003), and without letting clicks exhaust the ERP quota (RN-15).
 
 ## Change made
 
@@ -37,7 +37,7 @@ Let a seller, manager or finance user bring one customer's registration and titl
 - **API:** one new route and two problem types (`customer-refresh-too-soon`, `customer-refresh-unavailable`); `dataAsOf` is additive. The portal button is a separate change in the web repository; the request can take more than 15 seconds.
 - **Database:** one new table. Deploy applies the migration; rollback is reverting the code and keeping the table.
 - **Environment:** no new variable; it uses `ERP_API_URL` and `ERP_API_KEY`, independent of `ERP_ORDER_WRITES`.
-- **Risks:** see ADR-0029: a skipped round during a refresh or within a wait a refresh recorded, and no limit across customers (RN-15).
+- **Risks:** see ADR-0029: a skipped round during a refresh or within a wait a refresh recorded, and no limit across customers (RN-15). Antonio accepted them on 2026-12-09 (review decisions D1, D2 and D6).
 
 ## Validations executed
 

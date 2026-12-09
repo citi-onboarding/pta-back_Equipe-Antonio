@@ -1,7 +1,7 @@
 ---
 title: ADR-0029
-status: proposed
-date: 2026-12-07
+status: accepted
+date: 2026-12-09
 owners: [Bruno Rodrigues]
 tags: [erp, credit, security, rate-limit]
 supersedes: null
@@ -12,7 +12,7 @@ superseded_by: null
 
 ## Context
 
-The synchronization runs hourly, and a seller wants the current credit of one customer before closing an order (US-003). A refresh on demand adds a second writer of ERP data and a way for users to spend the quota of the team key (measured at 20 requests per 60 seconds, shared by everything). Customer writes keep the seller history by comparing with the stored seller, which is only safe with one writer at a time (ADR-0004). The API can run as more than one process.
+The synchronization runs every 30 minutes (the `erp-sync` scheduler job, since 2026-12-06), and a seller wants the current credit of one customer before closing an order (US-003). A refresh on demand adds a second writer of ERP data and a way for users to spend the quota of the team key (measured at 20 requests per 60 seconds, shared by everything). Customer writes keep the seller history by comparing with the stored seller, which is only safe with one writer at a time (ADR-0004). The API can run as more than one process.
 
 ## Decision
 
@@ -33,10 +33,10 @@ The synchronization runs hourly, and a seller wants the current credit of one cu
 
 ### Negative
 
-- A scheduler trigger during a refresh answers `already_running`, so that hour's round is skipped and other data can be about 2 hours old, above the 1 hour of RN-15. Proposed mitigation, an operations setting: trigger every 30 minutes.
+- A scheduler trigger during a refresh answers `already_running`, so that round is skipped. The trigger runs every 30 minutes, so other data is about 1 hour old at worst, within the 1 hour of US-002. Accepted by Antonio on 2026-12-09 (review decision D1).
 - Two refreshes at the same instant, even of different customers, cannot both run: the second answers `503` and can be repeated.
-- A round triggered within a wait recorded by a refresh is skipped (`cooling_down`) instead of waiting for the `Retry-After` and going on; the next trigger runs it.
-- Refreshes of different customers are not limited together; a burst can exhaust the quota, and users then see `503`.
+- A round triggered within a wait recorded by a refresh is skipped (`cooling_down`) instead of waiting for the `Retry-After` and going on; the next trigger runs it. Accepted by Antonio on 2026-12-09 together with recording the wait (review decision D2).
+- Refreshes of different customers are not limited together; a burst can exhaust the quota, and users then see `503`. Accepted by Antonio on 2026-12-09 (review decision D6): with seven users such a burst is rare, the limit the task asks for is per customer, and after the first `429` the recorded wait stops further calls. A per-user limit, like the one of order submission, can be added later without changing the API.
 - A database failure between writes leaves part of the new ERP data stored; the data time does not advance.
 
 ## Alternatives considered
