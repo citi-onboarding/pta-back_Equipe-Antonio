@@ -445,12 +445,43 @@ export function createOrdersService(
     );
   }
 
+  // Detail: at most one ERP read per customer per minute (RN-15). A failed
+  // read is kept for the minute too, so a spent key is not asked again on
+  // every opening. Submission, retry and approval never use this memory.
+  const liveCreditMemo = new Map<
+    string,
+    { readAt: number; value: LiveCredit | null }
+  >();
+
+  async function detailLiveCredit(
+    orderId: string,
+    customerCode: string,
+    dependencies: OrderSubmissionDependencies,
+    at: Date,
+  ): Promise<LiveCredit | null> {
+    const kept = liveCreditMemo.get(customerCode);
+    if (kept !== undefined) {
+      if (at.getTime() - kept.readAt < detailLiveCreditMemoMs) {
+        return kept.value;
+      }
+      liveCreditMemo.delete(customerCode);
+    }
+    const value = await readLiveCredit(orderId, customerCode, dependencies, at);
+    liveCreditMemo.set(customerCode, { readAt: at.getTime(), value });
+    return value;
+  }
+
   async function readOrderCredit(
     order: StoredOrderDetail,
   ): Promise<OrderDetailView["credit"]> {
     const live =
       submission && detailReadsLiveCredit(order.status)
-        ? await readLiveCredit(order.id, order.customer.code, submission, now())
+        ? await detailLiveCredit(
+            order.id,
+            order.customer.code,
+            submission,
+            now(),
+          )
         : null;
     const billedBy = live
       ? { erpOrderNumbers: live.titles.map((title) => title.pedidoErp) }
@@ -1194,6 +1225,13 @@ function erpReader(
 }
 
 // Only unpaid titles issued since the receivables coverage count.
+const detailLiveCreditMemoMs = 60_000;
+
+interface LiveCredit {
+  creditLimitCents: number;
+  titles: ErpReceivable[];
+}
+
 function detailReadsLiveCredit(status: OrderStatus): boolean {
   return (
     status === "DRAFT" ||
@@ -1208,7 +1246,7 @@ async function readLiveCredit(
   customerCode: string,
   { erp, logger }: OrderSubmissionDependencies,
   at: Date,
-) {
+): Promise<LiveCredit | null> {
   const options = { deadlineMs: at.getTime() + 5_000 };
   try {
     const customer = await erp.getCustomer(customerCode, options);

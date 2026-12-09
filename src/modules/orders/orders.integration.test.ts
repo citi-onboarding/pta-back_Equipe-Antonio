@@ -1320,8 +1320,10 @@ describe("POST /orders/:id/submit persistence", () => {
 });
 
 describe("GET /orders/:id credit and return eligibility", () => {
-  function withErp(erp: ReturnType<typeof fakeErp>) {
-    const now = () => new Date("2026-12-04T15:00:00Z");
+  function withErp(
+    erp: ReturnType<typeof fakeErp>,
+    now = () => new Date("2026-12-04T15:00:00Z"),
+  ) {
     const client = createErpClient({
       baseUrl: "https://erp.example.test",
       apiKey: "synthetic-key",
@@ -1387,6 +1389,100 @@ describe("GET /orders/:id credit and return eligibility", () => {
       exceedsCents: detail.body.credit.exceedsCents,
     });
     expect(detail.body.credit.availableCents).toBe(2_000_000 - 1000);
+  });
+
+  describe("ERP reads of the detail, at most one per customer per minute (59.3)", () => {
+    let clock = 0;
+    const at = () => new Date(clock);
+    const customerReads = (erp: ReturnType<typeof fakeErp>) =>
+      erp.calls.filter(
+        (call) => call.method === "GET" && call.path === "/v1/clientes/C0010",
+      ).length;
+
+    async function setup(erp: ReturnType<typeof fakeErp>) {
+      clock = Date.parse("2026-12-04T15:00:00Z");
+      const { server } = withErp(erp, at);
+      await insertCustomer("C0010", "Patrícia Lins", "ATIVO", 9_000_000);
+      await insertProduct("P00012", { listPriceCents: 1000 });
+      const line = { productCode: "P00012", quantity: 1, unitPriceCents: 1000 };
+      const first = await insertOrder("patricia", "C0010", {
+        totalCents: 1000,
+        items: [line],
+      });
+      const second = await insertOrder("patricia", "C0010", {
+        totalCents: 1000,
+        items: [line],
+      });
+      return { server, first, second };
+    }
+
+    it.each([
+      { gapMs: 30_000, reads: 1 },
+      { gapMs: 61_000, reads: 2 },
+    ])(
+      "reads the ERP customer $reads time(s) for two details $gapMs ms apart",
+      async ({ gapMs, reads }) => {
+        const erp = fakeErp();
+        const { server, first, second } = await setup(erp);
+
+        const one = await request(server).get(`/orders/${first}`);
+        clock += gapMs;
+        const two = await request(server).get(`/orders/${second}`);
+
+        expect(one.body.credit.source).toBe("erp");
+        expect(two.body.credit.source).toBe("erp");
+        expect(customerReads(erp)).toBe(reads);
+      },
+    );
+
+    it("keeps a failed ERP read for a minute and answers with the synced figures", async () => {
+      const erp = fakeErp();
+      erp.failCustomerReads(503);
+      const { server, first, second } = await setup(erp);
+
+      const one = await request(server).get(`/orders/${first}`);
+      const afterFirst = customerReads(erp);
+      clock += 30_000;
+      const two = await request(server).get(`/orders/${second}`);
+
+      expect(one.body.credit.source).toBe("synced");
+      expect(two.body.credit.source).toBe("synced");
+      expect(afterFirst).toBeGreaterThan(0);
+      expect(customerReads(erp)).toBe(afterFirst);
+
+      clock += 31_000;
+      await request(server).get(`/orders/${first}`);
+      expect(customerReads(erp)).toBeGreaterThan(afterFirst);
+    });
+
+    it("reads the ERP again for a submission right after a detail", async () => {
+      const erp = fakeErp();
+      const { server, first } = await setup(erp);
+
+      await request(server).get(`/orders/${first}`);
+      const afterDetail = customerReads(erp);
+      await request(server).post(`/orders/${first}/submit`);
+
+      expect(afterDetail).toBe(1);
+      expect(customerReads(erp)).toBeGreaterThan(afterDetail);
+    });
+
+    it("reads the ERP again for an approval right after a detail", async () => {
+      const erp = fakeErp();
+      const { server } = await setup(erp);
+      const waiting = await insertOrder("patricia", "C0010", {
+        status: "AWAITING_FINANCE",
+        totalCents: 1000,
+      });
+
+      sign("finance", "FINANCE");
+      await request(server).get(`/orders/${waiting}`);
+      const afterDetail = customerReads(erp);
+      await request(server).post(`/orders/${waiting}/approve`);
+
+      expect(afterDetail).toBe(1);
+      expect(customerReads(erp)).toBeGreaterThan(afterDetail);
+    });
   });
 
   it("uses the same live credit as submission when the synced figures disagree", async () => {
