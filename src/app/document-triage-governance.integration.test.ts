@@ -150,6 +150,40 @@ it("records the real HTTP triage run, safe steps and priced model usage", async 
   ]);
 });
 
+it("returns the summary and suggestion of an other document in the same priced run", async () => {
+  const summary = "Comprovante de pagamento sintético.\nSem pedido associado.";
+  const { app, create } = appWithResponses([
+    response({
+      ...classified(),
+      documentType: "other",
+      reason: "Comprovante sintético.",
+      summary,
+      forwardTo: "finance",
+    }),
+  ]);
+  const result = await upload(app);
+
+  expect(result.status).toBe(201);
+  expect(result.body.forwarding).toEqual({
+    summary,
+    suggestedDestination: "FINANCE",
+  });
+  expect(create).toHaveBeenCalledTimes(1);
+  const runs = await database.agentRun.findMany({ include: { steps: true } });
+  expect(runs).toHaveLength(1);
+  expect(runs[0]).toMatchObject({
+    documentId: result.body.id,
+    status: "completed",
+    estimatedCostMicros: 140n,
+  });
+  const stored = await database.triageDocument.findUniqueOrThrow({
+    where: { id: result.body.id },
+  });
+  expect(stored.result).toMatchObject({
+    forwarding: { summary, suggestedDestination: "FINANCE" },
+  });
+});
+
 it("warns, under the ai-runs module, when another model answers", async () => {
   let logOutput = "";
   const destination = new Writable({
