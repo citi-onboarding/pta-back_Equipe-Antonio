@@ -149,7 +149,7 @@ const financeQueueItemSchema = z
     }),
     exceedsBasisPoints: z.int().nonnegative().nullable().openapi({
       description:
-        "Excess as a share of the credit limit, rounded up to basis points. Null when the excess is positive and the limit is zero or negative.",
+        "Excess as a share of the credit limit, rounded up to basis points. Null when the limit is zero or negative.",
     }),
     withinApprovalCeiling: z.boolean().openapi({
       description:

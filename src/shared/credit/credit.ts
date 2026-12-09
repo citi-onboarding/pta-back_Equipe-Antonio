@@ -95,11 +95,11 @@ export function judgeApprovalCeiling(
   creditLimitCents: number,
   exceedsCents: number,
 ): { exceedsBasisPoints: number | null; withinCeiling: boolean } {
-  if (exceedsCents === 0) {
-    return { exceedsBasisPoints: 0, withinCeiling: true };
-  }
   if (creditLimitCents <= 0) {
     return { exceedsBasisPoints: null, withinCeiling: false };
+  }
+  if (exceedsCents === 0) {
+    return { exceedsBasisPoints: 0, withinCeiling: true };
   }
 
   return {

@@ -2675,7 +2675,7 @@
               "null"
             ],
             "minimum": 0,
-            "description": "Excess as a share of the credit limit, rounded up to basis points. Null when the excess is positive and the limit is zero or negative."
+            "description": "Excess as a share of the credit limit, rounded up to basis points. Null when the limit is zero or negative."
           },
           "withinApprovalCeiling": {
             "type": "boolean",

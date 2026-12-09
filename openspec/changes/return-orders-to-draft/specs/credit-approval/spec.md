@@ -126,7 +126,7 @@ The API contract SHALL describe the four operations with their requests, answers
 
 ### Requirement: Enforce the approval ceiling
 
-An approval SHALL accept positive excess only when the credit limit is positive and the excess is at most 20% of that limit. With zero excess, the calculated percentage SHALL be zero and the ceiling SHALL permit approval regardless of the limit. With positive excess and a non-positive limit, the percentage SHALL be null. Otherwise the percentage SHALL be in basis points rounded up from the excess divided by the limit. The ceiling SHALL use the exact cent values.
+An approval SHALL require a positive credit limit. With a non-positive limit, the percentage SHALL be null and approval SHALL be refused, even when the calculated excess is zero. With a positive limit and zero excess, the calculated percentage SHALL be zero. Positive excess SHALL be accepted only when it is at most 20% of the positive limit. Otherwise the percentage SHALL be in basis points rounded up from the excess divided by the limit. The ceiling SHALL use the exact cent values.
 
 After checking order eligibility to request approval and that delivery is configured, the API SHALL apply the ceiling to synchronized queue figures before any ERP request. If that passes, it SHALL recheck against the live ERP limit and titles and the currently committed other orders in transit as part of the same serialized approval decision. Either failure SHALL produce 409 `order-over-approval-ceiling` with `creditLimitCents`, `totalCents`, `exceedsCents` and nullable `exceedsBasisPoints`. The order SHALL remain AWAITING_FINANCE, with no added history and no ERP order post.
 
@@ -135,7 +135,7 @@ After checking order eligibility to request approval and that delivery is config
 - **WHEN** a 10,000,000-cent limit has an excess of 1,500,000, 2,000,000 or 2,000,001 cents
 - **THEN** the corresponding excess is 1500, 2000 or 2001 basis points and only the last fails the ceiling
 - **AND** against a limit of 3 cents, an excess of 1 cent is 3334 basis points and fails
-- **AND** no excess is reported as negative, and a zero or negative limit with no excess produces zero basis points
+- **AND** no excess is reported as negative, and a zero or negative limit with no excess produces null basis points and refuses approval
 
 #### Scenario: Synchronized pre-check
 

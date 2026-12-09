@@ -145,8 +145,8 @@ describe("judgeApprovalCeiling", () => {
     [10_000_000, 2_000_000, 2_000, true],
     [10_000_000, 2_000_001, 2_001, false],
     [0, 1, null, false],
-    [0, 0, 0, true],
-    [-5, 0, 0, true],
+    [0, 0, null, false],
+    [-5, 0, null, false],
     [3, 1, 3_334, false],
   ] as const)(
     "judges a limit of %i cents and an excess of %i cents",

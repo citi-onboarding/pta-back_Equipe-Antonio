@@ -25,7 +25,7 @@ Let sellers recover blocked, rejected and failed orders safely, show order credi
 - The owning seller can return a CREDIT_BLOCKED or REJECTED order without ERP delivery enabled. The history records the transition, seller and server time.
 - The current seller can recover a SEND_ERROR or stale SENDING order after a successful search confirms the ERP does not hold it. An inconclusive search, an existing ERP order or a concurrent transition blocks the return.
 - Order detail shows the credit source. A failed live read falls back to synchronized data, while sellers outside the current portfolio receive no credit data.
-- The portal permits approval at exactly 20% over the customer's credit limit and refuses higher excess, or positive excess against a non-positive limit. The order remains waiting for finance and can still be rejected.
+- The portal permits approval at exactly 20% over a positive customer credit limit and refuses higher excess or a non-positive limit, even when the calculated excess is zero. The order remains waiting for finance and can still be rejected.
 
 ## Impact
 

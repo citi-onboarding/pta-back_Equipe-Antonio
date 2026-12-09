@@ -60,3 +60,8 @@ Wait for explicit confirmation before each phase. Record the narrow command and 
   - Red (confirmed): `pnpm exec vitest run --config vitest.integration.config.ts src/modules/orders/orders-approval.integration.test.ts --hookTimeout 240000 -t 'does not approve a newly forwarded revision'` returned exit 1 with `Tests  1 failed | 109 skipped (110)`. The old approval returned 200 instead of the required 409. A prior run reached the PostgreSQL setup timeout and did not execute the test.
   - Green (confirmed): the same focused integration test returned `Tests  1 passed | 109 skipped (110)`. Typecheck passed and the order service suite returned `Tests  155 passed (155)`.
   - Refactor (confirmed): the focused unit command returned `Tests  349 passed (349)`; the four focused integration files returned `Tests  289 passed (289)` with the PostgreSQL setup timeout raised to 240 seconds. Final verification ran on Node.js 22.23.5.
+
+### PR review correction: zero credit limit
+
+- Red: `vitest run src/shared/credit/credit.test.ts` failed two assertions for zero excess with a non-positive limit (`2 failed | 18 passed`).
+- Green: after requiring a positive limit, the same file passed `20 passed (20)`. OpenAPI was regenerated from the updated schema; `tsc --noEmit`, the OpenAPI check, strict OpenSpec validation (`26 passed, 0 failed`), targeted Prettier and `git diff --check` passed. These local commands used Node.js 26 because Node.js 22 and pnpm were unavailable in the review checkout; the focused test and generated contract checks completed successfully.
