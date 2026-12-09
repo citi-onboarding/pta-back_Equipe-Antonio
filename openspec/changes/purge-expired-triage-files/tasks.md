@@ -27,3 +27,11 @@
 
 - [x] 6.1 Red: unit and application tests expect the purge to clear expired pending and discarded contract proposal excerpts before the PDF bytes and to keep timely confirmed excerpts.
 - [x] 6.2 Green: call `purgeExpiredEvidence` from `purgeExpiredTriageData` in the scheduler route and in `pnpm triage:purge`.
+
+## 7. Second review follow-up (Antonio, 2026-12-09)
+
+- [x] 7.1 Answer 410 with the purged-file detail to an order draft from a purged PDF and release the import reservation before any AI reading (58.1).
+- [x] 7.2 Give each purge batch transaction an explicit `maxWait` of 10 s and `timeout` of 60 s (58.2).
+- [x] 7.3 Cover a purge of more than one batch and ADMIN or MANAGER sessions without the scheduler secret (58.3).
+- [x] 7.4 Record the clearing of pending and discarded contract proposal excerpts in ADR-0030 (58.4).
+- [x] 7.5 Log a failed purge with `code: "TRIAGE_PURGE_FAILED"` and `at` only, never the error (58.5).

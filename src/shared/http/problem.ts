@@ -129,11 +129,15 @@ export const problemHandler: ErrorRequestHandler = (
   response,
   _next,
 ) => {
+  // Customer list queries can carry a company name or CNPJ.
+  const [pathname = request.originalUrl] = request.originalUrl.split("?", 1);
   const instance = request.originalUrl.startsWith("/api/v1/document-triage")
     ? "/api/v1/document-triage"
     : request.originalUrl.startsWith("/api/v1/document-forwards")
       ? "/api/v1/document-forwards"
-      : request.originalUrl;
+      : /^\/api\/v1\/customers(?:\/recent)?\/?$/i.test(pathname)
+        ? pathname
+        : request.originalUrl;
   if (error instanceof ZodError) {
     response
       .status(400)

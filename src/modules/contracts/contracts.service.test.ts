@@ -11,6 +11,7 @@ const TODAY = "2026-11-30";
 const WINDOW = 30;
 
 interface Terms {
+  minimumMonthlyCents?: number;
   endsOn: string;
   noticeDays: number;
   autoRenewal?: boolean;
@@ -19,13 +20,43 @@ interface Terms {
 
 function describeOn(terms: Terms, today = TODAY, warningDays = WINDOW) {
   return describeContract(
-    { autoRenewal: false, hasAmendment: false, ...terms },
+    {
+      minimumMonthlyCents: 0,
+      autoRenewal: false,
+      hasAmendment: false,
+      ...terms,
+    },
     today,
     warningDays,
   );
 }
 
 describe("describeContract", () => {
+  it.each([
+    [5_000_000, 30, 31, "on_track"],
+    [5_000_000, 30, 30, "notify_by"],
+    [5_000_001, 30, 61, "on_track"],
+    [5_000_001, 30, 60, "notify_by"],
+    [5_000_000, 10, 11, "on_track"],
+    [5_000_000, 10, 10, "notify_by"],
+    [5_000_001, 10, 60, "notify_by"],
+  ] as const)(
+    "classifies volume %i with a configured window of %i at %i days as %s",
+    (minimumMonthlyCents, warningDays, daysUntilDeadline, expected) => {
+      const deadline = addDays(TODAY, daysUntilDeadline);
+      const terms = {
+        endsOn: addDays(deadline, 15),
+        noticeDays: 15,
+        minimumMonthlyCents,
+      };
+
+      expect(describeOn(terms, TODAY, warningDays)).toEqual({
+        noticeDeadline: deadline,
+        situation: expected,
+      });
+    },
+  );
+
   it("uses the stored end date of the latest amendment (T01)", () => {
     expect(
       describeOn({ endsOn: "2027-02-15", noticeDays: 60, hasAmendment: true }),
@@ -129,6 +160,7 @@ function row(number: string, endsOn: string, noticeDays: number): ContractRow {
     customer: { code: "C0001", companyName: "Fictional Company" },
     endsOn,
     noticeDays,
+    minimumMonthlyCents: 0,
     autoRenewal: false,
     hasAmendment: false,
   };

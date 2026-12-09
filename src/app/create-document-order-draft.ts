@@ -17,6 +17,7 @@ import type {
 } from "../modules/document-triage/document-triage.repository.js";
 import {
   orderDraftProblemTypes,
+  purgedFileDetail,
   triageResultSchema,
 } from "../modules/document-triage/document-triage.schemas.js";
 import type { OrdersRepository } from "../modules/orders/orders.service.js";
@@ -92,6 +93,7 @@ const conflict = (detail: string, type: string) =>
   new HttpProblem(409, "Conflict", detail, type);
 const documentNotFound = () =>
   new HttpProblem(404, "Not Found", "Document triage was not found.");
+const documentPurged = () => new HttpProblem(410, "Gone", purgedFileDetail);
 const customerFixed = () =>
   conflict(
     "The draft of this document is for another customer.",
@@ -278,7 +280,8 @@ export function createDocumentOrderDrafts({
     },
   ): Promise<OrderImportView> {
     const file = await documents.file(session, documentId, now());
-    if (file === null || "purged" in file) throw documentNotFound();
+    if (file === null) throw documentNotFound();
+    if ("purged" in file) throw documentPurged();
     const reading = await readLines(
       extraction,
       session,

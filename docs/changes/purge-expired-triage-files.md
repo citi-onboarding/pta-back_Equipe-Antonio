@@ -40,11 +40,16 @@ proposal confirmed before its PDF expired follow the contract's retention.
   result and steps. File download returns 410 Problem Details with the
   prescribed Portuguese message.
 - Completion logs include count and UTC timestamp without filename or content.
+- An order draft requested from a purged PDF answers the same 410 and releases
+  its import reservation before any AI reading. Each purge batch transaction
+  may wait 10 s to start and run for 60 s, and a failed purge logs
+  `TRIAGE_PURGE_FAILED` with its UTC timestamp only (review follow-up,
+  2026-12-09).
 
 ## Impact
 
 The API adds `POST /api/v1/document-triage/purge-expired` and 410 on the file
-route. The authorized list and detail include purged terminal records; this
+and order-draft routes. The authorized list and detail include purged terminal records; this
 changes the earlier expiry contract. There is no schema migration, new secret,
 or dependency. Antonio configures the daily scheduler after deployment.
 Rollback disables the scheduler and deploys the prior application; already

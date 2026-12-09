@@ -200,6 +200,7 @@ export function registerDocumentTriageOpenApi(
       409: problem(
         "Type document-not-order, document-customer-required, document-customer-fixed, customer-not-eligible (with reasons), order-not-draft or order-import-in-progress.",
       ),
+      410: problem("The PDF was purged after 90 days."),
       422: problem(
         "Type order-lines-not-found, or product-not-available when the catalog changed during the request (repeat it).",
       ),

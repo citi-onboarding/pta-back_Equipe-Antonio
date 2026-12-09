@@ -24,8 +24,11 @@ At or after `delete_after`, clear the PDF bytes and replace the stored
 filename, including the copy in the result JSON, with `apagado`. Retain the
 triage row, classification, result, steps and AI execution/cost rows. A
 sourced order line's `printed_text` is also cleared at the same deadline,
-while its other order line fields remain. A
-scheduler call authorized only by the existing `SYNC_CRON_SECRET` runs daily;
+while its other order line fields remain. The excerpts of `pending` and
+`discarded` contract proposals (`contract_proposals.evidence`) are cleared at
+the same deadline through S3-04's `purgeExpiredEvidence`; excerpts of a
+proposal confirmed before its PDF expired follow the contract's retention
+(ADR-0027). A scheduler call authorized only by the existing `SYNC_CRON_SECRET` runs daily;
 the local command runs the same purge. The purge logs count and UTC timestamp
 without document identifiers or personal data. Authorized readers can see the
 purged triage and receive 410 for its file.
@@ -70,3 +73,4 @@ an account-offboarding flow is implemented.
 - [S3-15 change summary](../changes/purge-expired-triage-files.md)
 - [ADR-0015](0015-claude-pdf-triage-and-retention.md)
 - [ADR-0016](0016-ai-run-governance-boundary.md)
+- [ADR-0027](0027-contract-extraction-and-human-confirmation.md)

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildSeedContracts } from "../../prisma/seed-contracts.js";
 import { describeContract } from "../modules/contracts/contracts.service.js";
+import { addDays, daysBetween } from "../shared/time/business-date.js";
 
 const warningDays = 30;
 const days = ["2026-11-30", "2027-06-15"];
@@ -60,6 +61,20 @@ describe.each(days)("buildSeedContracts on %s", (today) => {
     );
     expect(contracts.some((contract) => contract.hasAmendment)).toBe(true);
     expect(contracts.some((contract) => contract.autoRenewal)).toBe(true);
+  });
+
+  it("includes a contract above BRL 50,000.00 that is notify_by only through the 60-day window", () => {
+    const large = contracts.find(
+      (contract) => contract.minimumMonthlyCents > 5_000_000,
+    );
+
+    expect(large).toBeDefined();
+    if (large === undefined) return;
+    const noticeDeadline = addDays(large.endsOn, -large.noticeDays);
+    expect(describeContract(large, today, warningDays).situation).toBe(
+      "notify_by",
+    );
+    expect(daysBetween(today, noticeDeadline)).toBeGreaterThan(warningDays);
   });
 
   it("holds no real number, CNPJ or CNPJ field (T20)", () => {

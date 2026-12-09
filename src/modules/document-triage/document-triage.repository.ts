@@ -7,7 +7,10 @@ import {
   HttpProblem,
   SafeOperationalError,
 } from "../../shared/http/problem.js";
-import { triageResultSchema } from "./document-triage.schemas.js";
+import {
+  purgedFileDetail,
+  triageResultSchema,
+} from "./document-triage.schemas.js";
 import type { PdfUpload } from "./document-triage.upload.js";
 
 export interface StoredTriage {
@@ -68,6 +71,14 @@ interface TriageListItem {
 const terminalStatuses = ["classified", "unreadable", "failed"] as const;
 const pageSize = 20;
 const purgeBatchSize = 100;
+// A purge batch makes up to 101 database round trips, also from the local
+// command far from the database, so it gets more than Prisma's 5 s default.
+const purgeTransactionMaxWaitMs = 10_000;
+const purgeTransactionTimeoutMs = 60_000;
+const purgeTransactionOptions = {
+  maxWait: purgeTransactionMaxWaitMs,
+  timeout: purgeTransactionTimeoutMs,
+};
 const purgedFileName = "apagado";
 const emptyContent = new Uint8Array(0);
 
@@ -80,11 +91,7 @@ export class TriageStorageError extends SafeOperationalError {
 
 /** The answer for a PDF whose 90 days have passed, shared by both file routes. */
 export function goneProblem(): HttpProblem {
-  return new HttpProblem(
-    410,
-    "Gone",
-    "O arquivo foi apagado depois de 90 dias",
-  );
+  return new HttpProblem(410, "Gone", purgedFileDetail);
 }
 
 export async function storageCall<T>(operation: () => Promise<T>): Promise<T> {
@@ -207,7 +214,7 @@ export function createDocumentTriageRepository(
               changed += update.count;
             }
             return { selected: rows.length, changed };
-          }),
+          }, purgeTransactionOptions),
         );
         purged += batchCount.changed;
         if (batchCount.selected < purgeBatchSize) return purged;

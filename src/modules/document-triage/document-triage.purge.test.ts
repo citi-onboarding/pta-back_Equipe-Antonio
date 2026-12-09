@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { captureLog } from "../../../tests/support/captured-log.js";
 import { problemHandler } from "../../shared/http/problem.js";
-import type { DocumentTriageRepository } from "./document-triage.repository.js";
+import {
+  TriageStorageError,
+  type DocumentTriageRepository,
+} from "./document-triage.repository.js";
 import {
   createDocumentTriagePurgeRouter,
   createDocumentTriageRouter,
@@ -111,6 +114,26 @@ describe("triage PDF retention HTTP contract", () => {
     expect(output).not.toContain(secret);
     expect(output).not.toContain("fileName");
     expect(output).not.toContain("content");
+    expect(output).not.toContain(documentId);
+  });
+
+  it("logs a failed purge with its code and time only", async () => {
+    const log = captureLog();
+    const repository = {
+      purgeExpired: vi.fn().mockRejectedValue(new TriageStorageError()),
+    } as unknown as DocumentTriageRepository;
+
+    const response = await request(appWith(repository, secret, log.logger))
+      .post("/purge-expired")
+      .set("X-Sync-Secret", secret);
+
+    expect(response.status).toBe(500);
+    const output = log.output();
+    expect(output).toContain('"code":"TRIAGE_PURGE_FAILED"');
+    expect(output).toContain('"at":"2027-03-08T00:00:00.000Z"');
+    expect(output).not.toContain("fileName");
+    expect(output).not.toContain("content");
+    expect(output).not.toContain(secret);
     expect(output).not.toContain(documentId);
   });
 

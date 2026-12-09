@@ -17,10 +17,13 @@ function fakeDatabase(initial: Row[], failOnUpdate = 0) {
   let failed = false;
   const findMany = vi.fn();
   const updateMany = vi.fn();
+  const transactionOptions = vi.fn();
   const database = {
     $transaction: async (
       operation: (transaction: unknown) => Promise<unknown>,
+      options?: unknown,
     ) => {
+      transactionOptions(options);
       const working = structuredClone(rows);
       let updates = 0;
       const transaction = {
@@ -82,7 +85,13 @@ function fakeDatabase(initial: Row[], failOnUpdate = 0) {
       return outcome;
     },
   } as unknown as Database;
-  return { database, rows: () => rows, findMany, updateMany };
+  return {
+    database,
+    rows: () => rows,
+    findMany,
+    updateMany,
+    transactionOptions,
+  };
 }
 
 describe("expired triage PDF purge", () => {
@@ -129,6 +138,41 @@ describe("expired triage PDF purge", () => {
         take: expect.any(Number),
       }),
     );
+  });
+
+  it("bounds each batch transaction with an explicit timeout", async () => {
+    const fake = fakeDatabase([due]);
+    const repository = createDocumentTriageRepository(fake.database);
+
+    await repository.purgeExpired(now);
+
+    expect(fake.transactionOptions).toHaveBeenCalledWith(
+      expect.objectContaining({ timeout: 60_000 }),
+    );
+  });
+
+  const dueRows = (total: number): Row[] =>
+    Array.from({ length: total }, (_, index) => ({
+      ...due,
+      id: `00000000-0000-4000-9000-${String(index).padStart(12, "0")}`,
+    }));
+
+  it("keeps purging past the first batch of 100 until no due PDF is left", async () => {
+    const fake = fakeDatabase(dueRows(101));
+    const repository = createDocumentTriageRepository(fake.database);
+
+    expect(await repository.purgeExpired(now)).toBe(101);
+    expect(fake.findMany).toHaveBeenCalledTimes(2);
+    expect(fake.rows().every((row) => row.fileName === "apagado")).toBe(true);
+    expect(await repository.purgeExpired(now)).toBe(0);
+  });
+
+  it("stops after an empty batch when exactly 100 PDFs are due", async () => {
+    const fake = fakeDatabase(dueRows(100));
+    const repository = createDocumentTriageRepository(fake.database);
+
+    expect(await repository.purgeExpired(now)).toBe(100);
+    expect(fake.findMany).toHaveBeenCalledTimes(2);
   });
 
   it("rolls back a failing batch so a later invocation can retry", async () => {

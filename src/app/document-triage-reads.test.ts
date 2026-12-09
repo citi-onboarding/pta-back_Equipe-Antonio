@@ -125,6 +125,29 @@ describe("authorized triage reads", () => {
     expect(purge).toHaveBeenCalledOnce();
   });
 
+  it.each(["ADMIN", "MANAGER"] as const)(
+    "refuses a %s session without the scheduler secret on the purge endpoint",
+    async (role) => {
+      const { database } = signedInDatabase(role);
+      const purge = vi.fn().mockResolvedValue(3);
+      const app = createApp({
+        database,
+        environment: {
+          ...environment,
+          SYNC_CRON_SECRET: "scheduler-test-secret",
+        },
+        documentTriage: { purge },
+      });
+
+      const response = await request(app)
+        .post("/api/v1/document-triage/purge-expired")
+        .set("Authorization", `Bearer ${sessionToken}`);
+
+      expect(response.status).toBe(401);
+      expect(purge).not.toHaveBeenCalled();
+    },
+  );
+
   it("keeps a purged triage and its steps visible but returns 410 for the file", async () => {
     const result = {
       id: documentId,
