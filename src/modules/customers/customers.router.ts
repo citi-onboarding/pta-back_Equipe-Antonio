@@ -5,6 +5,7 @@ import { requireRole } from "../../shared/http/require-role.js";
 import { sendValidated } from "../../shared/http/send-validated.js";
 import {
   customerCodeParamSchema,
+  customerRecentResponseSchema,
   customerRecordResponseSchema,
   customerRefreshResponseSchema,
   customerSearchResponseSchema,
@@ -43,6 +44,12 @@ export function createCustomersRouter(service: CustomersService): Router {
     const result = await service.search(sessionOf(response), search);
 
     sendValidated(response, customerSearchResponseSchema, result);
+  });
+
+  router.get("/recent", allowCustomerReaders, async (_request, response) => {
+    const result = await service.recent(sessionOf(response));
+
+    sendValidated(response, customerRecentResponseSchema, result);
   });
 
   router.get("/:code", allowCustomerReaders, async (request, response) => {

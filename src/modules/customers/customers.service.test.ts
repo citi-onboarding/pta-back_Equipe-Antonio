@@ -44,6 +44,8 @@ function fakeRepository(
     withRecordSnapshot: (read) => read(repository),
     findSellerCode: vi.fn(() => Promise.resolve("Juliana Freitas")),
     listCustomers: vi.fn(() => Promise.resolve([])),
+    listRecentCustomers: vi.fn(() => Promise.resolve([])),
+    listUnpaidDueDates: vi.fn(() => Promise.resolve([])),
     findCustomer: vi.fn(() => Promise.resolve(customerRow())),
     customerExists: vi.fn(() => Promise.resolve(true)),
     listTitles: vi.fn(() => Promise.resolve([])),
@@ -362,6 +364,99 @@ function summary(overrides: Partial<CustomerSummary> = {}): CustomerSummary {
   };
 }
 
+describe("customer summary overdue flags", () => {
+  const manager = { id: "manager-1", role: "MANAGER" } as const;
+
+  it.each([
+    { instant: "2026-11-30T02:59:59Z", hasOverdue: false },
+    { instant: "2026-11-30T03:00:00Z", hasOverdue: true },
+  ])(
+    "uses the Recife due day in search at $instant",
+    async ({ instant, hasOverdue }) => {
+      const customer = summary();
+      const repository = fakeRepository({
+        listCustomers: vi.fn().mockResolvedValue([customer]),
+        listUnpaidDueDates: vi
+          .fn()
+          .mockResolvedValue([
+            { customerCode: customer.code, dueOn: "2026-11-29" },
+          ]),
+      });
+      const service = createCustomersService(
+        repository,
+        () => new Date(instant),
+      );
+
+      await expect(service.search(manager, "Maracatu")).resolves.toEqual({
+        customers: [{ ...customer, hasOverdue }],
+      });
+    },
+  );
+
+  it.each([
+    { instant: "2026-11-30T02:59:59Z", hasOverdue: false },
+    { instant: "2026-11-30T03:00:00Z", hasOverdue: true },
+  ])(
+    "uses the Recife due day for recent customers at $instant",
+    async ({ instant, hasOverdue }) => {
+      const customer = summary();
+      const repository = fakeRepository({
+        listRecentCustomers: vi.fn().mockResolvedValue([customer]),
+        listUnpaidDueDates: vi
+          .fn()
+          .mockResolvedValue([
+            { customerCode: customer.code, dueOn: "2026-11-29" },
+          ]),
+      });
+      const service = createCustomersService(
+        repository,
+        () => new Date(instant),
+      );
+
+      expect(service).toHaveProperty("recent", expect.any(Function));
+      await expect(service.recent(manager)).resolves.toEqual({
+        customers: [{ ...customer, hasOverdue }],
+      });
+    },
+  );
+
+  it("reads due dates only for the selected search results and skips reads for no matches", async () => {
+    const candidates = Array.from({ length: 25 }, (_, index) => {
+      const number = String(25 - index).padStart(2, "0");
+      return summary({
+        code: `C${number}`,
+        companyName: `Comercial ${number}`,
+      });
+    });
+    const listUnpaidDueDates = vi.fn().mockResolvedValue([
+      { customerCode: "C01", dueOn: "2026-11-28" },
+      { customerCode: "C20", dueOn: "2026-11-29" },
+    ]);
+    const repository = fakeRepository({
+      listCustomers: vi.fn().mockResolvedValue(candidates),
+      listUnpaidDueDates,
+    });
+    const service = createCustomersService(repository, now);
+
+    await expect(service.search(manager, "missing")).resolves.toEqual({
+      customers: [],
+    });
+    expect(listUnpaidDueDates).not.toHaveBeenCalled();
+
+    const selected = candidates.slice(5).reverse();
+    await expect(service.search(manager, "comercial")).resolves.toEqual({
+      customers: selected.map((customer) => ({
+        ...customer,
+        hasOverdue: customer.code === "C01",
+      })),
+    });
+    expect(listUnpaidDueDates).toHaveBeenCalledExactlyOnceWith(
+      selected.map(({ code }) => code),
+      undefined,
+    );
+  });
+});
+
 async function searchNames(
   customers: CustomerSummary[],
   text: string,
@@ -546,6 +641,7 @@ describe("customers service search matching", () => {
         state: "PE",
         seller: "Juliana Freitas",
         status: "ATIVO",
+        hasOverdue: false,
       },
     ]);
   });

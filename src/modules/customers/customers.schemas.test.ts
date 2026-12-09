@@ -34,6 +34,8 @@ const record = {
   dataAsOf: "2026-11-29T13:00:00.000Z",
 };
 
+const searchSummary = { ...summary, hasOverdue: true };
+
 describe("searchQuerySchema", () => {
   it.each([
     { input: "ab", expected: "ab" },
@@ -78,7 +80,7 @@ describe("customerSearchResponseSchema", () => {
     const parsed = customerSearchResponseSchema.parse({
       customers: [
         {
-          ...summary,
+          ...searchSummary,
           sellerEmail: "juliana@example.com",
           registeredOn: "2020",
         },
@@ -86,16 +88,18 @@ describe("customerSearchResponseSchema", () => {
       internal: true,
     });
 
-    expect(parsed).toEqual({ customers: [summary] });
+    expect(parsed).toEqual({ customers: [searchSummary] });
   });
 
   it.each([
     { name: "an unknown status", change: { status: "ACTIVE" } },
     { name: "a missing city", change: { city: undefined } },
+    { name: "a missing overdue flag", change: { hasOverdue: undefined } },
+    { name: "a non-boolean overdue flag", change: { hasOverdue: "false" } },
   ])("rejects a customer with $name", ({ change }) => {
     expect(
       customerSearchResponseSchema.safeParse({
-        customers: [{ ...summary, ...change }],
+        customers: [{ ...searchSummary, ...change }],
       }).success,
     ).toBe(false);
   });

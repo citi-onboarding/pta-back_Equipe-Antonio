@@ -1,5 +1,8 @@
 import { z } from "../../shared/http/openapi-zod.js";
 
+/** The detail of every answer about a PDF the daily purge already erased. */
+export const purgedFileDetail = "O arquivo foi apagado depois de 90 dias";
+
 export const triageResultSchema = z
   .object({
     id: z.uuid(),
@@ -80,3 +83,6 @@ export const orderImportResponseSchema = z
     ),
   })
   .openapi("OrderImport");
+export const triagePurgeResponseSchema = z
+  .object({ purged: z.int().nonnegative() })
+  .openapi("DocumentTriagePurgeResult");

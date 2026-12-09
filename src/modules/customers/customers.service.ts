@@ -2,7 +2,11 @@ import type {
   CustomerStatus,
   Role,
 } from "../../shared/database/generated/enums.js";
-import { calculateCredit, decideNewOrder } from "../../shared/credit/credit.js";
+import {
+  calculateCredit,
+  decideNewOrder,
+  isOverdue,
+} from "../../shared/credit/credit.js";
 import type {
   CustomerCredit,
   NewOrder,
@@ -20,6 +24,8 @@ export interface CustomerSummary {
   seller: string;
   status: CustomerStatus;
 }
+
+type CustomerListItem = CustomerSummary & { hasOverdue: boolean };
 
 export interface CustomerTitle extends UnpaidReceivable {
   issuedOn: string;
@@ -61,6 +67,13 @@ export interface CustomerSession {
 export interface CustomerReads {
   findSellerCode(userId: string): Promise<string | null>;
   listCustomers(portfolio: string | undefined): Promise<CustomerSummary[]>;
+  listRecentCustomers(
+    portfolio: string | undefined,
+  ): Promise<CustomerSummary[]>;
+  listUnpaidDueDates(
+    customerCodes: string[],
+    portfolio: string | undefined,
+  ): Promise<{ customerCode: string; dueOn: string }[]>;
   findCustomer(
     code: string,
     portfolio: string | undefined,
@@ -169,24 +182,64 @@ export function createCustomersService(
       : { kind: "portfolio", sellerCode };
   }
 
+  async function summarizeList(
+    customers: CustomerSummary[],
+    reads: CustomerReads,
+    portfolio: string | undefined,
+  ): Promise<{ customers: CustomerListItem[] }> {
+    if (customers.length === 0) return { customers: [] };
+
+    const asOf = todayInRecife(now());
+    const dueDates = await reads.listUnpaidDueDates(
+      customers.map(({ code }) => code),
+      portfolio,
+    );
+    const overdueCodes = new Set(
+      dueDates
+        .filter(({ dueOn }) => isOverdue(dueOn, asOf))
+        .map(({ customerCode }) => customerCode),
+    );
+    return {
+      customers: customers.map((customer) => ({
+        ...toSummary(customer),
+        hasOverdue: overdueCodes.has(customer.code),
+      })),
+    };
+  }
+
+  function readCustomerList(
+    session: CustomerSession,
+    select: (
+      snapshot: CustomerReads,
+      portfolio: string | undefined,
+    ) => Promise<CustomerSummary[]>,
+  ): Promise<{ customers: CustomerListItem[] }> {
+    return repository.withRecordSnapshot(async (snapshot) => {
+      const scope = await resolveScope(session, snapshot);
+      if (scope.kind === "nothing") return { customers: [] };
+
+      const portfolio = portfolioOf(scope);
+      const customers = await select(snapshot, portfolio);
+      return summarizeList(customers, snapshot, portfolio);
+    });
+  }
+
   return {
-    async search(
-      session: CustomerSession,
-      text: string,
-    ): Promise<{ customers: CustomerSummary[] }> {
-      const scope = await resolveScope(session, repository);
-      if (scope.kind === "nothing") {
-        return { customers: [] };
-      }
+    search(session: CustomerSession, text: string) {
+      return readCustomerList(session, async (snapshot, portfolio) => {
+        const matches = createMatcher(text);
+        const candidates = await snapshot.listCustomers(portfolio);
+        return sortByNameThenCode(candidates.filter(matches)).slice(
+          0,
+          maxSearchResults,
+        );
+      });
+    },
 
-      const matches = createMatcher(text);
-      const candidates = await repository.listCustomers(portfolioOf(scope));
-
-      return {
-        customers: sortByNameThenCode(candidates.filter(matches))
-          .slice(0, maxSearchResults)
-          .map(toSummary),
-      };
+    recent(session: CustomerSession) {
+      return readCustomerList(session, (snapshot, portfolio) =>
+        snapshot.listRecentCustomers(portfolio),
+      );
     },
 
     async getRecord(

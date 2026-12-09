@@ -6,6 +6,7 @@ import {
 } from "../../shared/http/problem.js";
 import {
   customerCodeParamSchema,
+  customerRecentResponseSchema,
   customerRecordResponseSchema,
   customerRefreshResponseSchema,
   customerRefreshTooSoonSchema,
@@ -18,7 +19,7 @@ import {
 import { unexpectedErrorResponse } from "../../shared/http/openapi.js";
 
 /**
- * Documents the customer search, the record and its refresh. `sessionScheme`
+ * Documents customer lists, records and the record refresh. `sessionScheme`
  * names the security scheme the authentication module registers for signed-in
  * users; it is passed in because a module does not import another module.
  */
@@ -45,7 +46,7 @@ export function registerCustomersOpenApi(
     path: "/api/v1/customers",
     summary: "Search customers",
     description:
-      "Finds customers by part of the company name or of the code, ignoring case and accents, or by CNPJ digits when the text is numeric. A seller finds customers in the current portfolio or with a recorded transfer from that seller. At most 20 results, in alphabetical order.",
+      "Finds customers by part of the company name or of the code, ignoring case and accents, or by CNPJ digits when the text is numeric. A seller finds customers in the current portfolio or with a recorded transfer from that seller. At most 20 results, in alphabetical order. Each summary includes hasOverdue, which is false for customers outside the seller's current portfolio.",
     security: [session],
     request: { query: searchQuerySchema },
     responses: {
@@ -60,6 +61,25 @@ export function registerCustomersOpenApi(
       ),
       401: unauthorized,
       403: problem("The signed-in user may not search customers."),
+      500: unexpectedErrorResponse,
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/v1/customers/recent",
+    summary: "List recent customers",
+    description:
+      "Returns up to five customers ranked by the latest Recife calendar day of a non-draft portal order or issued billing title, with ties broken by customer code ascending. Sellers see their current portfolio. Managers and finance see all portfolios.",
+    security: [session],
+    responses: {
+      200: {
+        description: "The customers with recent activity, possibly none.",
+        content: {
+          "application/json": { schema: customerRecentResponseSchema },
+        },
+      },
+      401: unauthorized,
+      403: problem("The signed-in user may not list recent customers."),
       500: unexpectedErrorResponse,
     },
   });

@@ -25,6 +25,7 @@ function generate() {
   return {
     refresh: paths?.["/api/v1/customers/{code}/refresh"]?.post,
     search: paths?.["/api/v1/customers"]?.get,
+    recent: paths?.["/api/v1/customers/recent"]?.get,
     record: paths?.["/api/v1/customers/{code}"]?.get,
     schemas: document.components?.schemas as
       Record<string, Record<string, unknown> | undefined> | undefined,
@@ -32,6 +33,41 @@ function generate() {
 }
 
 describe("registerCustomersOpenApi", () => {
+  it("documents recent customers behind the session with a five-customer limit and its response statuses", () => {
+    const { recent, schemas } = generate();
+    expect(recent?.security).toEqual([{ sessionScheme: [] }]);
+    expect(recent?.parameters ?? []).toEqual([]);
+    expect(Object.keys(recent?.responses ?? {}).sort()).toEqual([
+      "200",
+      "401",
+      "403",
+      "500",
+    ]);
+    expect(recent?.responses["200"]?.content?.["application/json"]).toEqual({
+      schema: { $ref: "#/components/schemas/CustomerRecentResult" },
+    });
+    expect(schemas?.CustomerRecentResult?.properties).toMatchObject({
+      customers: {
+        type: "array",
+        maxItems: 5,
+        items: { $ref: "#/components/schemas/CustomerSummary" },
+      },
+    });
+    for (const status of ["401", "403", "500"]) {
+      expect(Object.keys(recent?.responses[status]?.content ?? {})).toEqual([
+        "application/problem+json",
+      ]);
+    }
+  });
+
+  it("requires the overdue boolean in customer summaries", () => {
+    const { schemas } = generate();
+    expect(schemas?.CustomerSummary?.properties).toMatchObject({
+      hasOverdue: { type: "boolean" },
+    });
+    expect(schemas?.CustomerSummary?.required).toContain("hasOverdue");
+  });
+
   it("documents the search and the record as GET routes behind the session scheme", () => {
     const { search, record } = generate();
 

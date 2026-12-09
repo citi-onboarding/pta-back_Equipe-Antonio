@@ -112,6 +112,12 @@ function recordedClient(outcome: unknown) {
 }
 
 function dependencies(role: "SELLER" | "MANAGER" = "SELLER") {
+  const create = vi.fn(({ data }) =>
+    Promise.resolve({ id: documentId, ...data }),
+  );
+  const update = vi.fn(({ data }) =>
+    Promise.resolve({ id: documentId, fileName: "synthetic.pdf", ...data }),
+  );
   const transaction = {
     session: {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -119,13 +125,8 @@ function dependencies(role: "SELLER" | "MANAGER" = "SELLER") {
         user: { id: userId, email: "seller@example.test", role },
       }),
     },
+    triageDocument: { update },
   };
-  const create = vi.fn(({ data }) =>
-    Promise.resolve({ id: documentId, ...data }),
-  );
-  const update = vi.fn(({ data }) =>
-    Promise.resolve({ id: documentId, ...data }),
-  );
   const database = {
     $transaction: vi.fn((run: (client: typeof transaction) => unknown) =>
       Promise.resolve(run(transaction)),

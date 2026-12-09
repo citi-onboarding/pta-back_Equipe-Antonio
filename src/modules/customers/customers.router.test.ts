@@ -25,6 +25,8 @@ const summary = {
   status: "ATIVO",
 } as const;
 
+const searchSummary = { ...summary, hasOverdue: true };
+
 const record: CustomerRecord = {
   ...summary,
   segment: "Construtoras",
@@ -50,7 +52,8 @@ const seller: SessionUser = {
 
 function fakeService(overrides: Partial<Service> = {}): Service {
   return {
-    search: vi.fn(() => Promise.resolve({ customers: [summary] })),
+    search: vi.fn(() => Promise.resolve({ customers: [searchSummary] })),
+    recent: vi.fn(() => Promise.resolve({ customers: [searchSummary] })),
     getRecord: vi.fn(() => Promise.resolve(record)),
     ...overrides,
   };
@@ -133,14 +136,14 @@ describe("customers router search", () => {
       .query({ search: "maracatu" });
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ customers: [summary] });
+    expect(response.body).toEqual({ customers: [searchSummary] });
   });
 
   it("keeps only the contract keys when the service returns more", async () => {
     const leaky = {
       customers: [
         {
-          ...summary,
+          ...searchSummary,
           sellerEmail: "juliana@example.com",
           registeredOn: "2020",
         },
@@ -155,7 +158,7 @@ describe("customers router search", () => {
       .get("/customers")
       .query({ search: "maracatu" });
 
-    expect(response.body).toEqual({ customers: [summary] });
+    expect(response.body).toEqual({ customers: [searchSummary] });
   });
 });
 
@@ -244,6 +247,7 @@ describe("customers router record", () => {
 describe("customers router access", () => {
   const routes = [
     { name: "search", url: "/customers?search=maracatu" },
+    { name: "recent", url: "/customers/recent" },
     { name: "record", url: "/customers/C0001" },
   ];
 
@@ -263,6 +267,7 @@ describe("customers router access", () => {
       expect(response.status).toBe(403);
       expect(response.type).toBe("application/problem+json");
       expect(service.search).not.toHaveBeenCalled();
+      expect(service.recent).not.toHaveBeenCalled();
       expect(service.getRecord).not.toHaveBeenCalled();
     },
   );
@@ -277,12 +282,13 @@ describe("customers router access", () => {
       expect(response.status).toBe(401);
       expect(response.type).toBe("application/problem+json");
       expect(service.search).not.toHaveBeenCalled();
+      expect(service.recent).not.toHaveBeenCalled();
       expect(service.getRecord).not.toHaveBeenCalled();
     },
   );
 
   it.each(["SELLER", "MANAGER", "FINANCE"] as const)(
-    "lets a %s use both routes",
+    "lets a %s use the search, recent and record routes",
     async (role) => {
       const app = appWith(fakeService(), {
         id: "user-9",
@@ -294,9 +300,12 @@ describe("customers router access", () => {
         .get("/customers")
         .query({ search: "maracatu" });
       const opened = await request(app).get("/customers/C0001");
+      const listed = await request(app).get("/customers/recent");
 
       expect(search.status).toBe(200);
       expect(opened.status).toBe(200);
+      expect(listed.status).toBe(200);
+      expect(listed.body).toEqual({ customers: [searchSummary] });
     },
   );
 });
@@ -330,7 +339,19 @@ describe("customers router server faults", () => {
         fakeService({
           search: vi.fn(() =>
             Promise.resolve({
-              customers: [{ ...summary, status: "SUSPENSO" as "ATIVO" }],
+              customers: [{ ...searchSummary, status: "SUSPENSO" as "ATIVO" }],
+            }),
+          ),
+        }),
+    },
+    {
+      name: "recent",
+      url: "/customers/recent",
+      service: () =>
+        fakeService({
+          recent: vi.fn(() =>
+            Promise.resolve({
+              customers: Array.from({ length: 6 }, () => searchSummary),
             }),
           ),
         }),
@@ -363,6 +384,7 @@ describe("customers router server faults", () => {
 
   it.each([
     { name: "search", url: "/customers?search=maracatu" },
+    { name: "recent", url: "/customers/recent" },
     { name: "record", url: "/customers/C0001" },
   ])(
     "answers a generic 500 on the $name route, logs once and does not call the service when the session has no id",
@@ -381,6 +403,7 @@ describe("customers router server faults", () => {
       expect(response.status).toBe(500);
       expect(response.body).toEqual({ ...genericProblem, instance: url });
       expect(service.search).not.toHaveBeenCalled();
+      expect(service.recent).not.toHaveBeenCalled();
       expect(service.getRecord).not.toHaveBeenCalled();
       expectLoggedWithoutData(logError);
     },
