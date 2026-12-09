@@ -182,7 +182,15 @@ export function createCustomerRefresh({
 
     // Without an ERP read the window is not spent.
     const giveWindowBack = () => slots.releaseClaim(code, at, refreshWindowMs);
-    const turn = await takeTurn(at);
+    let turn: Awaited<ReturnType<typeof takeTurn>>;
+    try {
+      turn = await takeTurn(at);
+    } catch (error) {
+      // No ERP read was made. A failure to give the window back must not hide
+      // the original error, which is answered as it was.
+      await giveWindowBack().catch(() => undefined);
+      throw error;
+    }
     if (!turn) {
       await giveWindowBack();
       throw await unavailable(session, code);

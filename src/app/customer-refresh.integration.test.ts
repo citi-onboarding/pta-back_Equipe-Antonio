@@ -973,6 +973,30 @@ describe("beside the synchronization", () => {
     expect(warnings[0]).toContain("CUSTOMER_REFRESH_TURN_NOT_RELEASED");
     expect(log.output()).not.toMatch(/Comercial Surubim|12\.345\.678/);
   });
+
+  it("gives the window back when the turn cannot be taken", async () => {
+    const erp = fakeCustomerErp(seller);
+    const app = startInstance(erp);
+    const code = await insertCustomer();
+    await db().$executeRawUnsafe(`
+      CREATE FUNCTION fail_take() RETURNS trigger AS $$
+      BEGIN RAISE EXCEPTION 'synthetic lease failure'; END;
+      $$ LANGUAGE plpgsql`);
+    await db().$executeRawUnsafe(`
+      CREATE TRIGGER fail_take BEFORE INSERT ON erp_sync_lease
+      FOR EACH ROW EXECUTE FUNCTION fail_take()`);
+
+    try {
+      await refresh(app, code).expect(500);
+      expect(erp.calls).toEqual([]);
+    } finally {
+      await db().$executeRawUnsafe("DROP TRIGGER fail_take ON erp_sync_lease");
+      await db().$executeRawUnsafe("DROP FUNCTION fail_take()");
+    }
+
+    // Same clock: no ERP read was made, so the window was not spent.
+    await refresh(app, code).expect(200);
+  });
 });
 
 describe("an ERP that errs or is too slow", () => {
