@@ -50,6 +50,8 @@ confirms a forward that appears in the queue of finance or the manager
   `sent` shows SELLER and MANAGER their own. The PDF is delivered only to the
   sender and the destination role, and never at or after `delete_after`
   (410 `O arquivo foi apagado depois de 90 dias`).
+- From `delete_after` on, a list returns `summary: null` and
+  `fileAvailable: false` even before the purge runs.
 - At the deadline the daily purge clears the summary of the forward and of the
   stored result; destination, sender and date stay.
 - The log of a forward carries `DOCUMENT_FORWARDED`, the document id and the

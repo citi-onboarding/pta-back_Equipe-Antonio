@@ -81,9 +81,14 @@ The uploader SHALL read `{ canForward, forward }` for an own triage: `canForward
 
 ### Requirement: Forward summary expires with the PDF
 
-The daily purge SHALL clear the forward summary, and the summary inside the stored triage result, of documents whose `delete_after` is at or before the purge instant, before clearing the PDF. It MUST keep the destination, sender and date, and MUST NOT change the purge count of PDFs.
+The daily purge SHALL clear the forward summary, and the summary inside the stored triage result, of documents whose `delete_after` is at or before the purge instant, before clearing the PDF. It MUST keep the destination, sender and date, and MUST NOT change the purge count of PDFs. A list SHALL NOT return a summary at or after `delete_after`, even before the purge has run.
 
 #### Scenario: Boundary
 
 - **WHEN** the purge runs at the instant a forwarded document is due and another is due one millisecond later
 - **THEN** the due forward keeps destination, sender and date, its summary is null, its file name reads `apagado`, its triage result summary is null, its PDF answers 410 before and after the purge, and the later document is untouched
+
+#### Scenario: Summary between the deadline and the purge
+
+- **WHEN** a forward's `delete_after` has passed and the purge has not run yet, and the queue and the sender's list are read
+- **THEN** the item carries `summary: null` and `fileAvailable: false`, while a forward still inside its deadline keeps its summary

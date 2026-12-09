@@ -183,7 +183,9 @@ export function createDocumentForwardsRepository(
             SELECT count(*)::int AS count FROM document_forwards f
             WHERE ${filter}`,
           database.$queryRaw<ForwardListRow[]>`
-            SELECT f.triage_document_id, f.destination, f.summary,
+            SELECT f.triage_document_id, f.destination,
+                   CASE WHEN f.delete_after > ${at} THEN f.summary END
+                     AS summary,
                    f.forwarded_at, u.role::text AS role, t.file_name,
                    (f.delete_after > ${at} AND octet_length(t.content) > 0)
                      AS file_available

@@ -403,4 +403,50 @@ describe("the forward summary at the retention deadline (T10)", () => {
       purged: true,
     });
   });
+
+  it("returns no summary after the deadline even before the purge runs", async () => {
+    const patricia = await user("patricia@example.test", "SELLER");
+    const due = await triage(patricia.id, {
+      forwarding: suggestion,
+      deleteAfter: now,
+    });
+    const notDue = await triage(patricia.id, {
+      forwarding: suggestion,
+      deleteAfter: later,
+    });
+    const forwards = createDocumentForwardsRepository(connected());
+    for (const documentId of [due, notDue]) {
+      await forwards.forward({
+        documentId,
+        destination: "FINANCE",
+        sender: { id: patricia.id, role: "SELLER" },
+        at: new Date("2026-12-09T12:00:00.000Z"),
+      });
+    }
+
+    const boxes = [
+      { box: "received", role: "FINANCE" },
+      { box: "sent", senderId: patricia.id },
+    ] as const;
+    for (const box of boxes) {
+      const items = (await forwards.list(box, 1, now)).items;
+      const byId = new Map(items.map((item) => [item.documentId, item]));
+      expect(byId.get(due)).toMatchObject({
+        summary: null,
+        fileAvailable: false,
+      });
+      expect(byId.get(notDue)).toMatchObject({
+        summary,
+        fileAvailable: true,
+      });
+    }
+    // Nothing was purged: the stored summary is still there for the purge.
+    expect(
+      (
+        await connected().documentForward.findUniqueOrThrow({
+          where: { triageDocumentId: due },
+        })
+      ).summary,
+    ).toBe(summary);
+  });
 });
