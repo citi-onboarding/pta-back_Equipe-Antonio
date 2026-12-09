@@ -17,6 +17,7 @@ import type {
 } from "../../shared/database/generated/enums.js";
 import { createErpClient } from "../../shared/erp/erp-client.js";
 import { problemHandler } from "../../shared/http/problem.js";
+import { readWaitingFinanceOrders } from "./orders-approval.repository.js";
 import { createOrdersDeliveryRepository } from "./orders-delivery.repository.js";
 import { createOrdersRepository } from "./orders.repository.js";
 import {
@@ -477,5 +478,80 @@ describe("POST /orders/:id/back-to-draft", () => {
     ]);
     expect((await detail()).body.credit.availableCents).toBe(1_000_000);
     expect((await queue()).body.orders[0].availableCents).toBe(1_000_000);
+  });
+
+  it("counts notices and the queue from the latest forwarding after a return and a new forwarding (59.4)", async () => {
+    erp.setPrice(3_850_000);
+    const finance = (
+      await database.user.create({
+        data: {
+          sellerCode: null,
+          email: "finance@example.test",
+          passwordHash: "test",
+          role: "FINANCE",
+        },
+      })
+    ).id;
+    const id = await insertOrder("DRAFT");
+    const seller = () => request(server());
+    const decider = () => request(server({ userId: finance, role: "FINANCE" }));
+    const replaceWithReplacement = () =>
+      seller()
+        .put(`/orders/${id}/items`)
+        .send({ items: [{ productCode: "P00013", quantity: 1 }] });
+
+    expect((await replaceWithReplacement()).status).toBe(200);
+    const submitBlocked = async () => {
+      const submitted = await seller().post(`/orders/${id}/submit`);
+      expect(submitted.body.reasons).toEqual(["CREDIT_LIMIT"]);
+      expect((await read(id)).status).toBe("CREDIT_BLOCKED");
+    };
+
+    await submitBlocked();
+    advance(60_000);
+    const firstForwardedAt = at;
+    expect(
+      (
+        await seller()
+          .post(`/orders/${id}/forward`)
+          .send({ justification: "primeira justificativa" })
+      ).status,
+    ).toBe(200);
+    advance(120_000);
+    expect(
+      (
+        await decider()
+          .post(`/orders/${id}/reject`)
+          .send({ reason: "Synthetic refusal reason" })
+      ).status,
+    ).toBe(200);
+    expect((await back(id)).status).toBe(200);
+    expect((await replaceWithReplacement()).status).toBe(200);
+    await submitBlocked();
+    advance(3 * 24 * 60 * 60 * 1000);
+    const secondForwardedAt = at;
+    expect(
+      (
+        await seller()
+          .post(`/orders/${id}/forward`)
+          .send({ justification: "segunda justificativa" })
+      ).status,
+    ).toBe(200);
+
+    const waiting = await readWaitingFinanceOrders(database);
+    expect(waiting.filter((entry) => entry.id === id)).toEqual([
+      expect.objectContaining({ id, forwardedAt: secondForwardedAt }),
+    ]);
+    expect(secondForwardedAt).not.toEqual(firstForwardedAt);
+
+    const queue = await decider().get("/finance-queue");
+    expect(queue.status).toBe(200);
+    expect(queue.body.orders).toEqual([
+      expect.objectContaining({
+        id,
+        justification: "segunda justificativa",
+        forwardedAt: secondForwardedAt.toISOString(),
+      }),
+    ]);
   });
 });
