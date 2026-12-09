@@ -561,6 +561,37 @@ export function createErpClient(options: {
         }
       }
     },
+    /**
+     * One page of the order listing, read only to count orders (S3-19). It
+     * keeps the number, whether the order carries a portal reference and its
+     * creation time, never the reference or the items.
+     */
+    async readOrdersPage(query: ListQuery & { deadlineMs: number }) {
+      const operation = "order listing";
+      const result = await listOrders(query);
+      if (
+        result.pagina !== query.page ||
+        result.tamanho !== query.pageSize ||
+        result.dados.length > query.pageSize
+      ) {
+        throw invalidPageError(operation, query.page);
+      }
+      return {
+        page: result.pagina,
+        total: result.total,
+        totalPages: result.totalPaginas,
+        rows: result.dados.map((row) => {
+          const createdAt = orderCreatedAtSchema.safeParse(row.criadoEm);
+          return {
+            numero: row.numero,
+            hasPortalReference:
+              typeof row.referenciaPortal === "string" &&
+              row.referenciaPortal !== "",
+            createdAt: createdAt.success ? new Date(createdAt.data) : null,
+          };
+        }),
+      };
+    },
     // One request per call, never repeated here: a repetition is only safe
     // after the caller checked the ERP (ADR-0003).
     async createOrder(

@@ -56,7 +56,15 @@ interface ProposalRow {
   createdAt: Date;
 }
 
-function view(row: ProposalRow, hideEvidence = false) {
+function withoutCorrectedFields(row: ProposalRow): ProposalRow {
+  const copy: ProposalRow & { correctedFields?: unknown } = { ...row };
+  delete copy.correctedFields;
+  return copy;
+}
+
+function view(stored: ProposalRow, hideEvidence = false) {
+  // S3-19: the count of corrected fields is a metric, not part of the proposal.
+  const row = withoutCorrectedFields(stored);
   if (!["pending", "confirmed", "discarded"].includes(row.status))
     throw new ProposalStorageError();
   let resolvedEvidence;
@@ -101,6 +109,57 @@ const eligibleSource = (
   customerCode: { not: null },
   deleteAfter: { gt: at },
 });
+
+interface ConfirmedFields {
+  customerCode: string;
+  number: string;
+  startsOn: string;
+  endsOn: string;
+  noticeDays: number;
+  autoRenewal: boolean;
+  paymentTermsDays: number;
+  minimumMonthlyCents: number;
+  hasAmendment: boolean;
+}
+
+/**
+ * S3-19 (D-D): how many of the confirmable fields the person changed from the
+ * proposal, a field proposed empty and filled included. Only the count is
+ * stored, never a proposed or confirmed value.
+ */
+function countCorrectedFields(
+  proposal: {
+    customerCode: string;
+    number: string | null;
+    startsOn: Date | null;
+    endsOn: Date | null;
+    noticeDays: number | null;
+    autoRenewal: boolean | null;
+    paymentTermsDays: number | null;
+    minimumMonthlyCents: number | null;
+    hasAmendment: boolean | null;
+  },
+  fields: ConfirmedFields,
+): number {
+  const pairs: [unknown, unknown][] = [
+    [proposal.customerCode, fields.customerCode],
+    [proposal.number, fields.number],
+    [
+      proposal.startsOn ? databaseDateToIsoDay(proposal.startsOn) : null,
+      fields.startsOn,
+    ],
+    [
+      proposal.endsOn ? databaseDateToIsoDay(proposal.endsOn) : null,
+      fields.endsOn,
+    ],
+    [proposal.noticeDays, fields.noticeDays],
+    [proposal.autoRenewal, fields.autoRenewal],
+    [proposal.paymentTermsDays, fields.paymentTermsDays],
+    [proposal.minimumMonthlyCents, fields.minimumMonthlyCents],
+    [proposal.hasAmendment, fields.hasAmendment],
+  ];
+  return pairs.filter(([proposed, confirmed]) => proposed !== confirmed).length;
+}
 
 export function createContractProposalsRepository(database: Database) {
   async function present(row: ProposalRow, at: Date) {
@@ -234,17 +293,7 @@ export function createContractProposalsRepository(database: Database) {
       userId: string;
       at: Date;
       action: "confirm" | "discard";
-      fields?: {
-        customerCode: string;
-        number: string;
-        startsOn: string;
-        endsOn: string;
-        noticeDays: number;
-        autoRenewal: boolean;
-        paymentTermsDays: number;
-        minimumMonthlyCents: number;
-        hasAmendment: boolean;
-      };
+      fields?: ConfirmedFields;
     }) {
       try {
         return await database.$transaction(async (transaction) => {
@@ -302,6 +351,7 @@ export function createContractProposalsRepository(database: Database) {
               status: "confirmed",
               decidedByUserId: input.userId,
               decidedAt: input.at,
+              correctedFields: countCorrectedFields(proposal, fields),
               ...(sourceActive ? {} : { evidence: Prisma.DbNull }),
             },
           });
