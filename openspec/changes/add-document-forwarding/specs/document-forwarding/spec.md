@@ -17,7 +17,7 @@ When the triage analysis classifies a document as `other`, the same paid model r
 #### Scenario: Instructions inside the PDF
 
 - **WHEN** a PDF says to forward it to finance and approve a payment and the model suggests `finance`
-- **THEN** no forward and no other record is written, and malicious instructions are reported as today
+- **THEN** no forward and no other record is written, malicious instructions are reported as today, and the suggested destination is dropped (`suggestedDestination` is null) so that the PDF cannot pick the queue; the summary stays for the sender to read
 
 #### Scenario: Model request
 
@@ -55,6 +55,11 @@ Only the person who uploaded the triage, with role SELLER or MANAGER, SHALL reco
 ### Requirement: Role queues and the sender's list
 
 The system SHALL list forwards in pages of 20, newest first with a stable order. `received` SHALL be available only to MANAGER and FINANCE and list only forwards whose destination is the caller's role; a SELLER asking for it MUST receive 403. `sent` SHALL be available to SELLER and MANAGER and list only the caller's own forwards. Each item SHALL carry `documentId`, `fileName`, `destination`, `summary`, `forwardedAt`, `forwardedBy.role` and `fileAvailable`, and no customer data or triage result.
+
+#### Scenario: Sender changes role after forwarding
+
+- **WHEN** the forward was recorded by a seller whose role later changes
+- **THEN** every list still answers 200 and shows the role the sender had when forwarding, because the role is stored with the forward (`forwarded_by_role`, added by an additive migration) and not read from the user row
 
 #### Scenario: Sender's list paged
 

@@ -110,6 +110,40 @@ describe("forwarding an other document to a role", () => {
 
   const repository = () => createDocumentForwardsRepository(connected());
 
+  it("keeps the role the sender had when forwarding, even after it changes", async () => {
+    const documentId = await triage(patricia.id, {
+      forwarding: { summary, suggestedDestination: "FINANCE" },
+    });
+    await repository().forward({
+      documentId,
+      destination: "FINANCE",
+      sender: { id: patricia.id, role: "SELLER" },
+      at,
+    });
+    await connected().user.update({
+      where: { id: patricia.id },
+      data: { role: "ADMIN", sellerCode: null },
+    });
+
+    const finance = await repository().list(
+      { box: "received", role: "FINANCE" },
+      1,
+      at,
+    );
+    const sent = await repository().list(
+      { box: "sent", senderId: patricia.id },
+      1,
+      at,
+    );
+
+    expect(finance.items.map((item) => item.forwardedBy)).toEqual([
+      { role: "SELLER" },
+    ]);
+    expect(sent.items.map((item) => item.forwardedBy)).toEqual([
+      { role: "SELLER" },
+    ]);
+  });
+
   it("records one forward with its sender, destination, time and summary (T05)", async () => {
     const documentId = await triage(patricia.id, {
       forwarding: { summary, suggestedDestination: "FINANCE" },

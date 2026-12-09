@@ -32,6 +32,12 @@
 - [x] 6.1 Red: contract test for the four routes, their errors and the optional `forwarding`.
 - [x] 6.2 Green: registration and `pnpm openapi:generate`.
 
+## 6b. Audit fixes (scope audit, 2026-12-09)
+
+- [x] 6b.1 Red: a malicious-instruction result drops the suggestion; a sender whose role changed keeps the stored role in every list.
+- [x] 6b.2 Green: `suggestedDestination` null on `maliciousInstruction`; migration `forwarded_by_role` and repository.
+- [x] 6b.3 Refactor and fix the rollback text of the PR.
+
 ## 7. Consolidation
 
 - [ ] 7.1 Run format, verify (lint, typecheck, unit), coverage, build, integration, container and `openspec validate --strict`; record real outputs.

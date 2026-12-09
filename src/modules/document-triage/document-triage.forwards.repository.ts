@@ -84,7 +84,7 @@ interface ForwardListRow {
   destination: string;
   summary: string | null;
   forwarded_at: Date;
-  role: string;
+  forwarded_by_role: string;
   file_name: string;
   /** Before delete_after and while the PDF bytes are still stored. */
   file_available: boolean;
@@ -95,14 +95,14 @@ function storedForward(row: {
   destination: string;
   summary: string | null;
   forwardedAt: Date;
-  forwardedBy: { role: string };
+  forwardedByRole: string;
 }): StoredForward {
   return {
     documentId: row.triageDocumentId,
     destination: row.destination as ForwardDestination,
     summary: row.summary,
     forwardedAt: row.forwardedAt.toISOString(),
-    forwardedBy: { role: row.forwardedBy.role as SenderRole },
+    forwardedBy: { role: row.forwardedByRole as SenderRole },
   };
 }
 
@@ -147,10 +147,10 @@ export function createDocumentForwardsRepository(
           const inserted = await transaction.$executeRaw`
             INSERT INTO document_forwards (
               triage_document_id, destination, summary,
-              forwarded_by_user_id, forwarded_at, delete_after
+              forwarded_by_user_id, forwarded_by_role, forwarded_at, delete_after
             ) VALUES (
               ${documentId}::uuid, ${destination}, ${storedSummary(triage.result)},
-              ${sender.id}::uuid, ${at}, ${triage.delete_after}
+              ${sender.id}::uuid, ${sender.role}, ${at}, ${triage.delete_after}
             )
             ON CONFLICT (triage_document_id) DO NOTHING`;
           const forward = storedForward(
@@ -161,7 +161,7 @@ export function createDocumentForwardsRepository(
                 destination: true,
                 summary: true,
                 forwardedAt: true,
-                forwardedBy: { select: { role: true } },
+                forwardedByRole: true,
               },
             }),
           );
@@ -186,12 +186,11 @@ export function createDocumentForwardsRepository(
             SELECT f.triage_document_id, f.destination,
                    CASE WHEN f.delete_after > ${at} THEN f.summary END
                      AS summary,
-                   f.forwarded_at, u.role::text AS role, t.file_name,
+                   f.forwarded_at, f.forwarded_by_role, t.file_name,
                    (f.delete_after > ${at} AND octet_length(t.content) > 0)
                      AS file_available
             FROM document_forwards f
             JOIN triage_documents t ON t.id = f.triage_document_id
-            JOIN users u ON u.id = f.forwarded_by_user_id
             WHERE ${filter}
             ORDER BY f.forwarded_at DESC, f.triage_document_id DESC
             LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
@@ -205,7 +204,7 @@ export function createDocumentForwardsRepository(
             destination: row.destination,
             summary: row.summary,
             forwardedAt: row.forwarded_at,
-            forwardedBy: { role: row.role },
+            forwardedByRole: row.forwarded_by_role,
           }),
           fileName: row.file_name,
           fileAvailable: row.file_available,

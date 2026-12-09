@@ -29,6 +29,7 @@ export type DocumentForwardMinAggregateOutputType = {
   destination: string | null
   summary: string | null
   forwardedByUserId: string | null
+  forwardedByRole: string | null
   forwardedAt: Date | null
   deleteAfter: Date | null
 }
@@ -38,6 +39,7 @@ export type DocumentForwardMaxAggregateOutputType = {
   destination: string | null
   summary: string | null
   forwardedByUserId: string | null
+  forwardedByRole: string | null
   forwardedAt: Date | null
   deleteAfter: Date | null
 }
@@ -47,6 +49,7 @@ export type DocumentForwardCountAggregateOutputType = {
   destination: number
   summary: number
   forwardedByUserId: number
+  forwardedByRole: number
   forwardedAt: number
   deleteAfter: number
   _all: number
@@ -58,6 +61,7 @@ export type DocumentForwardMinAggregateInputType = {
   destination?: true
   summary?: true
   forwardedByUserId?: true
+  forwardedByRole?: true
   forwardedAt?: true
   deleteAfter?: true
 }
@@ -67,6 +71,7 @@ export type DocumentForwardMaxAggregateInputType = {
   destination?: true
   summary?: true
   forwardedByUserId?: true
+  forwardedByRole?: true
   forwardedAt?: true
   deleteAfter?: true
 }
@@ -76,6 +81,7 @@ export type DocumentForwardCountAggregateInputType = {
   destination?: true
   summary?: true
   forwardedByUserId?: true
+  forwardedByRole?: true
   forwardedAt?: true
   deleteAfter?: true
   _all?: true
@@ -158,6 +164,7 @@ export type DocumentForwardGroupByOutputType = {
   destination: string
   summary: string | null
   forwardedByUserId: string
+  forwardedByRole: string
   forwardedAt: Date
   deleteAfter: Date
   _count: DocumentForwardCountAggregateOutputType | null
@@ -188,6 +195,7 @@ export type DocumentForwardWhereInput = {
   destination?: Prisma.StringFilter<"DocumentForward"> | string
   summary?: Prisma.StringNullableFilter<"DocumentForward"> | string | null
   forwardedByUserId?: Prisma.UuidFilter<"DocumentForward"> | string
+  forwardedByRole?: Prisma.StringFilter<"DocumentForward"> | string
   forwardedAt?: Prisma.DateTimeFilter<"DocumentForward"> | Date | string
   deleteAfter?: Prisma.DateTimeFilter<"DocumentForward"> | Date | string
   triageDocument?: Prisma.XOR<Prisma.TriageDocumentScalarRelationFilter, Prisma.TriageDocumentWhereInput>
@@ -199,6 +207,7 @@ export type DocumentForwardOrderByWithRelationInput = {
   destination?: Prisma.SortOrder
   summary?: Prisma.SortOrderInput | Prisma.SortOrder
   forwardedByUserId?: Prisma.SortOrder
+  forwardedByRole?: Prisma.SortOrder
   forwardedAt?: Prisma.SortOrder
   deleteAfter?: Prisma.SortOrder
   triageDocument?: Prisma.TriageDocumentOrderByWithRelationInput
@@ -213,6 +222,7 @@ export type DocumentForwardWhereUniqueInput = Prisma.AtLeast<{
   destination?: Prisma.StringFilter<"DocumentForward"> | string
   summary?: Prisma.StringNullableFilter<"DocumentForward"> | string | null
   forwardedByUserId?: Prisma.UuidFilter<"DocumentForward"> | string
+  forwardedByRole?: Prisma.StringFilter<"DocumentForward"> | string
   forwardedAt?: Prisma.DateTimeFilter<"DocumentForward"> | Date | string
   deleteAfter?: Prisma.DateTimeFilter<"DocumentForward"> | Date | string
   triageDocument?: Prisma.XOR<Prisma.TriageDocumentScalarRelationFilter, Prisma.TriageDocumentWhereInput>
@@ -224,6 +234,7 @@ export type DocumentForwardOrderByWithAggregationInput = {
   destination?: Prisma.SortOrder
   summary?: Prisma.SortOrderInput | Prisma.SortOrder
   forwardedByUserId?: Prisma.SortOrder
+  forwardedByRole?: Prisma.SortOrder
   forwardedAt?: Prisma.SortOrder
   deleteAfter?: Prisma.SortOrder
   _count?: Prisma.DocumentForwardCountOrderByAggregateInput
@@ -239,6 +250,7 @@ export type DocumentForwardScalarWhereWithAggregatesInput = {
   destination?: Prisma.StringWithAggregatesFilter<"DocumentForward"> | string
   summary?: Prisma.StringNullableWithAggregatesFilter<"DocumentForward"> | string | null
   forwardedByUserId?: Prisma.UuidWithAggregatesFilter<"DocumentForward"> | string
+  forwardedByRole?: Prisma.StringWithAggregatesFilter<"DocumentForward"> | string
   forwardedAt?: Prisma.DateTimeWithAggregatesFilter<"DocumentForward"> | Date | string
   deleteAfter?: Prisma.DateTimeWithAggregatesFilter<"DocumentForward"> | Date | string
 }
@@ -246,6 +258,7 @@ export type DocumentForwardScalarWhereWithAggregatesInput = {
 export type DocumentForwardCreateInput = {
   destination: string
   summary?: string | null
+  forwardedByRole: string
   forwardedAt: Date | string
   deleteAfter: Date | string
   triageDocument: Prisma.TriageDocumentCreateNestedOneWithoutForwardInput
@@ -257,6 +270,7 @@ export type DocumentForwardUncheckedCreateInput = {
   destination: string
   summary?: string | null
   forwardedByUserId: string
+  forwardedByRole: string
   forwardedAt: Date | string
   deleteAfter: Date | string
 }
@@ -264,6 +278,7 @@ export type DocumentForwardUncheckedCreateInput = {
 export type DocumentForwardUpdateInput = {
   destination?: Prisma.StringFieldUpdateOperationsInput | string
   summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  forwardedByRole?: Prisma.StringFieldUpdateOperationsInput | string
   forwardedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deleteAfter?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   triageDocument?: Prisma.TriageDocumentUpdateOneRequiredWithoutForwardNestedInput
@@ -275,6 +290,7 @@ export type DocumentForwardUncheckedUpdateInput = {
   destination?: Prisma.StringFieldUpdateOperationsInput | string
   summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   forwardedByUserId?: Prisma.StringFieldUpdateOperationsInput | string
+  forwardedByRole?: Prisma.StringFieldUpdateOperationsInput | string
   forwardedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deleteAfter?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -284,6 +300,7 @@ export type DocumentForwardCreateManyInput = {
   destination: string
   summary?: string | null
   forwardedByUserId: string
+  forwardedByRole: string
   forwardedAt: Date | string
   deleteAfter: Date | string
 }
@@ -291,6 +308,7 @@ export type DocumentForwardCreateManyInput = {
 export type DocumentForwardUpdateManyMutationInput = {
   destination?: Prisma.StringFieldUpdateOperationsInput | string
   summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  forwardedByRole?: Prisma.StringFieldUpdateOperationsInput | string
   forwardedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deleteAfter?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -300,6 +318,7 @@ export type DocumentForwardUncheckedUpdateManyInput = {
   destination?: Prisma.StringFieldUpdateOperationsInput | string
   summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   forwardedByUserId?: Prisma.StringFieldUpdateOperationsInput | string
+  forwardedByRole?: Prisma.StringFieldUpdateOperationsInput | string
   forwardedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deleteAfter?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -324,6 +343,7 @@ export type DocumentForwardCountOrderByAggregateInput = {
   destination?: Prisma.SortOrder
   summary?: Prisma.SortOrder
   forwardedByUserId?: Prisma.SortOrder
+  forwardedByRole?: Prisma.SortOrder
   forwardedAt?: Prisma.SortOrder
   deleteAfter?: Prisma.SortOrder
 }
@@ -333,6 +353,7 @@ export type DocumentForwardMaxOrderByAggregateInput = {
   destination?: Prisma.SortOrder
   summary?: Prisma.SortOrder
   forwardedByUserId?: Prisma.SortOrder
+  forwardedByRole?: Prisma.SortOrder
   forwardedAt?: Prisma.SortOrder
   deleteAfter?: Prisma.SortOrder
 }
@@ -342,6 +363,7 @@ export type DocumentForwardMinOrderByAggregateInput = {
   destination?: Prisma.SortOrder
   summary?: Prisma.SortOrder
   forwardedByUserId?: Prisma.SortOrder
+  forwardedByRole?: Prisma.SortOrder
   forwardedAt?: Prisma.SortOrder
   deleteAfter?: Prisma.SortOrder
 }
@@ -423,6 +445,7 @@ export type DocumentForwardUncheckedUpdateOneWithoutTriageDocumentNestedInput = 
 export type DocumentForwardCreateWithoutForwardedByInput = {
   destination: string
   summary?: string | null
+  forwardedByRole: string
   forwardedAt: Date | string
   deleteAfter: Date | string
   triageDocument: Prisma.TriageDocumentCreateNestedOneWithoutForwardInput
@@ -432,6 +455,7 @@ export type DocumentForwardUncheckedCreateWithoutForwardedByInput = {
   triageDocumentId: string
   destination: string
   summary?: string | null
+  forwardedByRole: string
   forwardedAt: Date | string
   deleteAfter: Date | string
 }
@@ -470,6 +494,7 @@ export type DocumentForwardScalarWhereInput = {
   destination?: Prisma.StringFilter<"DocumentForward"> | string
   summary?: Prisma.StringNullableFilter<"DocumentForward"> | string | null
   forwardedByUserId?: Prisma.UuidFilter<"DocumentForward"> | string
+  forwardedByRole?: Prisma.StringFilter<"DocumentForward"> | string
   forwardedAt?: Prisma.DateTimeFilter<"DocumentForward"> | Date | string
   deleteAfter?: Prisma.DateTimeFilter<"DocumentForward"> | Date | string
 }
@@ -477,6 +502,7 @@ export type DocumentForwardScalarWhereInput = {
 export type DocumentForwardCreateWithoutTriageDocumentInput = {
   destination: string
   summary?: string | null
+  forwardedByRole: string
   forwardedAt: Date | string
   deleteAfter: Date | string
   forwardedBy: Prisma.UserCreateNestedOneWithoutDocumentForwardsInput
@@ -486,6 +512,7 @@ export type DocumentForwardUncheckedCreateWithoutTriageDocumentInput = {
   destination: string
   summary?: string | null
   forwardedByUserId: string
+  forwardedByRole: string
   forwardedAt: Date | string
   deleteAfter: Date | string
 }
@@ -509,6 +536,7 @@ export type DocumentForwardUpdateToOneWithWhereWithoutTriageDocumentInput = {
 export type DocumentForwardUpdateWithoutTriageDocumentInput = {
   destination?: Prisma.StringFieldUpdateOperationsInput | string
   summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  forwardedByRole?: Prisma.StringFieldUpdateOperationsInput | string
   forwardedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deleteAfter?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   forwardedBy?: Prisma.UserUpdateOneRequiredWithoutDocumentForwardsNestedInput
@@ -518,6 +546,7 @@ export type DocumentForwardUncheckedUpdateWithoutTriageDocumentInput = {
   destination?: Prisma.StringFieldUpdateOperationsInput | string
   summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   forwardedByUserId?: Prisma.StringFieldUpdateOperationsInput | string
+  forwardedByRole?: Prisma.StringFieldUpdateOperationsInput | string
   forwardedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deleteAfter?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -526,6 +555,7 @@ export type DocumentForwardCreateManyForwardedByInput = {
   triageDocumentId: string
   destination: string
   summary?: string | null
+  forwardedByRole: string
   forwardedAt: Date | string
   deleteAfter: Date | string
 }
@@ -533,6 +563,7 @@ export type DocumentForwardCreateManyForwardedByInput = {
 export type DocumentForwardUpdateWithoutForwardedByInput = {
   destination?: Prisma.StringFieldUpdateOperationsInput | string
   summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  forwardedByRole?: Prisma.StringFieldUpdateOperationsInput | string
   forwardedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deleteAfter?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   triageDocument?: Prisma.TriageDocumentUpdateOneRequiredWithoutForwardNestedInput
@@ -542,6 +573,7 @@ export type DocumentForwardUncheckedUpdateWithoutForwardedByInput = {
   triageDocumentId?: Prisma.StringFieldUpdateOperationsInput | string
   destination?: Prisma.StringFieldUpdateOperationsInput | string
   summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  forwardedByRole?: Prisma.StringFieldUpdateOperationsInput | string
   forwardedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deleteAfter?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -550,6 +582,7 @@ export type DocumentForwardUncheckedUpdateManyWithoutForwardedByInput = {
   triageDocumentId?: Prisma.StringFieldUpdateOperationsInput | string
   destination?: Prisma.StringFieldUpdateOperationsInput | string
   summary?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  forwardedByRole?: Prisma.StringFieldUpdateOperationsInput | string
   forwardedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deleteAfter?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -561,6 +594,7 @@ export type DocumentForwardSelect<ExtArgs extends runtime.Types.Extensions.Inter
   destination?: boolean
   summary?: boolean
   forwardedByUserId?: boolean
+  forwardedByRole?: boolean
   forwardedAt?: boolean
   deleteAfter?: boolean
   triageDocument?: boolean | Prisma.TriageDocumentDefaultArgs<ExtArgs>
@@ -572,6 +606,7 @@ export type DocumentForwardSelectCreateManyAndReturn<ExtArgs extends runtime.Typ
   destination?: boolean
   summary?: boolean
   forwardedByUserId?: boolean
+  forwardedByRole?: boolean
   forwardedAt?: boolean
   deleteAfter?: boolean
   triageDocument?: boolean | Prisma.TriageDocumentDefaultArgs<ExtArgs>
@@ -583,6 +618,7 @@ export type DocumentForwardSelectUpdateManyAndReturn<ExtArgs extends runtime.Typ
   destination?: boolean
   summary?: boolean
   forwardedByUserId?: boolean
+  forwardedByRole?: boolean
   forwardedAt?: boolean
   deleteAfter?: boolean
   triageDocument?: boolean | Prisma.TriageDocumentDefaultArgs<ExtArgs>
@@ -594,11 +630,12 @@ export type DocumentForwardSelectScalar = {
   destination?: boolean
   summary?: boolean
   forwardedByUserId?: boolean
+  forwardedByRole?: boolean
   forwardedAt?: boolean
   deleteAfter?: boolean
 }
 
-export type DocumentForwardOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"triageDocumentId" | "destination" | "summary" | "forwardedByUserId" | "forwardedAt" | "deleteAfter", ExtArgs["result"]["documentForward"]>
+export type DocumentForwardOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"triageDocumentId" | "destination" | "summary" | "forwardedByUserId" | "forwardedByRole" | "forwardedAt" | "deleteAfter", ExtArgs["result"]["documentForward"]>
 export type DocumentForwardInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   triageDocument?: boolean | Prisma.TriageDocumentDefaultArgs<ExtArgs>
   forwardedBy?: boolean | Prisma.UserDefaultArgs<ExtArgs>
@@ -629,6 +666,10 @@ export type $DocumentForwardPayload<ExtArgs extends runtime.Types.Extensions.Int
      */
     summary: string | null
     forwardedByUserId: string
+    /**
+     * SELLER or MANAGER as of the forward, enforced by a CHECK in the migration.
+     */
+    forwardedByRole: string
     forwardedAt: Date
     deleteAfter: Date
   }, ExtArgs["result"]["documentForward"]>
@@ -1060,6 +1101,7 @@ export interface DocumentForwardFieldRefs {
   readonly destination: Prisma.FieldRef<"DocumentForward", 'String'>
   readonly summary: Prisma.FieldRef<"DocumentForward", 'String'>
   readonly forwardedByUserId: Prisma.FieldRef<"DocumentForward", 'String'>
+  readonly forwardedByRole: Prisma.FieldRef<"DocumentForward", 'String'>
   readonly forwardedAt: Prisma.FieldRef<"DocumentForward", 'DateTime'>
   readonly deleteAfter: Prisma.FieldRef<"DocumentForward", 'DateTime'>
 }

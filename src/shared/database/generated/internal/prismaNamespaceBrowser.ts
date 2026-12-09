@@ -408,6 +408,7 @@ export const DocumentForwardScalarFieldEnum = {
   destination: 'destination',
   summary: 'summary',
   forwardedByUserId: 'forwardedByUserId',
+  forwardedByRole: 'forwardedByRole',
   forwardedAt: 'forwardedAt',
   deleteAfter: 'deleteAfter'
 } as const

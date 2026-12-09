@@ -71,9 +71,13 @@ function forwardingOf(outcome: ClassifiedOutcome) {
   }
   const parsed = forwardingSummarySchema.safeParse(summary);
   if (!parsed.success) return null;
+  // A PDF that gives orders to the assistant must not choose the queue.
   return {
     summary: parsed.data,
-    suggestedDestination: forwardTo == null ? null : destinations[forwardTo],
+    suggestedDestination:
+      forwardTo == null || outcome.maliciousInstruction
+        ? null
+        : destinations[forwardTo],
   };
 }
 
