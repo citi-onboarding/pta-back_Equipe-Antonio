@@ -6,6 +6,7 @@ import type { AgentRunStore } from "./agent-run-recorder.js";
 import { AI_RUN_INACTIVITY_MS } from "./ai-run-events.js";
 import { claudeAnalysisErrorKinds } from "./ai-errors.js";
 import { hasRoomForRun } from "./spend-guard.js";
+import { aiRunPurposes } from "./tool-guard.js";
 
 const modelSchema = z
   .string()
@@ -33,7 +34,7 @@ const errorKindSchema = z
     ...claudeAnalysisErrorKinds,
   ])
   .nullable();
-const purposeSchema = z.enum(["document_triage"]);
+const purposeSchema = z.enum(aiRunPurposes);
 const positiveMicros = z.number().int().positive().refine(Number.isSafeInteger);
 
 interface NewRun {

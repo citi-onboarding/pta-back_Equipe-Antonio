@@ -46,7 +46,7 @@ function fakeRepository(
 ): ContractsImportRepository {
   return {
     findExistingCustomerCodes: vi.fn().mockResolvedValue(["C9001"]),
-    upsertContracts: vi.fn().mockResolvedValue(undefined),
+    upsertContracts: vi.fn().mockResolvedValue("written"),
     ...overrides,
   };
 }

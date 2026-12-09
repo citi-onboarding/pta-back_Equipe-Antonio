@@ -147,3 +147,44 @@ it("serves run details with ordered steps and returns 404/400 on the mounted rou
     .set("Authorization", `Bearer ${tokens.ADMIN}`)
     .expect(400);
 });
+
+it("lists and reads persisted runs across document_triage, order_extraction, and contract_extraction", async () => {
+  const purposes = [
+    "document_triage",
+    "order_extraction",
+    "contract_extraction",
+  ] as const;
+  const createdIds: { id: string; purpose: (typeof purposes)[number] }[] = [];
+  for (const purpose of purposes) {
+    const created = await database?.agentRun.create({
+      data: {
+        documentId: "11111111-1111-4111-8111-111111111111",
+        userId: sellerId,
+        purpose,
+        status: "completed",
+        model: "synthetic-model",
+        inputTokens: 10,
+        outputTokens: 5,
+        estimatedCostMicros: 140,
+      },
+    });
+    if (!created) throw new Error("Expected agent run to be created.");
+    createdIds.push({ id: created.id, purpose });
+  }
+
+  const list = await request(app)
+    .get("/api/v1/agent-runs")
+    .set("Authorization", `Bearer ${tokens.ADMIN}`)
+    .expect(200);
+  expect(
+    new Set(list.body.items.map((item: { purpose: string }) => item.purpose)),
+  ).toEqual(new Set(purposes));
+
+  for (const { id, purpose } of createdIds) {
+    const detail = await request(app)
+      .get(`/api/v1/agent-runs/${id}`)
+      .set("Authorization", `Bearer ${tokens.ADMIN}`)
+      .expect(200);
+    expect(detail.body.run).toMatchObject({ id, purpose, status: "completed" });
+  }
+});
