@@ -82,16 +82,18 @@ export function fakeErp() {
     });
     if (url.pathname === "/v1/clientes/C0010") {
       if (hangCustomerRead) {
+        // Listen on the caller's signal: the copy made by `new Request`
+        // follows it only through a weak reference, so after a garbage
+        // collection it may never abort and the read would hang.
+        const signal = init?.signal ?? message.signal;
         return new Promise<Response>((_resolve, reject) => {
-          message.signal.addEventListener(
-            "abort",
-            () => {
-              reject(
-                new DOMException("Synthetic ERP read aborted", "AbortError"),
-              );
-            },
-            { once: true },
-          );
+          const abort = () => {
+            reject(
+              new DOMException("Synthetic ERP read aborted", "AbortError"),
+            );
+          };
+          if (signal.aborted) abort();
+          else signal.addEventListener("abort", abort, { once: true });
         });
       }
       if (customerFailure !== undefined) {
