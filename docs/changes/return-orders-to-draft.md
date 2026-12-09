@@ -31,7 +31,7 @@ Let sellers recover blocked, rejected and failed orders safely, show order credi
 
 - The backend publishes an additive route and response fields. Deploy it before the separate S3-12 web consumer.
 - The change uses existing tables and status history. Application rollback withdraws the new behavior while retaining recorded history and current order states.
-- Detail reads share the ERP rate limit. Failure logs use the order identifier and failure classification.
+- Detail reads share the ERP rate limit, at most one live read per customer per minute; submission, retry and approval always read the ERP. Failure logs use the order identifier and failure classification.
 
 ## Validations executed
 
@@ -69,4 +69,6 @@ Container smoke verification is outside the planned scope. The runtime container
 - A transferred order that returns to draft retains its creator and releases its reservation. Existing ownership rules leave that draft uneditable by either seller.
 - The synchronized pre-check can refuse a request that would pass on the live ERP figures.
 - A recovered order retains its ERP idempotency key. Resubmitting it after editing can still yield an ERP key conflict.
+- Item writes, draft creation and document fills answer the credit with the same synchronized reading as the detail: titles since the receivables coverage and orders in transit, without reading the ERP.
+- The order detail reads the ERP at most once per customer per minute (RN-15): it keeps the last live read of a customer, success or failure, for 60 seconds, and within that minute a kept failure answers with synchronized data without asking the ERP again. Submission, retry and approval never use that memory and always read the ERP. An ERP 429 falls back to synchronized data like other classified read failures.
 - The OpenSpec change stays active through the pull request.

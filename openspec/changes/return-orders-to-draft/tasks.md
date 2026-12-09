@@ -61,6 +61,15 @@ Wait for explicit confirmation before each phase. Record the narrow command and 
   - Green (confirmed): the same focused integration test returned `Tests  1 passed | 109 skipped (110)`. Typecheck passed and the order service suite returned `Tests  155 passed (155)`.
   - Refactor (confirmed): the focused unit command returned `Tests  349 passed (349)`; the four focused integration files returned `Tests  289 passed (289)` with the PostgreSQL setup timeout raised to 240 seconds. Final verification ran on Node.js 22.23.5.
 
+### Antonio's review correction (plan 05, 2026-12-09)
+
+- 59.1: the approval ceiling ADR was renumbered to ADR-0033 and added to the ADR and change indexes.
+- 59.2 Red: `orders.integration.test.ts` "answers the item replacement with the same credit as the detail, counting orders in transit (59.2)" failed (`availableCents` 1700000 instead of 1999000). Green: item writes, draft creation and document fills use the detail's synchronized reading; the test passed and the two `createDraft` unit tests now drive `readOrderCredit`.
+- 59.3 Red: in "ERP reads of the detail, at most one per customer per minute (59.3)", the 30-second case read the customer twice and the kept failure read it again. Green: a per-customer memory of 60 seconds in the detail only; the five tests passed, including submission and approval reading the ERP again.
+- Flaky test fixed: the fake ERP now aborts a hung read on the caller's signal; "falls back safely after an ERP customer failure: deadline" failed 2 of 3 runs before and passed 5 of 5 after.
+- 59.4 Red: with `orderBy: { id: "asc" }` in `readWaitingFinanceOrders`, `orders-return.integration.test.ts` "counts notices and the queue from the latest forwarding after a return and a new forwarding (59.4)" failed; with the original `desc` it passed. No production code changed.
+- 59.5: the ceiling uses `approvalCeilingBasisPoints`; `credit.test.ts` stayed `20 passed (20)`.
+
 ### PR review correction: zero credit limit
 
 - Red: `vitest run src/shared/credit/credit.test.ts` failed two assertions for zero excess with a non-positive limit (`2 failed | 18 passed`).

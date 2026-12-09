@@ -19,7 +19,7 @@ The ERP and synchronized receivables are already used to calculate credit in dif
 
 ## Risks / Trade-offs
 
-- Live detail reads consume the shared ERP budget. An ERP 429 falls back to synchronized data like other classified read failures.
+- The order detail reads the ERP at most once per customer per minute (RN-15): it keeps the last live read of a customer, success or failure, for 60 seconds, and within that minute a kept failure answers with synchronized data without asking the ERP again. Submission, retry and approval never use that memory and always read the ERP. An ERP 429 falls back to synchronized data like other classified read failures.
 - The synchronized pre-check may reject an order that a live calculation would permit.
 - After a recovery and an edit, reusing the existing ERP idempotency key can cause a conflict when the ERP already associated the key with different content.
 - ERP absence alone is insufficient during the existing delivery wait windows. Status and timestamp fencing also prevent a competing claim from being overwritten.
