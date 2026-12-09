@@ -35,7 +35,7 @@ This decision amends the approval ceiling and recovery rules in ADR-0022. Its ro
 ### Negative
 
 - A synchronized pre-check can refuse an order that more recent ERP figures would permit.
-- Detail reads consume the shared ERP rate limit. An ERP read failure, including 429, falls back to synchronized figures.
+- Detail reads consume the shared ERP rate limit, at most one live read per customer per minute: the detail keeps the last read, success or failure, for 60 seconds. Submission, retry and approval always read the ERP. An ERP read failure, including 429, falls back to synchronized figures.
 - Returning a transferred order releases its credit but retains its creator. Neither the former nor the current seller can edit that draft under the existing ownership rules.
 - Resubmission after an edit can encounter an ERP idempotency-key conflict if the ERP already associated the same key with another request body.
 
