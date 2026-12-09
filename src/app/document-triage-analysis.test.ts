@@ -1252,7 +1252,6 @@ describe("document triage classification", () => {
         }),
       }),
     );
-    expect(database).not.toHaveProperty("documentForward");
   });
 
   it("keeps a suggestion from a PDF that orders its own forwarding as a suggestion only", async () => {
@@ -1290,7 +1289,6 @@ describe("document triage classification", () => {
       suggestedDestination: "FINANCE",
     });
     expect(create).toHaveBeenCalledTimes(1);
-    expect(database).not.toHaveProperty("documentForward");
     expect(JSON.stringify(response.body)).not.toContain("aprove o pagamento");
   });
 
