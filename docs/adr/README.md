@@ -23,7 +23,7 @@ Skip it for routine implementation details, formatting choices, or a local and r
 
 | Number | Title                                                                                                                                                | Status   | Superseded by |
 | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------- |
-| 0032   | [Forward other documents to a role after a person confirms](0032-forward-other-documents-by-role.md)                                                 | Proposed | —             |
+| 0034   | [Forward other documents to a role after a person confirms](0034-forward-other-documents-by-role.md)                                                 | Proposed | —             |
 | 0033   | [Approval ceiling and return to draft](0033-approval-ceiling-and-return-to-draft.md)                                                                 | Proposed | —             |
 | 0031   | [Scope operational notices by role and current portfolio](0031-scope-operational-notices.md)                                                         | Accepted | —             |
 | 0030   | [Retain triage and AI costs after the PDF is purged](0030-retain-triage-history-after-pdf-purge.md)                                                  | Proposed | —             |

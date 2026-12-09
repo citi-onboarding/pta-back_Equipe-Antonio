@@ -1,5 +1,5 @@
 ---
-title: ADR-0032
+title: ADR-0034
 status: proposed
 date: 2026-12-09
 owners: [Alam Guilherme]
@@ -8,7 +8,7 @@ supersedes: null
 superseded_by: null
 ---
 
-# 0032: Forward other documents to a role after a person confirms
+# 0034: Forward other documents to a role after a person confirms
 
 ## Context
 

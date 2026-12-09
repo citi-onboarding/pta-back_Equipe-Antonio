@@ -4,7 +4,7 @@ date: 2026-12-09
 status: in-progress
 owners: [Alam Guilherme]
 tags: [triage, ai, authorization, retention, S3-18]
-related_adrs: [ADR-0032]
+related_adrs: [ADR-0034]
 openspec_change: openspec/changes/add-document-forwarding/
 ---
 
@@ -63,7 +63,7 @@ confirms a forward that appears in the queue of finance or the manager
   web S3-18 PR consumes them. `openapi.json` regenerated.
 - Database: additive migration; nothing existing changes.
 - Security: finance gains access to forwarded PDFs only, through the new routes
-  (ADR-0032). MANAGER still reads every triage, as before.
+  (ADR-0034). MANAGER still reads every triage, as before.
 - AI: the instruction now allows a summary of an `other` document; same run,
   same budget and records.
 - Compatibility: older stored results and the existing triage contract are
@@ -92,7 +92,7 @@ Node 22.23.5, `pnpm` 12.5.1, on the branch tip before this document:
 - Design: `openspec/changes/add-document-forwarding/design.md`
 - Spec: `openspec/changes/add-document-forwarding/specs/document-forwarding/spec.md`
 - Tasks: `openspec/changes/add-document-forwarding/tasks.md`
-- ADR: [ADR-0032](../adr/0032-forward-other-documents-by-role.md)
+- ADR: [ADR-0034](../adr/0034-forward-other-documents-by-role.md)
 
 ## Usage
 
@@ -104,8 +104,8 @@ manager: `GET /api/v1/document-forwards?box=received`, then
 
 ## Implementation notes
 
-- The ADR number 0032 is the next free one on 2026-12-09; 0028 to 0031 are
-  reserved by open PRs (#59 also uses 0028), so a later merge renumbers.
+- The ADR number is 0034: on 2026-12-09, 0028 to 0033 were taken by `develop`
+  and the open pull requests.
 - The change was written on top of the S3-15 pull request (#58); it must be
   rebased on `develop` after that merge.
 - Forwarding is for `other` documents classified before this change as well, but
