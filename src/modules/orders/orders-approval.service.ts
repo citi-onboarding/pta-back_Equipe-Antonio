@@ -1,10 +1,16 @@
 import {
   calculateCredit,
+  judgeApprovalCeiling,
+  orderCreditPosition,
   type UnpaidReceivable,
 } from "../../shared/credit/credit.js";
 import { HttpProblem } from "../../shared/http/problem.js";
 import { todayInRecife } from "../../shared/time/business-date.js";
-import type { OrderApprovalRepository } from "./orders-approval.js";
+import type {
+  ApprovalCeilingDecision,
+  ApprovalCeilingFigures,
+  OrderApprovalRepository,
+} from "./orders-approval.js";
 import {
   beingSent,
   submitUnavailable,
@@ -13,15 +19,64 @@ import {
 import {
   orderNotAwaitingFinanceType,
   orderNotForwardableType,
+  orderOverApprovalCeilingType,
 } from "./orders.schemas.js";
 import type {
   OrderCustomer,
   OrderSession,
   OrdersRepository,
   OrderSubmissionDependencies,
+  RecheckedCredit,
   StoredOrder,
 } from "./orders.service.js";
 
+function approvalCeiling({
+  creditLimitCents,
+  totalCents,
+  availableBeforeTransit,
+  inTransitCents,
+}: {
+  creditLimitCents: number;
+  totalCents: number;
+  availableBeforeTransit: number;
+  inTransitCents: number;
+}): ApprovalCeilingDecision {
+  const { exceedsCents } = orderCreditPosition(
+    availableBeforeTransit,
+    inTransitCents,
+    totalCents,
+  );
+  const { exceedsBasisPoints, withinCeiling } = judgeApprovalCeiling(
+    creditLimitCents,
+    exceedsCents,
+  );
+  return withinCeiling
+    ? { withinCeiling: true }
+    : {
+        withinCeiling: false,
+        figures: {
+          creditLimitCents,
+          totalCents,
+          exceedsCents,
+          exceedsBasisPoints,
+        },
+      };
+}
+
+function overCeiling({
+  creditLimitCents,
+  totalCents,
+  exceedsCents,
+  exceedsBasisPoints,
+}: ApprovalCeilingFigures): HttpProblem {
+  return new HttpProblem(
+    409,
+    "Conflict",
+    "Precisa da diretoria: o pedido passa de 20% do limite.",
+    orderOverApprovalCeilingType,
+    { creditLimitCents, totalCents, exceedsCents, exceedsBasisPoints },
+  );
+}
 /** The way of a credit-blocked order through finance (RN-03, RN-12). */
 export function createApprovalUseCases({
   repository,
@@ -42,7 +97,7 @@ export function createApprovalUseCases({
     customer: OrderCustomer,
     submission: OrderSubmissionDependencies,
     reassigned: () => HttpProblem,
-  ) => Promise<void>;
+  ) => Promise<RecheckedCredit>;
   /** The refusal of an order whose creator no longer holds the customer. */
   transferred: () => HttpProblem;
   deliver: ReturnType<typeof createDeliveryUseCases>["deliver"];
@@ -52,7 +107,10 @@ export function createApprovalUseCases({
     id: string,
   ) => Promise<{ order: StoredOrder }>;
   /** Any order, for the roles that decide on all of them. */
-  loadOrder: (id: string) => Promise<StoredOrder>;
+  loadOrder: (
+    id: string,
+    options?: { includeFinanceRevision: true },
+  ) => Promise<StoredOrder>;
 }) {
   return {
     // D5: computed on read from the synchronized data, without the ERP.
@@ -79,8 +137,15 @@ export function createApprovalUseCases({
             receivablesOf.get(customer.code) ?? [],
             asOf,
           );
-          const availableCents =
-            credit.availableCents - (inTransitCents.get(customer.code) ?? 0);
+          const position = orderCreditPosition(
+            credit.availableCents,
+            inTransitCents.get(customer.code) ?? 0,
+            order.totalCents,
+          );
+          const { exceedsBasisPoints, withinCeiling } = judgeApprovalCeiling(
+            customer.creditLimitCents,
+            position.exceedsCents,
+          );
           return {
             id: order.id,
             customer: {
@@ -89,8 +154,10 @@ export function createApprovalUseCases({
             },
             seller: sellerCode,
             totalCents: order.totalCents,
-            availableCents,
-            exceedsCents: Math.max(0, order.totalCents - availableCents),
+            creditLimitCents: customer.creditLimitCents,
+            ...position,
+            exceedsBasisPoints,
+            withinApprovalCeiling: withinCeiling,
             justification: order.justification,
             forwardedAt: order.forwardedAt.toISOString(),
           };
@@ -98,19 +165,43 @@ export function createApprovalUseCases({
       };
     },
 
-    // D1 to D4: the customer is checked again, never the limit or the prices.
+    // Recheck the customer and credit before handing the stored order to the ERP.
     async approveOrder(
       id: string,
       session: OrderSession,
       authorizedBy: string | undefined,
     ) {
-      const order = await loadOrder(id);
+      const order = await loadOrder(id, { includeFinanceRevision: true });
+      const expectedFinanceRevision = order.financeRevision ?? null;
       // Even after a role change, nobody approves an own order.
       if (order.createdByUserId === session.id) throw ownOrder();
       if (order.status === "SENDING") throw beingSent();
       if (order.status !== "AWAITING_FINANCE") throw notAwaitingFinance();
       if (!submission) throw submitUnavailable();
 
+      const synced = await repository.readApprovalFigures(id);
+      if (synced !== null) {
+        if (synced.financeRevision !== expectedFinanceRevision)
+          throw notAwaitingFinance();
+        const {
+          creditLimitCents,
+          totalCents,
+          unpaidReceivables,
+          inTransitCents,
+        } = synced;
+        const available = calculateCredit(
+          creditLimitCents,
+          unpaidReceivables,
+          todayInRecife(now()),
+        ).availableCents;
+        const ceiling = approvalCeiling({
+          creditLimitCents,
+          totalCents,
+          availableBeforeTransit: available,
+          inTransitCents,
+        });
+        if (!ceiling.withinCeiling) throw overCeiling(ceiling.figures);
+      }
       // D2: after a failed send only the creator can retry.
       const sellerCode = await repository.findSellerPortfolio(
         order.createdByUserId,
@@ -120,7 +211,12 @@ export function createApprovalUseCases({
           ? null
           : await repository.findCustomer(order.customerCode, sellerCode);
       if (customer === null) throw transferred();
-      await recheckCustomer(order, customer, submission, transferred);
+      const live = await recheckCustomer(
+        order,
+        customer,
+        submission,
+        transferred,
+      );
 
       const claimedAt = now();
       const result = await repository.approveWaiting({
@@ -130,7 +226,19 @@ export function createApprovalUseCases({
         changedByUserId: session.id,
         changedAt: claimedAt,
         authorizedBy,
+        expectedFinanceRevision,
+        erpOrderNumbers: live.erpOrderNumbers,
+        decide: (inTransitCents) =>
+          approvalCeiling({
+            creditLimitCents: live.creditLimitCents,
+            totalCents: order.totalCents,
+            availableBeforeTransit: live.availableCents,
+            inTransitCents,
+          }),
       });
+      if (typeof result === "object") {
+        throw overCeiling(result);
+      }
       if (result === "transferred") throw transferred();
       if (result === "lost") {
         const current = await loadOrder(order.id);
