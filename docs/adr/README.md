@@ -23,6 +23,7 @@ Skip it for routine implementation details, formatting choices, or a local and r
 
 | Number | Title                                                                                                                                                | Status   | Superseded by |
 | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------- |
+| 0028   | [Scope recent customer activity and overdue disclosure to current portfolios](0028-scope-recent-customer-activity-and-overdue-disclosure.md)         | Proposed | —             |
 | 0027   | [Extract contract terms provisionally and require manager confirmation](0027-contract-extraction-and-human-confirmation.md)                          | Accepted | —             |
 | 0026   | [Draft orders from PDF lines decided by the server](0026-draft-orders-from-pdf-lines.md)                                                             | Accepted | —             |
 | 0025   | [Recover abandoned AI runs before admitting work](0025-recover-abandoned-ai-runs-before-admission.md)                                                | Proposed | —             |

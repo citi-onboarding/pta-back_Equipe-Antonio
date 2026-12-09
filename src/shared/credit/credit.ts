@@ -26,6 +26,10 @@ export interface CustomerCredit {
   overdueReceivables: OverdueReceivable[];
 }
 
+export function isOverdue(dueOn: string, asOf: string): boolean {
+  return dueOn < asOf;
+}
+
 export function calculateCredit(
   creditLimitCents: number,
   unpaidReceivables: UnpaidReceivable[],
@@ -36,7 +40,7 @@ export function calculateCredit(
   const overdueReceivables: OverdueReceivable[] = [];
 
   for (const receivable of unpaidReceivables) {
-    if (receivable.dueOn < asOf) {
+    if (isOverdue(receivable.dueOn, asOf)) {
       overdueCents += receivable.amountCents;
       overdueReceivables.push({
         ...receivable,
