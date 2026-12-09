@@ -151,6 +151,30 @@ describe("expired triage PDF purge", () => {
     );
   });
 
+  const dueRows = (total: number): Row[] =>
+    Array.from({ length: total }, (_, index) => ({
+      ...due,
+      id: `00000000-0000-4000-9000-${String(index).padStart(12, "0")}`,
+    }));
+
+  it("keeps purging past the first batch of 100 until no due PDF is left", async () => {
+    const fake = fakeDatabase(dueRows(101));
+    const repository = createDocumentTriageRepository(fake.database);
+
+    expect(await repository.purgeExpired(now)).toBe(101);
+    expect(fake.findMany).toHaveBeenCalledTimes(2);
+    expect(fake.rows().every((row) => row.fileName === "apagado")).toBe(true);
+    expect(await repository.purgeExpired(now)).toBe(0);
+  });
+
+  it("stops after an empty batch when exactly 100 PDFs are due", async () => {
+    const fake = fakeDatabase(dueRows(100));
+    const repository = createDocumentTriageRepository(fake.database);
+
+    expect(await repository.purgeExpired(now)).toBe(100);
+    expect(fake.findMany).toHaveBeenCalledTimes(2);
+  });
+
   it("rolls back a failing batch so a later invocation can retry", async () => {
     const secondDue = { ...due, id: "00000000-0000-4000-8000-000000000003" };
     const fake = fakeDatabase([due, secondDue], 2);
