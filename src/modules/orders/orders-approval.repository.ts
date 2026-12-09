@@ -9,6 +9,45 @@ import {
   lockSellerAndCustomer,
 } from "./orders-storage.js";
 
+export function readWaitingFinanceOrders(database: Database) {
+  return failSafely(() =>
+    database.$transaction(
+      async (transaction) => {
+        const orders = await transaction.order.findMany({
+          where: { status: "AWAITING_FINANCE" },
+          select: {
+            id: true,
+            totalCents: true,
+            sellerCode: true,
+            customer: { select: { companyName: true } },
+            statusChanges: {
+              where: { toStatus: "AWAITING_FINANCE" },
+              orderBy: { id: "desc" },
+              take: 1,
+              select: { changedAt: true },
+            },
+          },
+        });
+        return orders.map(
+          ({ id, totalCents, sellerCode, customer, statusChanges }) => {
+            const [entry] = statusChanges;
+            if (!entry)
+              throw new Error("A waiting order has no finance entry.");
+            return {
+              id,
+              totalCents,
+              companyName: customer.companyName,
+              seller: sellerCode,
+              forwardedAt: entry.changedAt,
+            };
+          },
+        );
+      },
+      { isolationLevel: "RepeatableRead" },
+    ),
+  );
+}
+
 export function createOrdersApprovalRepository(
   database: Database,
 ): OrderApprovalRepository {

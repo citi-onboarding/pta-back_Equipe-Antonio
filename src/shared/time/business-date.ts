@@ -53,6 +53,35 @@ export function daysBetween(from: CivilDate, to: CivilDate): number {
   return Math.round((toUtcMidnight(to) - toUtcMidnight(from)) / DAY_MS);
 }
 
+function isBusinessDay(dayOfWeek: number): boolean {
+  return dayOfWeek >= 1 && dayOfWeek <= 5;
+}
+
+/** Counts weekdays after from through to. An empty or reversed interval counts zero. */
+export function businessDaysBetween(from: CivilDate, to: CivilDate): number {
+  const length = daysBetween(from, to);
+  if (length <= 0) return 0;
+
+  const fullWeeks = Math.floor(length / 7);
+  let count = fullWeeks * 5;
+  const startWeekday = weekday(from);
+  for (let offset = 1; offset <= length % 7; offset++) {
+    if (isBusinessDay((startWeekday + offset) % 7)) count++;
+  }
+  return count;
+}
+
+/** Moves by weekdays, excluding the starting date and including weekday holidays. */
+export function addBusinessDays(date: CivilDate, days: number): CivilDate {
+  const direction = Math.sign(days);
+  let day = date;
+  for (let remaining = Math.abs(days); remaining > 0;) {
+    day = addDays(day, direction);
+    if (isBusinessDay(weekday(day))) remaining--;
+  }
+  return day;
+}
+
 export function isCivilDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const instant = toUtcMidnight(value);

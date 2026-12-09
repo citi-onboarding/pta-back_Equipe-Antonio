@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  addBusinessDays,
   addDays,
   addMonths,
+  businessDaysBetween,
   databaseDateToIsoDay,
   daysBetween,
   isCivilDate,
@@ -196,5 +198,24 @@ describe("isYearMonth", () => {
     expect(isYearMonth("2026-03-01")).toBe(false);
     expect(isYearMonth("março")).toBe(false);
     expect(isYearMonth("")).toBe(false);
+  });
+});
+
+describe("business days", () => {
+  it.each([
+    ["2026-12-03", "2026-12-07", 2],
+    ["2026-12-04", "2026-12-07", 1],
+    ["2026-12-04", "2026-12-08", 2],
+    ["2026-12-07", "2026-12-07", 0],
+  ] as const)("counts weekdays from %s through %s", (from, to, expected) => {
+    expect(businessDaysBetween(from, to)).toBe(expected);
+  });
+
+  it("adds one weekday to Friday and returns Monday", () => {
+    expect(addBusinessDays("2026-12-04", 1)).toBe("2026-12-07");
+  });
+
+  it("counts a weekday holiday", () => {
+    expect(addBusinessDays("2026-12-24", 1)).toBe("2026-12-25");
   });
 });
