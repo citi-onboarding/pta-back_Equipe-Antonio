@@ -65,6 +65,14 @@ interface TriageListItem {
 const terminalStatuses = ["classified", "unreadable", "failed"] as const;
 const pageSize = 20;
 const purgeBatchSize = 100;
+// A purge batch makes up to 101 database round trips, also from the local
+// command far from the database, so it gets more than Prisma's 5 s default.
+const purgeTransactionMaxWaitMs = 10_000;
+const purgeTransactionTimeoutMs = 60_000;
+const purgeTransactionOptions = {
+  maxWait: purgeTransactionMaxWaitMs,
+  timeout: purgeTransactionTimeoutMs,
+};
 const purgedFileName = "apagado";
 const emptyContent = new Uint8Array(0);
 
@@ -180,7 +188,7 @@ export function createDocumentTriageRepository(
               changed += update.count;
             }
             return { selected: rows.length, changed };
-          }),
+          }, purgeTransactionOptions),
         );
         purged += batchCount.changed;
         if (batchCount.selected < purgeBatchSize) return purged;
