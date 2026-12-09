@@ -45,3 +45,9 @@
 - [x] 8.1 Red: production composition runs the counter; the count never changes the round result; the position stays on the page of the last counted order; the order check crosses the page boundary
 - [x] 8.2 Green: pass `orderCount` in `createErpSyncRound`; decide the outcome before the step with its own deadline and a `storage_error` skip; position and cross-page order; update spec and design; document the manual recovery
 - [x] 8.3 Refactor and rerun
+
+## 9. Review follow-up (Antonio, 2026-12-09)
+
+- [x] 9.1 Pass the harness clock to the ERP client in the order count tests and pin the wall clock to 2030, so the tests no longer depend on the time of day (60.1)
+- [x] 9.2 State in the contract, spec, design and change summary that `blockedOrders` counts only blocks by the credit limit alone; add the T04 scenario of a block that keeps the draft (60.2)
+- [x] 9.3 Index the change in `docs/changes/README.md`, keep ADR-0032 and state the 30-minute round cadence of the order count (60.3)

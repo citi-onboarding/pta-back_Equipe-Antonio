@@ -130,7 +130,7 @@ per Recife month, for the manager metrics (S3-19). This costs extra reads of
 - Every later round reads at most 5 pages of 50 orders, going forward from the
   saved position, which is the page that holds the last counted order. It goes
   on to the next page only when the listing reports it. When the listing has no
-  new orders, it reads one page again.
+  new orders, it reads one page again. With the production schedule of one round every 30 minutes, this is at most 10 extra reads per hour, and at least one read per round.
 - The step runs after the round outcome is decided, with a deadline 5 seconds
   before the round's. It is skipped, and the round result does not change, when
   less than 20 seconds of its budget remain, when the round already waited for a 429,

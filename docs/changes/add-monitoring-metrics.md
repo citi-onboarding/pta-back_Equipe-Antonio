@@ -31,7 +31,7 @@ Give the sales manager monthly aggregate indicators of the portal (share of ERP 
 
 ## Impact
 
-- ERP: up to 5 extra `GET /v1/pedidos` pages per hourly round after the listings; skipped near the deadline or after a 429. The round result does not change.
+- ERP: up to 5 extra `GET /v1/pedidos` pages per synchronization round after the listings; skipped near the deadline or after a 429. The round result does not change. With the production schedule of one round every 30 minutes, this is at most 10 extra reads per hour, and at least one read per round.
 - Database: two new tables and one nullable column; no applied migration was changed.
 - Credit blocks: `blockedOrders` counts only orders blocked by the credit limit alone, the only block the order history records (D30 of validate-order-submission); a submission refused for overdue titles or an inactive customer keeps the draft, leaves no event and is not counted.
 - The web screen (S3-19 web) depends on this route and on `openapi.json`.

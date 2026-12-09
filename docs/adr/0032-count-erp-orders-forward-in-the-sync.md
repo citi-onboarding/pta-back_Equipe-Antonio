@@ -12,14 +12,14 @@ superseded_by: null
 
 ## Context
 
-The manager metrics (S3-19) compare the orders the portal sent with all the orders the ERP holds in the same month. The ERP total is stored nowhere: `receivables.erp_order_number` only lists billed orders, `history_orders` ends in September 2026, and `GET /v1/pedidos` has no date filter and returns 50 rows a page. The ERP key, its quota (ADR-0003) and the round deadline are shared with the hourly synchronization, so a read that grows with the listing could starve the other resources.
+The manager metrics (S3-19) compare the orders the portal sent with all the orders the ERP holds in the same month. The ERP total is stored nowhere: `receivables.erp_order_number` only lists billed orders, `history_orders` ends in September 2026, and `GET /v1/pedidos` has no date filter and returns 50 rows a page. The ERP key, its quota (ADR-0003) and the round deadline are shared with the synchronization rounds, so a read that grows with the listing could starve the other resources.
 
 ## Decision
 
 The synchronization round gains a final step that counts the listing forward, in the same lease as the other resources:
 
 - The step runs only after customers, products and receivables finish, and it never changes the round result. It is skipped, with a fixed log code and no order data, when less than 20 seconds of the budget remain, when the round already waited for a 429, or when the ERP refuses the page.
-- It reads at most 5 pages of 50 orders per round, from a stored position (`erp_order_count_state`: last page, last order number, the instant counting started and the instant counted through). The first round only fixes that position and counts nothing: there is no backfill.
+- It reads at most 5 pages of 50 orders per round, from a stored position (`erp_order_count_state`: last page, last order number, the instant counting started and the instant counted through). The first round only fixes that position and counts nothing: there is no backfill. With the production schedule of one round every 30 minutes, this is at most 10 extra reads per hour, and at least one read per round.
 - Orders are counted per Recife month of `criadoEm` in `erp_order_month_counts`. Each page's counts and the new position are written in one transaction under the lease, so an interrupted round counts every order once.
 - Order numbers must increase and valid creation times must not go back inside a page. Otherwise the page is not counted and the months that were open get the reason `erp_order_listing_unordered`; an order without a valid creation time is not counted and flags its month with `erp_order_date_missing`.
 - A month is complete only when counting started before it and the count passed its end with no reason. The portal share is never a number from a partial or flagged month.
