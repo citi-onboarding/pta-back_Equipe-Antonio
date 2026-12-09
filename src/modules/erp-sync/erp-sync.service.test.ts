@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createErpClient } from "../../shared/erp/erp-client.js";
 import {
@@ -1565,6 +1565,16 @@ describe("synchronization run record", () => {
 
 // S3-19 (D-A): the step that counts the ERP orders at the end of a round.
 describe("ERP order count step", () => {
+  // The wall clock is far from the harness clock, so a client that reads
+  // Date.now would see every request as past the round deadline.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2030-01-01T00:00:00Z"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   const start = Date.parse("2026-12-09T12:00:00Z");
   const quiet = {
     dados: [],
@@ -1651,6 +1661,7 @@ describe("ERP order count step", () => {
     const client = createErpClient({
       baseUrl: "https://erp.example.test",
       apiKey: "synthetic-key",
+      now: () => clock.ms,
       wait: () => Promise.resolve(),
       fetch: (input) => {
         const url = new URL(new Request(input).url);
