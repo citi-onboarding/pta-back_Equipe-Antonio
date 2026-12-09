@@ -103,7 +103,8 @@ const portalShareSchema = z.object({
 
 const creditSchema = z.object({
   blockedOrders: countSchema.openapi({
-    description: "Distinct orders that entered credit block in the month.",
+    description:
+      "Distinct orders that entered CREDIT_BLOCKED in the month: blocked by the credit limit alone, the only block the order history records. A block with any other reason (overdue titles, inactive customer) keeps the draft, records nothing and is not counted.",
   }),
   decisions: z
     .object({

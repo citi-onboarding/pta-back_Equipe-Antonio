@@ -343,6 +343,27 @@ describe("credit blocks and finance decisions", () => {
     ]);
     expect(rows.pendingFinanceNow).toBe(2);
   });
+
+  it("does not count a block that keeps the draft (T04)", async () => {
+    const people = await fixture();
+    // Blocked by the credit limit alone.
+    await order(people, [
+      ["DRAFT", "2026-12-02T12:00:00Z"],
+      ["CREDIT_BLOCKED", "2026-12-02T12:01:00Z"],
+    ]);
+    // Refused for an overdue title: the order stays in draft, no event.
+    await order(people, [["DRAFT", "2026-12-03T12:00:00Z"]]);
+
+    const rows = await repository().readMetrics({
+      from: "2026-12",
+      to: "2026-12",
+      today: "2026-12-09",
+    });
+
+    expect(rows.credit).toEqual([
+      expect.objectContaining({ month: "2026-12", blockedOrders: 1 }),
+    ]);
+  });
 });
 
 describe("churn contacts and later purchases", () => {

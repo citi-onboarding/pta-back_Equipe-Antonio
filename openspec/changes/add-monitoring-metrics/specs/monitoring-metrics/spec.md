@@ -96,11 +96,16 @@ For each month the system SHALL report `erpOrders` (the ERP orders counted for t
 
 ### Requirement: Credit blocks and finance decisions
 
-For each month the system SHALL report `blockedOrders` (distinct orders that entered credit block in the month), the finance decisions of the month as events, split by approval or rejection and by the decider's current role (finance or manager), and `decidedOrders` (distinct orders with at least one decision in the month). The answer SHALL also report `pendingFinanceNow`, the orders awaiting finance at the time of the request, apart from the months.
+For each month the system SHALL report `blockedOrders` (distinct orders blocked by the credit limit alone in the month, the only block the order history records; a block with other reasons keeps the draft and is not counted), the finance decisions of the month as events, split by approval or rejection and by the decider's current role (finance or manager), and `decidedOrders` (distinct orders with at least one decision in the month). The answer SHALL also report `pendingFinanceNow`, the orders awaiting finance at the time of the request, apart from the months.
 
 #### Scenario: Block, return to draft and block again (T04)
 
 - **WHEN** one order is blocked, returned to draft and blocked again in December
+- **THEN** December's `blockedOrders` is 1
+
+#### Scenario: A block that keeps the draft is not counted (T04)
+
+- **WHEN** in December one order is blocked by the credit limit alone and another submission is refused for an overdue title and stays in draft
 - **THEN** December's `blockedOrders` is 1
 
 #### Scenario: Decisions by role and order (T04)

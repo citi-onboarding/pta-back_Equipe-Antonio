@@ -86,4 +86,12 @@ describe("registerMonitoringMetricsOpenApi (T13)", () => {
       "future_month",
     );
   });
+
+  it("states that blocked orders are only the blocks by the credit limit alone", () => {
+    const { schemas } = generate();
+    const description = JSON.stringify(schemas.MonitoringMetrics);
+
+    expect(description).toContain("blocked by the credit limit alone");
+    expect(description).toContain("is not counted");
+  });
 });
