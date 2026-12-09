@@ -4,7 +4,7 @@ date: 2026-12-07
 status: in-progress
 owners: [Bruno Rodrigues]
 tags: [customers, erp, credit]
-related_adrs: [ADR-0027]
+related_adrs: [ADR-0029]
 openspec_change: openspec/changes/add-customer-refresh/
 ---
 
@@ -36,7 +36,7 @@ Let a seller, manager or finance user bring one customer's registration and titl
 - **API:** one new route and two problem types (`customer-refresh-too-soon`, `customer-refresh-unavailable`); `dataAsOf` is additive. The portal button is a separate change in the web repository; the request can take more than 15 seconds.
 - **Database:** one new table. Deploy applies the migration; rollback is reverting the code and keeping the table.
 - **Environment:** no new variable; it uses `ERP_API_URL` and `ERP_API_KEY`, independent of `ERP_ORDER_WRITES`.
-- **Risks:** see ADR-0027: a skipped hourly round, no cooldown from a refresh's `429` and no limit across customers (RN-15).
+- **Risks:** see ADR-0029: a skipped hourly round, no cooldown from a refresh's `429` and no limit across customers (RN-15).
 
 ## Validations executed
 
@@ -57,7 +57,7 @@ Node 22, pnpm 12.5.1, on 2026-12-07.
 
 - [Proposal](../../openspec/changes/add-customer-refresh/proposal.md), [design](../../openspec/changes/add-customer-refresh/design.md), [tasks](../../openspec/changes/add-customer-refresh/tasks.md)
 - Specification deltas: [customer-lookup](../../openspec/changes/add-customer-refresh/specs/customer-lookup/spec.md), [erp-sync](../../openspec/changes/add-customer-refresh/specs/erp-sync/spec.md)
-- [ADR-0027](../adr/0027-manual-customer-refresh-shares-the-synchronization-turn.md)
+- [ADR-0029](../adr/0029-manual-customer-refresh-shares-the-synchronization-turn.md)
 
 ## Usage
 

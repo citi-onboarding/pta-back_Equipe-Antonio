@@ -118,6 +118,11 @@ export type LoginAttempt = Prisma.LoginAttemptModel
  */
 export type Contract = Prisma.ContractModel
 /**
+ * Model ContractProposal
+ * 
+ */
+export type ContractProposal = Prisma.ContractProposalModel
+/**
  * Model TriageDocument
  * 
  */
@@ -147,3 +152,13 @@ export type ChurnScore = Prisma.ChurnScoreModel
  * 
  */
 export type ChurnContact = Prisma.ChurnContactModel
+/**
+ * Model OrderImport
+ * 
+ */
+export type OrderImport = Prisma.OrderImportModel
+/**
+ * Model OrderImportLine
+ * 
+ */
+export type OrderImportLine = Prisma.OrderImportLineModel

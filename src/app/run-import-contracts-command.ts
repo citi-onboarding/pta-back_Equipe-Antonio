@@ -123,6 +123,10 @@ export async function runImportContractsCommand({
   try {
     const result = await importContracts(repository, parsed.rows);
     if (!result.ok) {
+      if ("confirmedProposal" in result) {
+        write(failure("a contract was confirmed through a proposal"));
+        return 1;
+      }
       write(
         failure(
           `${String(result.unknownCustomers)} customer code(s) are not in the database`,

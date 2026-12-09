@@ -293,6 +293,8 @@ model User {
   orders          Order[]
   statusChanges   OrderStatusChange[]
   agentRuns       AgentRun[]
+  proposalsCreated ContractProposal[] @relation("ProposalCreator")
+  proposalsDecided ContractProposal[] @relation("ProposalDecider")
 
   @@map("users")
 }
@@ -336,6 +338,32 @@ model Contract {
 
   @@index([customerCode])
   @@map("contracts")
+}
+
+model ContractProposal {
+  id                  String   @id @default(uuid()) @db.Uuid
+  triageDocumentId    String   @unique @map("triage_document_id") @db.Uuid
+  customerCode        String   @map("customer_code")
+  number              String?
+  signedOn            DateTime? @map("signed_on") @db.Date
+  startsOn            DateTime? @map("starts_on") @db.Date
+  endsOn              DateTime? @map("ends_on") @db.Date
+  endsOnCalculated    Boolean  @default(false) @map("ends_on_calculated")
+  noticeDays          Int?     @map("notice_days")
+  autoRenewal         Boolean? @map("auto_renewal")
+  paymentTermsDays    Int?     @map("payment_terms_days")
+  minimumMonthlyCents Int?     @map("minimum_monthly_cents")
+  hasAmendment        Boolean? @map("has_amendment")
+  evidence            Json?
+  status              String   @default("pending")
+  createdByUserId     String   @map("created_by_user_id") @db.Uuid
+  createdBy           User     @relation("ProposalCreator", fields: [createdByUserId], references: [id])
+  decidedByUserId     String?  @map("decided_by_user_id") @db.Uuid
+  decidedBy           User?    @relation("ProposalDecider", fields: [decidedByUserId], references: [id])
+  decidedAt           DateTime? @map("decided_at") @db.Timestamptz(3)
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("contract_proposals")
 }
 
 enum TriageDocumentStatus {
@@ -398,6 +426,8 @@ model Order {
   createdBy       User                @relation(fields: [createdByUserId], references: [id])
   items           OrderItem[]
   statusChanges   OrderStatusChange[]
+  pdfImport       OrderImport?
+  importLines     OrderImportLine[]
 
   @@index([createdByUserId, createdAt(sort: Desc)])
   @@index([customerCode])
@@ -452,4 +482,32 @@ model ChurnContact {
   contactedAt  DateTime @map("contacted_at") @db.Timestamptz(3)
 
   @@map("churn_contacts")
+}
+
+model OrderImport {
+  triageDocumentId String    @id @map("triage_document_id") @db.Uuid
+  orderId          String?   @unique @map("order_id") @db.Uuid
+  claimToken       String    @map("claim_token") @db.Uuid
+  claimedAt        DateTime  @map("claimed_at") @db.Timestamptz(3)
+  completedAt      DateTime? @map("completed_at") @db.Timestamptz(3)
+  order            Order?    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("order_imports")
+}
+
+model OrderImportLine {
+  orderId               String  @map("order_id") @db.Uuid
+  triageDocumentId      String  @map("triage_document_id") @db.Uuid
+  lineNumber            Int     @map("line_number")
+  printedText           String? @map("printed_text") @db.VarChar(500)
+  productCode           String? @map("product_code")
+  quantity              Int?
+  unit                  String? @db.VarChar(20)
+  printedUnitPriceCents Int?    @map("printed_unit_price_cents")
+  status                String  @db.VarChar(20)
+  order                 Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@id([orderId, lineNumber])
+  @@index([triageDocumentId])
+  @@map("order_import_lines")
 }

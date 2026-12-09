@@ -1,3 +1,23 @@
+export const aiRunPurposes = [
+  "document_triage",
+  "order_extraction",
+  "contract_extraction",
+] as const;
+
+export type AiRunPurpose = (typeof aiRunPurposes)[number];
+
+// The only tools each kind of run may execute, all of them read-only.
+const purposeTools: Record<AiRunPurpose, readonly string[]> = {
+  document_triage: ["findCustomerByCnpj", "searchCustomers"],
+  order_extraction: ["searchCatalog"],
+  contract_extraction: [],
+};
+
+export function toolsFor(purpose: string): readonly string[] {
+  const known = aiRunPurposes.find((candidate) => candidate === purpose);
+  return known ? purposeTools[known] : [];
+}
+
 export interface ToolDecision {
   kind: "tool";
   toolName: string;
@@ -22,10 +42,9 @@ export function createToolGuard(
   return {
     authorize: async (name: string, declared: boolean) => {
       const allowed =
-        purpose === "document_triage" &&
         declared &&
         allowedTools.includes(name) &&
-        (name === "findCustomerByCnpj" || name === "searchCustomers");
+        toolsFor(purpose).includes(name);
       await recordDecision({
         kind: "tool",
         toolName: allowed ? name : recordedName(name),

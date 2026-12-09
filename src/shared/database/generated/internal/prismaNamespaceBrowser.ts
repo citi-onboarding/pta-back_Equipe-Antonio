@@ -71,12 +71,15 @@ export const ModelName = {
   Session: 'Session',
   LoginAttempt: 'LoginAttempt',
   Contract: 'Contract',
+  ContractProposal: 'ContractProposal',
   TriageDocument: 'TriageDocument',
   Order: 'Order',
   OrderItem: 'OrderItem',
   OrderStatusChange: 'OrderStatusChange',
   ChurnScore: 'ChurnScore',
-  ChurnContact: 'ChurnContact'
+  ChurnContact: 'ChurnContact',
+  OrderImport: 'OrderImport',
+  OrderImportLine: 'OrderImportLine'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -365,6 +368,31 @@ export const ContractScalarFieldEnum = {
 export type ContractScalarFieldEnum = (typeof ContractScalarFieldEnum)[keyof typeof ContractScalarFieldEnum]
 
 
+export const ContractProposalScalarFieldEnum = {
+  id: 'id',
+  triageDocumentId: 'triageDocumentId',
+  customerCode: 'customerCode',
+  number: 'number',
+  signedOn: 'signedOn',
+  startsOn: 'startsOn',
+  endsOn: 'endsOn',
+  endsOnCalculated: 'endsOnCalculated',
+  noticeDays: 'noticeDays',
+  autoRenewal: 'autoRenewal',
+  paymentTermsDays: 'paymentTermsDays',
+  minimumMonthlyCents: 'minimumMonthlyCents',
+  hasAmendment: 'hasAmendment',
+  evidence: 'evidence',
+  status: 'status',
+  createdByUserId: 'createdByUserId',
+  decidedByUserId: 'decidedByUserId',
+  decidedAt: 'decidedAt',
+  createdAt: 'createdAt'
+} as const
+
+export type ContractProposalScalarFieldEnum = (typeof ContractProposalScalarFieldEnum)[keyof typeof ContractProposalScalarFieldEnum]
+
+
 export const TriageDocumentScalarFieldEnum = {
   id: 'id',
   uploadedByUserId: 'uploadedByUserId',
@@ -443,6 +471,32 @@ export const ChurnContactScalarFieldEnum = {
 } as const
 
 export type ChurnContactScalarFieldEnum = (typeof ChurnContactScalarFieldEnum)[keyof typeof ChurnContactScalarFieldEnum]
+
+
+export const OrderImportScalarFieldEnum = {
+  triageDocumentId: 'triageDocumentId',
+  orderId: 'orderId',
+  claimToken: 'claimToken',
+  claimedAt: 'claimedAt',
+  completedAt: 'completedAt'
+} as const
+
+export type OrderImportScalarFieldEnum = (typeof OrderImportScalarFieldEnum)[keyof typeof OrderImportScalarFieldEnum]
+
+
+export const OrderImportLineScalarFieldEnum = {
+  orderId: 'orderId',
+  triageDocumentId: 'triageDocumentId',
+  lineNumber: 'lineNumber',
+  printedText: 'printedText',
+  productCode: 'productCode',
+  quantity: 'quantity',
+  unit: 'unit',
+  printedUnitPriceCents: 'printedUnitPriceCents',
+  status: 'status'
+} as const
+
+export type OrderImportLineScalarFieldEnum = (typeof OrderImportLineScalarFieldEnum)[keyof typeof OrderImportLineScalarFieldEnum]
 
 
 export const SortOrder = {

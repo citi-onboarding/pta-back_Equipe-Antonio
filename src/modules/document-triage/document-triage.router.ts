@@ -10,6 +10,7 @@ import {
   TriageStorageError,
   type DocumentTriageRepository,
 } from "./document-triage.repository.js";
+import type { DocumentOrderDrafts } from "./document-triage.order-drafts.js";
 import {
   createDocumentTriageService,
   unreadableTriageResult,
@@ -17,6 +18,8 @@ import {
   type DocumentTriageExecution,
 } from "./document-triage.service.js";
 import {
+  orderDraftBodySchema,
+  orderImportResponseSchema,
   triageIdParamSchema,
   triageListResponseSchema,
   triagePageQuerySchema,
@@ -35,6 +38,8 @@ interface DocumentTriageRouterDependencies {
   uploadLimiter: RequestHandler;
   now: () => Date;
   logger: Pick<Logger, "warn">;
+  /** The server always passes it; without it the route does not exist. */
+  orderDrafts?: DocumentOrderDrafts;
 }
 
 function sessionOf(response: Response) {
@@ -60,6 +65,20 @@ function applyMiddleware(
   });
 }
 
+// A body, even an optional one, is never of another media type.
+function assertJsonIfPresent(request: Request) {
+  const carriesBody =
+    Number(request.get("Content-Length") ?? 0) > 0 ||
+    request.get("Transfer-Encoding") !== undefined;
+  if (carriesBody && !request.is("application/json")) {
+    throw new HttpProblem(
+      415,
+      "Unsupported Media Type",
+      "The request body must use application/json.",
+    );
+  }
+}
+
 function notFound(): HttpProblem {
   return new HttpProblem(404, "Not Found", "Document triage was not found.");
 }
@@ -70,6 +89,7 @@ export function createDocumentTriageRouter({
   uploadLimiter,
   now,
   logger,
+  orderDrafts,
 }: DocumentTriageRouterDependencies): Router {
   const router = Router();
   const service = execution
@@ -153,6 +173,32 @@ export function createDocumentTriageRouter({
     },
   );
 
+  if (orderDrafts) {
+    router.post(
+      "/:id/order-draft",
+      requireRole("SELLER"),
+      async (request, response) => {
+        const { id } = triageIdParamSchema.parse(request.params);
+        assertJsonIfPresent(request);
+        const { customerCode } = orderDraftBodySchema.parse(request.body ?? {});
+        const result = await readStored(
+          () =>
+            orderDrafts.create({
+              session: sessionOf(response),
+              documentId: id,
+              customerCode,
+              // The same limit as the upload: both are paid analyses.
+              beforePaidAnalysis: () =>
+                applyMiddleware(uploadLimiter, request, response),
+            }),
+          id,
+        );
+        response.status(201);
+        sendValidated(response, orderImportResponseSchema, result);
+      },
+    );
+  }
+
   const allowReaders = requireRole("SELLER", "MANAGER");
   router.get("/", allowReaders, async (request, response) => {
     const { page } = triagePageQuerySchema.parse(request.query);
@@ -192,5 +238,26 @@ export function createDocumentTriageRouter({
     );
   });
 
+  return router;
+}
+
+/** Mounted on the orders path: the printed lines of a draft made from a PDF. */
+export function createOrderImportLinesRouter(
+  orderDrafts: DocumentOrderDrafts,
+): Router {
+  const router = Router();
+  // Not FINANCE: the printed text is document content (ADR-0026).
+  router.get(
+    "/:id/import-lines",
+    requireRole("SELLER", "MANAGER"),
+    async (request, response) => {
+      const { id } = triageIdParamSchema.parse(request.params);
+      sendValidated(
+        response,
+        orderImportResponseSchema,
+        await orderDrafts.lines(sessionOf(response), id),
+      );
+    },
+  );
   return router;
 }

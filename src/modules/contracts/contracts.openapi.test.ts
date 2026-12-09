@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { createOpenApiDocument } from "../../shared/http/openapi.js";
 import { registerContractsOpenApi } from "./contracts.openapi.js";
+import { contractSituationSchema } from "./contracts.schemas.js";
 
 interface Operation {
   security?: unknown;
@@ -44,11 +45,20 @@ describe("registerContractsOpenApi", () => {
     expect(path?.post).toBeUndefined();
   });
 
-  it("documents the situation with exactly the four values", () => {
+  it("validates and documents the renewed situation with the four existing values", () => {
     const { schemas } = generate();
 
+    expect(
+      contractSituationSchema.safeParse("renewed_automatically").success,
+    ).toBe(true);
     expect(schemas?.ContractSituation).toMatchObject({
-      enum: ["on_track", "notify_by", "notice_overdue", "expired"],
+      enum: [
+        "on_track",
+        "notify_by",
+        "notice_overdue",
+        "expired",
+        "renewed_automatically",
+      ],
     });
   });
 });

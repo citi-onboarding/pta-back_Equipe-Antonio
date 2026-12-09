@@ -1,5 +1,5 @@
 ---
-title: ADR-0027
+title: ADR-0029
 status: proposed
 date: 2026-12-07
 owners: [Bruno Rodrigues]
@@ -8,7 +8,7 @@ supersedes: null
 superseded_by: null
 ---
 
-# 0027: A manual customer refresh shares the synchronization turn, with a durable per-customer limit
+# 0029: A manual customer refresh shares the synchronization turn, with a durable per-customer limit
 
 ## Context
 
