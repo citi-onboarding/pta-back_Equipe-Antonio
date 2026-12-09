@@ -34,12 +34,20 @@ const customerSummarySchema = z
     state: z.string(),
     seller: z.string(),
     status: customerStatusSchema,
+    hasOverdue: z.boolean().openapi({
+      description:
+        "Whether an unpaid ERP receivable is due before today in Recife. False also represents undisclosed credit information for a former seller.",
+    }),
   })
   .openapi("CustomerSummary");
 
 export const customerSearchResponseSchema = z
   .object({ customers: z.array(customerSummarySchema) })
   .openapi("CustomerSearchResult");
+
+export const customerRecentResponseSchema = z
+  .object({ customers: z.array(customerSummarySchema).max(5) })
+  .openapi("CustomerRecentResult");
 
 const overdueReceivableSchema = z
   .object({

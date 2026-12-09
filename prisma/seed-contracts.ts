@@ -16,7 +16,14 @@ export interface SeedContract {
 // Fictional demo contracts. Dates are offsets from the seed day, and every seed
 // run rewrites them, so the four situations (with a 30-day warning window) are
 // visible on the day the seed last ran. Nothing here comes from a real contract.
-const demoContracts = [
+const demoContracts: {
+  code: string;
+  endsInDays: number;
+  notice: number;
+  renews: boolean;
+  amended: boolean;
+  minimumCents?: number;
+}[] = [
   // Ended yesterday: expired.
   { code: "C0001", endsInDays: -1, notice: 30, renews: false, amended: false },
   // Notice deadline 10 days ago, still in force: notice_overdue.
@@ -25,8 +32,16 @@ const demoContracts = [
   { code: "C0003", endsInDays: 40, notice: 30, renews: false, amended: true },
   // Notice deadline in 170 days, auto-renewal: on_track.
   { code: "C0004", endsInDays: 200, notice: 30, renews: true, amended: false },
-  // Notice deadline in 45 days: on_track.
-  { code: "C0005", endsInDays: 75, notice: 30, renews: false, amended: false },
+  // Notice deadline in 45 days and a monthly minimum of BRL 70,000.00: notify_by
+  // only through the 60-day window of contracts above BRL 50,000.00.
+  {
+    code: "C0005",
+    endsInDays: 75,
+    notice: 30,
+    renews: false,
+    amended: false,
+    minimumCents: 7_000_000,
+  },
   // Notice deadline in 25 days, amendment and auto-renewal: notify_by.
   { code: "C0006", endsInDays: 55, notice: 30, renews: true, amended: true },
 ];
@@ -41,7 +56,7 @@ export function buildSeedContracts(today: string): SeedContract[] {
     noticeDays: contract.notice,
     autoRenewal: contract.renews,
     paymentTermsDays: 28,
-    minimumMonthlyCents: (index + 1) * 100_000,
+    minimumMonthlyCents: contract.minimumCents ?? (index + 1) * 100_000,
     hasAmendment: contract.amended,
   }));
 }
