@@ -29,8 +29,8 @@
 
 ## 6. Block E — OpenAPI (T12)
 
-- [ ] 6.1 Red: contract test for the four routes, their errors and the optional `forwarding`.
-- [ ] 6.2 Green: registration and `pnpm openapi:generate`.
+- [x] 6.1 Red: contract test for the four routes, their errors and the optional `forwarding`.
+- [x] 6.2 Green: registration and `pnpm openapi:generate`.
 
 ## 7. Consolidation
 
