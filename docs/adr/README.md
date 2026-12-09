@@ -24,6 +24,7 @@ Skip it for routine implementation details, formatting choices, or a local and r
 | Number | Title                                                                                                                                                | Status   | Superseded by |
 | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------- |
 | 0031   | [Scope operational notices by role and current portfolio](0031-scope-operational-notices.md)                                                         | Accepted | —             |
+| 0030   | [Retain triage and AI costs after the PDF is purged](0030-retain-triage-history-after-pdf-purge.md)                                                  | Proposed | —             |
 | 0028   | [Scope recent customer activity and overdue disclosure to current portfolios](0028-scope-recent-customer-activity-and-overdue-disclosure.md)         | Proposed | —             |
 | 0027   | [Extract contract terms provisionally and require manager confirmation](0027-contract-extraction-and-human-confirmation.md)                          | Accepted | —             |
 | 0026   | [Draft orders from PDF lines decided by the server](0026-draft-orders-from-pdf-lines.md)                                                             | Accepted | —             |

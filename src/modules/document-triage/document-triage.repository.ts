@@ -14,6 +14,7 @@ export interface StoredTriage {
 }
 
 export interface DocumentTriageRepository {
+  purgeExpired(now: Date): Promise<number>;
   saveUnreadable(
     upload: PdfUpload,
     uploadedByUserId: string,
@@ -47,7 +48,7 @@ export interface DocumentTriageRepository {
     scope: TriageReadScope,
     id: string,
     at: Date,
-  ): Promise<{ content: Buffer; fileName: string } | null>;
+  ): Promise<{ content: Buffer; fileName: string } | { purged: true } | null>;
 }
 
 export type TriageReadScope = AiCallerScope;
@@ -63,6 +64,17 @@ interface TriageListItem {
 
 const terminalStatuses = ["classified", "unreadable", "failed"] as const;
 const pageSize = 20;
+const purgeBatchSize = 100;
+// A purge batch makes up to 101 database round trips, also from the local
+// command far from the database, so it gets more than Prisma's 5 s default.
+const purgeTransactionMaxWaitMs = 10_000;
+const purgeTransactionTimeoutMs = 60_000;
+const purgeTransactionOptions = {
+  maxWait: purgeTransactionMaxWaitMs,
+  timeout: purgeTransactionTimeoutMs,
+};
+const purgedFileName = "apagado";
+const emptyContent = new Uint8Array(0);
 
 export class TriageStorageError extends SafeOperationalError {
   constructor() {
@@ -88,7 +100,7 @@ function verifiedResult(value: unknown) {
 function visibleWhere(scope: TriageReadScope, at: Date) {
   return {
     ...(scope.role === "SELLER" ? { uploadedByUserId: scope.id } : {}),
-    deleteAfter: { gt: at },
+    OR: [{ deleteAfter: { gt: at } }, { content: emptyContent }],
     status: { in: [...terminalStatuses] },
   };
 }
@@ -110,7 +122,78 @@ export function createDocumentTriageRepository(
     createdAt: at,
     deleteAfter: new Date(at.getTime() + 90 * 24 * 60 * 60 * 1_000),
   });
+  const finishProcessing = async (
+    id: string,
+    data: Prisma.TriageDocumentUpdateInput,
+    result: Prisma.InputJsonValue,
+  ) => {
+    await storageCall(() =>
+      database.$transaction(async (transaction) => {
+        const saved = await transaction.triageDocument.update({
+          where: { id, status: "processing" },
+          data,
+          select: { fileName: true },
+        });
+        if (saved.fileName === purgedFileName) {
+          if (typeof result !== "object" || Array.isArray(result)) {
+            throw new TriageStorageError();
+          }
+          const resultObject = result as Record<string, Prisma.InputJsonValue>;
+          await transaction.triageDocument.update({
+            where: { id },
+            data: { result: { ...resultObject, fileName: purgedFileName } },
+          });
+        }
+      }),
+    );
+  };
   return {
+    async purgeExpired(now) {
+      let purged = 0;
+      for (;;) {
+        const batchCount = await storageCall(() =>
+          database.$transaction(async (transaction) => {
+            const rows = await transaction.triageDocument.findMany({
+              where: {
+                deleteAfter: { lte: now },
+                content: { not: emptyContent },
+              },
+              orderBy: [{ deleteAfter: "asc" }, { id: "asc" }],
+              take: purgeBatchSize,
+              select: { id: true, result: true },
+            });
+            let changed = 0;
+            for (const row of rows) {
+              const result =
+                row.result !== null &&
+                typeof row.result === "object" &&
+                !Array.isArray(row.result)
+                  ? ({
+                      ...row.result,
+                      fileName: purgedFileName,
+                    } as Prisma.InputJsonValue)
+                  : undefined;
+              const update = await transaction.triageDocument.updateMany({
+                where: {
+                  id: row.id,
+                  deleteAfter: { lte: now },
+                  content: { not: emptyContent },
+                },
+                data: {
+                  content: emptyContent,
+                  fileName: purgedFileName,
+                  ...(result === undefined ? {} : { result }),
+                },
+              });
+              changed += update.count;
+            }
+            return { selected: rows.length, changed };
+          }, purgeTransactionOptions),
+        );
+        purged += batchCount.changed;
+        if (batchCount.selected < purgeBatchSize) return purged;
+      }
+    },
     async saveUnreadable(upload, uploadedByUserId, at) {
       return storageCall(() =>
         database.triageDocument.create({
@@ -135,33 +218,17 @@ export function createDocumentTriageRepository(
       );
     },
     async finishClassified(id, documentType, customerCode, result) {
-      await storageCall(() =>
-        database.triageDocument.update({
-          where: { id, status: "processing" },
-          data: {
-            status: "classified",
-            documentType,
-            customerCode,
-            result,
-          },
-        }),
+      await finishProcessing(
+        id,
+        { status: "classified", documentType, customerCode, result },
+        result,
       );
     },
     async finishUnreadable(id, result) {
-      await storageCall(() =>
-        database.triageDocument.update({
-          where: { id, status: "processing" },
-          data: { status: "unreadable", result },
-        }),
-      );
+      await finishProcessing(id, { status: "unreadable", result }, result);
     },
     async finishFailed(id, result) {
-      await storageCall(() =>
-        database.triageDocument.update({
-          where: { id, status: "processing" },
-          data: { status: "failed", result },
-        }),
-      );
+      await finishProcessing(id, { status: "failed", result }, result);
     },
     async failInvalidResult(id) {
       await storageCall(() =>
@@ -227,8 +294,10 @@ export function createDocumentTriageRepository(
         }),
       );
       if (row === null) return null;
-      if (row.status === "classified") return verifiedResult(row.result);
-      if (row.result !== null) return verifiedResult(row.result);
+      if (row.status === "classified")
+        return { ...verifiedResult(row.result), fileName: row.fileName };
+      if (row.result !== null)
+        return { ...verifiedResult(row.result), fileName: row.fileName };
       return {
         id: row.id,
         fileName: row.fileName,
@@ -253,6 +322,7 @@ export function createDocumentTriageRepository(
         }),
       );
       if (row === null) return null;
+      if (row.content.length === 0) return { purged: true };
       return { content: Buffer.from(row.content), fileName: row.fileName };
     },
   };
