@@ -78,7 +78,7 @@ The feed SHALL include an order as `order_waiting_finance` only when its current
 
 ### Requirement: The feed has a stable and safe response contract
 
-The successful response SHALL have exactly `asOf` and `notices`. Each notice SHALL have exactly `kind`, `title`, `detail`, `referenceDate`, and `link`. Dates SHALL use Recife civil days in `YYYY-MM-DD` form. Title and detail SHALL use Brazilian Portuguese and include the relevant customer, contract number and deadline for contracts, or the customer, amount in BRL and queue entry date for orders. Notices SHALL sort by ascending reference date, then kind, then stable contract number or order ID. The read SHALL leave contracts, customers, orders and order history unchanged and make no ERP call.
+The successful response SHALL have exactly `asOf` and `notices`. Each notice SHALL have exactly `kind`, `title`, `detail`, `referenceDate`, and `link`. Dates SHALL use Recife civil days in `YYYY-MM-DD` form. Title and detail SHALL use Brazilian Portuguese and include the relevant customer, contract number and deadline for contracts, or the customer, seller, amount in BRL and queue entry date for orders (US-017). Notices SHALL sort by ascending reference date, then kind, then stable contract number or order ID. The read SHALL leave contracts, customers, orders and order history unchanged and make no ERP call.
 
 #### Scenario: Links match the recipient and item
 

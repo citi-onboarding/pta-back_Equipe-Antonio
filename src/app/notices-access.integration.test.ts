@@ -215,6 +215,7 @@ it("shows finance entries only after more than one weekday and sorts by referenc
     },
   ]);
   expect(JSON.stringify(monday.body)).toMatch(/R\$\s*18\.400,00/);
+  expect(monday.body.notices[0].detail).toContain(", vendedor A, ");
 
   vi.setSystemTime(new Date("2026-12-08T03:00:00Z"));
   try {

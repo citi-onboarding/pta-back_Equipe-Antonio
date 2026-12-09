@@ -42,6 +42,7 @@ it("sorts ties by kind and source ID regardless of source order", async () => {
   const orders = ["b", "a"].map((id) => ({
     id,
     companyName: "Synthetic Company",
+    seller: "Synthetic Seller",
     totalCents: 18_400,
     forwardedAt: new Date("2026-12-03T13:00:00Z"),
   }));
@@ -70,4 +71,29 @@ it("sorts ties by kind and source ID regardless of source order", async () => {
   contracts.reverse();
   orders.reverse();
   expect(await service.list({ role: "MANAGER" })).toEqual(first);
+});
+
+it("names the customer, the seller and the total of a waiting order", async () => {
+  const service = createNoticesService(
+    {
+      contracts: () => Promise.resolve([]),
+      finance: () =>
+        Promise.resolve([
+          {
+            id: "order-1",
+            companyName: "Synthetic Company",
+            seller: "Synthetic Seller",
+            totalCents: 1_840_000,
+            forwardedAt: new Date("2026-12-03T13:00:00Z"),
+          },
+        ]),
+    },
+    () => asOf,
+  );
+
+  const { notices } = await service.list({ role: "FINANCE" });
+
+  expect(notices[0]?.detail).toBe(
+    "Pedido de R$ 18.400,00 de Synthetic Company, vendedor Synthetic Seller, aguarda o financeiro desde 03/12/2026.",
+  );
 });

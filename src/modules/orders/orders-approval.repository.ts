@@ -18,6 +18,7 @@ export function readWaitingFinanceOrders(database: Database) {
           select: {
             id: true,
             totalCents: true,
+            sellerCode: true,
             customer: { select: { companyName: true } },
             statusChanges: {
               where: { toStatus: "AWAITING_FINANCE" },
@@ -27,16 +28,20 @@ export function readWaitingFinanceOrders(database: Database) {
             },
           },
         });
-        return orders.map(({ id, totalCents, customer, statusChanges }) => {
-          const [entry] = statusChanges;
-          if (!entry) throw new Error("A waiting order has no finance entry.");
-          return {
-            id,
-            totalCents,
-            companyName: customer.companyName,
-            forwardedAt: entry.changedAt,
-          };
-        });
+        return orders.map(
+          ({ id, totalCents, sellerCode, customer, statusChanges }) => {
+            const [entry] = statusChanges;
+            if (!entry)
+              throw new Error("A waiting order has no finance entry.");
+            return {
+              id,
+              totalCents,
+              companyName: customer.companyName,
+              seller: sellerCode,
+              forwardedAt: entry.changedAt,
+            };
+          },
+        );
       },
       { isolationLevel: "RepeatableRead" },
     ),

@@ -20,6 +20,7 @@ export interface ContractNoticeSource {
 interface FinanceNoticeSource {
   id: string;
   companyName: string;
+  seller: string;
   totalCents: number;
   forwardedAt: Date;
 }
@@ -104,7 +105,7 @@ export function createNoticesService(readers: NoticesReaders, now: () => Date) {
           notice: {
             kind: "order_waiting_finance",
             title: "Pedido aguardando o financeiro",
-            detail: `Pedido de ${currency.format(order.totalCents / 100)} de ${order.companyName} aguarda o financeiro desde ${formatCivilDate(entryDate)}.`,
+            detail: `Pedido de ${currency.format(order.totalCents / 100)} de ${order.companyName}, vendedor ${order.seller}, aguarda o financeiro desde ${formatCivilDate(entryDate)}.`,
             referenceDate: entryDate,
             link: `/pedidos/${encodeURIComponent(order.id)}`,
           },

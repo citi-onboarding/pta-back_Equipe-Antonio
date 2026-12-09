@@ -27,3 +27,8 @@
 - [x] 5.1 Run formatting, typecheck, lint, unit tests, architecture tests, strict OpenSpec validation, OpenAPI and skill checks, coverage, PostgreSQL integration and build.
 - [x] 5.2 Write the change summary, evaluate the ADR and privacy documentation, and obtain independent Gate 2 review.
 - [x] 5.3 Prepare the PR body for develop with the research plan, authorization and compatibility details, rollback notes, and validation evidence.
+
+## 6. Review follow-up (2026-12-08)
+
+- [x] 6.1 Red: the waiting-order notice names the seller (US-017: customer, seller and total).
+- [x] 6.2 Green: read the order's seller with the finance queue entry and add it to the detail.
