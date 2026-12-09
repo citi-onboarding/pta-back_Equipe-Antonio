@@ -112,3 +112,4 @@ manager: `GET /api/v1/document-forwards?box=received`, then
   they carry no summary. A forward cannot be changed.
 - The `document-triage` capability is not synchronized into `openspec/specs/`
   yet, so the new behavior is an ADDED capability, `document-forwarding`.
+- Scope audit fixes (2026-12-09): the forward stores `forwarded_by_role`, so a later role change of the sender does not alter the lists; a result whose model flagged `maliciousInstruction` carries `suggestedDestination: null`, so the PDF cannot choose the queue. Rolling back the migration must not drop `document_forwards`: the daily purge reads it, and dropping it would stop expired PDFs from being deleted. Revert the code first, or keep the table.
