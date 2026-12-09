@@ -43,3 +43,9 @@
 - [ ] 7.1 Run format, verify (lint, typecheck, unit), coverage, build, integration, container and `openspec validate --strict`; record real outputs.
 - [ ] 7.2 Write `docs/changes/add-document-forwarding.md` and the ADR with the next free number.
 - [ ] 7.3 Gate 2 review by one subagent; prepare the PR description with the plan, Gate 1 points and the contract for the web.
+
+## 8. Review follow-up (Antonio, 2026-12-09)
+
+- [x] 8.1 (61.1) Change the PR base to `develop` after #58 entered and merge `develop`; `goneProblem()` uses the shared `purgedFileDetail` text and the problem handler keeps both reduced paths.
+- [x] 8.2 (61.2) Red then Green: a result whose model flags `maliciousInstruction`, or whose summary carries an e-mail or 11 or more digits, carries `forwarding: null`; the app test and the spec scenario "Instructions inside the PDF" now say so (this replaces 6b.2's "the summary stays").
+- [x] 8.3 (61.3) Renumber the ADR to 0034 (0032 belongs to #60, 0033 to develop).

@@ -109,8 +109,8 @@ manager: `GET /api/v1/document-forwards?box=received`, then
 
 - The ADR number is 0034: on 2026-12-09, 0028 to 0033 were taken by `develop`
   and the open pull requests.
-- The change was written on top of the S3-15 pull request (#58); it must be
-  rebased on `develop` after that merge.
+- The change was written on top of the S3-15 pull request (#58); after #58
+  entered, the base became `develop` and `develop` was merged in.
 - Forwarding is for `other` documents classified before this change as well, but
   they carry no summary. A forward cannot be changed.
 - The `document-triage` capability is not synchronized into `openspec/specs/`
