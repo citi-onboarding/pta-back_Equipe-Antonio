@@ -65,7 +65,10 @@ confirms a forward that appears in the queue of finance or the manager
 - Security: finance gains access to forwarded PDFs only, through the new routes
   (ADR-0034). MANAGER still reads every triage, as before.
 - AI: the instruction now allows a summary of an `other` document; same run,
-  same budget and records.
+  same budget and records. The server drops the summary and the suggestion
+  (`forwarding: null`) when the model flags instructions inside the PDF, and
+  drops a summary that carries an e-mail or 11 or more digits (CPF, CNPJ,
+  phone, account); the document stays forwardable, without a summary.
 - Compatibility: older stored results and the existing triage contract are
   unchanged.
 
@@ -112,7 +115,7 @@ manager: `GET /api/v1/document-forwards?box=received`, then
   they carry no summary. A forward cannot be changed.
 - The `document-triage` capability is not synchronized into `openspec/specs/`
   yet, so the new behavior is an ADDED capability, `document-forwarding`.
-- Scope audit fixes (2026-12-09): the forward stores `forwarded_by_role`, so a later role change of the sender does not alter the lists; a result whose model flagged `maliciousInstruction` carries `suggestedDestination: null`, so the PDF cannot choose the queue. Rolling back the migration must not drop `document_forwards`: the daily purge reads it, and dropping it would stop expired PDFs from being deleted. Revert the code first, or keep the table.
+- Scope audit fixes (2026-12-09): the forward stores `forwarded_by_role`, so a later role change of the sender does not alter the lists; a result whose model flagged `maliciousInstruction` carries `forwarding: null` (no summary and no suggestion; changed by Antonio's review of 2026-12-09, see below), so the PDF can neither choose the queue nor write the text the queue shows. Rolling back the migration must not drop `document_forwards`: the daily purge reads it, and dropping it would stop expired PDFs from being deleted. Revert the code first, or keep the table.
 - Review fixes (2026-12-09): malformed model `summary` or `forwardTo` no longer
   fails the entire classification; it drops only `forwarding`. The retention
   path also clears a summary if classification finishes after PDF purge, and

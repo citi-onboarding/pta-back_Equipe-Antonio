@@ -65,6 +65,9 @@ uses 0028); whoever merges later renumbers.
 
 - The model now writes text derived from customer documents; the safeguard is
   the instruction, the server validation and the 90-day expiry, not a guarantee.
+  The server validation drops the summary and the suggestion when the model
+  flags instructions inside the PDF, and drops a summary that carries an e-mail
+  or 11 or more digits (CPF, CNPJ, phone, account).
 - MANAGER keeps reading every triage (unchanged); only the new queue is
   role-scoped. Narrowing it is a separate decision.
 - A forward cannot be changed or cancelled; a wrong destination needs a new

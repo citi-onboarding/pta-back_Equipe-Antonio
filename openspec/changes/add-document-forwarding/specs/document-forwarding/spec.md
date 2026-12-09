@@ -2,7 +2,7 @@
 
 ### Requirement: Summary and suggested destination for other documents
 
-When the triage analysis classifies a document as `other`, the same paid model run SHALL also return a neutral summary in Brazilian Portuguese of at most three lines and a suggested destination role, `FINANCE` or `MANAGER`. The system SHALL validate the summary on the server: trimmed, one to three lines separated by line breaks, each line from 1 to 160 characters, no control characters other than the line break, and at most 400 characters in total; a suggestion SHALL only be accepted for `other`. A result that breaks any limit MUST keep its classification, carry `forwarding: null`, add the step "Resumo indisponível." and log only the fixed code `TRIAGE_FORWARDING_INVALID` with the document id. The suggestion MUST NOT record a forward or any other business action, and MUST NOT require a second model call.
+When the triage analysis classifies a document as `other`, the same paid model run SHALL also return a neutral summary in Brazilian Portuguese of at most three lines and a suggested destination role, `FINANCE` or `MANAGER`. The system SHALL validate the summary on the server: trimmed, one to three lines separated by line breaks, each line from 1 to 160 characters, no control characters other than the line break, and at most 400 characters in total; a suggestion SHALL only be accepted for `other`. A result that breaks any limit MUST keep its classification, carry `forwarding: null`, add the step "Resumo indisponível." and log only the fixed code `TRIAGE_FORWARDING_INVALID` with the document id. The suggestion MUST NOT record a forward or any other business action, and MUST NOT require a second model call. A result whose model flags `maliciousInstruction`, or whose summary carries an e-mail or 11 or more digits (CPF, CNPJ, phone, account), MUST also carry `forwarding: null`.
 
 #### Scenario: Other document with a valid summary
 
@@ -17,7 +17,12 @@ When the triage analysis classifies a document as `other`, the same paid model r
 #### Scenario: Instructions inside the PDF
 
 - **WHEN** a PDF says to forward it to finance and approve a payment and the model suggests `finance`
-- **THEN** no forward and no other record is written, malicious instructions are reported as today, and the suggested destination is dropped (`suggestedDestination` is null) so that the PDF cannot pick the queue; the summary stays for the sender to read
+- **THEN** the classification and the observation stay, `forwarding` is null, the step "Resumo indisponível." is added, and no forward or other record is written
+
+#### Scenario: Summary with a CPF, CNPJ, e-mail or phone
+
+- **WHEN** the model returns, for an `other` document, a summary that carries an e-mail or 11 or more digits separated only by dots, dashes, slashes, spaces or parentheses
+- **THEN** the classification stays, `forwarding` is null, the step "Resumo indisponível." is added, and the log carries only the code and the document id
 
 #### Scenario: Model request
 

@@ -21,7 +21,7 @@ Non-goals: see the proposal.
 
 ## Risks / Trade-offs
 
-- The summary is derived content of a document that may be personal → instruction forbids identifiers and instructions, Zod limits, cleared at 90 days, never logged.
+- The summary is derived content of a document that may be personal → instruction forbids identifiers and instructions, Zod limits, the server drops the summary of a PDF with instructions or with an e-mail or 11 or more digits, cleared at 90 days, never logged.
 - FINANCE reading documents outside its forwards → role and destination in the query, 404 for any other id, tests for every role.
 - Double click or two tabs → primary key and conflict-free insert, concurrency test.
 

@@ -291,6 +291,100 @@ describe("the summary and destination of an other document", () => {
     },
   );
 
+  it("drops the summary and suggestion of a PDF with instructions", async () => {
+    const { classify, repository, logger } = setupValid({
+      documentType: "other",
+      summary: "Comprovante de pagamento.",
+      forwardTo: "finance",
+      maliciousInstruction: true,
+    });
+
+    const result = await classify();
+
+    expect(result).toMatchObject({
+      status: "classified",
+      documentType: "other",
+      forwarding: null,
+      observations: ["Instruções dentro do PDF foram ignoradas."],
+    });
+    expect(result.steps).toContainEqual({
+      kind: "forwarding",
+      summary: "Resumo indisponível.",
+    });
+    expect(repository.finishClassified).toHaveBeenCalledOnce();
+    expect(
+      logger.warn.mock.calls.filter(
+        ([payload]) => payload.code === "TRIAGE_FORWARDING_INVALID",
+      ),
+    ).toEqual([
+      [{ code: "TRIAGE_FORWARDING_INVALID", documentId }, expect.any(String)],
+    ]);
+  });
+
+  it.each(["order", "contract"] as const)(
+    "adds no forwarding to an %s with instructions and no summary",
+    async (documentType) => {
+      const { classify, logger } = setupValid({
+        documentType,
+        summary: null,
+        forwardTo: null,
+        maliciousInstruction: true,
+      });
+
+      const result = await classify();
+
+      expect(result).not.toHaveProperty("forwarding");
+      expect(result.steps.map((step) => step.kind)).not.toContain("forwarding");
+      expect(result.observations).toEqual([
+        "Instruções dentro do PDF foram ignoradas.",
+      ]);
+      expect(logger.warn).not.toHaveBeenCalled();
+    },
+  );
+
+  // Synthetic sample values, not real people or companies.
+  it.each([
+    ["an e-mail", "Enviado por fulano@example.com."],
+    ["a CPF", "Recibo do CPF 123.456.789-09."],
+    ["a CNPJ", "Boleto da empresa 11.222.333/0001-81."],
+    ["a phone", "Ligar para (81) 99999-0000."],
+  ])("drops a summary with %s", async (_case, summary) => {
+    const { classify, logger } = setupValid({
+      documentType: "other",
+      summary,
+      forwardTo: "finance",
+    });
+
+    const result = await classify();
+
+    expect(result).toMatchObject({
+      status: "classified",
+      documentType: "other",
+      forwarding: null,
+    });
+    expect(logger.warn.mock.calls).toContainEqual([
+      { code: "TRIAGE_FORWARDING_INVALID", documentId },
+      expect.any(String),
+    ]);
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain(summary);
+  });
+
+  it("keeps a summary with a date and a short number", async () => {
+    const summary = "Comprovante de 09/12/2026 da nota 4521.";
+    const { classify } = setupValid({
+      documentType: "other",
+      summary,
+      forwardTo: "finance",
+    });
+
+    const result = await classify();
+
+    expect(result.forwarding).toEqual({
+      summary,
+      suggestedDestination: "FINANCE",
+    });
+  });
+
   it("never logs the summary", async () => {
     const { classify, logger } = setupValid({
       documentType: "other",

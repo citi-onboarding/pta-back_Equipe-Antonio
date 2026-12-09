@@ -54,7 +54,14 @@ const forwardingSummarySchema = z
       lines.length <= 3 &&
       lines.every((line) => line.length >= 1 && line.length <= 160)
     );
-  });
+  })
+  // The prompt forbids personal data; the server checks it: an e-mail, or 11
+  // or more digits (CPF, CNPJ, phone with area code, account) drops the summary.
+  .refine(
+    (value) =>
+      !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(value) &&
+      !/\d(?:[\s.\-/()]*\d){10,}/.test(value),
+  );
 
 const destinations = { finance: "FINANCE", manager: "MANAGER" } as const;
 
@@ -69,19 +76,19 @@ function forwardingOf(outcome: ClassifiedOutcome) {
   if (outcome.documentType !== "other") {
     return summary == null && forwardTo == null ? undefined : null;
   }
+  // Text written from a PDF that gives orders to the assistant must not reach
+  // a queue, neither as a summary nor as a suggested destination.
+  if (outcome.maliciousInstruction === true) return null;
   const parsed = forwardingSummarySchema.safeParse(summary);
   const destination = z
     .enum(["finance", "manager"])
     .nullable()
     .safeParse(forwardTo);
   if (!parsed.success || !destination.success) return null;
-  // A PDF that gives orders to the assistant must not choose the queue.
   return {
     summary: parsed.data,
     suggestedDestination:
-      destination.data == null || outcome.maliciousInstruction
-        ? null
-        : destinations[destination.data],
+      destination.data == null ? null : destinations[destination.data],
   };
 }
 
