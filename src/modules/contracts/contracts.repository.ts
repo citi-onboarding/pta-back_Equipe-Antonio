@@ -121,16 +121,22 @@ export function createContractsImportRepository(
     // One transaction: either every row is written or none is.
     upsertContracts: (rows) =>
       writeOrFail(async () => {
-        await database.$transaction(
-          rows.map((row) => {
+        return database.$transaction(async (transaction) => {
+          await transaction.$executeRaw`SELECT pg_advisory_xact_lock(1158080903)`;
+          const confirmed = await transaction.contractProposal.count({
+            where: { status: "confirmed" },
+          });
+          if (confirmed > 0) return "confirmed_proposal" as const;
+          for (const row of rows) {
             const { number, ...fields } = toStoredContract(row);
-            return database.contract.upsert({
+            await transaction.contract.upsert({
               where: { number },
               create: { number, ...fields },
               update: fields,
             });
-          }),
-        );
+          }
+          return "written" as const;
+        });
       }),
   };
 }

@@ -343,7 +343,9 @@ it("keeps the effective renewal window and deadline in sync across Recife midnig
       "notice_overdue",
       "contract_notice_overdue",
     );
-    await check("2027-02-16T03:00:00Z", "expired", null);
+    // The contract renews automatically, so after its end it is renewed (develop,
+    // show-renewed-contract-situation) and still gives no notice.
+    await check("2027-02-16T03:00:00Z", "renewed_automatically", null);
   } finally {
     vi.setSystemTime(decemberMonday);
     await db.contract.delete({ where: { number: "TEST-AMENDED" } });

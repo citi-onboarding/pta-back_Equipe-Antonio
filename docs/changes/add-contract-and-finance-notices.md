@@ -4,7 +4,7 @@ date: 2026-12-08
 status: in-progress
 owners: [Alam Guilherme Tavares Menezes]
 tags: [contracts, finance, notices]
-related_adrs: [ADR-0026]
+related_adrs: [ADR-0031]
 openspec_change: openspec/changes/add-contract-and-finance-notices/
 ---
 
@@ -46,7 +46,7 @@ The route is additive and supports S3-10 and S3-11. It writes no business record
 - [Contract deadlines delta](../../openspec/changes/add-contract-and-finance-notices/specs/contract-deadlines/spec.md)
 - [Design](../../openspec/changes/add-contract-and-finance-notices/design.md)
 - [Tasks](../../openspec/changes/add-contract-and-finance-notices/tasks.md)
-- [ADR-0026](../adr/0026-scope-operational-notices.md)
+- [ADR-0031](../adr/0031-scope-operational-notices.md)
 
 ## Usage
 

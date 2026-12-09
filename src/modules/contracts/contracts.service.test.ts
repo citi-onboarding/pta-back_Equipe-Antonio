@@ -83,7 +83,7 @@ describe("describeContract", () => {
     );
   });
 
-  it("ignores auto-renewal and the amendment flag in the calculation (T04)", () => {
+  it("keeps the deadline but distinguishes automatic renewal after the end (T04)", () => {
     const base = { endsOn: "2027-01-31", noticeDays: 45 };
     expect(describeOn({ ...base, autoRenewal: true })).toEqual(
       describeOn({ ...base, autoRenewal: false }),
@@ -91,10 +91,16 @@ describe("describeContract", () => {
     expect(describeOn({ ...base, hasAmendment: true })).toEqual(
       describeOn({ ...base, hasAmendment: false }),
     );
-    expect(
-      describeOn({ endsOn: "2026-10-31", noticeDays: 30, autoRenewal: true })
-        .situation,
-    ).toBe("expired");
+    const renewed = describeOn({
+      endsOn: "2026-10-31",
+      noticeDays: 30,
+      autoRenewal: true,
+    });
+    expect(renewed.noticeDeadline).toBe("2026-10-01");
+    expect(renewed.situation).toBe("renewed_automatically");
+    expect(describeOn({ endsOn: "2026-10-31", noticeDays: 30 }).situation).toBe(
+      "expired",
+    );
   });
 
   it.each([

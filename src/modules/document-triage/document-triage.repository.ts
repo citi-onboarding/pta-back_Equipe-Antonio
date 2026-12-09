@@ -71,7 +71,7 @@ export class TriageStorageError extends SafeOperationalError {
   }
 }
 
-async function storageCall<T>(operation: () => Promise<T>): Promise<T> {
+export async function storageCall<T>(operation: () => Promise<T>): Promise<T> {
   try {
     return await operation();
   } catch {

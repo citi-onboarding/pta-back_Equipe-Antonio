@@ -6,7 +6,11 @@ import {
 } from "../../shared/time/business-date.js";
 
 export type ContractSituation =
-  "on_track" | "notify_by" | "notice_overdue" | "expired";
+  | "on_track"
+  | "notify_by"
+  | "notice_overdue"
+  | "expired"
+  | "renewed_automatically";
 
 export interface ContractTerms {
   minimumMonthlyCents: number;
@@ -33,8 +37,8 @@ export interface ContractDescription {
  *
  * Decision D-ENDS-ON: `endsOn` is the LAST day of validity (the end of the most recent
  * amendment, when there is one). On that day the contract is still in force; it is
- * expired only when `today` is after it. Auto-renewal and the amendment flag do not
- * change the calculation.
+ * expired only when `today` is after it. Auto-renewal changes that final
+ * situation, but not the recorded end or the notice deadline.
  */
 export function describeContract(
   contract: ContractTerms,
@@ -49,6 +53,7 @@ export function describeContract(
       noticeDeadline,
       today,
       contractWarningDays(contract.minimumMonthlyCents, configuredWarningDays),
+      contract.autoRenewal,
     ),
   };
 }
@@ -58,8 +63,11 @@ function situationOf(
   noticeDeadline: CivilDate,
   today: CivilDate,
   effectiveWarningDays: number,
+  autoRenewal: boolean,
 ): ContractSituation {
-  if (today > endsOn) return "expired";
+  if (today > endsOn) {
+    return autoRenewal ? "renewed_automatically" : "expired";
+  }
   if (noticeDeadline < today) return "notice_overdue";
   if (daysBetween(today, noticeDeadline) <= effectiveWarningDays)
     return "notify_by";

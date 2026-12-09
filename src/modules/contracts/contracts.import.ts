@@ -68,11 +68,15 @@ export function parseContractImport(input: unknown): ContractImportParse {
 
 export interface ContractsImportRepository {
   findExistingCustomerCodes(codes: string[]): Promise<string[]>;
-  upsertContracts(rows: ContractImportRow[]): Promise<void>;
+  upsertContracts(
+    rows: ContractImportRow[],
+  ): Promise<"written" | "confirmed_proposal">;
 }
 
 export type ContractImportResult =
-  { ok: true; written: number } | { ok: false; unknownCustomers: number };
+  | { ok: true; written: number }
+  | { ok: false; unknownCustomers: number }
+  | { ok: false; confirmedProposal: true };
 
 /** Writes nothing unless every customer of the file exists. */
 export async function importContracts(
@@ -86,6 +90,8 @@ export async function importContracts(
     return { ok: false, unknownCustomers };
   }
 
-  await repository.upsertContracts(rows);
+  const write = await repository.upsertContracts(rows);
+  if (write === "confirmed_proposal")
+    return { ok: false, confirmedProposal: true };
   return { ok: true, written: rows.length };
 }
