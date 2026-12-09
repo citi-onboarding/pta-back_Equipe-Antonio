@@ -11,9 +11,9 @@
 
 ## 3. Block B — table and repository (T05, T06)
 
-- [ ] 3.1 Red: repository integration tests for the confirmation, double click and other destination.
-- [ ] 3.2 Green: additive migration, Prisma model and repository.
-- [ ] 3.3 Refactor.
+- [x] 3.1 Red: repository integration tests for the confirmation, double click and other destination.
+- [x] 3.2 Green: additive migration, Prisma model and repository.
+- [x] 3.3 Refactor.
 
 ## 4. Block C — routes and permissions (T07–T09, T13)
 

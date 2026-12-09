@@ -6,6 +6,7 @@ import {
   type DocumentTriageRepository,
   recoverAbandonedTriageDocuments,
 } from "../modules/document-triage/document-triage.repository.js";
+import { createDocumentForwardsRepository } from "../modules/document-triage/document-triage.forwards.repository.js";
 import { createAgentRunRepository } from "../shared/ai/agent-run-repository.js";
 
 import { PDFDocument } from "pdf-lib";
@@ -182,6 +183,16 @@ it("returns the summary and suggestion of an other document in the same priced r
   expect(stored.result).toMatchObject({
     forwarding: { summary, suggestedDestination: "FINANCE" },
   });
+  // The suggestion forwards nothing: no queue and no sender list holds it.
+  const forwards = createDocumentForwardsRepository(database);
+  const now = new Date();
+  for (const box of [
+    { box: "received", role: "FINANCE" },
+    { box: "received", role: "MANAGER" },
+    { box: "sent", senderId: sellerId },
+  ] as const) {
+    expect((await forwards.list(box, 1, now)).items).toEqual([]);
+  }
 });
 
 it("warns, under the ai-runs module, when another model answers", async () => {
