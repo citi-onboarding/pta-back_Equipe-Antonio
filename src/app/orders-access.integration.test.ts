@@ -696,7 +696,9 @@ describe("order submission composition", () => {
           expect(response.body.submissionEnabled).toBe(enabled);
           expect(response.body.credit.source).toBe(enabled ? "erp" : "synced");
         }
-        expect(fetch).toHaveBeenCalledTimes(enabled ? 6 : 0);
+        // One ERP read (customer and titles) serves the three readers: the
+        // detail keeps a customer's live credit for a minute (RN-15).
+        expect(fetch).toHaveBeenCalledTimes(enabled ? 2 : 0);
         expect(global).not.toHaveBeenCalled();
       } finally {
         global.mockRestore();
