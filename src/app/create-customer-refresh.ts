@@ -32,6 +32,10 @@ const erpBudgetMs = 15_000;
 const leaseMs = 60_000;
 const leaseWaitMs = 2_000;
 const writeBudgetMs = 10_000;
+// The longest wait the ERP client itself accepts before repeating a request
+// (`maxClientRetryDelayMs` in erp-client.ts). A longer wait is left for the
+// next round to meet and record with its own cap.
+const refreshCooldownCapMs = 5 * 60_000;
 // Each slice of titles is one bounded transaction.
 const titlesPerWrite = 50;
 
@@ -125,6 +129,30 @@ export function createCustomerRefresh({
     }
   }
 
+  /**
+   * Records the wait the ERP asked of this refresh, under the turn it holds,
+   * so other refreshes and rounds do not call the ERP before it ends (RN-15).
+   * The answer stays 503 when it cannot be recorded.
+   */
+  async function recordWait(owner: string, retryAfterMs: number) {
+    const at = now();
+    const until = new Date(
+      at.getTime() + Math.min(retryAfterMs, refreshCooldownCapMs),
+    );
+    try {
+      await sync.extendCooldown(
+        until,
+        { owner, at },
+        at.getTime() + leaseWaitMs,
+      );
+    } catch {
+      logger.warn(
+        { code: "CUSTOMER_REFRESH_COOLDOWN_NOT_RECORDED" },
+        "A customer refresh could not record the ERP's wait.",
+      );
+    }
+  }
+
   /** The 503 carries what the portal has stored, as the record read does. */
   async function unavailable(session: CustomerSession, code: string) {
     const parsed = customerRecordResponseSchema.safeParse(
@@ -203,7 +231,12 @@ export function createCustomerRefresh({
       const read = await readErpCustomer(erp, logger, code, {
         deadlineMs: at.getTime() + erpBudgetMs,
       });
-      if (!read) throw await unavailable(session, code);
+      if (!read.ok) {
+        if (read.retryAfterMs !== undefined) {
+          await recordWait(turn.owner, read.retryAfterMs);
+        }
+        throw await unavailable(session, code);
+      }
       if (!(await store(turn.owner, read.customer, read.titles))) {
         throw await unavailable(session, code);
       }

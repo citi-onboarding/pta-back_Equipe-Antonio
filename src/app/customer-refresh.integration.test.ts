@@ -997,6 +997,107 @@ describe("beside the synchronization", () => {
     // Same clock: no ERP read was made, so the window was not spent.
     await refresh(app, code).expect(200);
   });
+
+  function rateLimited(retryAfter: string) {
+    return () =>
+      new Response("{}", {
+        status: 429,
+        headers: { "Retry-After": retryAfter },
+      });
+  }
+
+  function storedStatus() {
+    return db().erpSyncStatus.findUniqueOrThrow({ where: { id: 1 } });
+  }
+
+  it("records the ERP's wait after a 429, so neither a refresh nor a round calls the ERP until it ends", async () => {
+    const erp = fakeCustomerErp(seller);
+    const app = startInstance(erp);
+    await syncStatus(null);
+    const first = await insertCustomer();
+    const second = await insertCustomer();
+    // 30 seconds is beyond the 15-second read deadline: the client does not
+    // repeat the read.
+    erp.answerWith(rateLimited("30"));
+    const before = await storedStatus();
+
+    await refresh(app, first).expect(503);
+
+    expect(erp.calls).toHaveLength(1);
+    expect(await storedStatus()).toEqual({
+      ...before,
+      cooldownUntil: new Date(start + 30_000),
+    });
+
+    await refresh(app, second).expect(503);
+    expect(erp.calls).toHaveLength(1);
+
+    // On purpose (decision D2, 09/12/2026): a round triggered within the wait
+    // a refresh recorded is skipped, instead of calling the ERP again.
+    const roundFetch = vi.spyOn(globalThis, "fetch");
+    try {
+      const round = await request(app)
+        .post("/api/v1/erp-sync/run")
+        .set("Authorization", `Bearer ${sessions.admin}`)
+        .expect(200);
+      expect(round.body).toMatchObject({ status: "cooling_down" });
+      expect(roundFetch).not.toHaveBeenCalled();
+    } finally {
+      roundFetch.mockRestore();
+    }
+    expect(erp.calls).toHaveLength(1);
+
+    // The second customer's window was not spent.
+    erp.answerWith(() => undefined);
+    await db().erpSyncStatus.update({
+      where: { id: 1 },
+      data: { cooldownUntil: null },
+    });
+    await refresh(app, second).expect(200);
+  });
+
+  it("caps the recorded wait at 5 minutes", async () => {
+    const erp = fakeCustomerErp(seller);
+    const app = startInstance(erp);
+    await syncStatus(null);
+    const code = await insertCustomer();
+    erp.answerWith(rateLimited("86400"));
+
+    await refresh(app, code).expect(503);
+
+    expect(await storedStatus()).toMatchObject({
+      cooldownUntil: new Date(start + 300_000),
+    });
+  });
+
+  it("still answers 503 when the wait cannot be recorded", async () => {
+    const erp = fakeCustomerErp(seller);
+    const log = captureLog();
+    const app = startInstance(erp, { logger: log.logger });
+    await syncStatus(null);
+    const code = await insertCustomer();
+    erp.answerWith(rateLimited("30"));
+    await db().$executeRawUnsafe(`
+      CREATE FUNCTION fail_wait() RETURNS trigger AS $$
+      BEGIN RAISE EXCEPTION 'Comercial Surubim 12.345.678/0001-90'; END;
+      $$ LANGUAGE plpgsql`);
+    await db().$executeRawUnsafe(`
+      CREATE TRIGGER fail_wait BEFORE UPDATE ON erp_sync_status
+      FOR EACH ROW EXECUTE FUNCTION fail_wait()`);
+
+    try {
+      const answer = await refresh(app, code).expect(503);
+      expect(answer.body).toMatchObject({ type: unavailableType });
+    } finally {
+      await db().$executeRawUnsafe("DROP TRIGGER fail_wait ON erp_sync_status");
+      await db().$executeRawUnsafe("DROP FUNCTION fail_wait()");
+    }
+
+    expect(await storedStatus()).toMatchObject({ cooldownUntil: null });
+    expect(await db().erpSyncLease.count()).toBe(0);
+    expect(log.output()).toContain("CUSTOMER_REFRESH_COOLDOWN_NOT_RECORDED");
+    expect(log.output()).not.toMatch(/Comercial Surubim|12\.345\.678/);
+  });
 });
 
 describe("an ERP that errs or is too slow", () => {

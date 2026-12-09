@@ -6,7 +6,7 @@ The synchronization runs hourly, and before closing an order a seller needs to b
 
 - New `POST /api/v1/customers/{code}/refresh` (SELLER in portfolio, MANAGER, FINANCE): reads one customer and its receivables from the ERP, stores them with the synchronization writers and answers the recalculated record with `refreshedAt`.
 - At most one refresh per customer every 2 minutes, durable across instances (429), and at most 4 ERP reads per refresh (RN-15).
-- 503 with the stored record when the ERP cannot be used.
+- 503 with the stored record when the ERP cannot be used; an ERP 429 records its wait as the sync cooldown (at most 5 minutes).
 - The record read gains `dataAsOf`.
 - A refresh holds the synchronization turn, so a round triggered meanwhile reports `already_running`.
 
@@ -32,4 +32,4 @@ None.
 
 ## Out of scope
 
-Refreshing several customers; a manual full synchronization; writing sync cooldown, status, checkpoints or run records; per-user or global limits; changing ERP client retries or page limits; changing the record read's 403 and `FORMER_SELLER` behavior; products; deleting data the ERP no longer lists; web and mobile.
+Refreshing several customers; a manual full synchronization; writing sync status, checkpoints or run records other than the cooldown after an ERP 429; per-user or global limits; changing ERP client retries or page limits; changing the record read's 403 and `FORMER_SELLER` behavior; products; deleting data the ERP no longer lists; web and mobile.

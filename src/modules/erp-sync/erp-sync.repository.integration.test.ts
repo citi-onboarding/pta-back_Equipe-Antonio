@@ -16,7 +16,10 @@ import {
   createDatabase,
   type Database,
 } from "../../shared/database/create-database.js";
-import { createErpSyncRepository } from "./erp-sync.repository.js";
+import {
+  createErpSyncRepository,
+  LeaseLostError,
+} from "./erp-sync.repository.js";
 
 let postgres: TestPostgres | undefined;
 let database: Database | undefined;
@@ -987,5 +990,77 @@ describe("synchronization run records", () => {
     expect(ids[0]).toBeGreaterThan(ids[1] ?? Number.POSITIVE_INFINITY);
     expect(second).toEqual({ items: all.items.slice(2, 4), total: 5 });
     expect(beyond).toEqual({ items: [], total: 5 });
+  });
+});
+
+describe("a wait recorded by a customer refresh", () => {
+  const status = {
+    id: 1,
+    lastSucceededAt: new Date("2026-11-24T11:00:00.000Z"),
+    lastAttemptAt: new Date("2026-11-24T11:00:00.000Z"),
+    lastOutcome: "completed" as const,
+    lastFailureKind: null,
+    cooldownUntil: null,
+  };
+
+  beforeEach(async () => {
+    await connectedDatabase().erpSyncStatus.deleteMany();
+  });
+
+  function storedStatus() {
+    return connectedDatabase().erpSyncStatus.findUnique({ where: { id: 1 } });
+  }
+
+  it("extends the cooldown and leaves the round's own fields unchanged", async () => {
+    const repository = createErpSyncRepository(connectedDatabase());
+    await connectedDatabase().erpSyncStatus.create({ data: status });
+    const lease = await holdLease();
+    const until = new Date(leaseStart.getTime() + 30_000);
+
+    await repository.extendCooldown(until, lease);
+
+    expect(await storedStatus()).toEqual({ ...status, cooldownUntil: until });
+  });
+
+  it("never shortens a longer wait already recorded", async () => {
+    const repository = createErpSyncRepository(connectedDatabase());
+    const longer = new Date(leaseStart.getTime() + 600_000);
+    await connectedDatabase().erpSyncStatus.create({
+      data: { ...status, cooldownUntil: longer },
+    });
+    const lease = await holdLease();
+
+    await repository.extendCooldown(
+      new Date(leaseStart.getTime() + 30_000),
+      lease,
+    );
+
+    expect(await storedStatus()).toMatchObject({ cooldownUntil: longer });
+  });
+
+  it("records nothing when no round has run yet", async () => {
+    const repository = createErpSyncRepository(connectedDatabase());
+    const lease = await holdLease();
+
+    await repository.extendCooldown(
+      new Date(leaseStart.getTime() + 30_000),
+      lease,
+    );
+
+    expect(await storedStatus()).toBeNull();
+  });
+
+  it("refuses to record the wait for another holder of the lease", async () => {
+    const repository = createErpSyncRepository(connectedDatabase());
+    await connectedDatabase().erpSyncStatus.create({ data: status });
+    await holdLease("a-round");
+
+    await expect(
+      repository.extendCooldown(new Date(leaseStart.getTime() + 30_000), {
+        owner: "a-refresh",
+        at: leaseStart,
+      }),
+    ).rejects.toBeInstanceOf(LeaseLostError);
+    expect(await storedStatus()).toEqual(status);
   });
 });

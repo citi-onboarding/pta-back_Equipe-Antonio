@@ -6,7 +6,7 @@ See proposal.md. The record read and the credit calculation already exist; the s
 
 **Goals:** reuse `getRecord`, `createErpClient`, `saveCustomers` and `saveReceivables` unchanged; a limit that holds across processes.
 
-**Non-Goals:** a global ERP rate limiter; recording a sync cooldown from a refresh.
+**Non-Goals:** a global ERP rate limiter.
 
 ## Decisions
 
@@ -18,12 +18,13 @@ See proposal.md. The record read and the credit calculation already exist; the s
 - **404 instead of 403 for sellers** on the refresh, on purpose (task security test); the record read is unchanged.
 - **"At most 4 reads" means 4 logical reads**, each retried at most once (up to 8 HTTP requests), as in order submission (ADR-0019).
 - **Errors from the writers are rethrown with a fixed message and no cause**, because database messages can quote record values.
+- **An ERP `429` with `Retry-After` on a refresh records the sync cooldown** (`extendCooldown`: extends `cooldown_until`, never shortens it, capped at 5 minutes, under the lease; no other status field changes). If the cooldown cannot be recorded, the answer stays 503 and `CUSTOMER_REFRESH_COOLDOWN_NOT_RECORDED` is logged. Rejected: leaving the wait unrecorded, which let other refreshes and the next round call the ERP within it.
 - An ADR records the shared lease, the slot table, 404 vs 403 and the two RN-15 limits below.
 
 ## Risks / Trade-offs
 
 - [Bursts over different customers are not limited] → the ERP answers 429 and the user sees 503; recorded in the ADR.
-- [An ERP 429 on a refresh writes no sync cooldown (RN-15 asks to wait)] → outside the task; stated in the ADR for the reviewer.
+- [A round triggered within a wait recorded by a refresh is skipped instead of waiting and going on] → accepted with the review (D2); the wait is capped at 5 minutes and a completed round clears it.
 - [A scheduler trigger during a refresh skips that hour's round, so data may be ~2 h old (RN-15: 1 h)] → the lease is held only for the refresh; propose a 30-minute schedule.
 - [A database failure between writes leaves part of the new data] → `refreshed_at` does not advance.
 - [`preserve-former-seller-history` is implemented but not archived, and modifies three of the same requirements] → the deltas here are based on its text. It must be archived before this change, or its archive would drop `dataAsOf`.

@@ -97,17 +97,21 @@ of a resource after other resources were saved.
 
 `POST /api/v1/customers/{code}/refresh` writes one customer and its titles with
 the synchronization's own writers, under the same lease, for at most 60 s. It
-changes no checkpoint, run record or status. A trigger that arrives meanwhile
+changes no checkpoint or run record. When the ERP answers it `429` with
+`Retry-After`, it records that wait in `cooldown_until` (extended, never
+shortened, at most 5 minutes), so no refresh calls the ERP until it ends and a
+round triggered meanwhile answers `cooling_down` without calling the ERP. A trigger that arrives meanwhile
 answers `409 already_running` without calling the ERP, so **that hour's round is
 skipped** and other data can be about 2 hours old, above the 1 hour of RN-15. If
 this shows up in practice, schedule the trigger every 30 minutes.
 
 Under `module: "customer-refresh"` the API logs, at `warn`:
 
-| `code`                               | When                                                              |
-| ------------------------------------ | ----------------------------------------------------------------- |
-| `CUSTOMER_REFRESH_ERP_FAILED`        | An ERP read failed (`read`, `kind`, `status`, `page`); answer 503 |
-| `CUSTOMER_REFRESH_TURN_NOT_RELEASED` | The lease was not released; it expires within 60 s                |
+| `code`                                   | When                                                                   |
+| ---------------------------------------- | ---------------------------------------------------------------------- |
+| `CUSTOMER_REFRESH_ERP_FAILED`            | An ERP read failed (`read`, `kind`, `status`, `page`); answer 503      |
+| `CUSTOMER_REFRESH_TURN_NOT_RELEASED`     | The lease was not released; it expires within 60 s                     |
+| `CUSTOMER_REFRESH_COOLDOWN_NOT_RECORDED` | The ERP's wait after a `429` was not recorded; the answer is still 503 |
 
 ## Logs
 

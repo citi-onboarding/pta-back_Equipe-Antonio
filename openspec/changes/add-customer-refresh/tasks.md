@@ -23,6 +23,10 @@
 
 - [x] 4.1 Refactor with the tests green
 
+## 4b. Review corrections
+
+- [x] 4b.1 Record the ERP's wait after a 429 on a refresh as the sync cooldown, capped at 5 minutes (T21)
+
 ## 5. Consolidation
 
 - [x] 5.1 ERP contract and sync operations docs, ADR, `docs/changes/add-customer-refresh.md`

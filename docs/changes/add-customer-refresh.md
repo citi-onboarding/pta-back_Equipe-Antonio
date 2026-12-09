@@ -27,6 +27,7 @@ Let a seller, manager or finance user bring one customer's registration and titl
 - A second refresh of the same customer within 120 seconds answers `429` with `retryAfter` and `Retry-After`, on any instance.
 - A seller gets `404` outside the current portfolio; `ADMIN` gets `403`.
 - With the ERP not configured or failing, a cooldown, a round holding the turn or a lost turn, the answer is `503` with the stored record, and no customer or title is written. Without an ERP read, the window is not spent.
+- An ERP `429` with `Retry-After` on a refresh records that wait as the synchronization cooldown (at most 5 minutes): no refresh calls the ERP until it ends, and a round triggered meanwhile answers `cooling_down`.
 - If the ERP moved the customer to another seller, the change is recorded and the former seller receives the record without credit figures.
 - The record tells the time of its data (`dataAsOf`): the later of the last completed synchronization and the last successful refresh, or `null`.
 - A synchronization triggered during a refresh answers `409 already_running`.
@@ -36,7 +37,7 @@ Let a seller, manager or finance user bring one customer's registration and titl
 - **API:** one new route and two problem types (`customer-refresh-too-soon`, `customer-refresh-unavailable`); `dataAsOf` is additive. The portal button is a separate change in the web repository; the request can take more than 15 seconds.
 - **Database:** one new table. Deploy applies the migration; rollback is reverting the code and keeping the table.
 - **Environment:** no new variable; it uses `ERP_API_URL` and `ERP_API_KEY`, independent of `ERP_ORDER_WRITES`.
-- **Risks:** see ADR-0029: a skipped hourly round, no cooldown from a refresh's `429` and no limit across customers (RN-15).
+- **Risks:** see ADR-0029: a skipped round during a refresh or within a wait a refresh recorded, and no limit across customers (RN-15).
 
 ## Validations executed
 

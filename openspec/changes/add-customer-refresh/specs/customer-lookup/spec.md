@@ -78,7 +78,7 @@ A customer SHALL be refreshed at most once every 120 seconds, across all users a
 
 ### Requirement: Refresh unavailable
 
-When the ERP is not configured, the synchronization is in cooldown, another write turn is running, the ERP read fails in any way (including no answer within 15 seconds, an invalid payload, an unknown customer or data of another customer) or the write turn is lost, the answer SHALL be 503 of type `https://node-boilerplate.dev/problems/customer-refresh-unavailable` with `record`, the stored record as the record read gives it, and no customer or receivable SHALL change. With the ERP not configured, in cooldown or with a turn running, there SHALL be no ERP read and the refresh window SHALL NOT be consumed.
+When the ERP is not configured, the synchronization is in cooldown, another write turn is running, the ERP read fails in any way (including no answer within 15 seconds, an invalid payload, an unknown customer or data of another customer) or the write turn is lost, the answer SHALL be 503 of type `https://node-boilerplate.dev/problems/customer-refresh-unavailable` with `record`, the stored record as the record read gives it, and no customer or receivable SHALL change. With the ERP not configured, in cooldown or with a turn running, there SHALL be no ERP read and the refresh window SHALL NOT be consumed. When the ERP answers 429 with a wait, the refresh SHALL record that wait as the synchronization cooldown, extending and never shortening it, capped at 5 minutes.
 
 #### Scenario: ERP outage (T07)
 
@@ -100,11 +100,18 @@ When the ERP is not configured, the synchronization is in cooldown, another writ
 - **WHEN** a rate-limit cooldown is active
 - **THEN** the answer is 503 with the record and no ERP read, and a refresh right after the cooldown ends succeeds
 
+#### Scenario: ERP rate limit (T21)
+
+- **WHEN** the ERP answers 429 with `Retry-After: 30` to a refresh
+- **THEN** the answer is 503 with the record, the synchronization cooldown ends 30 seconds later and no other status field changes
+- **AND** until it ends, a refresh of another customer answers 503 with no ERP read and without consuming its window, and a triggered round reports cooling down without calling the ERP
+- **AND** a wait above 5 minutes is recorded as 5 minutes
+
 #### Scenario: A synchronization round is running (T09)
 
 - **WHEN** a round holds the turn
 - **THEN** the answer is 503 with no ERP read, the round keeps its turn and the window is not consumed
-- **AND** after any successful or failed refresh the turn is free and synchronization checkpoints, run records and status are unchanged
+- **AND** after any successful or failed refresh the turn is free and synchronization checkpoints, run records and status are unchanged, except the cooldown recorded after an ERP 429
 
 #### Scenario: The turn is lost during the ERP read (T17)
 
