@@ -35,14 +35,18 @@ export function createErpSyncRound(
         "ERP synchronization is not configured.",
       );
     }
+    const client = createErpClient({
+      baseUrl: environment.ERP_API_URL,
+      apiKey: environment.ERP_API_KEY,
+      fetch: globalThis.fetch,
+      now,
+    });
+    const repository = createErpSyncRepository(database, now);
     const service = createErpSyncService({
-      client: createErpClient({
-        baseUrl: environment.ERP_API_URL,
-        apiKey: environment.ERP_API_KEY,
-        fetch: globalThis.fetch,
-        now,
-      }),
-      repository: createErpSyncRepository(database, now),
+      client,
+      repository,
+      // S3-19: the same client and repository count the ERP orders.
+      orderCount: { client, store: repository },
       now,
       maxDurationMs: ROUND_BUDGET_MS,
       overlapMs: FILTER_OVERLAP_MS,

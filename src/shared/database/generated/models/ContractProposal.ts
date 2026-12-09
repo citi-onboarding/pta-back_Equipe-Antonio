@@ -30,12 +30,14 @@ export type ContractProposalAvgAggregateOutputType = {
   noticeDays: number | null
   paymentTermsDays: number | null
   minimumMonthlyCents: number | null
+  correctedFields: number | null
 }
 
 export type ContractProposalSumAggregateOutputType = {
   noticeDays: number | null
   paymentTermsDays: number | null
   minimumMonthlyCents: number | null
+  correctedFields: number | null
 }
 
 export type ContractProposalMinAggregateOutputType = {
@@ -56,6 +58,7 @@ export type ContractProposalMinAggregateOutputType = {
   createdByUserId: string | null
   decidedByUserId: string | null
   decidedAt: Date | null
+  correctedFields: number | null
   createdAt: Date | null
 }
 
@@ -77,6 +80,7 @@ export type ContractProposalMaxAggregateOutputType = {
   createdByUserId: string | null
   decidedByUserId: string | null
   decidedAt: Date | null
+  correctedFields: number | null
   createdAt: Date | null
 }
 
@@ -99,6 +103,7 @@ export type ContractProposalCountAggregateOutputType = {
   createdByUserId: number
   decidedByUserId: number
   decidedAt: number
+  correctedFields: number
   createdAt: number
   _all: number
 }
@@ -108,12 +113,14 @@ export type ContractProposalAvgAggregateInputType = {
   noticeDays?: true
   paymentTermsDays?: true
   minimumMonthlyCents?: true
+  correctedFields?: true
 }
 
 export type ContractProposalSumAggregateInputType = {
   noticeDays?: true
   paymentTermsDays?: true
   minimumMonthlyCents?: true
+  correctedFields?: true
 }
 
 export type ContractProposalMinAggregateInputType = {
@@ -134,6 +141,7 @@ export type ContractProposalMinAggregateInputType = {
   createdByUserId?: true
   decidedByUserId?: true
   decidedAt?: true
+  correctedFields?: true
   createdAt?: true
 }
 
@@ -155,6 +163,7 @@ export type ContractProposalMaxAggregateInputType = {
   createdByUserId?: true
   decidedByUserId?: true
   decidedAt?: true
+  correctedFields?: true
   createdAt?: true
 }
 
@@ -177,6 +186,7 @@ export type ContractProposalCountAggregateInputType = {
   createdByUserId?: true
   decidedByUserId?: true
   decidedAt?: true
+  correctedFields?: true
   createdAt?: true
   _all?: true
 }
@@ -286,6 +296,7 @@ export type ContractProposalGroupByOutputType = {
   createdByUserId: string
   decidedByUserId: string | null
   decidedAt: Date | null
+  correctedFields: number | null
   createdAt: Date
   _count: ContractProposalCountAggregateOutputType | null
   _avg: ContractProposalAvgAggregateOutputType | null
@@ -331,6 +342,7 @@ export type ContractProposalWhereInput = {
   createdByUserId?: Prisma.UuidFilter<"ContractProposal"> | string
   decidedByUserId?: Prisma.UuidNullableFilter<"ContractProposal"> | string | null
   decidedAt?: Prisma.DateTimeNullableFilter<"ContractProposal"> | Date | string | null
+  correctedFields?: Prisma.IntNullableFilter<"ContractProposal"> | number | null
   createdAt?: Prisma.DateTimeFilter<"ContractProposal"> | Date | string
   createdBy?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   decidedBy?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
@@ -355,6 +367,7 @@ export type ContractProposalOrderByWithRelationInput = {
   createdByUserId?: Prisma.SortOrder
   decidedByUserId?: Prisma.SortOrderInput | Prisma.SortOrder
   decidedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  correctedFields?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   createdBy?: Prisma.UserOrderByWithRelationInput
   decidedBy?: Prisma.UserOrderByWithRelationInput
@@ -382,6 +395,7 @@ export type ContractProposalWhereUniqueInput = Prisma.AtLeast<{
   createdByUserId?: Prisma.UuidFilter<"ContractProposal"> | string
   decidedByUserId?: Prisma.UuidNullableFilter<"ContractProposal"> | string | null
   decidedAt?: Prisma.DateTimeNullableFilter<"ContractProposal"> | Date | string | null
+  correctedFields?: Prisma.IntNullableFilter<"ContractProposal"> | number | null
   createdAt?: Prisma.DateTimeFilter<"ContractProposal"> | Date | string
   createdBy?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   decidedBy?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
@@ -406,6 +420,7 @@ export type ContractProposalOrderByWithAggregationInput = {
   createdByUserId?: Prisma.SortOrder
   decidedByUserId?: Prisma.SortOrderInput | Prisma.SortOrder
   decidedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  correctedFields?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   _count?: Prisma.ContractProposalCountOrderByAggregateInput
   _avg?: Prisma.ContractProposalAvgOrderByAggregateInput
@@ -436,6 +451,7 @@ export type ContractProposalScalarWhereWithAggregatesInput = {
   createdByUserId?: Prisma.UuidWithAggregatesFilter<"ContractProposal"> | string
   decidedByUserId?: Prisma.UuidNullableWithAggregatesFilter<"ContractProposal"> | string | null
   decidedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"ContractProposal"> | Date | string | null
+  correctedFields?: Prisma.IntNullableWithAggregatesFilter<"ContractProposal"> | number | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"ContractProposal"> | Date | string
 }
 
@@ -456,6 +472,7 @@ export type ContractProposalCreateInput = {
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: string
   decidedAt?: Date | string | null
+  correctedFields?: number | null
   createdAt?: Date | string
   createdBy: Prisma.UserCreateNestedOneWithoutProposalsCreatedInput
   decidedBy?: Prisma.UserCreateNestedOneWithoutProposalsDecidedInput
@@ -480,6 +497,7 @@ export type ContractProposalUncheckedCreateInput = {
   createdByUserId: string
   decidedByUserId?: string | null
   decidedAt?: Date | string | null
+  correctedFields?: number | null
   createdAt?: Date | string
 }
 
@@ -500,6 +518,7 @@ export type ContractProposalUpdateInput = {
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.StringFieldUpdateOperationsInput | string
   decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  correctedFields?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   createdBy?: Prisma.UserUpdateOneRequiredWithoutProposalsCreatedNestedInput
   decidedBy?: Prisma.UserUpdateOneWithoutProposalsDecidedNestedInput
@@ -524,6 +543,7 @@ export type ContractProposalUncheckedUpdateInput = {
   createdByUserId?: Prisma.StringFieldUpdateOperationsInput | string
   decidedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  correctedFields?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -546,6 +566,7 @@ export type ContractProposalCreateManyInput = {
   createdByUserId: string
   decidedByUserId?: string | null
   decidedAt?: Date | string | null
+  correctedFields?: number | null
   createdAt?: Date | string
 }
 
@@ -566,6 +587,7 @@ export type ContractProposalUpdateManyMutationInput = {
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.StringFieldUpdateOperationsInput | string
   decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  correctedFields?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -588,6 +610,7 @@ export type ContractProposalUncheckedUpdateManyInput = {
   createdByUserId?: Prisma.StringFieldUpdateOperationsInput | string
   decidedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  correctedFields?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -620,6 +643,7 @@ export type ContractProposalCountOrderByAggregateInput = {
   createdByUserId?: Prisma.SortOrder
   decidedByUserId?: Prisma.SortOrder
   decidedAt?: Prisma.SortOrder
+  correctedFields?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -627,6 +651,7 @@ export type ContractProposalAvgOrderByAggregateInput = {
   noticeDays?: Prisma.SortOrder
   paymentTermsDays?: Prisma.SortOrder
   minimumMonthlyCents?: Prisma.SortOrder
+  correctedFields?: Prisma.SortOrder
 }
 
 export type ContractProposalMaxOrderByAggregateInput = {
@@ -647,6 +672,7 @@ export type ContractProposalMaxOrderByAggregateInput = {
   createdByUserId?: Prisma.SortOrder
   decidedByUserId?: Prisma.SortOrder
   decidedAt?: Prisma.SortOrder
+  correctedFields?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -668,6 +694,7 @@ export type ContractProposalMinOrderByAggregateInput = {
   createdByUserId?: Prisma.SortOrder
   decidedByUserId?: Prisma.SortOrder
   decidedAt?: Prisma.SortOrder
+  correctedFields?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -675,6 +702,7 @@ export type ContractProposalSumOrderByAggregateInput = {
   noticeDays?: Prisma.SortOrder
   paymentTermsDays?: Prisma.SortOrder
   minimumMonthlyCents?: Prisma.SortOrder
+  correctedFields?: Prisma.SortOrder
 }
 
 export type ContractProposalCreateNestedManyWithoutCreatedByInput = {
@@ -778,6 +806,7 @@ export type ContractProposalCreateWithoutCreatedByInput = {
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: string
   decidedAt?: Date | string | null
+  correctedFields?: number | null
   createdAt?: Date | string
   decidedBy?: Prisma.UserCreateNestedOneWithoutProposalsDecidedInput
 }
@@ -800,6 +829,7 @@ export type ContractProposalUncheckedCreateWithoutCreatedByInput = {
   status?: string
   decidedByUserId?: string | null
   decidedAt?: Date | string | null
+  correctedFields?: number | null
   createdAt?: Date | string
 }
 
@@ -830,6 +860,7 @@ export type ContractProposalCreateWithoutDecidedByInput = {
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: string
   decidedAt?: Date | string | null
+  correctedFields?: number | null
   createdAt?: Date | string
   createdBy: Prisma.UserCreateNestedOneWithoutProposalsCreatedInput
 }
@@ -852,6 +883,7 @@ export type ContractProposalUncheckedCreateWithoutDecidedByInput = {
   status?: string
   createdByUserId: string
   decidedAt?: Date | string | null
+  correctedFields?: number | null
   createdAt?: Date | string
 }
 
@@ -903,6 +935,7 @@ export type ContractProposalScalarWhereInput = {
   createdByUserId?: Prisma.UuidFilter<"ContractProposal"> | string
   decidedByUserId?: Prisma.UuidNullableFilter<"ContractProposal"> | string | null
   decidedAt?: Prisma.DateTimeNullableFilter<"ContractProposal"> | Date | string | null
+  correctedFields?: Prisma.IntNullableFilter<"ContractProposal"> | number | null
   createdAt?: Prisma.DateTimeFilter<"ContractProposal"> | Date | string
 }
 
@@ -940,6 +973,7 @@ export type ContractProposalCreateManyCreatedByInput = {
   status?: string
   decidedByUserId?: string | null
   decidedAt?: Date | string | null
+  correctedFields?: number | null
   createdAt?: Date | string
 }
 
@@ -961,6 +995,7 @@ export type ContractProposalCreateManyDecidedByInput = {
   status?: string
   createdByUserId: string
   decidedAt?: Date | string | null
+  correctedFields?: number | null
   createdAt?: Date | string
 }
 
@@ -981,6 +1016,7 @@ export type ContractProposalUpdateWithoutCreatedByInput = {
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.StringFieldUpdateOperationsInput | string
   decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  correctedFields?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   decidedBy?: Prisma.UserUpdateOneWithoutProposalsDecidedNestedInput
 }
@@ -1003,6 +1039,7 @@ export type ContractProposalUncheckedUpdateWithoutCreatedByInput = {
   status?: Prisma.StringFieldUpdateOperationsInput | string
   decidedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  correctedFields?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -1024,6 +1061,7 @@ export type ContractProposalUncheckedUpdateManyWithoutCreatedByInput = {
   status?: Prisma.StringFieldUpdateOperationsInput | string
   decidedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  correctedFields?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -1044,6 +1082,7 @@ export type ContractProposalUpdateWithoutDecidedByInput = {
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.StringFieldUpdateOperationsInput | string
   decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  correctedFields?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   createdBy?: Prisma.UserUpdateOneRequiredWithoutProposalsCreatedNestedInput
 }
@@ -1066,6 +1105,7 @@ export type ContractProposalUncheckedUpdateWithoutDecidedByInput = {
   status?: Prisma.StringFieldUpdateOperationsInput | string
   createdByUserId?: Prisma.StringFieldUpdateOperationsInput | string
   decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  correctedFields?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -1087,6 +1127,7 @@ export type ContractProposalUncheckedUpdateManyWithoutDecidedByInput = {
   status?: Prisma.StringFieldUpdateOperationsInput | string
   createdByUserId?: Prisma.StringFieldUpdateOperationsInput | string
   decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  correctedFields?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -1111,6 +1152,7 @@ export type ContractProposalSelect<ExtArgs extends runtime.Types.Extensions.Inte
   createdByUserId?: boolean
   decidedByUserId?: boolean
   decidedAt?: boolean
+  correctedFields?: boolean
   createdAt?: boolean
   createdBy?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   decidedBy?: boolean | Prisma.ContractProposal$decidedByArgs<ExtArgs>
@@ -1135,6 +1177,7 @@ export type ContractProposalSelectCreateManyAndReturn<ExtArgs extends runtime.Ty
   createdByUserId?: boolean
   decidedByUserId?: boolean
   decidedAt?: boolean
+  correctedFields?: boolean
   createdAt?: boolean
   createdBy?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   decidedBy?: boolean | Prisma.ContractProposal$decidedByArgs<ExtArgs>
@@ -1159,6 +1202,7 @@ export type ContractProposalSelectUpdateManyAndReturn<ExtArgs extends runtime.Ty
   createdByUserId?: boolean
   decidedByUserId?: boolean
   decidedAt?: boolean
+  correctedFields?: boolean
   createdAt?: boolean
   createdBy?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   decidedBy?: boolean | Prisma.ContractProposal$decidedByArgs<ExtArgs>
@@ -1183,10 +1227,11 @@ export type ContractProposalSelectScalar = {
   createdByUserId?: boolean
   decidedByUserId?: boolean
   decidedAt?: boolean
+  correctedFields?: boolean
   createdAt?: boolean
 }
 
-export type ContractProposalOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "triageDocumentId" | "customerCode" | "number" | "signedOn" | "startsOn" | "endsOn" | "endsOnCalculated" | "noticeDays" | "autoRenewal" | "paymentTermsDays" | "minimumMonthlyCents" | "hasAmendment" | "evidence" | "status" | "createdByUserId" | "decidedByUserId" | "decidedAt" | "createdAt", ExtArgs["result"]["contractProposal"]>
+export type ContractProposalOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "triageDocumentId" | "customerCode" | "number" | "signedOn" | "startsOn" | "endsOn" | "endsOnCalculated" | "noticeDays" | "autoRenewal" | "paymentTermsDays" | "minimumMonthlyCents" | "hasAmendment" | "evidence" | "status" | "createdByUserId" | "decidedByUserId" | "decidedAt" | "correctedFields" | "createdAt", ExtArgs["result"]["contractProposal"]>
 export type ContractProposalInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   createdBy?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   decidedBy?: boolean | Prisma.ContractProposal$decidedByArgs<ExtArgs>
@@ -1225,6 +1270,10 @@ export type $ContractProposalPayload<ExtArgs extends runtime.Types.Extensions.In
     createdByUserId: string
     decidedByUserId: string | null
     decidedAt: Date | null
+    /**
+     * How many confirmable fields the person changed (S3-19); NULL before it.
+     */
+    correctedFields: number | null
     createdAt: Date
   }, ExtArgs["result"]["contractProposal"]>
   composites: {}
@@ -1669,6 +1718,7 @@ export interface ContractProposalFieldRefs {
   readonly createdByUserId: Prisma.FieldRef<"ContractProposal", 'String'>
   readonly decidedByUserId: Prisma.FieldRef<"ContractProposal", 'String'>
   readonly decidedAt: Prisma.FieldRef<"ContractProposal", 'DateTime'>
+  readonly correctedFields: Prisma.FieldRef<"ContractProposal", 'Int'>
   readonly createdAt: Prisma.FieldRef<"ContractProposal", 'DateTime'>
 }
     

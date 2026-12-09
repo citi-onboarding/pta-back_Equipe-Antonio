@@ -215,11 +215,7 @@ describe("contract proposal persistence", () => {
       contractProposal: {
         findUnique: vi.fn().mockImplementation(() => {
           order.push("read");
-          return Promise.resolve({
-            id,
-            triageDocumentId: id,
-            status: "pending",
-          });
+          return Promise.resolve(storedRow());
         }),
         update: vi.fn().mockImplementation(() => {
           order.push("decision");
@@ -476,6 +472,8 @@ describe("contract proposal persistence", () => {
         status: "confirmed",
         decidedByUserId: id,
         decidedAt: at,
+        // Notice and payment terms proposed empty and filled, minimum changed.
+        correctedFields: 3,
         evidence: Prisma.DbNull,
       },
     });
@@ -531,9 +529,80 @@ describe("contract proposal persistence", () => {
         status: "confirmed",
         decidedByUserId: id,
         decidedAt: at,
+        correctedFields: 3,
       },
     });
   });
+
+  it.each([
+    [
+      "one changed field and one empty field filled",
+      { noticeDays: null, minimumMonthlyCents: 3_000_001 },
+      2,
+    ],
+    ["no difference", { noticeDays: 30, minimumMonthlyCents: 3_000_000 }, 0],
+  ] as const)(
+    "records only how many fields the person corrected: %s",
+    async (_label, proposed, expected) => {
+      const at = new Date("2026-12-08T12:00:00Z");
+      const update = vi.fn().mockResolvedValue(undefined);
+      const transaction = {
+        $executeRaw: vi.fn().mockResolvedValue(undefined),
+        contractProposal: {
+          findUnique: vi.fn().mockResolvedValue({
+            ...storedRow(),
+            noticeDays: proposed.noticeDays,
+            paymentTermsDays: 30,
+            minimumMonthlyCents: proposed.minimumMonthlyCents,
+          }),
+          update,
+        },
+        triageDocument: { findFirst: vi.fn().mockResolvedValue({ id }) },
+        customer: { findUnique: vi.fn().mockResolvedValue({ erpCode: "C1" }) },
+        contract: {
+          findUnique: vi.fn().mockResolvedValue(null),
+          create: vi.fn().mockResolvedValue(undefined),
+        },
+      };
+      const database = {
+        $transaction: vi
+          .fn()
+          .mockImplementation(
+            (operation: (tx: typeof transaction) => Promise<unknown>) =>
+              operation(transaction),
+          ),
+      } as unknown as Database;
+
+      await createContractProposalsRepository(database).decide({
+        id,
+        userId: id,
+        at,
+        action: "confirm",
+        fields: {
+          customerCode: "C1",
+          number: "CT-1",
+          startsOn: "2026-03-05",
+          endsOn: "2028-03-04",
+          noticeDays: 30,
+          autoRenewal: true,
+          paymentTermsDays: 30,
+          minimumMonthlyCents: 3_000_000,
+          hasAmendment: false,
+        },
+      });
+
+      // A count only: no proposed or confirmed value reaches the update.
+      expect(update).toHaveBeenCalledWith({
+        where: { id },
+        data: {
+          status: "confirmed",
+          decidedByUserId: id,
+          decidedAt: at,
+          correctedFields: expected,
+        },
+      });
+    },
+  );
 
   it("purges expired pending and discarded evidence via parameterized $executeRaw and maps errors to ProposalStorageError", async () => {
     const at = new Date("2027-03-08T12:00:00Z");

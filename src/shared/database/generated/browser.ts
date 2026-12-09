@@ -162,3 +162,13 @@ export type OrderImport = Prisma.OrderImportModel
  * 
  */
 export type OrderImportLine = Prisma.OrderImportLineModel
+/**
+ * Model ErpOrderMonthCount
+ * 
+ */
+export type ErpOrderMonthCount = Prisma.ErpOrderMonthCountModel
+/**
+ * Model ErpOrderCountState
+ * 
+ */
+export type ErpOrderCountState = Prisma.ErpOrderCountStateModel
