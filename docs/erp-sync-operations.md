@@ -248,7 +248,10 @@ The `Expired triage PDFs purged` log event carries only `purged` and `at` (UTC
 ISO timestamp) from the operation; it never includes document IDs, filenames,
 content or the secret. The ordinary HTTP access log records the route without
 document identifiers. A failure leaves the current database batch rolled back;
-retry the command or let the next daily call resume. Check PostgreSQL and the
+retry the command or let the next daily call resume. A failed scheduled call
+answers 500 and logs `Expired triage PDF purge failed` with only
+`code: "TRIAGE_PURGE_FAILED"` and `at`, never the error or any document data;
+investigate when it appears or when a day has neither purge event. Check PostgreSQL and the
 scheduled request if the count unexpectedly stays zero. Historical database
 backups remain subject to the provider's retention policy.
 

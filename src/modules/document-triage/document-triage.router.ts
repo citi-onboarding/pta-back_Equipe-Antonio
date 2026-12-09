@@ -52,7 +52,7 @@ interface PurgeRouterDependencies {
   repository: DocumentTriageRepository;
   now: () => Date;
   schedulerSecret: string | undefined;
-  logger: Pick<Logger, "info">;
+  logger: Pick<Logger, "info" | "warn">;
 }
 
 export function createDocumentTriagePurgeRouter({
@@ -76,7 +76,17 @@ export function createDocumentTriagePurgeRouter({
       );
     }
     const at = now();
-    const purged = await repository.purgeExpired(at);
+    let purged: number;
+    try {
+      purged = await repository.purgeExpired(at);
+    } catch (error) {
+      // Code and time only: the error can quote SQL or document data.
+      logger.warn(
+        { code: "TRIAGE_PURGE_FAILED", at: at.toISOString() },
+        "Expired triage PDF purge failed",
+      );
+      throw error;
+    }
     logger.info({ purged, at: at.toISOString() }, "Expired triage PDFs purged");
     sendValidated(response, triagePurgeResponseSchema, { purged });
   });
