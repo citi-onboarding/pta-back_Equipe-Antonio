@@ -2,7 +2,7 @@
 
 ### Requirement: Situation has four states
 
-Taking today as the Recife civil date, the system SHALL classify each contract as: "expired" when today is after the end date; otherwise "notice_overdue" when the deadline is before today; otherwise "notify_by" when the deadline is at most the contract's effective warning window away; otherwise "on_track". Auto-renewal does not change this. The effective warning window SHALL be 60 calendar days when the monthly minimum exceeds 5,000,000 cents and the configured warning window (default 30 calendar days) otherwise.
+Taking today as the Recife civil date, the system SHALL classify each contract as: "renewed_automatically" when today is after the recorded end date and auto-renewal is true; otherwise "expired" when today is after the recorded end date; otherwise "notice_overdue" when the deadline is before today; otherwise "notify_by" when the deadline is at most the contract's effective warning window away; otherwise "on_track". The recorded end and notice deadline SHALL remain unchanged for automatic renewal; no new end date is inferred without an amendment or confirmation. The effective warning window SHALL be 60 calendar days when the monthly minimum exceeds 5,000,000 cents and the configured warning window (default 30 calendar days) otherwise.
 
 #### Scenario: Boundaries with a 30-day window
 
@@ -22,7 +22,7 @@ Taking today as the Recife civil date, the system SHALL classify each contract a
 #### Scenario: Auto-renewal after the end
 
 - **WHEN** a contract has auto-renewal and its end date is in the past
-- **THEN** the situation is expired
+- **THEN** the situation is renewed_automatically, and the recorded end date and notice deadline remain unchanged
 
 #### Scenario: Custom warning window
 
