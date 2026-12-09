@@ -4,7 +4,7 @@ date: 2026-12-08
 status: in-progress
 owners: [Alam Guilherme Tavares Menezes]
 tags: [orders, credit, finance, erp]
-related_adrs: [ADR-0028]
+related_adrs: [ADR-0033]
 openspec_change: openspec/changes/return-orders-to-draft/
 ---
 
@@ -57,7 +57,7 @@ Container smoke verification is outside the planned scope. The runtime container
 - [Design](../../openspec/changes/return-orders-to-draft/design.md)
 - [Tasks and TDD evidence](../../openspec/changes/return-orders-to-draft/tasks.md)
 - [Specifications](../../openspec/changes/return-orders-to-draft/specs/)
-- [ADR-0028](../adr/0028-approval-ceiling-and-return-to-draft.md) records the new authorization, credit and ERP reconciliation invariants.
+- [ADR-0033](../adr/0033-approval-ceiling-and-return-to-draft.md) records the new authorization, credit and ERP reconciliation invariants.
 
 ## Usage
 

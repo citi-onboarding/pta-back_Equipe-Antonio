@@ -1,5 +1,5 @@
 ---
-title: ADR-0028
+title: ADR-0033
 status: proposed
 date: 2026-12-08
 owners: [Alam Guilherme Tavares Menezes]
@@ -8,7 +8,7 @@ supersedes: null
 superseded_by: null
 ---
 
-# 0028: Approval ceiling and return to draft
+# 0033: Approval ceiling and return to draft
 
 ## Context
 
