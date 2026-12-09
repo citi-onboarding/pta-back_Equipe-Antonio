@@ -13,10 +13,18 @@ export type ContractSituation =
   | "renewed_automatically";
 
 export interface ContractTerms {
+  minimumMonthlyCents: number;
   endsOn: CivilDate;
   noticeDays: number;
   autoRenewal: boolean;
   hasAmendment: boolean;
+}
+
+function contractWarningDays(
+  minimumMonthlyCents: number,
+  configuredWarningDays: number,
+): number {
+  return minimumMonthlyCents > 5_000_000 ? 60 : configuredWarningDays;
 }
 
 export interface ContractDescription {
@@ -35,7 +43,7 @@ export interface ContractDescription {
 export function describeContract(
   contract: ContractTerms,
   today: CivilDate,
-  warningDays: number,
+  configuredWarningDays: number,
 ): ContractDescription {
   const noticeDeadline = addDays(contract.endsOn, -contract.noticeDays);
   return {
@@ -44,7 +52,7 @@ export function describeContract(
       contract.endsOn,
       noticeDeadline,
       today,
-      warningDays,
+      contractWarningDays(contract.minimumMonthlyCents, configuredWarningDays),
       contract.autoRenewal,
     ),
   };
@@ -54,14 +62,15 @@ function situationOf(
   endsOn: CivilDate,
   noticeDeadline: CivilDate,
   today: CivilDate,
-  warningDays: number,
+  effectiveWarningDays: number,
   autoRenewal: boolean,
 ): ContractSituation {
   if (today > endsOn) {
     return autoRenewal ? "renewed_automatically" : "expired";
   }
   if (noticeDeadline < today) return "notice_overdue";
-  if (daysBetween(today, noticeDeadline) <= warningDays) return "notify_by";
+  if (daysBetween(today, noticeDeadline) <= effectiveWarningDays)
+    return "notify_by";
   return "on_track";
 }
 
@@ -94,7 +103,7 @@ function compareText(left: string, right: string): number {
 export function createContractsService(
   repository: ContractsRepository,
   now: () => Date,
-  warningDays: number,
+  configuredWarningDays: number,
 ) {
   return {
     async list(): Promise<{ asOf: CivilDate; contracts: ContractListItem[] }> {
@@ -109,7 +118,7 @@ export function createContractsService(
           companyName: row.customer.companyName,
         },
         endsOn: row.endsOn,
-        ...describeContract(row, asOf, warningDays),
+        ...describeContract(row, asOf, configuredWarningDays),
         hasAmendment: row.hasAmendment,
       }));
 
