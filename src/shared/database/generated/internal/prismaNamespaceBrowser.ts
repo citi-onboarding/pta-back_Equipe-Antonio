@@ -79,7 +79,9 @@ export const ModelName = {
   ChurnScore: 'ChurnScore',
   ChurnContact: 'ChurnContact',
   OrderImport: 'OrderImport',
-  OrderImportLine: 'OrderImportLine'
+  OrderImportLine: 'OrderImportLine',
+  ErpOrderMonthCount: 'ErpOrderMonthCount',
+  ErpOrderCountState: 'ErpOrderCountState'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -387,6 +389,7 @@ export const ContractProposalScalarFieldEnum = {
   createdByUserId: 'createdByUserId',
   decidedByUserId: 'decidedByUserId',
   decidedAt: 'decidedAt',
+  correctedFields: 'correctedFields',
   createdAt: 'createdAt'
 } as const
 
@@ -497,6 +500,28 @@ export const OrderImportLineScalarFieldEnum = {
 } as const
 
 export type OrderImportLineScalarFieldEnum = (typeof OrderImportLineScalarFieldEnum)[keyof typeof OrderImportLineScalarFieldEnum]
+
+
+export const ErpOrderMonthCountScalarFieldEnum = {
+  month: 'month',
+  orders: 'orders',
+  withPortalReference: 'withPortalReference',
+  reason: 'reason',
+  updatedAt: 'updatedAt'
+} as const
+
+export type ErpOrderMonthCountScalarFieldEnum = (typeof ErpOrderMonthCountScalarFieldEnum)[keyof typeof ErpOrderMonthCountScalarFieldEnum]
+
+
+export const ErpOrderCountStateScalarFieldEnum = {
+  id: 'id',
+  countingStartedAt: 'countingStartedAt',
+  countedThrough: 'countedThrough',
+  lastNumero: 'lastNumero',
+  lastPage: 'lastPage'
+} as const
+
+export type ErpOrderCountStateScalarFieldEnum = (typeof ErpOrderCountStateScalarFieldEnum)[keyof typeof ErpOrderCountStateScalarFieldEnum]
 
 
 export const SortOrder = {

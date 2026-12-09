@@ -425,7 +425,9 @@ export const ModelName = {
   ChurnScore: 'ChurnScore',
   ChurnContact: 'ChurnContact',
   OrderImport: 'OrderImport',
-  OrderImportLine: 'OrderImportLine'
+  OrderImportLine: 'OrderImportLine',
+  ErpOrderMonthCount: 'ErpOrderMonthCount',
+  ErpOrderCountState: 'ErpOrderCountState'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -441,7 +443,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "customer" | "customerSellerChange" | "customerRefresh" | "product" | "receivable" | "syncState" | "erpSyncStatus" | "syncRun" | "historyOrder" | "historyOrderItem" | "historyReceivable" | "historyLoadIssue" | "historyLoadCount" | "agentRun" | "agentRunStep" | "erpSyncLease" | "user" | "session" | "loginAttempt" | "contract" | "contractProposal" | "triageDocument" | "order" | "orderItem" | "orderStatusChange" | "churnScore" | "churnContact" | "orderImport" | "orderImportLine"
+    modelProps: "customer" | "customerSellerChange" | "customerRefresh" | "product" | "receivable" | "syncState" | "erpSyncStatus" | "syncRun" | "historyOrder" | "historyOrderItem" | "historyReceivable" | "historyLoadIssue" | "historyLoadCount" | "agentRun" | "agentRunStep" | "erpSyncLease" | "user" | "session" | "loginAttempt" | "contract" | "contractProposal" | "triageDocument" | "order" | "orderItem" | "orderStatusChange" | "churnScore" | "churnContact" | "orderImport" | "orderImportLine" | "erpOrderMonthCount" | "erpOrderCountState"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -2591,6 +2593,154 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    ErpOrderMonthCount: {
+      payload: Prisma.$ErpOrderMonthCountPayload<ExtArgs>
+      fields: Prisma.ErpOrderMonthCountFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.ErpOrderMonthCountFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpOrderMonthCountPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.ErpOrderMonthCountFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpOrderMonthCountPayload>
+        }
+        findFirst: {
+          args: Prisma.ErpOrderMonthCountFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpOrderMonthCountPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.ErpOrderMonthCountFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpOrderMonthCountPayload>
+        }
+        findMany: {
+          args: Prisma.ErpOrderMonthCountFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpOrderMonthCountPayload>[]
+        }
+        create: {
+          args: Prisma.ErpOrderMonthCountCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpOrderMonthCountPayload>
+        }
+        createMany: {
+          args: Prisma.ErpOrderMonthCountCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.ErpOrderMonthCountCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpOrderMonthCountPayload>[]
+        }
+        delete: {
+          args: Prisma.ErpOrderMonthCountDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpOrderMonthCountPayload>
+        }
+        update: {
+          args: Prisma.ErpOrderMonthCountUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpOrderMonthCountPayload>
+        }
+        deleteMany: {
+          args: Prisma.ErpOrderMonthCountDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.ErpOrderMonthCountUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.ErpOrderMonthCountUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpOrderMonthCountPayload>[]
+        }
+        upsert: {
+          args: Prisma.ErpOrderMonthCountUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpOrderMonthCountPayload>
+        }
+        aggregate: {
+          args: Prisma.ErpOrderMonthCountAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateErpOrderMonthCount>
+        }
+        groupBy: {
+          args: Prisma.ErpOrderMonthCountGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ErpOrderMonthCountGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.ErpOrderMonthCountCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ErpOrderMonthCountCountAggregateOutputType> | number
+        }
+      }
+    }
+    ErpOrderCountState: {
+      payload: Prisma.$ErpOrderCountStatePayload<ExtArgs>
+      fields: Prisma.ErpOrderCountStateFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.ErpOrderCountStateFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpOrderCountStatePayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.ErpOrderCountStateFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpOrderCountStatePayload>
+        }
+        findFirst: {
+          args: Prisma.ErpOrderCountStateFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpOrderCountStatePayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.ErpOrderCountStateFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpOrderCountStatePayload>
+        }
+        findMany: {
+          args: Prisma.ErpOrderCountStateFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpOrderCountStatePayload>[]
+        }
+        create: {
+          args: Prisma.ErpOrderCountStateCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpOrderCountStatePayload>
+        }
+        createMany: {
+          args: Prisma.ErpOrderCountStateCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.ErpOrderCountStateCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpOrderCountStatePayload>[]
+        }
+        delete: {
+          args: Prisma.ErpOrderCountStateDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpOrderCountStatePayload>
+        }
+        update: {
+          args: Prisma.ErpOrderCountStateUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpOrderCountStatePayload>
+        }
+        deleteMany: {
+          args: Prisma.ErpOrderCountStateDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.ErpOrderCountStateUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.ErpOrderCountStateUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpOrderCountStatePayload>[]
+        }
+        upsert: {
+          args: Prisma.ErpOrderCountStateUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ErpOrderCountStatePayload>
+        }
+        aggregate: {
+          args: Prisma.ErpOrderCountStateAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateErpOrderCountState>
+        }
+        groupBy: {
+          args: Prisma.ErpOrderCountStateGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ErpOrderCountStateGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.ErpOrderCountStateCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ErpOrderCountStateCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -2919,6 +3069,7 @@ export const ContractProposalScalarFieldEnum = {
   createdByUserId: 'createdByUserId',
   decidedByUserId: 'decidedByUserId',
   decidedAt: 'decidedAt',
+  correctedFields: 'correctedFields',
   createdAt: 'createdAt'
 } as const
 
@@ -3029,6 +3180,28 @@ export const OrderImportLineScalarFieldEnum = {
 } as const
 
 export type OrderImportLineScalarFieldEnum = (typeof OrderImportLineScalarFieldEnum)[keyof typeof OrderImportLineScalarFieldEnum]
+
+
+export const ErpOrderMonthCountScalarFieldEnum = {
+  month: 'month',
+  orders: 'orders',
+  withPortalReference: 'withPortalReference',
+  reason: 'reason',
+  updatedAt: 'updatedAt'
+} as const
+
+export type ErpOrderMonthCountScalarFieldEnum = (typeof ErpOrderMonthCountScalarFieldEnum)[keyof typeof ErpOrderMonthCountScalarFieldEnum]
+
+
+export const ErpOrderCountStateScalarFieldEnum = {
+  id: 'id',
+  countingStartedAt: 'countingStartedAt',
+  countedThrough: 'countedThrough',
+  lastNumero: 'lastNumero',
+  lastPage: 'lastPage'
+} as const
+
+export type ErpOrderCountStateScalarFieldEnum = (typeof ErpOrderCountStateScalarFieldEnum)[keyof typeof ErpOrderCountStateScalarFieldEnum]
 
 
 export const SortOrder = {
@@ -3516,6 +3689,8 @@ export type GlobalOmitConfig = {
   churnContact?: Prisma.ChurnContactOmit
   orderImport?: Prisma.OrderImportOmit
   orderImportLine?: Prisma.OrderImportLineOmit
+  erpOrderMonthCount?: Prisma.ErpOrderMonthCountOmit
+  erpOrderCountState?: Prisma.ErpOrderCountStateOmit
 }
 
 /* Types for Logging */

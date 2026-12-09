@@ -361,6 +361,8 @@ model ContractProposal {
   decidedByUserId     String?  @map("decided_by_user_id") @db.Uuid
   decidedBy           User?    @relation("ProposalDecider", fields: [decidedByUserId], references: [id])
   decidedAt           DateTime? @map("decided_at") @db.Timestamptz(3)
+  /// How many confirmable fields the person changed (S3-19); NULL before it.
+  correctedFields     Int?     @map("corrected_fields")
   createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("contract_proposals")
@@ -510,4 +512,27 @@ model OrderImportLine {
   @@id([orderId, lineNumber])
   @@index([triageDocumentId])
   @@map("order_import_lines")
+}
+
+// ERP orders counted per Recife month by the synchronization (S3-19, D-A).
+// `reason` is restricted by a CHECK constraint that exists only in the migration.
+model ErpOrderMonthCount {
+  month               DateTime @id @db.Date
+  orders              Int      @default(0)
+  withPortalReference Int      @default(0) @map("with_portal_reference")
+  reason              String?  @db.VarChar(40)
+  updatedAt           DateTime @map("updated_at") @db.Timestamptz(3)
+
+  @@map("erp_order_month_counts")
+}
+
+// The single forward position of the ERP order count (S3-19, D-A).
+model ErpOrderCountState {
+  id                Int      @id @default(1)
+  countingStartedAt DateTime @map("counting_started_at") @db.Timestamptz(3)
+  countedThrough    DateTime @map("counted_through") @db.Timestamptz(3)
+  lastNumero        Int      @map("last_numero")
+  lastPage          Int      @map("last_page")
+
+  @@map("erp_order_count_state")
 }

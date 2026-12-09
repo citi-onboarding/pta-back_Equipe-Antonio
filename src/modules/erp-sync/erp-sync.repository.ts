@@ -166,6 +166,56 @@ function isLockTimeout(error: unknown): boolean {
   );
 }
 
+/** Why a month of the ERP order count cannot be trusted (S3-19, D-C). */
+export type OrderCountProblemReason =
+  "erp_order_date_missing" | "erp_order_listing_unordered";
+
+export interface OrderCountState {
+  countingStartedAt: Date;
+  countedThrough: Date;
+  lastNumero: number;
+  lastPage: number;
+}
+
+export interface OrderCountPage {
+  counts: { month: string; orders: number; withPortalReference: number }[];
+  problems: { month: string; reason: OrderCountProblemReason }[];
+  state: Omit<OrderCountState, "countingStartedAt">;
+}
+
+/**
+ * Adds to the count of a Recife month. A month flagged as unordered keeps
+ * that reason, the stronger of the two (D-C).
+ */
+async function addMonthCount(
+  client: Prisma.TransactionClient,
+  month: string,
+  at: Date,
+  add: {
+    orders: number;
+    withPortalReference: number;
+    reason: OrderCountProblemReason | null;
+  },
+): Promise<void> {
+  const first = `${month}-01`;
+  await client.$executeRaw`
+    INSERT INTO erp_order_month_counts
+      (month, orders, with_portal_reference, reason, updated_at)
+    VALUES (${first}::date, ${add.orders}, ${add.withPortalReference},
+      ${add.reason}::varchar, ${at})
+    ON CONFLICT (month) DO UPDATE SET
+      orders = erp_order_month_counts.orders + EXCLUDED.orders,
+      with_portal_reference = erp_order_month_counts.with_portal_reference
+        + EXCLUDED.with_portal_reference,
+      reason = CASE
+        WHEN erp_order_month_counts.reason = 'erp_order_listing_unordered'
+          THEN erp_order_month_counts.reason
+        ELSE COALESCE(EXCLUDED.reason, erp_order_month_counts.reason)
+      END,
+      updated_at = EXCLUDED.updated_at
+  `;
+}
+
 export function createErpSyncRepository(
   database: Database,
   now: () => number = Date.now,
@@ -379,6 +429,87 @@ export function createErpSyncRepository(
           SET cooldown_until = GREATEST(COALESCE(cooldown_until, ${until}), ${until})
           WHERE id = 1
         `;
+      });
+    },
+    async findOrderCountState(
+      deadlineMs?: number,
+    ): Promise<OrderCountState | null> {
+      const select = {
+        countingStartedAt: true,
+        countedThrough: true,
+        lastNumero: true,
+        lastPage: true,
+      } as const;
+      if (deadlineMs === undefined) {
+        return database.erpOrderCountState.findUnique({
+          where: { id: 1 },
+          select,
+        });
+      }
+      return bounded(deadlineMs, (client) =>
+        client.erpOrderCountState.findUnique({ where: { id: 1 }, select }),
+      );
+    },
+    // S3-19 (D-A): the first round only fixes where counting starts.
+    async startOrderCount(
+      start: { countingStartedAt: Date; lastNumero: number; lastPage: number },
+      lease: Lease,
+      deadlineMs: number,
+    ): Promise<void> {
+      await bounded(deadlineMs, async (client) => {
+        await assertLease(client, lease);
+        await client.erpOrderCountState.upsert({
+          where: { id: 1 },
+          create: { id: 1, countedThrough: start.countingStartedAt, ...start },
+          update: {},
+        });
+      });
+    },
+    // One listing page: its counts and the new position, or neither.
+    async saveOrderCountPage(
+      page: OrderCountPage,
+      lease: Lease,
+      deadlineMs: number,
+    ): Promise<void> {
+      await bounded(deadlineMs, async (client) => {
+        await assertLease(client, lease);
+        const at = new Date(now());
+        for (const count of page.counts) {
+          await addMonthCount(client, count.month, at, {
+            orders: count.orders,
+            withPortalReference: count.withPortalReference,
+            reason: null,
+          });
+        }
+        for (const problem of page.problems) {
+          await addMonthCount(client, problem.month, at, {
+            orders: 0,
+            withPortalReference: 0,
+            reason: problem.reason,
+          });
+        }
+        await client.erpOrderCountState.update({
+          where: { id: 1 },
+          data: page.state,
+        });
+      });
+    },
+    // A page that cannot be trusted is not counted; its months are flagged.
+    async recordOrderCountProblem(
+      problem: { months: string[]; reason: OrderCountProblemReason },
+      lease: Lease,
+      deadlineMs: number,
+    ): Promise<void> {
+      await bounded(deadlineMs, async (client) => {
+        await assertLease(client, lease);
+        const at = new Date(now());
+        for (const month of problem.months) {
+          await addMonthCount(client, month, at, {
+            orders: 0,
+            withPortalReference: 0,
+            reason: problem.reason,
+          });
+        }
       });
     },
     async findSyncState(resource: SyncResource, deadlineMs?: number) {
