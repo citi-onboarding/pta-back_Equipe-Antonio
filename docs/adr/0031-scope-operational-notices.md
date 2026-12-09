@@ -1,6 +1,6 @@
 ---
 title: ADR-0031
-status: proposed
+status: accepted
 date: 2026-12-08
 owners: [Alam Guilherme Tavares Menezes]
 tags: [contracts, finance, authorization]

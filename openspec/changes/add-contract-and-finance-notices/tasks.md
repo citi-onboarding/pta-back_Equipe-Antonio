@@ -1,6 +1,6 @@
 ## 1. SDD
 
-- [ ] 1.1 Review this change against the task and record the independent gate, the manager's approval, and Antonio's pre-code review before writing tests or production code.
+- [x] 1.1 Review this change against the task and record the independent gate, the manager's approval, and Antonio's pre-code review before writing tests or production code. Recorded in Antonio's review and fix plan of 2026-12-09 (plan 03, back #57 + mobile #14), which accepts ADR-0031.
 - [x] 1.2 Review the contract, finance approval, time, and authentication behavior and validate the OpenSpec change strictly.
 
 ## 2. Red
