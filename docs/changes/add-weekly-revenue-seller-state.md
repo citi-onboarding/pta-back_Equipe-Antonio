@@ -27,7 +27,7 @@ Let the manager's sales analysis pick a seller and see that seller's revenue in 
 
 ## Impact
 
-Additive field: current consumers keep working. The mobile app already reads it as optional and fills its seller and state filters from it. The web can adopt it in its own task. No ERP call, no database change, same roles as today.
+Additive field: current consumers keep working. The mobile app consumes it in its own S2-27 task, and the web can adopt it in its own task. No ERP call, no database change, same roles as today.
 
 ## Validations executed
 
@@ -39,7 +39,6 @@ Additive field: current consumers keep working. The mobile app already reads it 
 ## Related artifacts
 
 - Proposal, tasks and spec delta in `openspec/changes/add-weekly-revenue-seller-state/`.
-- Plan: `prompts/S2-27-back-seller-state.md` in the coordination root.
 - ADR: Not applicable (local, reversible, additive).
 
 ## Usage
@@ -48,4 +47,4 @@ Request the weekly revenue as a MANAGER or FINANCE user and read `bySellerAndSta
 
 ## Implementation notes
 
-Customers without a state appear with an empty state in all three cuts, as today. Whether to label them (for example "Sem estado") is a question for the product owner.
+Customers without a state appear with an empty state in all three cuts, as today. The manager decided on 10/12/2026 to keep the empty state, with no label such as "Sem estado": a label, if any, belongs to the screen.
