@@ -6263,7 +6263,7 @@
             }
           },
           "403": {
-            "description": "The signed-in user may not open this customer, for example a seller asking for a customer they have never served.",
+            "description": "An administrator, or a seller without a seller code, also for a code that does not exist.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6301,7 +6301,7 @@
             }
           },
           "404": {
-            "description": "No customer has this code.",
+            "description": "No customer has this code, or it is outside the seller's portfolio; both answers are the same.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9995,7 +9995,7 @@
             }
           },
           "403": {
-            "description": "The role or the customer's portfolio does not allow it.",
+            "description": "The role does not allow it, or the seller reads the linked order but does not own it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10033,7 +10033,7 @@
             }
           },
           "404": {
-            "description": "The document or the named customer does not exist.",
+            "description": "The document does not exist, or the customer does not exist or is outside the seller's current portfolio; both customer answers are the same.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12267,7 +12267,7 @@
             }
           },
           "403": {
-            "description": "Only a seller with a seller code may create orders, and only for the own portfolio.",
+            "description": "Only a seller with a seller code may create orders.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12305,7 +12305,7 @@
             }
           },
           "404": {
-            "description": "No customer has this code.",
+            "description": "No customer has this code, or it is outside the seller's current portfolio; both answers are the same.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13161,7 +13161,7 @@
             }
           },
           "403": {
-            "description": "Not the seller who created the order, another role, a seller without a seller code, or the customer left the portfolio.",
+            "description": "The seller reads the order but did not create it, the creator's customer left the portfolio, another role, or a seller without a seller code.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13199,7 +13199,7 @@
             }
           },
           "404": {
-            "description": "No order has this id.",
+            "description": "No order has this id, or the seller cannot read it; both answers are the same.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13569,7 +13569,7 @@
             }
           },
           "403": {
-            "description": "The current seller cannot submit this order.",
+            "description": "The seller reads the order but may not submit it (not the creator, or the customer left the portfolio), another role, or a seller without a seller code.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13607,7 +13607,7 @@
             }
           },
           "404": {
-            "description": "No order has this id.",
+            "description": "No order has this id, or the seller cannot read it; both answers are the same.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14065,7 +14065,7 @@
             }
           },
           "403": {
-            "description": "The current seller cannot send this order, also when the ERP now assigns the customer to another seller.",
+            "description": "The seller reads the order but may not send it (not the creator, or the customer left the portfolio), another role, or the ERP now assigns the customer to another seller.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14103,7 +14103,7 @@
             }
           },
           "404": {
-            "description": "No order has this id.",
+            "description": "No order has this id, or the seller cannot read it; both answers are the same.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14546,7 +14546,7 @@
             }
           },
           "403": {
-            "description": "The current user cannot forward this order.",
+            "description": "The seller reads the order but may not forward it (not the creator, or the customer left the portfolio), another role, or a seller without a seller code.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14584,7 +14584,7 @@
             }
           },
           "404": {
-            "description": "No order has this id.",
+            "description": "No order has this id, or the seller cannot read it; both answers are the same.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -15059,7 +15059,7 @@
             }
           },
           "403": {
-            "description": "Only a SELLER with a seller code can return an order.",
+            "description": "Another role, a seller without a seller code, or a seller who reads the order but may not return it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -15097,7 +15097,7 @@
             }
           },
           "404": {
-            "description": "The order was not found or cannot be accessed by this seller.",
+            "description": "No order has this id, or the seller cannot read it; both answers are the same.",
             "content": {
               "application/problem+json": {
                 "schema": {

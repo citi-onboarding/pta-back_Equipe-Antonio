@@ -136,7 +136,7 @@ A record with `access: FULL` SHALL contain `newOrder` with `allowed` and `reason
 
 ### Requirement: Seller portfolio
 
-A SELLER SHALL find and open only customers currently assigned to that user's seller code or with a recorded transfer from that code. Both comparisons SHALL be exact (same case, no trimming). The seller code SHALL be read for every request, so a change in the user, the customer or the transfer history applies to the next request. For a SELLER, a search SHALL omit customers outside the portfolio, and the record of an existing customer outside the portfolio SHALL be answered with 403 `application/problem+json` that contains no customer data. A SELLER without a seller code SHALL receive an empty search result and 403 on every record, including a code that does not exist. MANAGER and FINANCE users SHALL see customers of every seller.
+A SELLER SHALL find and open only customers currently assigned to that user's seller code or with a recorded transfer from that code. Both comparisons SHALL be exact (same case, no trimming). The seller code SHALL be read for every request, so a change in the user, the customer or the transfer history applies to the next request. For a SELLER, a search SHALL omit customers outside the portfolio, and the record of an existing customer outside the portfolio SHALL be answered exactly like a code that does not exist: 404 `application/problem+json` with the same `type`, `title` and `detail`, so the codes that exist cannot be discovered (RN-08, ADR-0036). A SELLER without a seller code SHALL receive an empty search result and 403 on every record, including a code that does not exist. MANAGER and FINANCE users SHALL see customers of every seller.
 
 #### Scenario: Seller cannot find another seller's customer
 
@@ -147,7 +147,7 @@ A SELLER SHALL find and open only customers currently assigned to that user's se
 #### Scenario: Seller cannot open another seller's customer
 
 - **WHEN** Juliana opens the record of that customer
-- **THEN** the answer is 403 `application/problem+json` whose body contains no company name, CNPJ, limit or receivable data
+- **THEN** the answer is 404 `application/problem+json` with the same `type`, `title` and `detail` as for a code that does not exist, and no company name, CNPJ, limit or receivable data
 
 #### Scenario: Seller without a seller code
 
@@ -159,7 +159,7 @@ A SELLER SHALL find and open only customers currently assigned to that user's se
 
 - **GIVEN** a seller whose code differs from the current seller code or the recorded former seller code only in case or by a trailing space
 - **WHEN** the seller searches or opens one of those customers
-- **THEN** nothing is found and the record answers 403
+- **THEN** nothing is found and the record answers 404
 
 #### Scenario: Portfolio changes apply to the next request
 
@@ -186,7 +186,7 @@ A SELLER SHALL find and open only customers currently assigned to that user's se
 
 #### Scenario: Transfer history takes effect on the next request (T11)
 
-- **GIVEN** a customer now held by Patrícia with no transfer yet recorded, and Juliana receives an empty search and 403 for its record
+- **GIVEN** a customer now held by Patrícia with no transfer yet recorded, and Juliana receives an empty search and 404 for its record
 - **WHEN** a transfer from Juliana to Patrícia is recorded and Juliana repeats the requests in the same session
 - **THEN** the search lists the customer and the record grants former-seller access
 

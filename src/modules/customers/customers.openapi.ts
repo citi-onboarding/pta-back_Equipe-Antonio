@@ -101,9 +101,11 @@ export function registerCustomersOpenApi(
       400: invalidInput("The customer code is not 1 to 64 characters."),
       401: unauthorized,
       403: problem(
-        "The signed-in user may not open this customer, for example a seller asking for a customer they have never served.",
+        "An administrator, or a seller without a seller code, also for a code that does not exist.",
       ),
-      404: problem("No customer has this code."),
+      404: problem(
+        "No customer has this code, or it is outside the seller's portfolio; both answers are the same.",
+      ),
       500: unexpectedErrorResponse,
     },
   });

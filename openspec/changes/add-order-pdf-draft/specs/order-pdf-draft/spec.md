@@ -55,8 +55,8 @@ The draft SHALL be for the customer triage identified. When triage identified no
 
 #### Scenario: Another portfolio
 
-- **WHEN** the named customer, or the triaged customer by now, belongs to another seller's portfolio
-- **THEN** the response is 403 and no model call is made
+- **WHEN** the named customer, or the triaged customer by now, is outside the seller's current portfolio
+- **THEN** the response is 404 with the same body as for an unknown customer code, and no model call is made (ADR-0036)
 
 #### Scenario: Customer not eligible
 

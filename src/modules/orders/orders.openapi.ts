@@ -111,10 +111,10 @@ export function registerOrdersOpenApi(
         },
       },
       401: problem("A valid session is required."),
-      403: problem(
-        "Only a seller with a seller code may create orders, and only for the own portfolio.",
+      403: problem("Only a seller with a seller code may create orders."),
+      404: problem(
+        "No customer has this code, or it is outside the seller's current portfolio; both answers are the same.",
       ),
-      404: problem("No customer has this code."),
       409: {
         description:
           "The customer cannot get a new order; the reasons say why.",
@@ -206,9 +206,11 @@ export function registerOrdersOpenApi(
       },
       401: problem("A valid session is required."),
       403: problem(
-        "Not the seller who created the order, another role, a seller without a seller code, or the customer left the portfolio.",
+        "The seller reads the order but did not create it, the creator's customer left the portfolio, another role, or a seller without a seller code.",
       ),
-      404: problem("No order has this id."),
+      404: problem(
+        "No order has this id, or the seller cannot read it; both answers are the same.",
+      ),
       409: {
         description:
           "The order is not a DRAFT (type order-not-draft), or the customer cannot get a new order (type customer-not-eligible, with reasons).",
@@ -270,8 +272,12 @@ export function registerOrdersOpenApi(
         },
       },
       401: problem("A valid session is required."),
-      403: problem("The current seller cannot submit this order."),
-      404: problem("No order has this id."),
+      403: problem(
+        "The seller reads the order but may not submit it (not the creator, or the customer left the portfolio), another role, or a seller without a seller code.",
+      ),
+      404: problem(
+        "No order has this id, or the seller cannot read it; both answers are the same.",
+      ),
       409: {
         description:
           'The order is already being sent (type order-being-sent) or left DRAFT, its checked snapshot changed during submission, it failed eligibility or credit checks, or it needs confirmation of the current price quote. A block whose only reason is CREDIT_LIMIT stores CREDIT_BLOCKED; any other set of reasons keeps DRAFT. A customer the ERP no longer has is the block with reasons ["CUSTOMER_NOT_FOUND"] and a null credit.',
@@ -340,9 +346,11 @@ export function registerOrdersOpenApi(
       },
       401: problem("A valid session is required."),
       403: problem(
-        "The current seller cannot send this order, also when the ERP now assigns the customer to another seller.",
+        "The seller reads the order but may not send it (not the creator, or the customer left the portfolio), another role, or the ERP now assigns the customer to another seller.",
       ),
-      404: problem("No order has this id."),
+      404: problem(
+        "No order has this id, or the seller cannot read it; both answers are the same.",
+      ),
       409: {
         description:
           "The order is already being sent, or failed less than 30 seconds ago (type order-being-sent, with the detail `Aguarde alguns segundos para tentar de novo.` and Retry-After); it is in a state that cannot be sent again (type order-not-retryable); or the ERP now has the customer blocked, inactive, overdue or missing (type customer-not-eligible, with reasons). The order keeps its status.",
@@ -419,8 +427,12 @@ export function registerOrdersOpenApi(
       },
       400: badRequest,
       401: problem("A valid session is required."),
-      403: problem("The current user cannot forward this order."),
-      404: problem("No order has this id."),
+      403: problem(
+        "The seller reads the order but may not forward it (not the creator, or the customer left the portfolio), another role, or a seller without a seller code.",
+      ),
+      404: problem(
+        "No order has this id, or the seller cannot read it; both answers are the same.",
+      ),
       409: conflict(
         "The order is not blocked by the credit limit (type order-not-forwardable).",
         forwardOrderConflictSchema,
@@ -474,9 +486,11 @@ export function registerOrdersOpenApi(
       },
       400: badRequest,
       401: problem("A valid session is required."),
-      403: problem("Only a SELLER with a seller code can return an order."),
+      403: problem(
+        "Another role, a seller without a seller code, or a seller who reads the order but may not return it.",
+      ),
       404: problem(
-        "The order was not found or cannot be accessed by this seller.",
+        "No order has this id, or the seller cannot read it; both answers are the same.",
       ),
       409: {
         description:

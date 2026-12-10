@@ -26,7 +26,7 @@ Keep the ERP titles a former seller served visible after a customer transfer. At
 - The rule applies to every revenue title: spreadsheet titles before 2026-10-01 and ERP titles from that day. A spreadsheet title of a customer with a recorded transfer counts for the seller before the first transfer; without a transfer, it stays with the current seller, as in S2-22.
 - The weekly revenue and the month detail give each title the same seller. The weekly and previous totals, the state breakdown, the monthly series and the categories do not change with a transfer; only the split by seller does.
 - A former seller sees the titles attributed to them in every period they served. The six credit and eligibility fields are null. Current portfolio, manager and finance access includes all ERP titles and the credit position.
-- The authorization status remains 403 for existing customers a seller never served and 404 for unknown codes requested by a seller with a code. The overdue-customers list and order creation still enforce the current portfolio.
+- Existing customers a seller never served are answered 404, exactly like unknown codes requested by a seller with a code (ADR-0036, which replaced the 403 on 2026-12-10). The overdue-customers list and order creation still enforce the current portfolio.
 
 ## Impact
 

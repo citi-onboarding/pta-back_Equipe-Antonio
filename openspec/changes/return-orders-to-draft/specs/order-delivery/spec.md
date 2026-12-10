@@ -27,8 +27,9 @@
 
 #### Scenario: Refuse a retry that is not allowed
 
-- **WHEN** a retry has no session, another role, another seller, an owner who lost the customer or has no seller code, an unknown id, a malformed id or a body with any field
-- **THEN** the API returns respectively 401, 403, 403, 403, 403, 404, 400 and 400, without calling the ERP or changing the order
+- **WHEN** a retry has no session, another role, another seller who does not hold the customer, a seller who holds the customer but did not create the order, an owner who lost the customer or has no seller code, an unknown id, a malformed id or a body with any field
+- **THEN** the API returns respectively 401, 403, 404, 403, 403, 403, 404, 400 and 400, without calling the ERP or changing the order
+- **AND** the answer to the other seller has the same body as the answer to an unknown id (ADR-0036)
 
 #### Scenario: Refuse a repeated delivery
 
@@ -59,7 +60,7 @@
 
 ### Requirement: Confirm ERP absence before returning a failed or stuck delivery
 
-Only an authenticated SELLER currently holding the customer in their portfolio SHALL return a SEND_ERROR or SENDING order. Changing portfolio SHALL grant this operation to the current seller and deny it to the former seller with 404. The creator SHALL remain the same. A customer that became blocked SHALL still be eligible for this operation. If delivery is not configured the API SHALL answer 503. SENDING for at most two minutes or SEND_ERROR for less than 30 seconds SHALL produce 409 `order-being-sent` before contacting the ERP, with `Retry-After` rounded up to whole seconds for SEND_ERROR.
+Only an authenticated SELLER currently holding the customer in their portfolio SHALL return a SEND_ERROR or SENDING order. Changing portfolio SHALL grant this operation to the current seller and deny it with 403 to the former seller who created the order, who still reads it, and with 404 to a seller who cannot read it (ADR-0036). The creator SHALL remain the same. A customer that became blocked SHALL still be eligible for this operation. If delivery is not configured the API SHALL answer 503. SENDING for at most two minutes or SEND_ERROR for less than 30 seconds SHALL produce 409 `order-being-sent` before contacting the ERP, with `Retry-After` rounded up to whole seconds for SEND_ERROR.
 
 The ERP search SHALL use the stable order reference and the same first-send anchor as retry. A failed search SHALL return 409 `order-erp-presence-unknown`; any returned order SHALL cause 409 `order-in-erp`. Only a successful empty search SHALL permit a return. A stale SENDING order SHALL first record SENDING to SEND_ERROR with the existing takeover note. SEND_ERROR to DRAFT SHALL record the confirmation that the order is absent from the ERP. The return SHALL never post an order to the ERP. A later submission SHALL reconcile the reference again before posting.
 
@@ -67,7 +68,7 @@ The ERP search SHALL use the stable order reference and the same first-send anch
 
 - **WHEN** the active portfolio seller returns a SEND_ERROR order at least 30 seconds old and the ERP returns no match, including when the customer became blocked or was transferred
 - **THEN** the return succeeds with an audited SEND_ERROR to DRAFT transition by that seller, and its amount leaves in-transit credit
-- **AND** after a transfer the former creator receives 404, and a successful return does not reassign the creator
+- **AND** after a transfer the former creator receives 403, and a successful return does not reassign the creator
 
 #### Scenario: Search failure or match
 

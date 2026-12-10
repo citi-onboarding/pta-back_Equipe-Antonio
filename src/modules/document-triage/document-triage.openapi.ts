@@ -195,8 +195,12 @@ export function registerDocumentTriageOpenApi(
         },
       },
       401: unauthorized,
-      403: problem("The role or the customer's portfolio does not allow it."),
-      404: problem("The document or the named customer does not exist."),
+      403: problem(
+        "The role does not allow it, or the seller reads the linked order but does not own it.",
+      ),
+      404: problem(
+        "The document does not exist, or the customer does not exist or is outside the seller's current portfolio; both customer answers are the same.",
+      ),
       409: problem(
         "Type document-not-order, document-customer-required, document-customer-fixed, customer-not-eligible (with reasons), order-not-draft or order-import-in-progress.",
       ),
