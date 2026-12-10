@@ -109,3 +109,26 @@ export function createAuthRepository(database: Database): AuthRepository {
     },
   };
 }
+
+/** Used by the operator command, not by the API. */
+export function createSessionRevocationRepository(database: Database) {
+  return {
+    /** Returns how many sessions were revoked, or null for an unknown email. */
+    async revokeByEmail(email: string): Promise<number | null> {
+      const user = await database.user.findUnique({
+        where: { email },
+        select: { id: true },
+      });
+      if (!user) return null;
+
+      const deleted = await database.session.deleteMany({
+        where: { userId: user.id },
+      });
+      return deleted.count;
+    },
+  };
+}
+
+export type SessionRevocationRepository = ReturnType<
+  typeof createSessionRevocationRepository
+>;

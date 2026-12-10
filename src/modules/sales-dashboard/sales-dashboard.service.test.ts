@@ -249,7 +249,138 @@ describe("weekly revenue aggregation", () => {
         { state: "PE", totalCents: 120_000, previousTotalCents: 100_000 },
         { state: "PB", totalCents: 50_000, previousTotalCents: 0 },
       ],
+      bySellerAndState: [
+        {
+          seller: "Juliana Freitas",
+          state: "PE",
+          totalCents: 100_000,
+          previousTotalCents: 30_000,
+        },
+        {
+          seller: "Juliana Freitas",
+          state: "PB",
+          totalCents: 50_000,
+          previousTotalCents: 0,
+        },
+        {
+          seller: "Carla Menezes",
+          state: "PE",
+          totalCents: 20_000,
+          previousTotalCents: 70_000,
+        },
+      ],
     });
+  });
+
+  it("crosses seller and state so the crossing adds up to the other cuts", async () => {
+    const service = serviceWith([
+      {
+        seller: "Carla Menezes",
+        state: "PE",
+        totalCents: 40_000,
+        previousTotalCents: 10_000,
+      },
+      {
+        seller: "Carla Menezes",
+        state: "AL",
+        totalCents: 25_000,
+        previousTotalCents: 5_000,
+      },
+      {
+        seller: "Marcos Viana",
+        state: "PE",
+        totalCents: 15_000,
+        previousTotalCents: 20_000,
+      },
+      {
+        seller: "Carla Menezes",
+        state: "PE",
+        totalCents: 5_000,
+        previousTotalCents: 0,
+      },
+    ]);
+
+    const result = await service.weeklyRevenue();
+
+    const sum = (
+      key: "seller" | "state",
+      name: string,
+      field: "totalCents" | "previousTotalCents",
+    ) =>
+      result.bySellerAndState
+        .filter((entry) => entry[key] === name)
+        .reduce((total, entry) => total + entry[field], 0);
+    for (const entry of result.bySeller) {
+      expect(sum("seller", entry.seller, "totalCents")).toBe(entry.totalCents);
+      expect(sum("seller", entry.seller, "previousTotalCents")).toBe(
+        entry.previousTotalCents,
+      );
+    }
+    for (const entry of result.byState) {
+      expect(sum("state", entry.state, "totalCents")).toBe(entry.totalCents);
+      expect(sum("state", entry.state, "previousTotalCents")).toBe(
+        entry.previousTotalCents,
+      );
+    }
+    expect(result.bySellerAndState).toHaveLength(3);
+  });
+
+  it("keeps a seller and state pair with revenue only in the previous week", async () => {
+    const result = await serviceWith([
+      {
+        seller: "Marcos Viana",
+        state: "AL",
+        totalCents: 0,
+        previousTotalCents: 40_000,
+      },
+    ]).weeklyRevenue();
+
+    expect(result.bySellerAndState).toEqual([
+      {
+        seller: "Marcos Viana",
+        state: "AL",
+        totalCents: 0,
+        previousTotalCents: 40_000,
+      },
+    ]);
+  });
+
+  it("orders the crossing by amount, then by seller, then by state", async () => {
+    const result = await serviceWith([
+      {
+        seller: "Rodrigo Albuquerque",
+        state: "SE",
+        totalCents: 10_000,
+        previousTotalCents: 0,
+      },
+      {
+        seller: "Carla Menezes",
+        state: "PE",
+        totalCents: 10_000,
+        previousTotalCents: 0,
+      },
+      {
+        seller: "Carla Menezes",
+        state: "AL",
+        totalCents: 10_000,
+        previousTotalCents: 0,
+      },
+      {
+        seller: "Patrícia Lins",
+        state: "BA",
+        totalCents: 25_000,
+        previousTotalCents: 0,
+      },
+    ]).weeklyRevenue();
+
+    expect(
+      result.bySellerAndState.map((entry) => `${entry.seller}/${entry.state}`),
+    ).toEqual([
+      "Patrícia Lins/BA",
+      "Carla Menezes/AL",
+      "Carla Menezes/PE",
+      "Rodrigo Albuquerque/SE",
+    ]);
   });
 
   it("keeps a seller with revenue only in the previous week", async () => {
@@ -312,6 +443,7 @@ describe("weekly revenue aggregation", () => {
       previousTotalCents: 0,
       bySeller: [],
       byState: [],
+      bySellerAndState: [],
     });
   });
 });

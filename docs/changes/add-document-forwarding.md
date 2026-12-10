@@ -121,5 +121,5 @@ manager: `GET /api/v1/document-forwards?box=received`, then
   path also clears a summary if classification finishes after PDF purge, and
   the queue masks the original file name at the deadline. Focused unit tests,
   typecheck, lint and strict OpenSpec validation passed. The added PostgreSQL
-  regression test still needs CI because no container runtime was available in
-  the review environment.
+  regression test then passed in CI and in the local `pnpm test:integration` of
+  the review follow-up.

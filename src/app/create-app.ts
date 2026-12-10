@@ -82,6 +82,7 @@ import {
   notFoundHandler,
   problemHandler,
 } from "../shared/http/problem.js";
+import { noStore } from "../shared/http/no-store.js";
 import { createLogger } from "../shared/logging/logger.js";
 import { createAgentRunRepository } from "../shared/ai/agent-run-repository.js";
 import { createAiRunGovernance } from "../shared/ai/agent-run-recorder.js";
@@ -162,6 +163,8 @@ export function createApp({
   if (environment.TRUST_PROXY_HOPS > 0)
     app.set("trust proxy", environment.TRUST_PROXY_HOPS);
   app.use(helmet());
+  // Before everything else under the API, so refusals and errors carry it too.
+  app.use("/api/v1", noStore);
   app.use(
     pinoHttp({
       logger,

@@ -25,6 +25,14 @@ const revenue: WeeklyRevenue = {
     { seller: "Juliana Freitas", totalCents: 30_000, previousTotalCents: 0 },
   ],
   byState: [{ state: "PE", totalCents: 30_000, previousTotalCents: 0 }],
+  bySellerAndState: [
+    {
+      seller: "Juliana Freitas",
+      state: "PE",
+      totalCents: 30_000,
+      previousTotalCents: 0,
+    },
+  ],
 };
 
 const overdue: OverdueCustomers = {

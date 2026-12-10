@@ -29,7 +29,7 @@ The sales manager needs to measure whether the portal reduces retyping and wheth
 
 - **API:** one new GET route and its OpenAPI contract (`openapi.json` regenerated); the web consumes it in the second PR.
 - **Database:** one additive migration (two new tables, one nullable column).
-- **ERP quota:** about 2 extra listing reads per hourly round at the current volume, never more than 5; skipped near the deadline or after a 429.
+- **ERP quota:** about 2 extra listing reads per synchronization round at the current volume, never more than 5 (one round every 30 minutes in production, so at most 10 per hour); skipped near the deadline or after a 429.
 - **Security:** MANAGER only (RN-08); counts, dates and reason codes only; no customer code, name, user id or e-mail in the body or in logs; the ERP key stays on the server.
 - **Observability:** fixed log codes `ERP_ORDER_COUNT_ADVANCED` and `ERP_ORDER_COUNT_SKIPPED` with counts and reason codes only.
 - **Documentation:** `docs/erp-sync-operations.md` (extra reads, manual recovery of an unordered listing), `docs/changes/add-monitoring-metrics.md`, and an ADR for counting ERP orders in the sync if confirmed at close.
