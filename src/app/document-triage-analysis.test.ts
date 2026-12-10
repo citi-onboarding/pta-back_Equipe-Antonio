@@ -17,6 +17,8 @@ import { createApp } from "./create-app.js";
 const userId = "00000000-0000-4000-8000-000000000001";
 const documentId = "00000000-0000-4000-8000-000000000002";
 const sessionToken = "a".repeat(43);
+const unmatchedCnpj = (cnpj: string) =>
+  `O CNPJ ${cnpj} impresso no documento não corresponde a nenhum cliente que você pode consultar. Confira antes de escolher.`;
 const environment = {
   NODE_ENV: "test",
   SERVER_HOST: "0.0.0.0",
@@ -946,6 +948,7 @@ describe("document triage classification", () => {
       { code: "C0001", companyName: "Synthetic One", cnpj: "00000000000191" },
       { code: "C0002", companyName: "Synthetic Two", cnpj: "00000000000191" },
     ]);
+    expect(response.body.observations).toEqual([]);
   });
 
   it("rejects a local candidate whose CNPJ contradicts the model's identifier", async () => {
@@ -1598,6 +1601,7 @@ describe("document triage classification", () => {
     expect(response.status).toBe(201);
     expect(client.messages.create).toHaveBeenCalledTimes(1);
     expect(response.body.customer).toBeNull();
+    expect(response.body.observations).toEqual([]);
     expect(response.body.customerOptions).toEqual([
       {
         code: "C0001",
@@ -1658,6 +1662,10 @@ describe("document triage classification", () => {
     expect(response.status).toBe(201);
     expect(response.body.customer).toBeNull();
     expect(response.body.customerOptions).toEqual([]);
+    // The same text as for a CNPJ of no customer: nothing about the other portfolio.
+    expect(response.body.observations).toEqual([
+      unmatchedCnpj("00.000.000/0001-91"),
+    ]);
     expect(findCustomers).toHaveBeenCalled();
     for (const [query] of findCustomers.mock.calls) {
       expect(query.where).toEqual({ sellerCode: "SELL-1" });
@@ -1687,6 +1695,9 @@ describe("document triage classification", () => {
     expect(response.body.customer).toBeNull();
     expect(response.body.customerOptions).toEqual([
       { code: "C0002", companyName: "Synthetic Two", cnpj: "11111111000111" },
+    ]);
+    expect(response.body.observations).toEqual([
+      unmatchedCnpj("00.000.000/0001-91"),
     ]);
     expect(response.body.steps).toContainEqual(systemLookupStep);
     expect(customers.findByCnpj).toHaveBeenCalledWith(
@@ -1929,5 +1940,138 @@ describe("document triage classification", () => {
     expect(manager.findCustomers).toHaveBeenCalledWith(
       expect.objectContaining({ where: {} }),
     );
+  });
+});
+
+describe("a CNPJ read from the document that matches no permitted customer", () => {
+  const nameMatch = {
+    code: "C0040",
+    companyName: "Synthetic Mossoro",
+    cnpj: "22005346000115",
+  };
+  const otherNameMatch = {
+    code: "C0041",
+    companyName: "Synthetic Mossoro Filial",
+    cnpj: "22005346000235",
+  };
+
+  function lookedUpWithoutMatch(
+    names: { code: string; companyName: string; cnpj: string }[],
+    maliciousInstruction = false,
+  ) {
+    const context = dependencies();
+    context.customers.findByCnpj.mockResolvedValue([]);
+    context.customers.searchByName.mockResolvedValue(names);
+    context.analyzer.analyze.mockImplementation(
+      async ({ customers: lookup, scope, events }) => {
+        await events.authorizeTool("findCustomerByCnpj", true);
+        await lookup.findByCnpj("22005346000116", scope);
+        return {
+          kind: "classified",
+          documentType: "order",
+          reason: "Pedido de teste.",
+          customerCnpj: "22005346000116",
+          customerSearch: "Mossoro",
+          maliciousInstruction,
+        };
+      },
+    );
+    return context;
+  }
+
+  it("offers the name matches and warns after the model looked the CNPJ up", async () => {
+    const { app, customers } = lookedUpWithoutMatch([
+      nameMatch,
+      otherNameMatch,
+    ]);
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", await validPdf(), "wrong-digit.pdf");
+
+    expect(response.status).toBe(201);
+    expect(response.body.customer).toBeNull();
+    expect(response.body.customerOptions).toEqual([nameMatch, otherNameMatch]);
+    expect(response.body.observations).toEqual([
+      unmatchedCnpj("22.005.346/0001-16"),
+    ]);
+    expect(customers.searchByName).toHaveBeenCalledWith(
+      "Mossoro",
+      expect.objectContaining({ id: userId, role: "SELLER" }),
+    );
+    expect(response.body.steps).not.toContainEqual({
+      kind: "query",
+      summary: "Consulta local por CNPJ feita pelo sistema.",
+    });
+  });
+
+  it("never selects the one name match after a CNPJ lookup that found nothing", async () => {
+    const { app } = lookedUpWithoutMatch([nameMatch]);
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", await validPdf(), "one-name-match.pdf");
+
+    expect(response.status).toBe(201);
+    expect(response.body.customer).toBeNull();
+    expect(response.body.customerOptions).toEqual([nameMatch]);
+  });
+
+  it("lists the ignored instructions first and then the unmatched CNPJ", async () => {
+    const { app } = lookedUpWithoutMatch([nameMatch], true);
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", await validPdf(), "both-observations.pdf");
+
+    expect(response.status).toBe(201);
+    expect(response.body.observations).toEqual([
+      "Instruções dentro do PDF foram ignoradas.",
+      unmatchedCnpj("22.005.346/0001-16"),
+    ]);
+  });
+
+  it("adds no warning when the looked-up CNPJ selects its customer", async () => {
+    const { app } = dependencies();
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", await validPdf(), "matched.pdf");
+
+    expect(response.status).toBe(201);
+    expect(response.body.customer).toEqual({
+      code: "C0001",
+      companyName: "Synthetic Customer",
+    });
+    expect(response.body.observations).toEqual([]);
+  });
+
+  it.each([
+    ["no CNPJ", null],
+    ["a CNPJ shorter than 14 digits", "00.000.000/0001"],
+  ])("adds no warning for %s", async (_label, customerCnpj) => {
+    const { app, analyzer, customers } = dependencies();
+    customers.findByCnpj.mockResolvedValue([]);
+    customers.searchByName.mockResolvedValue([nameMatch]);
+    analyzer.analyze.mockResolvedValue({
+      kind: "classified",
+      documentType: "order",
+      reason: "Pedido de teste.",
+      customerCnpj,
+      customerSearch: "Mossoro",
+    });
+
+    const response = await request(app)
+      .post("/api/v1/document-triage")
+      .set("Authorization", `Bearer ${sessionToken}`)
+      .attach("file", await validPdf(), "no-full-cnpj.pdf");
+
+    expect(response.status).toBe(201);
+    expect(response.body.customerOptions).toEqual([nameMatch]);
+    expect(response.body.observations).toEqual([]);
   });
 });
