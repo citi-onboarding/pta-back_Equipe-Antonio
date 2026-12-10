@@ -5,7 +5,7 @@ status: in-progress
 owners: [Bruno Rodrigues]
 tags: [security, http]
 related_adrs: [ADR-0034]
-openspec_change: openspec/changes/forbid-api-response-caching/
+openspec_change: openspec/changes/archive/2026-12-09-forbid-api-response-caching/
 ---
 
 # S3-34-A2 forbid caching of API responses
@@ -42,10 +42,10 @@ Before the change, 4 tests of `src/app/no-store.test.ts` and 4 of the authentica
 
 ## Related artifacts
 
-- [Proposal](../../openspec/changes/forbid-api-response-caching/proposal.md)
-- [Specification delta](../../openspec/changes/forbid-api-response-caching/specs/user-authentication/spec.md)
-- [Design](../../openspec/changes/forbid-api-response-caching/design.md)
-- [Tasks](../../openspec/changes/forbid-api-response-caching/tasks.md)
+- [Proposal](../../openspec/changes/archive/2026-12-09-forbid-api-response-caching/proposal.md)
+- [Specification delta](../../openspec/changes/archive/2026-12-09-forbid-api-response-caching/specs/user-authentication/spec.md)
+- [Design](../../openspec/changes/archive/2026-12-09-forbid-api-response-caching/design.md)
+- [Tasks](../../openspec/changes/archive/2026-12-09-forbid-api-response-caching/tasks.md)
 - [ADR-0034](../adr/0034-forbid-caching-of-api-responses.md)
 
 ## Usage
