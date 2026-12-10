@@ -23,6 +23,10 @@ import type {
   OrderStatus,
   Role,
 } from "../../shared/database/generated/enums.js";
+import { fakeErp } from "../../../tests/support/fake-orders-erp.js";
+import { createErpClient } from "../../shared/erp/erp-client.js";
+import { createOrdersDeliveryRepository } from "./orders-delivery.repository.js";
+import { createOrderSender } from "./orders.sender.js";
 import { problemHandler } from "../../shared/http/problem.js";
 import { createOrdersRepository } from "./orders.repository.js";
 import { createOrdersRouter } from "./orders.router.js";
@@ -1315,6 +1319,323 @@ describe("POST /orders/:id/submit persistence", () => {
   });
 });
 
+describe("GET /orders/:id credit and return eligibility", () => {
+  function withErp(
+    erp: ReturnType<typeof fakeErp>,
+    now = () => new Date("2026-12-04T15:00:00Z"),
+  ) {
+    const client = createErpClient({
+      baseUrl: "https://erp.example.test",
+      apiKey: "synthetic-key",
+      fetch: erp.transport,
+      now: () => now().getTime(),
+      wait: () => Promise.resolve(),
+    });
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    return {
+      logger,
+      server: app(
+        {
+          erp: client,
+          sender: createOrderSender({
+            erp: client,
+            repository: createOrdersDeliveryRepository(db()),
+            logger,
+            now,
+          }),
+          quoteSecret: "synthetic-test-secret-for-order-quotes",
+          logger,
+        },
+        now,
+      ),
+    };
+  }
+
+  it("answers the item replacement with the same credit as the detail, counting orders in transit (59.2)", async () => {
+    await insertProduct("P00012", { listPriceCents: 1000 });
+    // In transit: sent, and no synchronized title carries its number yet.
+    await insertOrder("patricia", "C0007", {
+      status: "SENT",
+      totalCents: 1000,
+    });
+    // An unpaid title issued before the receivables coverage: the detail,
+    // the queue and the submission leave it out.
+    await db().receivable.create({
+      data: {
+        erpNumber: 4999,
+        customerCode: "C0007",
+        erpOrderNumber: 2,
+        installment: "1/1",
+        amountCents: 300_000,
+        issuedOn: new Date("2026-09-01T00:00:00Z"),
+        dueOn: new Date("2026-12-20T00:00:00Z"),
+        paidOn: null,
+        status: "EM_ABERTO",
+        erpUpdatedAt: new Date("2026-11-24T13:00:00Z"),
+      },
+    });
+    const id = await insertOrder("patricia", "C0007");
+    const server = app();
+
+    const put = await request(server)
+      .put(`/orders/${id}/items`)
+      .send({ items: [{ productCode: "P00012", quantity: 1 }] });
+    const detail = await request(server).get(`/orders/${id}`);
+
+    expect(put.status).toBe(200);
+    expect(detail.status).toBe(200);
+    expect(put.body.credit).toEqual({
+      availableCents: detail.body.credit.availableCents,
+      exceedsCents: detail.body.credit.exceedsCents,
+    });
+    expect(detail.body.credit.availableCents).toBe(2_000_000 - 1000);
+  });
+
+  describe("ERP reads of the detail, at most one per customer per minute (59.3)", () => {
+    let clock = 0;
+    const at = () => new Date(clock);
+    const customerReads = (erp: ReturnType<typeof fakeErp>) =>
+      erp.calls.filter(
+        (call) => call.method === "GET" && call.path === "/v1/clientes/C0010",
+      ).length;
+
+    async function setup(erp: ReturnType<typeof fakeErp>) {
+      clock = Date.parse("2026-12-04T15:00:00Z");
+      const { server } = withErp(erp, at);
+      await insertCustomer("C0010", "Patrícia Lins", "ATIVO", 9_000_000);
+      await insertProduct("P00012", { listPriceCents: 1000 });
+      const line = { productCode: "P00012", quantity: 1, unitPriceCents: 1000 };
+      const first = await insertOrder("patricia", "C0010", {
+        totalCents: 1000,
+        items: [line],
+      });
+      const second = await insertOrder("patricia", "C0010", {
+        totalCents: 1000,
+        items: [line],
+      });
+      return { server, first, second };
+    }
+
+    it.each([
+      { gapMs: 30_000, reads: 1 },
+      { gapMs: 61_000, reads: 2 },
+    ])(
+      "reads the ERP customer $reads time(s) for two details $gapMs ms apart",
+      async ({ gapMs, reads }) => {
+        const erp = fakeErp();
+        const { server, first, second } = await setup(erp);
+
+        const one = await request(server).get(`/orders/${first}`);
+        clock += gapMs;
+        const two = await request(server).get(`/orders/${second}`);
+
+        expect(one.body.credit.source).toBe("erp");
+        expect(two.body.credit.source).toBe("erp");
+        expect(customerReads(erp)).toBe(reads);
+      },
+    );
+
+    it("keeps a failed ERP read for a minute and answers with the synced figures", async () => {
+      const erp = fakeErp();
+      erp.failCustomerReads(503);
+      const { server, first, second } = await setup(erp);
+
+      const one = await request(server).get(`/orders/${first}`);
+      const afterFirst = customerReads(erp);
+      clock += 30_000;
+      const two = await request(server).get(`/orders/${second}`);
+
+      expect(one.body.credit.source).toBe("synced");
+      expect(two.body.credit.source).toBe("synced");
+      expect(afterFirst).toBeGreaterThan(0);
+      expect(customerReads(erp)).toBe(afterFirst);
+
+      clock += 31_000;
+      await request(server).get(`/orders/${first}`);
+      expect(customerReads(erp)).toBeGreaterThan(afterFirst);
+    });
+
+    it("reads the ERP again for a submission right after a detail", async () => {
+      const erp = fakeErp();
+      const { server, first } = await setup(erp);
+
+      await request(server).get(`/orders/${first}`);
+      const afterDetail = customerReads(erp);
+      await request(server).post(`/orders/${first}/submit`);
+
+      expect(afterDetail).toBe(1);
+      expect(customerReads(erp)).toBeGreaterThan(afterDetail);
+    });
+
+    it("reads the ERP again for an approval right after a detail", async () => {
+      const erp = fakeErp();
+      const { server } = await setup(erp);
+      const waiting = await insertOrder("patricia", "C0010", {
+        status: "AWAITING_FINANCE",
+        totalCents: 1000,
+      });
+
+      sign("finance", "FINANCE");
+      await request(server).get(`/orders/${waiting}`);
+      const afterDetail = customerReads(erp);
+      await request(server).post(`/orders/${waiting}/approve`);
+
+      expect(afterDetail).toBe(1);
+      expect(customerReads(erp)).toBeGreaterThan(afterDetail);
+    });
+  });
+
+  it("uses the same live credit as submission when the synced figures disagree", async () => {
+    const erp = fakeErp();
+    erp.setCreditLimit(2_500_000);
+    erp.addUnpaidTitle(500_000, "2026-12-20");
+    erp.addTitle({
+      numero: 2,
+      valorCentavos: 1_000_000,
+      vencimento: "2026-11-01",
+      emissao: "2026-09-30",
+      pedidoErp: 2,
+      pagamento: null,
+    });
+    const { server } = withErp(erp);
+    await insertCustomer("C0010", "Patrícia Lins", "ATIVO", 9_000_000);
+    await insertProduct("P00012", { listPriceCents: 2_680_000 });
+    const transit = await insertOrder("patricia", "C0010", {
+      status: "SENDING",
+      totalCents: 2_000_000,
+    });
+    const blocked = await insertOrder("patricia", "C0010", {
+      status: "CREDIT_BLOCKED",
+      totalCents: 2_680_000,
+    });
+    const twin = await insertOrder("patricia", "C0010", {
+      totalCents: 2_680_000,
+      items: [
+        { productCode: "P00012", quantity: 1, unitPriceCents: 2_680_000 },
+      ],
+    });
+
+    sign("finance", "FINANCE");
+    const detail = await request(server).get(`/orders/${blocked}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.credit).toEqual({
+      availableCents: 0,
+      exceedsCents: 2_680_000,
+      source: "erp",
+    });
+    expect(
+      (await request(server).get(`/orders/${transit}`)).body.credit,
+    ).toEqual({
+      availableCents: 9_000_000,
+      exceedsCents: 0,
+      source: "synced",
+    });
+
+    sign("patricia", "SELLER");
+    const submission = await request(server).post(`/orders/${twin}/submit`);
+    expect(submission.body.credit).toMatchObject({
+      availableCents: 0,
+      exceedsCents: 2_680_000,
+    });
+  });
+
+  it.each([404, 503, "deadline"] as const)(
+    "falls back safely after an ERP customer failure: %s",
+    async (failure) => {
+      const erp = fakeErp();
+      if (failure === "deadline") erp.hangCustomerReads();
+      else erp.failCustomerReads(failure);
+      const { server, logger } = withErp(erp);
+      await insertCustomer("C0010", "Patrícia Lins");
+      await insertReceivable("C0010", "2026-12-20", 500_000);
+      await insertOrder("patricia", "C0010", {
+        status: "SENDING",
+        totalCents: 1_000_000,
+      });
+      const id = await insertOrder("patricia", "C0010", {
+        totalCents: 750_000,
+      });
+      const result = await request(server).get(`/orders/${id}`);
+      expect(result.status).toBe(200);
+      expect(result.body.credit).toEqual({
+        availableCents: 500_000,
+        exceedsCents: 250_000,
+        source: "synced",
+      });
+      const records = [
+        ...logger.info.mock.calls,
+        ...logger.warn.mock.calls,
+        ...logger.error.mock.calls,
+      ];
+      expect(records).toHaveLength(1);
+      expect(JSON.stringify(records)).toContain("ORDER_DETAIL_ERP_FAILED");
+      expect(JSON.stringify(records)).not.toMatch(
+        /synthetic-upstream-secret|C0010|00000000000191/,
+      );
+    },
+    45_000,
+  );
+
+  it.each(["SENDING", "SENT", "SEND_ERROR"] as const)(
+    "uses synced credit without an ERP call for %s",
+    async (status) => {
+      const erp = fakeErp();
+      const { server } = withErp(erp);
+      await insertCustomer("C0010", "Patrícia Lins");
+      const id = await insertOrder("patricia", "C0010", { status });
+      const result = await request(server).get(`/orders/${id}`);
+      expect(result.status).toBe(200);
+      expect(erp.calls).toHaveLength(0);
+      expect(result.body.credit.source).toBe("synced");
+    },
+  );
+
+  it.each([
+    ["CREDIT_BLOCKED", true],
+    ["REJECTED", true],
+    ["DRAFT", false],
+    ["SENT", false],
+  ] as const)(
+    "reports return eligibility for the owner of a %s order",
+    async (status, eligible) => {
+      const id = await insertOrder("patricia", "C0007", { status });
+      const result = await request(app()).get(`/orders/${id}`);
+      expect(result.status).toBe(200);
+      expect(result.body.canReturnToDraft).toBe(eligible);
+      expect(result.body.credit.source).toBe("synced");
+    },
+  );
+
+  it("lets only the current portfolio seller request a return of a transferred SEND_ERROR order", async () => {
+    const erp = fakeErp();
+    const { server } = withErp(erp);
+    const { before } = await insertTransferredCustomer();
+    await db().order.update({
+      where: { id: before },
+      data: { status: "SEND_ERROR" },
+    });
+    const read = () => request(server).get(`/orders/${before}`);
+
+    const received = await read();
+    expect(received.status).toBe(200);
+    expect(received.body.canReturnToDraft).toBe(true);
+
+    sign("juliana", "SELLER");
+    const former = await read();
+    expect(former.status).toBe(200);
+    expect(former.body).toMatchObject({
+      canReturnToDraft: false,
+      credit: null,
+    });
+
+    sign("manager", "MANAGER");
+    expect((await read()).body.canReturnToDraft).toBe(false);
+    sign("finance", "FINANCE");
+    expect((await read()).body.canReturnToDraft).toBe(false);
+    expect(erp.calls).toHaveLength(0);
+  });
+});
+
 describe("GET /orders/:id reading a draft", () => {
   it("returns the stored lines ordered by code, with live description and unit", async () => {
     await insertProduct("P00031", { description: "Cabo Flexível" });
@@ -1395,10 +1716,12 @@ describe("GET /orders/:id reading a draft", () => {
     expect(atLimit.body.credit).toEqual({
       availableCents: 1_500_000,
       exceedsCents: 0,
+      source: "synced",
     });
     expect(over.body.credit).toEqual({
       availableCents: 1_500_000,
       exceedsCents: 1,
+      source: "synced",
     });
   });
 
@@ -1497,6 +1820,8 @@ describe("PUT /orders/:id/items replacing the items", () => {
     // the ERP number, null until the order is sent.
     expect(await read(id)).toEqual({
       ...first.body,
+      credit: { ...first.body.credit, source: "synced" },
+      canReturnToDraft: false,
       erpOrderNumber: null,
       history: [],
       isOwner: true,
@@ -2433,6 +2758,7 @@ describe("GET /orders/:id visibility", () => {
     expect(received.body.credit).toEqual({
       availableCents: 1_500_000,
       exceedsCents: 0,
+      source: "synced",
     });
     expect((await readOrder(after)).status).toBe(200);
 
@@ -2494,6 +2820,7 @@ describe("GET /orders/:id visibility", () => {
       expect(response.body.credit).toEqual({
         availableCents: 1_500_000,
         exceedsCents: 1,
+        source: "synced",
       });
     },
   );
@@ -2735,6 +3062,7 @@ describe("GET /orders/:id ownership", () => {
 
       expect(response.status).toBe(200);
       expect(Object.keys(response.body as object).sort()).toEqual([
+        "canReturnToDraft",
         "credit",
         "customer",
         "erpOrderNumber",

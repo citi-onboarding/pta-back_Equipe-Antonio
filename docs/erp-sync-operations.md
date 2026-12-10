@@ -71,17 +71,17 @@ An administrator signed in through S1-01 can also start a round without the
 secret, by sending the session as `Authorization: Bearer <token>`. Any other
 signed-in role gets `403`.
 
-| HTTP  | Body `status`            | Meaning                                             |
-| ----- | ------------------------ | --------------------------------------------------- |
-| `200` | `completed`              | All three resources finished; freshness updated     |
-| `200` | `interrupted`            | The 270 s budget ended; the next call resumes       |
-| `200` | `cooling_down` + `until` | The ERP rate limit is active; no ERP call was made  |
-| `409` | `already_running`        | Another round holds the lease; no ERP call was made |
-| `502` | `failed` + `kind`        | The round failed; progress already saved is kept    |
-| `401` | Problem Details          | Missing or wrong secret, and no valid session       |
-| `403` | Problem Details          | Signed-in user without the `ADMIN` role, no secret  |
-| `503` | Problem Details          | ERP address or key missing                          |
-| `500` | Problem Details          | Unexpected fault; see Logs for the `requestId`      |
+| HTTP  | Body `status`            | Meaning                                            |
+| ----- | ------------------------ | -------------------------------------------------- |
+| `200` | `completed`              | All three resources finished; freshness updated    |
+| `200` | `interrupted`            | The 270 s budget ended; the next call resumes      |
+| `200` | `cooling_down` + `until` | The ERP rate limit is active; no ERP call was made |
+| `409` | `already_running`        | A round or a customer refresh holds the lease      |
+| `502` | `failed` + `kind`        | The round failed; progress already saved is kept   |
+| `401` | Problem Details          | Missing or wrong secret, and no valid session      |
+| `403` | Problem Details          | Signed-in user without the `ADMIN` role, no secret |
+| `503` | Problem Details          | ERP address or key missing                         |
+| `500` | Problem Details          | Unexpected fault; see Logs for the `requestId`     |
 
 Failure kinds: `rate_limited`, `unavailable`, `rejected_credentials`,
 `invalid_request`, `invalid_payload`, `timeout`, `unexpected` and `lease_lost`.
@@ -92,6 +92,26 @@ the round.
 had saved no page in that round. A listing that stopped answering shows up this
 way. A single occurrence can also be a slow ERP: the budget cut the first request
 of a resource after other resources were saved.
+
+## Manual customer refresh
+
+`POST /api/v1/customers/{code}/refresh` writes one customer and its titles with
+the synchronization's own writers, under the same lease, for at most 60 s. It
+changes no checkpoint or run record. When the ERP answers it `429` with
+`Retry-After`, it records that wait in `cooldown_until` (extended, never
+shortened, at most 5 minutes), so no refresh calls the ERP until it ends and a
+round triggered within that wait answers `cooling_down` without calling the ERP.
+A trigger that arrives while a refresh holds the lease answers
+`409 already_running` without calling the ERP, so **that round is skipped**. The trigger runs every 30 minutes, so a skipped round leaves other
+data about 1 hour old at worst, within the 1 hour of US-002.
+
+Under `module: "customer-refresh"` the API logs, at `warn`:
+
+| `code`                                   | When                                                                   |
+| ---------------------------------------- | ---------------------------------------------------------------------- |
+| `CUSTOMER_REFRESH_ERP_FAILED`            | An ERP read failed (`read`, `kind`, `status`, `page`); answer 503      |
+| `CUSTOMER_REFRESH_TURN_NOT_RELEASED`     | The lease was not released; it expires within 60 s                     |
+| `CUSTOMER_REFRESH_COOLDOWN_NOT_RECORDED` | The ERP's wait after a `429` was not recorded; the answer is still 503 |
 
 ## Logs
 
@@ -118,6 +138,41 @@ body broke its schema; the log line carries no body).
 
 A `SIGTERM` from Railway can cut a round short. This is safe: the page in
 progress rolls back and the next round resumes.
+
+## Order count (monthly metrics)
+
+After a round finishes the three listings, it counts the orders the ERP lists,
+per Recife month, for the manager metrics (S3-19). This costs extra reads of
+`GET /v1/pedidos`:
+
+- The first round only reads page 1 and the last page, to fix where counting
+  starts. Nothing before that point is counted: there is no backfill.
+- Every later round reads at most 5 pages of 50 orders, going forward from the
+  saved position, which is the page that holds the last counted order. It goes
+  on to the next page only when the listing reports it. When the listing has no
+  new orders, it reads one page again. With the production schedule of one round every 30 minutes, this is at most 10 extra reads per hour, and at least one read per round.
+- The step runs after the round outcome is decided, with a deadline 5 seconds
+  before the round's. It is skipped, and the round result does not change, when
+  less than 20 seconds of its budget remain, when the round already waited for a 429,
+  when the ERP refuses or times out the page, or when the database fails during
+  the step. The next round tries again.
+- A page whose order numbers do not increase, or whose creation times go back,
+  is not counted. The months it could affect get the reason
+  `erp_order_listing_unordered`. An order without a valid creation time is not
+  counted and flags its month with `erp_order_date_missing`.
+
+Log lines (fixed codes, no order data): `ERP_ORDER_COUNT_ADVANCED` with `pages`
+and `rows`, and `ERP_ORDER_COUNT_SKIPPED` with a `reason` of `rate_limited`,
+`deadline_near`, `erp_error`, `storage_error` or
+`erp_order_listing_unordered`.
+
+Recovery of an unordered listing: the count stops on the same page every round
+and logs `ERP_ORDER_COUNT_SKIPPED` with `erp_order_listing_unordered`. Once the
+ERP listing is fixed, an operator deletes the row of `erp_order_count_state`
+(`DELETE FROM erp_order_count_state WHERE id = 1`). The next round sets a new
+starting point at the end of the listing and counts forward from there, so
+orders created in between are not counted. The months flagged before the reset
+keep their reason and stay partial; the months after it start clean.
 
 ## Freshness status
 
@@ -218,3 +273,67 @@ meant for development or administration machines, not for the production image.
   incremental. Whether the ERP updates `atualizadoEm` with the seller is open
   with Lucas, through the PM; if it does, customers could return to incremental
   reads to save quota.
+
+## Daily triage PDF purge
+
+After the S3-15 deployment, Antonio configures the external scheduler to call once per day:
+
+```http
+POST /api/v1/document-triage/purge-expired
+X-Sync-Secret: <SYNC_CRON_SECRET>
+```
+
+Use the same server-side `SYNC_CRON_SECRET` as ERP synchronization. No user
+session role can start this operation. A missing, wrong or unconfigured secret
+returns 401 without touching documents. A successful call returns `200` with
+`{"purged": <count>}`. The local operator command is `pnpm triage:purge`; it
+requires the database configuration and does not require the HTTP secret.
+
+The purge clears PDF bytes, printed line text from PDF order imports and the PDF
+excerpts of pending or discarded contract proposals at or after each document's
+`delete_after` deadline
+and replaces its filename with `apagado`. It keeps the triage result, steps,
+and AI execution cost. Repeating the call is safe; an already purged document
+does not add to the next count. An expired document awaiting the daily purge is
+not downloadable. After purge, the authorized list and detail show the triage
+with filename `apagado`, and the file route answers 410 with `O arquivo foi
+apagado depois de 90 dias`.
+
+The `Expired triage PDFs purged` log event carries only `purged` and `at` (UTC
+ISO timestamp) from the operation; it never includes document IDs, filenames,
+content or the secret. The ordinary HTTP access log records the route without
+document identifiers. A failure leaves the current database batch rolled back;
+retry the command or let the next daily call resume. A failed scheduled call
+answers 500 and logs `Expired triage PDF purge failed` with only
+`code: "TRIAGE_PURGE_FAILED"` and `at`, never the error or any document data;
+investigate when it appears or when a day has neither purge event. Check PostgreSQL and the
+scheduled request if the count unexpectedly stays zero. Historical database
+backups remain subject to the provider's retention policy.
+
+For rollback, disable this scheduler call and deploy the previous application.
+Already cleared PDF bytes cannot be restored by application rollback. Keep the
+triage and AI execution tables; the purge does not remove rows or migrations.
+
+## Document triage upload errors
+
+`POST /api/v1/document-triage` returns `500` Problem Details when a result
+assembled by the server fails its response schema. Look for
+`TRIAGE_RESULT_SCHEMA_INVALID` under `document-triage`. The diagnostic records
+the document ID and schema field paths. It omits field values, PDF content and
+names, provider responses, and credentials. The document is marked failed
+without a business result. Provider refusals and other ordinary analysis
+failures still return `201` with a failed result.
+
+If triage is unavailable, authorized uploads receive `503` after the server
+discards the body without opening or storing the PDF. The total body limit is
+10,065,536 bytes, including multipart framing. A larger body receives `413`.
+
+When a new upload checks the AI spending limit, it recovers runs that have
+remained running for more than ten minutes without recorded activity. The run
+is marked `failed` with `abandoned`, and its processing document shows
+“A análise foi interrompida”. The reservation is released and recorded usage
+still counts. If a late response arrives and its usage cannot be recorded, the
+existing protection for uncounted usage retains a conservative hold without
+reopening the abandoned run. An administrator can inspect the run and spending totals at
+`GET /api/v1/agent-runs`. The recovery runs on admission and requires no manual
+reset.

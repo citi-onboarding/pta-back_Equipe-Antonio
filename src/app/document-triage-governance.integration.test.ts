@@ -1,6 +1,14 @@
 import { createHash, randomBytes } from "node:crypto";
 import { Writable } from "node:stream";
 
+import {
+  createDocumentTriageRepository,
+  type DocumentTriageRepository,
+  recoverAbandonedTriageDocuments,
+} from "../modules/document-triage/document-triage.repository.js";
+import { createDocumentForwardsRepository } from "../modules/document-triage/document-triage.forwards.repository.js";
+import { createAgentRunRepository } from "../shared/ai/agent-run-repository.js";
+
 import { PDFDocument } from "pdf-lib";
 import request from "supertest";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
@@ -138,8 +146,53 @@ it("records the real HTTP triage run, safe steps and priced model usage", async 
   });
   expect(runs[0]?.steps.map((step) => step.kind)).toEqual([
     "reading",
+    "reading",
     "conclusion",
   ]);
+});
+
+it("returns the summary and suggestion of an other document in the same priced run", async () => {
+  const summary = "Comprovante de pagamento sintético.\nSem pedido associado.";
+  const { app, create } = appWithResponses([
+    response({
+      ...classified(),
+      documentType: "other",
+      reason: "Comprovante sintético.",
+      summary,
+      forwardTo: "finance",
+    }),
+  ]);
+  const result = await upload(app);
+
+  expect(result.status).toBe(201);
+  expect(result.body.forwarding).toEqual({
+    summary,
+    suggestedDestination: "FINANCE",
+  });
+  expect(create).toHaveBeenCalledTimes(1);
+  const runs = await database.agentRun.findMany({ include: { steps: true } });
+  expect(runs).toHaveLength(1);
+  expect(runs[0]).toMatchObject({
+    documentId: result.body.id,
+    status: "completed",
+    estimatedCostMicros: 140n,
+  });
+  const stored = await database.triageDocument.findUniqueOrThrow({
+    where: { id: result.body.id },
+  });
+  expect(stored.result).toMatchObject({
+    forwarding: { summary, suggestedDestination: "FINANCE" },
+  });
+  // The suggestion forwards nothing: no queue and no sender list holds it.
+  const forwards = createDocumentForwardsRepository(database);
+  const now = new Date();
+  for (const box of [
+    { box: "received", role: "FINANCE" },
+    { box: "received", role: "MANAGER" },
+    { box: "sent", senderId: sellerId },
+  ] as const) {
+    expect((await forwards.list(box, 1, now)).items).toEqual([]);
+  }
 });
 
 it("warns, under the ai-runs module, when another model answers", async () => {
@@ -458,7 +511,9 @@ it("records the tool step and completes after an invalid tool input", async () =
   expect(run).toMatchObject({ status: "completed", errorKind: null });
   expect(run.steps.map((step) => [step.kind, step.toolName])).toEqual([
     ["reading", null],
+    ["reading", null],
     ["tool", "findCustomerByCnpj"],
+    ["reading", null],
     ["conclusion", null],
   ]);
   expect(JSON.stringify([run.steps, result.body])).not.toContain(
@@ -493,3 +548,284 @@ it("pays once for an answer cut by max_tokens and keeps no business result", asy
     "SYNTHETIC_REASONING_SENTINEL",
   );
 });
+
+async function strandedRun(
+  documentStatus: "processing" | "unreadable" | null = "processing",
+) {
+  const [clock] = await database.$queryRaw<
+    { now: Date }[]
+  >`SELECT clock_timestamp() AS now`;
+  if (!clock) throw new Error("Expected the database clock.");
+  const startedAt = new Date(clock.now.getTime() - 11 * 60_000);
+  const document =
+    documentStatus === null
+      ? null
+      : await database.triageDocument.create({
+          data: {
+            uploadedByUserId: sellerId,
+            fileName: "interrupted.pdf",
+            sizeBytes: pdf.length,
+            pageCount: 1,
+            sha256: createHash("sha256").update(pdf).digest("hex"),
+            content: new Uint8Array(pdf),
+            status: documentStatus,
+            createdAt: startedAt,
+            deleteAfter: new Date(Date.now() + 60_000),
+          },
+        });
+  return database.agentRun.create({
+    data: {
+      userId: sellerId,
+      documentId: document?.id ?? null,
+      purpose: "document_triage",
+      status: "running",
+      startedAt,
+      reservedMicros: 1_000_000,
+      estimatedCostMicros: 100_000,
+      steps: {
+        create: {
+          position: 1,
+          kind: "reading",
+          summary: "Started reading the submitted document.",
+          createdAt: startedAt,
+        },
+      },
+    },
+  });
+}
+
+it("recovers a stranded document and admits an upload that only fits after releasing its reserve", async () => {
+  const old = await strandedRun();
+  const { app, create } = appWithResponses(
+    [response(classified())],
+    1_100_000,
+    1_000_000,
+  );
+  expect((await upload(app)).status).toBe(201);
+  expect(create).toHaveBeenCalledOnce();
+  const run = await database.agentRun.findUnique({
+    where: { id: old.id },
+    include: { steps: true },
+  });
+  expect(run).toMatchObject({
+    status: "failed",
+    errorKind: "abandoned",
+    reservedMicros: 0n,
+    estimatedCostMicros: 100_000n,
+    endedAt: expect.any(Date),
+    steps: [expect.objectContaining({ position: 1 })],
+  });
+  const document = await request(app)
+    .get(`/api/v1/document-triage/${old.documentId}`)
+    .set("Authorization", `Bearer ${token}`);
+  expect(document.status).toBe(200);
+  expect(document.body).toMatchObject({
+    status: "failed",
+    documentType: null,
+    customer: null,
+    steps: [{ kind: "failure", summary: "A análise foi interrompida" }],
+  });
+});
+
+it("recovers runs whose document has been deleted or is already terminal", async () => {
+  const deleted = await strandedRun();
+  if (!deleted.documentId) throw new Error("Expected a linked PDF.");
+  await database.triageDocument.delete({ where: { id: deleted.documentId } });
+  const terminal = await strandedRun("unreadable");
+  const { app } = appWithResponses([response(classified())]);
+  expect((await upload(app)).status).toBe(201);
+  expect(
+    await database.agentRun.count({
+      where: { status: "failed", errorKind: "abandoned" },
+    }),
+  ).toBe(2);
+  expect(
+    await database.triageDocument.findFirst({
+      where: { id: terminal.documentId ?? "" },
+    }),
+  ).toMatchObject({ status: "unreadable", result: null });
+});
+
+it("rolls recovery and the document state back when the admission insert fails", async () => {
+  const run = await strandedRun();
+  const repository = createAgentRunRepository(
+    database,
+    recoverAbandonedTriageDocuments,
+  );
+  await expect(
+    repository.openWithinBudget({
+      userId: "00000000-0000-4000-8000-000000000098",
+      documentId: run.documentId ?? "",
+      purpose: "document_triage",
+      limitMicros: 18_000_000,
+      reserveMicros: 1_000_000,
+    }),
+  ).rejects.toMatchObject({ code: "P2003" });
+  expect(await repository.find(run.id)).toMatchObject({
+    status: "running",
+    reservedMicros: 1_000_000,
+  });
+  expect(
+    await database.triageDocument.findFirst({
+      where: { id: run.documentId ?? "" },
+    }),
+  ).toMatchObject({ status: "processing", result: null });
+});
+
+it("rolls recovery back when document recovery fails", async () => {
+  const run = await strandedRun();
+  const repository = createAgentRunRepository(
+    database,
+    async (transaction, ids) => {
+      await recoverAbandonedTriageDocuments(transaction, ids);
+      throw new Error("Synthetic document recovery failure.");
+    },
+  );
+  await expect(
+    repository.checkBudget({
+      userId: sellerId,
+      purpose: "document_triage",
+      limitMicros: 18_000_000,
+      reserveMicros: 1_000_000,
+    }),
+  ).rejects.toThrow("Synthetic document recovery failure.");
+  expect(await repository.find(run.id)).toMatchObject({
+    status: "running",
+    reservedMicros: 1_000_000,
+  });
+  expect(
+    await database.triageDocument.findFirst({
+      where: { id: run.documentId ?? "" },
+    }),
+  ).toMatchObject({ status: "processing", result: null });
+  expect(await database.agentRun.count()).toBe(1);
+});
+
+const lateSteps = [{ kind: "failure", summary: "Late completion" }];
+
+it.each([
+  {
+    completion: "failed",
+    finish: (repository: DocumentTriageRepository, id: string) =>
+      repository.finishFailed(id, { steps: lateSteps }),
+  },
+  {
+    completion: "classified",
+    finish: (repository: DocumentTriageRepository, id: string) =>
+      repository.finishClassified(id, "order", null, { steps: lateSteps }),
+  },
+  {
+    completion: "unreadable",
+    finish: (repository: DocumentTriageRepository, id: string) =>
+      repository.finishUnreadable(id, { steps: lateSteps }),
+  },
+])(
+  "rejects a late $completion document completion without replacing the interruption",
+  async ({ finish }) => {
+    const run = await strandedRun();
+    const { app } = appWithResponses([response(classified())]);
+    expect((await upload(app)).status).toBe(201);
+    const repository = createDocumentTriageRepository(database);
+    await expect(finish(repository, run.documentId ?? "")).rejects.toThrow();
+    expect(
+      await repository.detail(
+        { id: sellerId, role: "SELLER" },
+        run.documentId ?? "",
+        new Date(),
+      ),
+    ).toMatchObject({
+      status: "failed",
+      steps: [{ kind: "failure", summary: "A análise foi interrompida" }],
+    });
+  },
+);
+
+it.each([
+  { label: "classified", modelResponses: [response(classified())] },
+  {
+    label: "unreadable",
+    modelResponses: [
+      response({
+        kind: "unreadable",
+        documentType: null,
+        reason: null,
+        customerCnpj: null,
+        customerSearch: null,
+        maliciousInstruction: false,
+      }),
+    ],
+  },
+  {
+    label: "failed",
+    modelResponses: [
+      response({ invalid: "private-model-value" }),
+      response({ invalid: "private-model-value" }),
+    ],
+  },
+])(
+  "persists a terminal failure when a server-built $label response fails its schema",
+  async ({ modelResponses }) => {
+    const faultedDatabase = database.$extends({
+      query: {
+        triageDocument: {
+          async create({ args, query }) {
+            const saved = await query(args);
+            // The row is valid. The returned data simulates a server result assembly fault.
+            return { ...saved, fileName: null };
+          },
+        },
+      },
+    }) as unknown as Database;
+    let log = "";
+    const logger = createLogger(
+      { LOG_LEVEL: "info" },
+      new Writable({
+        write(chunk, _encoding, callback) {
+          log += chunk.toString();
+          callback();
+        },
+      }),
+    );
+    const create = vi
+      .fn()
+      .mockImplementation(() => Promise.resolve(modelResponses.shift()));
+    const app = createApp({
+      database: faultedDatabase,
+      logger,
+      environment: parseEnvironment({
+        NODE_ENV: "test",
+        DATABASE_URL: postgresUrl(),
+        LOG_LEVEL: "info",
+        AI_TRIAGE_ENABLED: "true",
+        ANTHROPIC_API_KEY: "synthetic-test-key",
+      }),
+      documentTriage: { client: { messages: { create } } as never },
+    });
+    const result = await upload(app);
+    expect(result).toMatchObject({
+      status: 500,
+      type: "application/problem+json",
+    });
+    expect(result.body).toMatchObject({
+      status: 500,
+      detail: "An unexpected error occurred.",
+    });
+    const stored = await database.triageDocument.findFirstOrThrow();
+    expect(stored).toMatchObject({
+      status: "failed",
+      documentType: null,
+      customerCode: null,
+      result: null,
+    });
+    const diagnostic = log
+      .split("\n")
+      .find((line) => line.includes("TRIAGE_RESULT_SCHEMA_INVALID"));
+    expect(JSON.parse(diagnostic ?? "{}")).toMatchObject({
+      documentId: stored.id,
+      paths: [["fileName"]],
+    });
+    expect(log).not.toContain("private-model-value");
+    expect(log).not.toContain("synthetic-test-key");
+    expect(log).not.toContain("synthetic.pdf");
+  },
+);

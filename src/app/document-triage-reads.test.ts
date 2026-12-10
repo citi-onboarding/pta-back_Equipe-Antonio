@@ -65,6 +65,7 @@ function signedInDatabase(
     uploadedByUserId?: string;
     status?: { in: string[] };
     deleteAfter?: { gt: Date };
+    OR?: [{ deleteAfter: { gt: Date } }, { content: Uint8Array }];
   }) =>
     rows.filter(
       (row) =>
@@ -73,7 +74,10 @@ function signedInDatabase(
           row.uploadedByUserId === where.uploadedByUserId) &&
         (where.status === undefined || where.status.in.includes(row.status)) &&
         (where.deleteAfter === undefined ||
-          row.deleteAfter > where.deleteAfter.gt),
+          row.deleteAfter > where.deleteAfter.gt) &&
+        (where.OR === undefined ||
+          row.deleteAfter > where.OR[0].deleteAfter.gt ||
+          row.content.length === 0),
     );
   const findMany = vi.fn(({ where, skip, take }) =>
     Promise.resolve(
@@ -100,6 +104,99 @@ function signedInDatabase(
 }
 
 describe("authorized triage reads", () => {
+  it("mounts the purge endpoint before session authentication", async () => {
+    const { database } = signedInDatabase();
+    const purge = vi.fn().mockResolvedValue(3);
+    const app = createApp({
+      database,
+      environment: {
+        ...environment,
+        SYNC_CRON_SECRET: "scheduler-test-secret",
+      },
+      documentTriage: { purge },
+    });
+
+    const response = await request(app)
+      .post("/api/v1/document-triage/purge-expired")
+      .set("X-Sync-Secret", "scheduler-test-secret");
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ purged: 3 });
+    expect(purge).toHaveBeenCalledOnce();
+  });
+
+  it.each(["ADMIN", "MANAGER"] as const)(
+    "refuses a %s session without the scheduler secret on the purge endpoint",
+    async (role) => {
+      const { database } = signedInDatabase(role);
+      const purge = vi.fn().mockResolvedValue(3);
+      const app = createApp({
+        database,
+        environment: {
+          ...environment,
+          SYNC_CRON_SECRET: "scheduler-test-secret",
+        },
+        documentTriage: { purge },
+      });
+
+      const response = await request(app)
+        .post("/api/v1/document-triage/purge-expired")
+        .set("Authorization", `Bearer ${sessionToken}`);
+
+      expect(response.status).toBe(401);
+      expect(purge).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps a purged triage and its steps visible but returns 410 for the file", async () => {
+    const result = {
+      id: documentId,
+      fileName: "private-original.pdf",
+      createdAt: createdAt.toISOString(),
+      status: "failed",
+      documentType: null,
+      reason: null,
+      customer: null,
+      customerOptions: [],
+      observations: ["reviewed"],
+      steps: [{ kind: "reading", summary: "Analysis started." }],
+    };
+    const { database } = signedInDatabase("SELLER", [
+      {
+        ...unreadableRow,
+        deleteAfter: new Date("2026-12-02T00:00:00.000Z"),
+        fileName: "apagado",
+        content: Buffer.alloc(0),
+        status: "failed",
+        result,
+      },
+    ]);
+    const app = createApp({ database, environment });
+    const auth = { Authorization: `Bearer ${sessionToken}` };
+
+    const list = await request(app).get("/api/v1/document-triage").set(auth);
+    const detail = await request(app)
+      .get(`/api/v1/document-triage/${documentId}`)
+      .set(auth);
+    const file = await request(app)
+      .get(`/api/v1/document-triage/${documentId}/file`)
+      .set(auth);
+
+    expect(list.status).toBe(200);
+    expect(list.body.items).toMatchObject([
+      { id: documentId, fileName: "apagado" },
+    ]);
+    expect(detail.status).toBe(200);
+    expect(detail.body).toMatchObject({
+      fileName: "apagado",
+      observations: result.observations,
+      steps: result.steps,
+    });
+    expect(file.status).toBe(410);
+    expect(file.type).toBe("application/problem+json");
+    expect(file.body.detail).toBe("O arquivo foi apagado depois de 90 dias");
+  });
+
   it("lists only terminal records in the seller's scope", async () => {
     const { database, findMany, count } = signedInDatabase();
 
@@ -127,7 +224,7 @@ describe("authorized triage reads", () => {
         where: expect.objectContaining({
           uploadedByUserId: sellerId,
           status: { in: ["classified", "unreadable", "failed"] },
-          deleteAfter: { gt: expect.any(Date) },
+          OR: expect.any(Array),
         }),
         take: 20,
         skip: 0,

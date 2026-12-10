@@ -25,6 +25,8 @@ import {
   rejectOrderResponseSchema,
   replaceItemsBodySchema,
   retryOrderBodySchema,
+  returnToDraftBodySchema,
+  returnToDraftResponseSchema,
   submitOrderBodySchema,
   submitOrderResultSchema,
   submitOrderSentSchema,
@@ -33,8 +35,16 @@ import type { createOrdersService } from "./orders.service.js";
 
 type Service = ReturnType<typeof createOrdersService>;
 type Delivery = "submitOrder" | "retryOrder" | "approveOrder";
-// The queue has its own router, below.
-type OrdersService = Omit<Service, Delivery | "listFinanceQueue"> &
+// The queue has its own router, below. The document import composes the
+// draft steps in the application.
+type OrdersService = Omit<
+  Service,
+  | Delivery
+  | "listFinanceQueue"
+  | "assertCanDraft"
+  | "createLinkedDraft"
+  | "fillImportedDraft"
+> &
   Partial<Pick<Service, Delivery>>;
 
 // Only the id and the role reach the service; the e-mail is dropped. The
@@ -244,6 +254,23 @@ export function createOrdersRouter(
     },
   );
 
+  router.post(
+    "/:id/back-to-draft",
+    sellersOnly,
+    submitLimiter,
+    async (request, response) => {
+      const { id } = orderIdParamSchema.parse(request.params);
+      assertJsonIfPresent(request);
+      returnToDraftBodySchema.parse(
+        request.body === undefined ? {} : request.body,
+      );
+      sendValidated(
+        response,
+        returnToDraftResponseSchema,
+        await service.returnToDraft(id, sessionOf(response)),
+      );
+    },
+  );
   router.post(
     "/:id/approve",
     deciders,

@@ -772,6 +772,7 @@ function createMemoryTriageRepository(): DocumentTriageRepository {
   const notUsed = () =>
     Promise.reject(new Error("Not used by the triage evaluation."));
   return {
+    purgeExpired: notUsed,
     saveUnreadable: notUsed,
     begin: (upload, _userId, at) =>
       Promise.resolve({
@@ -782,6 +783,7 @@ function createMemoryTriageRepository(): DocumentTriageRepository {
     finishClassified: () => Promise.resolve(),
     finishUnreadable: () => Promise.resolve(),
     finishFailed: () => Promise.resolve(),
+    failInvalidResult: () => Promise.resolve(),
     list: notUsed,
     detail: notUsed,
     file: notUsed,

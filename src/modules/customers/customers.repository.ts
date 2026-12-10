@@ -1,4 +1,5 @@
 import type { Database } from "../../shared/database/create-database.js";
+import { billedReceivables } from "../../shared/database/billed-receivables.js";
 import { Prisma } from "../../shared/database/generated/client.js";
 import { sellerAtIssue } from "../../shared/database/seller-at-issue.js";
 import { HttpProblem } from "../../shared/http/problem.js";
@@ -97,6 +98,59 @@ function createCustomerReads(
                 FROM customers c
                WHERE ${sellerPortfolio(portfolio)}`;
       return customers.map(toSummary);
+    },
+
+    async listRecentCustomers(portfolio) {
+      const currentPortfolio =
+        portfolio === undefined
+          ? Prisma.empty
+          : Prisma.sql`WHERE c.seller_code = ${portfolio}`;
+      const customers = await database.$queryRaw<
+        Prisma.CustomerGetPayload<{ select: typeof summarySelect }>[]
+      >`
+        WITH activity AS (
+          SELECT customer_code, issued_on AS day
+            FROM (${billedReceivables}) AS billed
+          UNION ALL
+          SELECT customer_code,
+                 ((created_at AT TIME ZONE 'UTC') - INTERVAL '3 hours')::date AS day
+            FROM orders
+           WHERE status <> 'DRAFT'
+        ),
+        latest AS (
+          SELECT customer_code, MAX(day) AS day
+            FROM activity
+           GROUP BY customer_code
+        )
+        SELECT ${summaryColumns}
+          FROM customers c
+          JOIN latest ON latest.customer_code = c.erp_code
+         ${currentPortfolio}
+         ORDER BY latest.day DESC, c.erp_code ASC
+         LIMIT 5`;
+      return customers.map(toSummary);
+    },
+
+    async listUnpaidDueDates(customerCodes, portfolio) {
+      if (customerCodes.length === 0) return [];
+
+      const currentPortfolio =
+        portfolio === undefined
+          ? Prisma.empty
+          : Prisma.sql`AND c.seller_code = ${portfolio}`;
+      const dueDates = await database.$queryRaw<
+        { customerCode: string; dueOn: Date }[]
+      >`
+        SELECT r.customer_code AS "customerCode", r.due_on AS "dueOn"
+          FROM receivables r
+          JOIN customers c ON c.erp_code = r.customer_code
+         WHERE r.customer_code IN (${Prisma.join(customerCodes)})
+           AND r.paid_on IS NULL
+           ${currentPortfolio}`;
+      return dueDates.map(({ customerCode, dueOn }) => ({
+        customerCode,
+        dueOn: databaseDateToIsoDay(dueOn),
+      }));
     },
 
     async findCustomer(code, portfolio) {
@@ -210,12 +264,27 @@ function createCustomerReads(
         dueOn: databaseDateToIsoDay(receivable.dueOn),
       }));
     },
+
+    // GREATEST ignores a missing side and is null only when both are missing.
+    async findDataAsOf(customerCode) {
+      const [row] = await database.$queryRaw<{ dataAsOf: Date | null }[]>`
+        SELECT GREATEST(
+          (SELECT last_succeeded_at FROM erp_sync_status WHERE id = 1),
+          (SELECT refreshed_at FROM customer_refreshes
+            WHERE customer_code = ${customerCode})
+        ) AS "dataAsOf"`;
+      return row?.dataAsOf ?? null;
+    },
   };
 
   return {
     findSellerCode: (userId) => readOrFail(() => reads.findSellerCode(userId)),
     listCustomers: (portfolio) =>
       readOrFail(() => reads.listCustomers(portfolio)),
+    listRecentCustomers: (portfolio) =>
+      readOrFail(() => reads.listRecentCustomers(portfolio)),
+    listUnpaidDueDates: (customerCodes, portfolio) =>
+      readOrFail(() => reads.listUnpaidDueDates(customerCodes, portfolio)),
     findCustomer: (code, portfolio) =>
       readOrFail(() => reads.findCustomer(code, portfolio)),
     customerExists: (code) => readOrFail(() => reads.customerExists(code)),
@@ -223,6 +292,8 @@ function createCustomerReads(
       readOrFail(() => reads.listTitles(customerCode, portfolio)),
     listUnpaidReceivables: (customerCode, portfolio) =>
       readOrFail(() => reads.listUnpaidReceivables(customerCode, portfolio)),
+    findDataAsOf: (customerCode) =>
+      readOrFail(() => reads.findDataAsOf(customerCode)),
   };
 }
 

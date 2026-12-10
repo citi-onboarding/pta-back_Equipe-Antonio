@@ -25,8 +25,86 @@ const modelOutcomeSchema = z.discriminatedUnion("kind", [
     customerCnpj: z.string().max(32).nullable(),
     customerSearch: z.string().trim().max(100).nullable(),
     maliciousInstruction: z.boolean().optional(),
+    // Optional: answers recorded before the summary existed carry neither.
+    summary: z.unknown().optional(),
+    forwardTo: z.unknown().optional(),
   }),
 ]);
+
+type ClassifiedOutcome = Extract<
+  z.infer<typeof modelOutcomeSchema>,
+  { kind: "classified" }
+>;
+
+const forwardingSummarySchema = z
+  .string()
+  .trim()
+  .max(400)
+  // Control characters other than the line break, which separates the lines.
+  .refine((value) => {
+    for (let index = 0; index < value.length; index += 1) {
+      const code = value.charCodeAt(index);
+      if (code !== 10 && (code <= 31 || code === 127)) return false;
+    }
+    return true;
+  })
+  .refine((value) => {
+    const lines = value.split("\n");
+    return (
+      lines.length <= 3 &&
+      lines.every((line) => line.length >= 1 && line.length <= 160)
+    );
+  })
+  // The prompt forbids personal data; the server checks it: an e-mail, or 11
+  // or more digits (CPF, CNPJ, phone with area code, account) drops the summary.
+  .refine(
+    (value) =>
+      !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(value) &&
+      !/\d(?:[\s.\-/()]*\d){10,}/.test(value),
+  );
+
+const destinations = { finance: "FINANCE", manager: "MANAGER" } as const;
+
+/**
+ * The summary and suggestion of an `other` document, validated after the
+ * model. Undefined when the answer carries neither, null when they break the
+ * limits: the classification stays either way, and nothing is forwarded.
+ */
+function forwardingOf(outcome: ClassifiedOutcome) {
+  const { summary, forwardTo } = outcome;
+  if (summary === undefined && forwardTo === undefined) return undefined;
+  if (outcome.documentType !== "other") {
+    return summary == null && forwardTo == null ? undefined : null;
+  }
+  // Text written from a PDF that gives orders to the assistant must not reach
+  // a queue, neither as a summary nor as a suggested destination.
+  if (outcome.maliciousInstruction === true) return null;
+  const parsed = forwardingSummarySchema.safeParse(summary);
+  const destination = z
+    .enum(["finance", "manager"])
+    .nullable()
+    .safeParse(forwardTo);
+  if (!parsed.success || !destination.success) return null;
+  return {
+    summary: parsed.data,
+    suggestedDestination:
+      destination.data == null ? null : destinations[destination.data],
+  };
+}
+
+/** The step that tells whether the summary is ready; none without one. */
+function forwardingSteps(forwarding: ReturnType<typeof forwardingOf>) {
+  if (forwarding === undefined) return [];
+  return [
+    {
+      kind: "forwarding",
+      summary:
+        forwarding === null
+          ? "Resumo indisponível."
+          : "Resumo e sugestão de encaminhamento prontos.",
+    },
+  ];
+}
 
 const localCustomerSchema = z.object({
   code: z.string().min(1).max(64),
@@ -83,30 +161,78 @@ function spendLimitReached(): HttpProblem {
   );
 }
 
+/** Formats 14 CNPJ digits as 00.000.000/0000-00. */
+function formattedCnpj(digits: string): string {
+  return digits.replace(
+    /^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,
+    "$1.$2.$3/$4-$5",
+  );
+}
+
 function baseResult(saved: { id: string; fileName: string; createdAt: Date }) {
   return {
     id: saved.id,
     fileName: saved.fileName,
-    createdAt: saved.createdAt.toISOString(),
+    createdAt: Number.isFinite(saved.createdAt.getTime())
+      ? saved.createdAt.toISOString()
+      : "",
     customerOptions: [] as LocalCustomer[],
     observations: [] as string[],
     steps: [] as { kind: string; summary: string }[],
   };
 }
 
-/**
- * A result the server built that breaks its schema is a server fault. A
- * ZodError would reach the problem handler as a client 400 naming the schema's
- * fields, so this fails with a fixed message and no cause, like sendValidated.
- */
-function parseTriageResult(
+const resultPathKeys = new Set([
+  ...Object.keys(triageResultSchema.shape),
+  "code",
+  "companyName",
+  "cnpj",
+  "kind",
+  "summary",
+  "suggestedDestination",
+]);
+
+export async function validateTriageResult(
+  repository: Pick<DocumentTriageRepository, "failInvalidResult">,
+  logger: Pick<Logger, "warn">,
+  documentId: string,
   value: z.input<typeof triageResultSchema>,
-): z.infer<typeof triageResultSchema> {
+): Promise<z.infer<typeof triageResultSchema>> {
   const parsed = triageResultSchema.safeParse(value);
-  if (!parsed.success) {
-    throw new Error("A triage result did not match its schema.");
-  }
-  return parsed.data;
+  if (parsed.success) return parsed.data;
+  logger.warn(
+    {
+      code: "TRIAGE_RESULT_SCHEMA_INVALID",
+      documentId: z.uuid().safeParse(documentId).data,
+      paths: parsed.error.issues.map(({ path }) =>
+        path.map((part) =>
+          typeof part === "number" ||
+          (typeof part === "string" && resultPathKeys.has(part))
+            ? part
+            : "*",
+        ),
+      ),
+    },
+    "Document triage result did not match its schema",
+  );
+  await repository.failInvalidResult(documentId);
+  throw new HttpProblem(
+    500,
+    "Internal Server Error",
+    "An unexpected error occurred.",
+  );
+}
+
+export function unreadableTriageResult(
+  saved: Parameters<typeof baseResult>[0],
+) {
+  return {
+    ...baseResult(saved),
+    status: "unreadable" as const,
+    documentType: null,
+    reason: "Não foi possível ler este arquivo",
+    customer: null,
+  };
 }
 
 export function createDocumentTriageService(
@@ -152,6 +278,8 @@ export function createDocumentTriageService(
         storageFailed();
         throw error;
       }
+      const validateResult = (value: z.input<typeof triageResultSchema>) =>
+        validateTriageResult(repository, logger, saved.id, value);
       const steps: { kind: string; summary: string }[] = [];
       const fail = async (
         code:
@@ -177,7 +305,7 @@ export function createDocumentTriageService(
           },
           "Document triage could not finish",
         );
-        const result = parseTriageResult({
+        const result = await validateResult({
           ...baseResult(saved),
           status: "failed",
           documentType: null,
@@ -290,12 +418,8 @@ export function createDocumentTriageService(
       }
 
       if (outcome.kind === "unreadable") {
-        const result = parseTriageResult({
-          ...baseResult(saved),
-          status: "unreadable",
-          documentType: null,
-          reason: "Não foi possível ler este arquivo",
-          customer: null,
+        const result = await validateResult({
+          ...unreadableTriageResult(saved),
           steps: [
             ...steps,
             { kind: "conclusion", summary: "O arquivo não pôde ser lido." },
@@ -310,15 +434,15 @@ export function createDocumentTriageService(
         return result;
       }
 
-      let result: z.infer<typeof triageResultSchema>;
+      let candidate: z.input<typeof triageResultSchema>;
       try {
         const cnpj = outcome.customerCnpj?.replace(/\D/g, "") ?? "";
         const hasObservedCnpjLookup =
           cnpj.length === 14 && observedCnpjLookups.has(cnpj);
-        let options: LocalCustomer[] = [];
+        let cnpjMatches: LocalCustomer[] = [];
         if (cnpj.length === 14) {
           const matches = await execution.customers.findByCnpj(cnpj, scope);
-          options = uniqueOptions(
+          cnpjMatches = uniqueOptions(
             matches.filter(
               (candidate) => candidate.cnpj.replace(/\D/g, "") === cnpj,
             ),
@@ -331,41 +455,69 @@ export function createDocumentTriageService(
               summary: "Consulta local por CNPJ feita pelo sistema.",
             });
         }
-        if (!hasObservedCnpjLookup && options.length === 0)
-          options = uniqueOptions(
-            outcome.customerSearch
-              ? await execution.customers.searchByName(
-                  outcome.customerSearch,
-                  scope,
-                )
-              : observedNameCandidates,
+        // A CNPJ that matches nothing, or no CNPJ: a person chooses by name.
+        // Only a CNPJ match can be selected below, never a name match.
+        const unmatchedCnpj = cnpj.length === 14 && cnpjMatches.length === 0;
+        const options =
+          cnpjMatches.length > 0
+            ? cnpjMatches
+            : uniqueOptions(
+                outcome.customerSearch
+                  ? await execution.customers.searchByName(
+                      outcome.customerSearch,
+                      scope,
+                    )
+                  : observedNameCandidates,
+              );
+        const soleCnpjMatch =
+          cnpjMatches.length === 1 ? cnpjMatches[0] : undefined;
+        const forwarding = forwardingOf(outcome);
+        if (forwarding === null) {
+          logger.warn(
+            { code: "TRIAGE_FORWARDING_INVALID", documentId: saved.id },
+            "Document triage summary was discarded",
           );
-        const soleOption = options.length === 1 ? options[0] : undefined;
+        }
         const customer =
-          hasObservedCnpjLookup && soleOption
-            ? { code: soleOption.code, companyName: soleOption.companyName }
+          hasObservedCnpjLookup && soleCnpjMatch
+            ? {
+                code: soleCnpjMatch.code,
+                companyName: soleCnpjMatch.companyName,
+              }
             : null;
-        result = parseTriageResult({
+        candidate = {
           ...baseResult(saved),
           status: "classified",
           documentType: outcome.documentType,
           reason: outcome.reason,
           customer,
           customerOptions: customer === null ? options : [],
-          observations: outcome.maliciousInstruction
-            ? ["Instruções dentro do PDF foram ignoradas."]
-            : [],
+          observations: [
+            ...(outcome.maliciousInstruction
+              ? ["Instruções dentro do PDF foram ignoradas."]
+              : []),
+            ...(unmatchedCnpj
+              ? [
+                  `O CNPJ ${formattedCnpj(cnpj)} impresso no documento não corresponde a nenhum cliente que você pode consultar. Confira antes de escolher.`,
+                ]
+              : []),
+          ],
           steps: [
             ...steps,
+            ...forwardingSteps(forwarding),
             {
               kind: "conclusion",
               summary: "Resultado provisório para revisão.",
             },
           ],
-        });
+          ...(outcome.documentType === "other" && forwarding !== undefined
+            ? { forwarding }
+            : {}),
+        };
       } catch {
         return fail("TRIAGE_CUSTOMER_LOOKUP_FAILED");
       }
+      const result = await validateResult(candidate);
       try {
         await repository.finishClassified(
           saved.id,

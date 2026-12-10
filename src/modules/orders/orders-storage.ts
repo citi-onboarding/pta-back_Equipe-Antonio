@@ -19,9 +19,48 @@ export async function failSafely<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-// ADR-0019: the statuses of an order handed off that the ERP may not have
-// billed yet. The submission decision and the finance queue sum the same ones.
-export const inTransitStatuses = Prisma.sql`('SENDING', 'SENT', 'APPROVED', 'SEND_ERROR')`;
+// ADR-0019: orders handed off that the ERP may not have billed yet.
+const inTransitStatuses = Prisma.sql`('SENDING', 'SENT', 'APPROVED', 'SEND_ERROR')`;
+
+type TransitBilling = "synced-receivables" | { erpOrderNumbers: number[] };
+
+export async function sumInTransitCents(
+  transaction: Prisma.TransactionClient,
+  {
+    customerCodes,
+    excludeOrderId,
+    billedBy,
+  }: {
+    customerCodes: string[];
+    excludeOrderId?: string;
+    billedBy: TransitBilling;
+  },
+): Promise<Map<string, number>> {
+  const excludeOrder =
+    excludeOrderId === undefined
+      ? Prisma.empty
+      : Prisma.sql`AND o.id <> ${excludeOrderId}::uuid`;
+  // A synchronized title can identify a billed order whether or not it is paid.
+  const unbilled =
+    billedBy === "synced-receivables"
+      ? Prisma.sql`NOT EXISTS (
+          SELECT 1 FROM receivables r
+          WHERE r.customer_code = o.customer_code
+            AND r.erp_order_number = o.erp_order_number
+        )`
+      : Prisma.sql`(o.erp_order_number IS NULL
+          OR o.erp_order_number <> ALL(${billedBy.erpOrderNumbers}::int[]))`;
+  const totals = await transaction.$queryRaw<{ code: string; cents: bigint }[]>`
+    SELECT o.customer_code AS code, SUM(o.total_cents)::bigint AS cents
+    FROM orders o
+    WHERE o.customer_code = ANY(${customerCodes}::text[])
+      AND o.status IN ${inTransitStatuses}
+      ${excludeOrder}
+      AND ${unbilled}
+    GROUP BY o.customer_code
+  `;
+  return new Map(totals.map(({ code, cents }) => [code, Number(cents)]));
+}
 
 /**
  * The locks of every credit decision, taken after the order row: the creator

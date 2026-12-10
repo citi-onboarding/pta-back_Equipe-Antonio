@@ -206,6 +206,38 @@ describe("agent run reading", () => {
     expect(reader.list).not.toHaveBeenCalled();
   });
 
+  it("lists and reads runs across document_triage, order_extraction, and contract_extraction", async () => {
+    const { app, reader } = setup();
+    const purposes = [
+      "document_triage",
+      "order_extraction",
+      "contract_extraction",
+    ] as const;
+    const runs = purposes.map((purpose, index) => ({
+      ...run,
+      id: `33333333-3333-4333-8333-33333333333${String(index + 1)}`,
+      purpose,
+    }));
+    reader.list.mockResolvedValue({ items: runs, total: runs.length });
+
+    const listResponse = await request(app)
+      .get("/api/v1/agent-runs")
+      .set("x-test-role", "ADMIN")
+      .expect(200);
+    expect(
+      listResponse.body.items.map((item: { purpose: string }) => item.purpose),
+    ).toEqual([...purposes]);
+
+    for (const candidate of runs) {
+      reader.find.mockResolvedValueOnce({ ...candidate, steps: [step] });
+      const detailResponse = await request(app)
+        .get(`/api/v1/agent-runs/${candidate.id}`)
+        .set("x-test-role", "ADMIN")
+        .expect(200);
+      expect(detailResponse.body.run.purpose).toBe(candidate.purpose);
+    }
+  });
+
   it("validates pagination and IDs, and returns 404 for a missing ID", async () => {
     const { app, reader } = setup();
     await request(app)

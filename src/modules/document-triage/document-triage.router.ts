@@ -7,22 +7,34 @@ import { HttpProblem } from "../../shared/http/problem.js";
 import { requireRole } from "../../shared/http/require-role.js";
 import { sendValidated } from "../../shared/http/send-validated.js";
 import {
+  matchesSchedulerSecret,
+  SCHEDULER_SECRET_HEADER,
+} from "../../shared/http/scheduler-secret.js";
+import {
+  goneProblem,
   TriageStorageError,
   type DocumentTriageRepository,
 } from "./document-triage.repository.js";
+import type { DocumentOrderDrafts } from "./document-triage.order-drafts.js";
 import {
   createDocumentTriageService,
+  unreadableTriageResult,
+  validateTriageResult,
   type DocumentTriageExecution,
 } from "./document-triage.service.js";
 import {
+  orderDraftBodySchema,
+  orderImportResponseSchema,
   triageIdParamSchema,
   triageListResponseSchema,
   triagePageQuerySchema,
+  triagePurgeResponseSchema,
   triageResultSchema,
   triageSessionSchema,
 } from "./document-triage.schemas.js";
 import {
   attachmentDisposition,
+  discardDisabledUpload,
   readPdfUpload,
 } from "./document-triage.upload.js";
 
@@ -32,6 +44,53 @@ interface DocumentTriageRouterDependencies {
   uploadLimiter: RequestHandler;
   now: () => Date;
   logger: Pick<Logger, "warn">;
+  /** The server always passes it; without it the route does not exist. */
+  orderDrafts?: DocumentOrderDrafts;
+}
+
+interface PurgeRouterDependencies {
+  repository: DocumentTriageRepository;
+  now: () => Date;
+  schedulerSecret: string | undefined;
+  logger: Pick<Logger, "info" | "warn">;
+}
+
+export function createDocumentTriagePurgeRouter({
+  repository,
+  now,
+  schedulerSecret,
+  logger,
+}: PurgeRouterDependencies): Router {
+  const router = Router();
+  router.post("/purge-expired", async (request, response) => {
+    if (
+      !matchesSchedulerSecret(
+        request.get(SCHEDULER_SECRET_HEADER),
+        schedulerSecret,
+      )
+    ) {
+      throw new HttpProblem(
+        401,
+        "Unauthorized",
+        "A valid scheduler secret is required.",
+      );
+    }
+    const at = now();
+    let purged: number;
+    try {
+      purged = await repository.purgeExpired(at);
+    } catch (error) {
+      // Code and time only: the error can quote SQL or document data.
+      logger.warn(
+        { code: "TRIAGE_PURGE_FAILED", at: at.toISOString() },
+        "Expired triage PDF purge failed",
+      );
+      throw error;
+    }
+    logger.info({ purged, at: at.toISOString() }, "Expired triage PDFs purged");
+    sendValidated(response, triagePurgeResponseSchema, { purged });
+  });
+  return router;
 }
 
 function sessionOf(response: Response) {
@@ -57,6 +116,20 @@ function applyMiddleware(
   });
 }
 
+// A body, even an optional one, is never of another media type.
+function assertJsonIfPresent(request: Request) {
+  const carriesBody =
+    Number(request.get("Content-Length") ?? 0) > 0 ||
+    request.get("Transfer-Encoding") !== undefined;
+  if (carriesBody && !request.is("application/json")) {
+    throw new HttpProblem(
+      415,
+      "Unsupported Media Type",
+      "The request body must use application/json.",
+    );
+  }
+}
+
 function notFound(): HttpProblem {
   return new HttpProblem(404, "Not Found", "Document triage was not found.");
 }
@@ -67,6 +140,7 @@ export function createDocumentTriageRouter({
   uploadLimiter,
   now,
   logger,
+  orderDrafts,
 }: DocumentTriageRouterDependencies): Router {
   const router = Router();
   const service = execution
@@ -98,20 +172,26 @@ export function createDocumentTriageRouter({
     "/",
     requireRole("SELLER", "MANAGER"),
     async (request, response) => {
-      const upload = await readPdfUpload(request);
-      // Only after the file is read: refusing a client that is still sending a
-      // large one resets the connection, and the 429 never arrives. Nothing is
-      // written before this.
-      await applyMiddleware(uploadLimiter, request, response);
-      // Without a service (no key, or the AI run governance is not composed)
-      // nothing is stored, readable or not. The 503 comes before any write.
       if (!service) {
+        if (!(await discardDisabledUpload(request))) {
+          response.setHeader("Connection", "close");
+          throw new HttpProblem(
+            413,
+            "Content Too Large",
+            "Upload body exceeds the byte limit.",
+          );
+        }
         throw new HttpProblem(
           503,
           "Service Unavailable",
           "Document triage is not available.",
         );
       }
+      const upload = await readPdfUpload(request);
+      // Only after the file is read: refusing a client that is still sending a
+      // large one resets the connection, and the 429 never arrives. Nothing is
+      // written before this.
+      await applyMiddleware(uploadLimiter, request, response);
       if (upload.pageCount === null) {
         const user = response.locals.authenticatedUser;
         if (user === undefined) {
@@ -124,19 +204,18 @@ export function createDocumentTriageRouter({
         const saved = await readStored(() =>
           repository.saveUnreadable(upload, user.id, now()),
         );
+        const result = await readStored(
+          () =>
+            validateTriageResult(
+              repository,
+              logger,
+              saved.id,
+              unreadableTriageResult(saved),
+            ),
+          saved.id,
+        );
         response.status(201);
-        sendValidated(response, triageResultSchema, {
-          id: saved.id,
-          fileName: saved.fileName,
-          createdAt: saved.createdAt.toISOString(),
-          status: "unreadable",
-          documentType: null,
-          reason: "Não foi possível ler este arquivo",
-          customer: null,
-          customerOptions: [],
-          observations: [],
-          steps: [],
-        });
+        sendValidated(response, triageResultSchema, result);
         return;
       }
       const result = await service.classify(upload, sessionOf(response), now());
@@ -144,6 +223,32 @@ export function createDocumentTriageRouter({
       sendValidated(response, triageResultSchema, result);
     },
   );
+
+  if (orderDrafts) {
+    router.post(
+      "/:id/order-draft",
+      requireRole("SELLER"),
+      async (request, response) => {
+        const { id } = triageIdParamSchema.parse(request.params);
+        assertJsonIfPresent(request);
+        const { customerCode } = orderDraftBodySchema.parse(request.body ?? {});
+        const result = await readStored(
+          () =>
+            orderDrafts.create({
+              session: sessionOf(response),
+              documentId: id,
+              customerCode,
+              // The same limit as the upload: both are paid analyses.
+              beforePaidAnalysis: () =>
+                applyMiddleware(uploadLimiter, request, response),
+            }),
+          id,
+        );
+        response.status(201);
+        sendValidated(response, orderImportResponseSchema, result);
+      },
+    );
+  }
 
   const allowReaders = requireRole("SELLER", "MANAGER");
   router.get("/", allowReaders, async (request, response) => {
@@ -161,6 +266,9 @@ export function createDocumentTriageRouter({
       id,
     );
     if (result === null) throw notFound();
+    if ("purged" in result) {
+      throw goneProblem();
+    }
     response.setHeader(
       "Content-Disposition",
       attachmentDisposition(result.fileName),
@@ -184,5 +292,26 @@ export function createDocumentTriageRouter({
     );
   });
 
+  return router;
+}
+
+/** Mounted on the orders path: the printed lines of a draft made from a PDF. */
+export function createOrderImportLinesRouter(
+  orderDrafts: DocumentOrderDrafts,
+): Router {
+  const router = Router();
+  // Not FINANCE: the printed text is document content (ADR-0026).
+  router.get(
+    "/:id/import-lines",
+    requireRole("SELLER", "MANAGER"),
+    async (request, response) => {
+      const { id } = triageIdParamSchema.parse(request.params);
+      sendValidated(
+        response,
+        orderImportResponseSchema,
+        await orderDrafts.lines(sessionOf(response), id),
+      );
+    },
+  );
   return router;
 }

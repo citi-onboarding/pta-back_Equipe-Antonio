@@ -99,6 +99,36 @@ function fakeStore() {
 }
 
 describe("AI run governance", () => {
+  it("audits contract extraction under its own purpose with no allowed tools", async () => {
+    const store = fakeStore();
+    const governance = createAiRunGovernance(store, {
+      ...options,
+      purpose: "contract_extraction",
+    });
+    await governance.assertCanStart({ userId: context.userId });
+    await expect(
+      governance.execute(context, async (events) => {
+        expect(await events.authorizeTool("findCustomerByCnpj", true)).toBe(
+          false,
+        );
+        return null;
+      }),
+    ).rejects.toThrow("AI execution failed.");
+    expect(store.checkBudget).toHaveBeenCalledWith(
+      expect.objectContaining({ purpose: "contract_extraction" }),
+    );
+    expect(store.openWithinBudget).toHaveBeenCalledWith(
+      expect.objectContaining({ purpose: "contract_extraction" }),
+    );
+    expect(store.recordStep).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ kind: "tool", allowed: false }),
+    );
+    expect(store.finish).toHaveBeenCalledWith(expect.any(String), {
+      status: "failed",
+      errorKind: "unknown_tool",
+    });
+  });
   it("opens before the model operation and records safe steps, usage, and completion", async () => {
     const store = fakeStore();
     const governance = createAiRunGovernance(store, options);
@@ -725,4 +755,136 @@ describe("a response from another model", () => {
       expect(logger.warn).not.toHaveBeenCalled();
     },
   );
+});
+
+it("requires recorded activity before calls, including the retry", async () => {
+  const store = fakeStore();
+  const governance = createAiRunGovernance(store, options);
+  const operation = vi
+    .fn()
+    .mockImplementationOnce(async (events) => {
+      await events.beforeModelCall();
+      await events.beforeModelCall();
+      throw new InvalidStructuredOutputError();
+    })
+    .mockImplementationOnce(async (events) => {
+      await events.beforeModelCall();
+      return "synthetic result";
+    });
+  await expect(governance.execute(context, operation)).resolves.toBe(
+    "synthetic result",
+  );
+  expect(
+    store.recordStep.mock.calls.filter(
+      ([, step]) => step.summary === "Authorized a model call.",
+    ),
+  ).toHaveLength(3);
+});
+
+it("stops before the provider if recording model-call activity fails", async () => {
+  const store = fakeStore();
+  store.recordStep
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new Error("Run already abandoned."));
+  const governance = createAiRunGovernance(store, options);
+  const create = vi.fn();
+  await expect(analyzeGoverned(governance, create)).rejects.toThrow(
+    "AI execution failed.",
+  );
+  expect(create).not.toHaveBeenCalled();
+});
+
+it("does not start a paid call when the worker resumes with expired activity", async () => {
+  const store = fakeStore();
+  const time = vi.spyOn(Date, "now").mockReturnValue(1_000);
+  store.recordStep.mockImplementation((_id, step) => {
+    if (step.summary === "Authorized a model call.")
+      time.mockReturnValue(601_001);
+    return Promise.resolve();
+  });
+  const create = vi.fn().mockResolvedValue(lookupRequest);
+  await expect(
+    analyzeGoverned(createAiRunGovernance(store, options), create),
+  ).rejects.toThrow("AI execution failed.");
+  expect(create).not.toHaveBeenCalled();
+});
+
+describe("the purpose of a run", () => {
+  const ignored =
+    "Instructions in the document were treated as text and ignored.";
+  const instructionStep = {
+    kind: "conclusion",
+    toolName: null,
+    summary: ignored,
+    allowed: null,
+  };
+  const reportedInstruction = (result: unknown) =>
+    (result as { maliciousInstruction: boolean }).maliciousInstruction;
+
+  it("is passed to the store when the run is checked and opened", async () => {
+    const store = fakeStore();
+    const governance = createAiRunGovernance(store, options);
+
+    await governance.assertCanStart({
+      userId: context.userId,
+      purpose: "order_extraction",
+    });
+    await governance.execute({ ...context, purpose: "order_extraction" }, () =>
+      Promise.resolve({}),
+    );
+
+    expect(store.checkBudget).toHaveBeenCalledWith(
+      expect.objectContaining({ purpose: "order_extraction" }),
+    );
+    expect(store.openWithinBudget).toHaveBeenCalledWith(
+      expect.objectContaining({ purpose: "order_extraction" }),
+    );
+  });
+
+  it("stays document_triage when none is given", async () => {
+    const store = fakeStore();
+    const governance = createAiRunGovernance(store, options);
+
+    await governance.assertCanStart({ userId: context.userId });
+    await governance.execute(context, () => Promise.resolve({}));
+
+    expect(store.checkBudget).toHaveBeenCalledWith(
+      expect.objectContaining({ purpose: "document_triage" }),
+    );
+    expect(store.openWithinBudget).toHaveBeenCalledWith(
+      expect.objectContaining({ purpose: "document_triage" }),
+    );
+  });
+
+  it("records the fixed step when the result reports an instruction", async () => {
+    const store = fakeStore();
+
+    await createAiRunGovernance(store, options).execute(
+      context,
+      () => Promise.resolve({ maliciousInstruction: true }),
+      { reportedInstruction },
+    );
+
+    expect(store.recordStep).toHaveBeenCalledWith(
+      expect.any(String),
+      instructionStep,
+    );
+  });
+
+  it("records no such step otherwise", async () => {
+    const store = fakeStore();
+    const asked = vi.fn(reportedInstruction);
+
+    await createAiRunGovernance(store, options).execute(
+      context,
+      () => Promise.resolve({ maliciousInstruction: false }),
+      { reportedInstruction: asked },
+    );
+
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(store.recordStep).not.toHaveBeenCalledWith(
+      expect.any(String),
+      instructionStep,
+    );
+  });
 });

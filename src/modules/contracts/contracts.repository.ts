@@ -44,6 +44,7 @@ export function createContractsRepository(
             number: true,
             endsOn: true,
             noticeDays: true,
+            minimumMonthlyCents: true,
             autoRenewal: true,
             hasAmendment: true,
             customer: { select: { erpCode: true, companyName: true } },
@@ -57,11 +58,43 @@ export function createContractsRepository(
           },
           endsOn: databaseDateToIsoDay(contract.endsOn),
           noticeDays: contract.noticeDays,
+          minimumMonthlyCents: contract.minimumMonthlyCents,
           autoRenewal: contract.autoRenewal,
           hasAmendment: contract.hasAmendment,
         }));
       }),
   };
+}
+
+export function listSellerContracts(database: Database, sellerUserId: string) {
+  return readOrFail(async () => {
+    const rows = await database.$queryRaw<
+      {
+        number: string;
+        endsOn: Date;
+        noticeDays: number;
+        minimumMonthlyCents: number;
+        autoRenewal: boolean;
+        hasAmendment: boolean;
+        code: string;
+        companyName: string;
+      }[]
+    >`
+      SELECT ct.number, ct.ends_on AS "endsOn", ct.notice_days AS "noticeDays",
+             ct.minimum_monthly_cents AS "minimumMonthlyCents",
+             ct.auto_renewal AS "autoRenewal", ct.has_amendment AS "hasAmendment",
+             c.erp_code AS code, c.company_name AS "companyName"
+      FROM contracts ct
+      JOIN customers c ON c.erp_code = ct.customer_code
+      JOIN users u ON u.id = ${sellerUserId}::uuid AND u.seller_code = c.seller_code
+      WHERE u.role = 'SELLER' AND u.seller_code !~ '^[[:space:]]*$'
+    `;
+    return rows.map(({ code, companyName, endsOn, ...row }) => ({
+      ...row,
+      customer: { code, companyName },
+      endsOn: databaseDateToIsoDay(endsOn),
+    }));
+  });
 }
 
 function toStoredContract(row: ContractImportRow) {
@@ -88,16 +121,22 @@ export function createContractsImportRepository(
     // One transaction: either every row is written or none is.
     upsertContracts: (rows) =>
       writeOrFail(async () => {
-        await database.$transaction(
-          rows.map((row) => {
+        return database.$transaction(async (transaction) => {
+          await transaction.$executeRaw`SELECT pg_advisory_xact_lock(1158080903)`;
+          const confirmed = await transaction.contractProposal.count({
+            where: { status: "confirmed" },
+          });
+          if (confirmed > 0) return "confirmed_proposal" as const;
+          for (const row of rows) {
             const { number, ...fields } = toStoredContract(row);
-            return database.contract.upsert({
+            await transaction.contract.upsert({
               where: { number },
               create: { number, ...fields },
               update: fields,
             });
-          }),
-        );
+          }
+          return "written" as const;
+        });
       }),
   };
 }

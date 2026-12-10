@@ -1,10 +1,9 @@
-import { createHash, timingSafeEqual } from "node:crypto";
-
 import { Router } from "express";
 import type { RequestHandler } from "express";
 
 import { HttpProblem } from "../../shared/http/problem.js";
 import { sendValidated } from "../../shared/http/send-validated.js";
+import { matchesSchedulerSecret } from "../../shared/http/scheduler-secret.js";
 import type { RunPaging, StoredSyncRun } from "./erp-sync.repository.js";
 import {
   SYNC_SECRET_HEADER,
@@ -67,15 +66,6 @@ function unauthorized(): HttpProblem {
   );
 }
 
-function digest(value: string): Buffer {
-  return createHash("sha256").update(value).digest();
-}
-
-function matchesSecret(provided: string | undefined, expected?: string) {
-  if (expected === undefined || provided === undefined) return false;
-  return timingSafeEqual(digest(provided), digest(expected));
-}
-
 const statusCodeByResult: Record<RoundResult["status"], number> = {
   completed: 200,
   interrupted: 200,
@@ -90,7 +80,7 @@ export function createErpSyncRunRouter(
   const router = Router();
   const authorizeRun: RequestHandler = (request, response, next) => {
     if (
-      matchesSecret(
+      matchesSchedulerSecret(
         request.get(SYNC_SECRET_HEADER),
         dependencies.schedulerSecret,
       )

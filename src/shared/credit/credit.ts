@@ -26,6 +26,10 @@ export interface CustomerCredit {
   overdueReceivables: OverdueReceivable[];
 }
 
+export function isOverdue(dueOn: string, asOf: string): boolean {
+  return dueOn < asOf;
+}
+
 export function calculateCredit(
   creditLimitCents: number,
   unpaidReceivables: UnpaidReceivable[],
@@ -36,7 +40,7 @@ export function calculateCredit(
   const overdueReceivables: OverdueReceivable[] = [];
 
   for (const receivable of unpaidReceivables) {
-    if (receivable.dueOn < asOf) {
+    if (isOverdue(receivable.dueOn, asOf)) {
       overdueCents += receivable.amountCents;
       overdueReceivables.push({
         ...receivable,
@@ -75,4 +79,38 @@ export function decideNewOrder(
     reasons.push("CUSTOMER_INACTIVE");
   }
   return { allowed: reasons.length === 0, reasons };
+}
+
+export function orderCreditPosition(
+  availableBeforeTransitCents: number,
+  inTransitCents: number,
+  totalCents: number,
+): { availableCents: number; exceedsCents: number } {
+  const availableCents = availableBeforeTransitCents - inTransitCents;
+  return {
+    availableCents,
+    exceedsCents: Math.max(0, totalCents - availableCents),
+  };
+}
+
+export const approvalCeilingBasisPoints = 2000;
+
+export function judgeApprovalCeiling(
+  creditLimitCents: number,
+  exceedsCents: number,
+): { exceedsBasisPoints: number | null; withinCeiling: boolean } {
+  if (creditLimitCents <= 0) {
+    return { exceedsBasisPoints: null, withinCeiling: false };
+  }
+  if (exceedsCents === 0) {
+    return { exceedsBasisPoints: 0, withinCeiling: true };
+  }
+
+  return {
+    exceedsBasisPoints: Math.floor(
+      (exceedsCents * 10_000 + creditLimitCents - 1) / creditLimitCents,
+    ),
+    withinCeiling:
+      exceedsCents * 10_000 <= creditLimitCents * approvalCeilingBasisPoints,
+  };
 }

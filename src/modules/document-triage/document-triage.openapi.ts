@@ -1,14 +1,21 @@
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 
 import {
+  jsonBodyBadRequestDescription,
+  jsonBodyBadRequestSchema,
   problemSchema,
+  unreadableBodyResponses,
   validationProblemSchema,
 } from "../../shared/http/problem.js";
 import { z } from "../../shared/http/openapi-zod.js";
+import { SCHEDULER_SECRET_HEADER } from "../../shared/http/scheduler-secret.js";
 import {
+  orderDraftBodySchema,
+  orderImportResponseSchema,
   triageIdParamSchema,
   triageListResponseSchema,
   triagePageQuerySchema,
+  triagePurgeResponseSchema,
   triageResultSchema,
 } from "./document-triage.schemas.js";
 import { unexpectedErrorResponse } from "../../shared/http/openapi.js";
@@ -22,6 +29,11 @@ export function registerDocumentTriageOpenApi(
   sessionScheme: string,
 ): void {
   const security = [{ [sessionScheme]: [] }];
+  const purgeSecret = registry.registerComponent(
+    "securitySchemes",
+    "documentTriagePurgeSecret",
+    { type: "apiKey", in: "header", name: SCHEDULER_SECRET_HEADER },
+  );
   const problem = (description: string) => ({
     description,
     content: { "application/problem+json": { schema: problemSchema } },
@@ -32,9 +44,31 @@ export function registerDocumentTriageOpenApi(
       "application/problem+json": { schema: validationProblemSchema },
     },
   });
+  const unexpectedTriageError = {
+    ...unexpectedErrorResponse,
+    description:
+      "An unexpected server fault, including a server-built triage result that does not match its schema.",
+  };
   const unauthorized = problem("A valid session is required.");
   const forbidden = problem("The role may not use document triage.");
   const missing = problem("The triage does not exist in this reader's scope.");
+
+  registry.registerPath({
+    method: "post",
+    path: "/api/v1/document-triage/purge-expired",
+    summary: "Purge expired triage PDF files",
+    description:
+      "Scheduler-only daily operation. Clears due PDF bytes and replaces filenames while preserving triage and AI execution history.",
+    security: [{ [purgeSecret.name]: [] }],
+    responses: {
+      200: {
+        description: "Count of PDFs purged in this invocation.",
+        content: { "application/json": { schema: triagePurgeResponseSchema } },
+      },
+      401: problem("The scheduler secret is missing, wrong, or unconfigured."),
+      500: unexpectedErrorResponse,
+    },
+  });
 
   registry.registerPath({
     method: "post",
@@ -57,14 +91,16 @@ export function registerDocumentTriageOpenApi(
       400: problem("The multipart upload is malformed or has no single file."),
       401: unauthorized,
       403: forbidden,
-      413: problem("The PDF exceeds the byte or page limit."),
+      413: problem(
+        "The PDF exceeds the byte or page limit, or an unavailable service receives a body larger than 10,065,536 bytes.",
+      ),
       415: problem("The file is not a PDF."),
       429: problem(
         "The user reached the hourly upload limit. An upload counts once its file passed the upload checks.",
       ),
-      500: unexpectedErrorResponse,
+      500: unexpectedTriageError,
       503: problem(
-        "The model key or run governance is unavailable, or its budget is exhausted.",
+        "Triage is unavailable and the upload body was discarded without opening or storing a PDF, or the AI spending limit is reached.",
       ),
     },
   });
@@ -78,7 +114,7 @@ export function registerDocumentTriageOpenApi(
     responses: {
       200: {
         description:
-          "Only terminal, non-expired triages in the reader's scope.",
+          "Only terminal, non-expired or purged triages in the reader's scope.",
         content: { "application/json": { schema: triageListResponseSchema } },
       },
       400: invalid("Page must be a positive integer."),
@@ -126,6 +162,73 @@ export function registerDocumentTriageOpenApi(
       401: unauthorized,
       403: forbidden,
       404: missing,
+      410: problem("The PDF was purged after 90 days."),
+    },
+  });
+
+  registry.registerPath({
+    method: "post",
+    path: "/api/v1/document-triage/{id}/order-draft",
+    summary: "Create a draft order from an own order PDF",
+    description:
+      "SELLER only. Reads the lines with the AI and creates one DRAFT with portal list prices; nothing is submitted. Repeating it returns the same draft without a new reading. The body is needed only when triage identified no customer.",
+    security,
+    request: {
+      params: triageIdParamSchema,
+      body: {
+        required: false,
+        content: { "application/json": { schema: orderDraftBodySchema } },
+      },
+    },
+    responses: {
+      ...unreadableBodyResponses,
+      201: {
+        description: "The draft and every printed line.",
+        content: { "application/json": { schema: orderImportResponseSchema } },
+      },
+      400: {
+        description: jsonBodyBadRequestDescription(
+          "The ID or the body is invalid.",
+        ),
+        content: {
+          "application/problem+json": { schema: jsonBodyBadRequestSchema },
+        },
+      },
+      401: unauthorized,
+      403: problem("The role or the customer's portfolio does not allow it."),
+      404: problem("The document or the named customer does not exist."),
+      409: problem(
+        "Type document-not-order, document-customer-required, document-customer-fixed, customer-not-eligible (with reasons), order-not-draft or order-import-in-progress.",
+      ),
+      410: problem("The PDF was purged after 90 days."),
+      422: problem(
+        "Type order-lines-not-found, or product-not-available when the catalog changed during the request (repeat it).",
+      ),
+      429: problem("The hourly limit of paid analyses, shared with uploads."),
+      500: unexpectedErrorResponse,
+      503: problem(
+        "The AI is off, its budget is exhausted, or type order-extraction-failed.",
+      ),
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/v1/orders/{id}/import-lines",
+    summary: "Read the printed lines of an order made from a PDF",
+    security,
+    request: { params: triageIdParamSchema },
+    responses: {
+      200: {
+        description:
+          "Empty lines for an order not made from a PDF; printedText becomes null once the source PDF's 90-day retention expires or the PDF is deleted.",
+        content: { "application/json": { schema: orderImportResponseSchema } },
+      },
+      400: invalid("The order ID is invalid."),
+      401: unauthorized,
+      403: problem("Only SELLER and MANAGER may read document text."),
+      404: problem("The order does not exist in this reader's scope."),
+      500: unexpectedErrorResponse,
     },
   });
 }

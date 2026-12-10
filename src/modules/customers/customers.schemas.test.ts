@@ -31,7 +31,10 @@ const record = {
   ],
   newOrder: { allowed: false, reasons: ["OVERDUE_RECEIVABLES"] },
   asOf: "2026-11-29",
+  dataAsOf: "2026-11-29T13:00:00.000Z",
 };
+
+const searchSummary = { ...summary, hasOverdue: true };
 
 describe("searchQuerySchema", () => {
   it.each([
@@ -77,7 +80,7 @@ describe("customerSearchResponseSchema", () => {
     const parsed = customerSearchResponseSchema.parse({
       customers: [
         {
-          ...summary,
+          ...searchSummary,
           sellerEmail: "juliana@example.com",
           registeredOn: "2020",
         },
@@ -85,16 +88,18 @@ describe("customerSearchResponseSchema", () => {
       internal: true,
     });
 
-    expect(parsed).toEqual({ customers: [summary] });
+    expect(parsed).toEqual({ customers: [searchSummary] });
   });
 
   it.each([
     { name: "an unknown status", change: { status: "ACTIVE" } },
     { name: "a missing city", change: { city: undefined } },
+    { name: "a missing overdue flag", change: { hasOverdue: undefined } },
+    { name: "a non-boolean overdue flag", change: { hasOverdue: "false" } },
   ])("rejects a customer with $name", ({ change }) => {
     expect(
       customerSearchResponseSchema.safeParse({
-        customers: [{ ...summary, ...change }],
+        customers: [{ ...searchSummary, ...change }],
       }).success,
     ).toBe(false);
   });
@@ -163,6 +168,8 @@ describe("customerRecordResponseSchema", () => {
     { name: "a fractional amount", change: { creditLimitCents: 1.5 } },
     { name: "an unknown status", change: { status: "ACTIVE" } },
     { name: "an asOf that is not an ISO day", change: { asOf: "29/11/2026" } },
+    { name: "a record without dataAsOf", change: { dataAsOf: undefined } },
+    { name: "a dataAsOf that is a day", change: { dataAsOf: "2026-11-29" } },
     {
       name: "an unknown new-order reason",
       change: { newOrder: { allowed: false, reasons: ["TOO_RICH"] } },

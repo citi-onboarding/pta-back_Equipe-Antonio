@@ -1,4 +1,5 @@
 import type { Role } from "../../shared/database/generated/enums.js";
+import { exactInteger } from "../../shared/database/exact-integer.js";
 import { ERP_RECEIVABLES_START } from "../../shared/erp/erp-receivables-start.js";
 import {
   addDays,
@@ -164,6 +165,13 @@ export interface WeeklyRevenue {
     previousTotalCents: number;
   }[];
   byState: { state: string; totalCents: number; previousTotalCents: number }[];
+  /** The two cuts crossed: one entry per seller and state with revenue. */
+  bySellerAndState: {
+    seller: string;
+    state: string;
+    totalCents: number;
+    previousTotalCents: number;
+  }[];
 }
 
 interface WeekSums {
@@ -180,6 +188,7 @@ function compareNames(a: string, b: string): number {
 function breakdown(
   rows: RevenueRow[],
   keyOf: (row: RevenueRow) => string,
+  compareKeys: (a: string, b: string) => number = compareNames,
 ): [string, WeekSums][] {
   const sums = new Map<string, WeekSums>();
   for (const row of rows) {
@@ -192,19 +201,18 @@ function breakdown(
   }
   return [...sums.entries()].sort(
     ([nameA, a], [nameB, b]) =>
-      b.totalCents - a.totalCents || compareNames(nameA, nameB),
+      b.totalCents - a.totalCents || compareKeys(nameA, nameB),
   );
 }
 
-/**
- * A database or BigInt sum as a JSON number. A sum beyond 2^53 − 1 throws,
- * so the client gets a generic 500 instead of an inexact figure.
- */
-export function exactInteger(value: bigint): number {
-  const integer = Number(value);
-  if (!Number.isSafeInteger(integer))
-    throw new RangeError("A sum exceeds the safe integer range.");
-  return integer;
+/** Separates a seller from a state in a crossing key; it cannot occur in either. */
+const CROSSING_SEPARATOR = "\u0000";
+
+/** Seller first, then state, each in code-point order. */
+function compareCrossingKeys(a: string, b: string): number {
+  const [sellerA = "", stateA = ""] = a.split(CROSSING_SEPARATOR);
+  const [sellerB = "", stateB = ""] = b.split(CROSSING_SEPARATOR);
+  return compareNames(sellerA, sellerB) || compareNames(stateA, stateB);
 }
 
 /**
@@ -417,6 +425,14 @@ export function createSalesDashboardService({
       const byState = breakdown(rows, (row) => row.state).map(
         ([state, sums]) => ({ state, ...sums }),
       );
+      const bySellerAndState = breakdown(
+        rows,
+        (row) => `${row.seller}${CROSSING_SEPARATOR}${row.state}`,
+        compareCrossingKeys,
+      ).map(([key, sums]) => {
+        const [seller = "", state = ""] = key.split(CROSSING_SEPARATOR);
+        return { seller, state, ...sums };
+      });
       return {
         ...weeks,
         totalCents: bySeller.reduce((sum, entry) => sum + entry.totalCents, 0),
@@ -426,6 +442,7 @@ export function createSalesDashboardService({
         ),
         bySeller,
         byState,
+        bySellerAndState,
       };
     },
     async monthlyRevenue(): Promise<MonthlyRevenue> {

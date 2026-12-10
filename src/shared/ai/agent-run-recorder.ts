@@ -1,10 +1,14 @@
 import type { Logger } from "pino";
 
 import { ClaudeAnalysisError, RunBudgetExceededError } from "./ai-errors.js";
-import type { AiModelUsage, AiRunEvents } from "./ai-run-events.js";
+import {
+  AI_RUN_INACTIVITY_MS,
+  type AiModelUsage,
+  type AiRunEvents,
+} from "./ai-run-events.js";
 import { SpendLimitError } from "./spend-guard.js";
 import { InvalidStructuredOutputError } from "./structured-output.js";
-import { createToolGuard } from "./tool-guard.js";
+import { createToolGuard, toolsFor, type AiRunPurpose } from "./tool-guard.js";
 
 export interface ModelUsage {
   inputTokens: number;
@@ -28,7 +32,7 @@ export class AiRunExecutionError extends Error {
 
 export interface AgentRunStore {
   /**
-   * The same rule without the lock and without opening a run, for before a PDF
+   * The same rule and recovery without opening a run, for before a PDF
    * is stored. A refusal is recorded without a document.
    */
   checkBudget(input: {
@@ -84,19 +88,24 @@ export function createAiRunGovernance(
     spendLimitMicros: number;
     reserveMicros: number;
     logger: Pick<Logger, "warn">;
+    purpose?: AiRunPurpose;
   },
 ) {
+  const defaultPurpose: AiRunPurpose = options.purpose ?? "document_triage";
   return {
     /**
      * Asked before a document is stored. It does not replace the check made when
      * the run is opened, which is the serialized one.
      */
-    assertCanStart: async (context: { userId: string }): Promise<void> => {
+    assertCanStart: async (context: {
+      userId: string;
+      purpose?: AiRunPurpose;
+    }): Promise<void> => {
       let outcome: Awaited<ReturnType<AgentRunStore["checkBudget"]>>;
       try {
         outcome = await store.checkBudget({
           ...context,
-          purpose: "document_triage",
+          purpose: context.purpose ?? defaultPurpose,
           reserveMicros: options.reserveMicros,
           limitMicros: options.spendLimitMicros,
         });
@@ -106,14 +115,19 @@ export function createAiRunGovernance(
       if (outcome === "refused") throw new SpendLimitError();
     },
     execute: async (
-      context: { documentId: string; userId: string },
+      context: { documentId: string; userId: string; purpose?: AiRunPurpose },
       operation: (events: AiRunEvents) => Promise<unknown>,
+      checks: {
+        /** Whether the validated result says the document gave instructions. */
+        reportedInstruction?: (result: unknown) => boolean;
+      } = {},
     ): Promise<unknown> => {
+      const purpose = context.purpose ?? defaultPurpose;
       let admission: Awaited<ReturnType<AgentRunStore["openWithinBudget"]>>;
       try {
         admission = await store.openWithinBudget({
           ...context,
-          purpose: "document_triage",
+          purpose,
           reserveMicros: options.reserveMicros,
           limitMicros: options.spendLimitMicros,
         });
@@ -156,8 +170,8 @@ export function createAiRunGovernance(
         }
       }
       const guard = createToolGuard(
-        "document_triage",
-        ["findCustomerByCnpj", "searchCustomers"],
+        purpose,
+        toolsFor(purpose),
         async (decision) => {
           await recordLifecycleStep({
             ...decision,
@@ -171,10 +185,24 @@ export function createAiRunGovernance(
       const events: AiRunEvents = {
         // Checked before a call, never after one: an answer already paid for is
         // not thrown away.
-        beforeModelCall() {
-          if (runCostMicros < options.reserveMicros) return Promise.resolve();
-          failureState.budgetExceeded = true;
-          return Promise.reject(new RunBudgetExceededError());
+        async beforeModelCall() {
+          if (runCostMicros >= options.reserveMicros) {
+            failureState.budgetExceeded = true;
+            throw new RunBudgetExceededError();
+          }
+          const startedAt = Date.now();
+          await recordLifecycleStep({
+            kind: "reading",
+            toolName: null,
+            summary: "Authorized a model call.",
+            allowed: null,
+          });
+          return () => {
+            const elapsed = Date.now() - startedAt;
+            if (elapsed < 0 || elapsed >= AI_RUN_INACTIVITY_MS) {
+              throw new AiRunExecutionError();
+            }
+          };
         },
         async recordModelUsage(usage) {
           let estimatedCostMicros: number;
@@ -228,6 +256,16 @@ export function createAiRunGovernance(
           result = await operation(events);
         }
         assertNoFatalEvent();
+        // A fixed text: the words of the document are never recorded.
+        if (checks.reportedInstruction?.(result)) {
+          await recordLifecycleStep({
+            kind: "conclusion",
+            toolName: null,
+            summary:
+              "Instructions in the document were treated as text and ignored.",
+            allowed: null,
+          });
+        }
         await recordLifecycleStep({
           kind: "conclusion",
           toolName: null,

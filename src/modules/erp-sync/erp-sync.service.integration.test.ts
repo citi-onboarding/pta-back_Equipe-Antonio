@@ -891,3 +891,217 @@ describe("synchronization run records with the real ERP client", () => {
     }
   });
 });
+
+// S3-19 (D-A): counting the ERP orders per Recife month, with the real
+// repository and the real ERP client against a faked ERP listing.
+describe("ERP order count", () => {
+  interface ListedOrder {
+    numero: number;
+    referenciaPortal: string | null;
+    criadoEm?: string;
+  }
+  let erpOrders: ListedOrder[];
+  let clock: number;
+  let failPage: number | undefined;
+  let requestedPages: number[];
+
+  beforeEach(async () => {
+    erpOrders = [];
+    clock = Date.parse("2026-12-09T12:00:00Z");
+    failPage = undefined;
+    requestedPages = [];
+    await database.$transaction([
+      database.erpOrderMonthCount.deleteMany(),
+      database.erpOrderCountState.deleteMany(),
+    ]);
+  });
+
+  const transport: typeof fetch = (input) => {
+    const url = new URL(new Request(input).url);
+    if (url.pathname !== "/v1/pedidos") return Promise.resolve(page([], 1, 0));
+    const requested = Number(url.searchParams.get("pagina"));
+    requestedPages.push(requested);
+    if (requested === failPage)
+      return Promise.resolve(
+        new Response("{}", {
+          status: 500,
+          headers: { "Content-Type": "application/problem+json" },
+        }),
+      );
+    return Promise.resolve(
+      Response.json({
+        dados: erpOrders.slice((requested - 1) * 50, requested * 50),
+        pagina: requested,
+        tamanho: 50,
+        total: erpOrders.length,
+        totalPaginas: Math.ceil(erpOrders.length / 50),
+      }),
+    );
+  };
+
+  function countingService() {
+    const now = () => clock;
+    const repository = createErpSyncRepository(database, now);
+    const client = createErpClient({
+      baseUrl: "https://erp.example.test",
+      apiKey: "synthetic-key",
+      now,
+      fetch: transport,
+      wait: () => Promise.resolve(),
+    });
+    return createErpSyncService({
+      client,
+      repository,
+      now,
+      maxDurationMs: 290_000,
+      overlapMs: 1_000,
+      pageSize: 1,
+      wait: () => Promise.resolve(),
+      orderCount: { client, store: repository },
+    });
+  }
+
+  function addOrders(
+    count: number,
+    criadoEm: string | undefined,
+    referenciaPortal: string | null = null,
+  ) {
+    const last = erpOrders.at(-1)?.numero ?? 0;
+    for (let index = 1; index <= count; index += 1)
+      erpOrders.push({
+        numero: last + index,
+        referenciaPortal,
+        ...(criadoEm === undefined ? {} : { criadoEm }),
+      });
+  }
+
+  const monthCounts = async () =>
+    (
+      await database.erpOrderMonthCount.findMany({ orderBy: { month: "asc" } })
+    ).map((count) => ({
+      month: count.month.toISOString().slice(0, 7),
+      orders: count.orders,
+      withPortalReference: count.withPortalReference,
+      reason: count.reason,
+    }));
+
+  async function round() {
+    const service = countingService();
+    return service.run();
+  }
+
+  it("sets the starting point in the first round and counts nothing", async () => {
+    addOrders(3, "2026-12-01T12:00:00Z");
+
+    expect(await round()).toEqual({ status: "completed" });
+
+    expect(await monthCounts()).toEqual([]);
+    expect(
+      await database.erpOrderCountState.findUniqueOrThrow({ where: { id: 1 } }),
+    ).toMatchObject({
+      countingStartedAt: new Date(clock),
+      countedThrough: new Date(clock),
+      lastNumero: 3,
+      lastPage: 1,
+    });
+  });
+
+  it("counts the new orders of the last page, flagging a row without a creation time", async () => {
+    addOrders(3, "2026-12-01T12:00:00Z");
+    await round();
+    clock += 3_600_000;
+    addOrders(2, "2026-12-09T12:30:00Z", "portal-reference-1");
+    erpOrders.push({ numero: 6, referenciaPortal: null });
+
+    await round();
+
+    expect(await monthCounts()).toEqual([
+      {
+        month: "2026-12",
+        orders: 2,
+        withPortalReference: 2,
+        reason: "erp_order_date_missing",
+      },
+    ]);
+  });
+
+  it("counts every new order once after a round interrupted between pages", async () => {
+    await round();
+    clock += 3_600_000;
+    addOrders(120, "2026-12-09T12:30:00Z");
+    failPage = 2;
+
+    expect(await round()).toEqual({ status: "completed" });
+    const afterFirst = await monthCounts();
+    expect(afterFirst).toEqual([
+      { month: "2026-12", orders: 50, withPortalReference: 0, reason: null },
+    ]);
+
+    clock += 3_600_000;
+    failPage = undefined;
+    await round();
+
+    expect(await monthCounts()).toEqual([
+      { month: "2026-12", orders: 120, withPortalReference: 0, reason: null },
+    ]);
+    expect(
+      await database.erpOrderCountState.findUniqueOrThrow({ where: { id: 1 } }),
+    ).toMatchObject({ lastNumero: 120, lastPage: 3 });
+  });
+
+  it("re-reads a full last page and counts the order that opens the next one", async () => {
+    await round();
+    clock += 3_600_000;
+    addOrders(50, "2026-12-09T12:30:00Z");
+    await round();
+    clock += 3_600_000;
+    await round();
+    expect((await monthCounts())[0]?.orders).toBe(50);
+
+    clock += 3_600_000;
+    addOrders(1, "2026-12-09T14:30:00Z");
+    await round();
+
+    expect((await monthCounts())[0]?.orders).toBe(51);
+    expect(Math.max(...requestedPages)).toBe(2);
+  });
+
+  it("stops on an unordered page, flags the open months and keeps the position", async () => {
+    addOrders(3, "2026-12-01T12:00:00Z");
+    await round();
+    clock += 3_600_000;
+    addOrders(3, "2026-12-09T12:30:00Z");
+    erpOrders.splice(4, 2, ...erpOrders.slice(4, 6).reverse());
+
+    await round();
+    clock += 3_600_000;
+    await round();
+
+    expect(await monthCounts()).toEqual([
+      {
+        month: "2026-12",
+        orders: 0,
+        withPortalReference: 0,
+        reason: "erp_order_listing_unordered",
+      },
+    ]);
+    expect(
+      await database.erpOrderCountState.findUniqueOrThrow({ where: { id: 1 } }),
+    ).toMatchObject({ lastNumero: 3, lastPage: 1 });
+  });
+
+  it("does not count when the page read fails and leaves the position", async () => {
+    addOrders(2, "2026-12-01T12:00:00Z");
+    await round();
+    clock += 3_600_000;
+    addOrders(2, "2026-12-09T12:30:00Z");
+    failPage = 1;
+
+    expect(await round()).toEqual({ status: "completed" });
+
+    expect(await monthCounts()).toEqual([]);
+    expect(
+      await database.erpOrderCountState.findUniqueOrThrow({ where: { id: 1 } }),
+    ).toMatchObject({ lastNumero: 2, lastPage: 1 });
+  });
+});

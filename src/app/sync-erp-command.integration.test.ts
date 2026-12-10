@@ -156,6 +156,9 @@ it("runs one round from the command line with the same rules as the scheduler", 
     "/v1/clientes",
     "/v1/produtos",
     "/v1/titulos",
+    // S3-19: the order count reads the listing after the three resources. This
+    // fake ERP has no orders, answers 404, and the round still completes.
+    "/v1/pedidos",
   ]);
   expect(requests.every((request) => request.key === apiKey)).toBe(true);
   expect(await db.customer.count({ where: { erpCode: "C0701" } })).toBe(1);

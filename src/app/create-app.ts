@@ -21,16 +21,39 @@ import {
   createSessionRouter,
 } from "../modules/auth/auth.router.js";
 import { createAuthService } from "../modules/auth/auth.service.js";
+import { createChurnRiskRepository } from "../modules/churn-risk/churn-risk.repository.js";
+import { createChurnRiskRouter } from "../modules/churn-risk/churn-risk.router.js";
+import { createChurnRiskService } from "../modules/churn-risk/churn-risk.service.js";
 import { createContractsRepository } from "../modules/contracts/contracts.repository.js";
 import { createContractsRouter } from "../modules/contracts/contracts.router.js";
 import { createContractsService } from "../modules/contracts/contracts.service.js";
+import { createContractProposalsRepository } from "../modules/contract-proposals/contract-proposals.repository.js";
+import {
+  createContractProposalsRouter,
+  createProposalFromTriageRouter,
+} from "../modules/contract-proposals/contract-proposals.router.js";
 import { createCustomersRepository } from "../modules/customers/customers.repository.js";
-import { createCustomersRouter } from "../modules/customers/customers.router.js";
+import {
+  createCustomerRefreshRouter,
+  createCustomersRouter,
+} from "../modules/customers/customers.router.js";
 import { createCustomersService } from "../modules/customers/customers.service.js";
-import { createDocumentTriageRouter } from "../modules/document-triage/document-triage.router.js";
-import { createDocumentTriageRepository } from "../modules/document-triage/document-triage.repository.js";
+import {
+  createDocumentTriagePurgeRouter,
+  createDocumentTriageRouter,
+  createOrderImportLinesRouter,
+} from "../modules/document-triage/document-triage.router.js";
+import { createDocumentForwardsRepository } from "../modules/document-triage/document-triage.forwards.repository.js";
+import { createDocumentForwardsRouter } from "../modules/document-triage/document-triage.forwards.router.js";
+import { createOrderImportRepository } from "../modules/document-triage/document-triage.order-imports.repository.js";
+import {
+  createDocumentTriageRepository,
+  recoverAbandonedTriageDocuments,
+} from "../modules/document-triage/document-triage.repository.js";
 import type { DocumentTriageExecution } from "../modules/document-triage/document-triage.service.js";
 import { createClaudeDocumentAnalyzer } from "../shared/ai/claude-document-analyzer.js";
+import { createClaudeContractAnalyzer } from "../shared/ai/claude-contract-analyzer.js";
+import { createClaudeOrderExtractor } from "../shared/ai/claude-order-extractor.js";
 import {
   createErpSyncRunRouter,
   createErpSyncStatusRouter,
@@ -48,7 +71,10 @@ import { createOrdersService } from "../modules/orders/orders.service.js";
 import { createProductsRepository } from "../modules/products/products.repository.js";
 import { createProductsRouter } from "../modules/products/products.router.js";
 import { createProductsService } from "../modules/products/products.service.js";
+import { createMonitoringMetricsRouter } from "../modules/monitoring-metrics/monitoring-metrics.router.js";
 import { createSalesDashboardRouter } from "../modules/sales-dashboard/sales-dashboard.router.js";
+import { createUsersRepository } from "../modules/users/users.repository.js";
+import { createUsersRouter } from "../modules/users/users.router.js";
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
 import {
@@ -56,27 +82,46 @@ import {
   notFoundHandler,
   problemHandler,
 } from "../shared/http/problem.js";
+import { noStore } from "../shared/http/no-store.js";
 import { createLogger } from "../shared/logging/logger.js";
 import { createAgentRunRepository } from "../shared/ai/agent-run-repository.js";
 import { createAiRunGovernance } from "../shared/ai/agent-run-recorder.js";
 import { resolveModelPrices } from "../shared/ai/model-prices.js";
 import { createApiContract } from "./create-api-contract.js";
+import { createContractProposalService } from "./create-contract-proposal.js";
+import {
+  createCatalogReader,
+  createDocumentOrderDrafts,
+  type OrderExtraction,
+} from "./create-document-order-draft.js";
+import {
+  createCustomerRefresh,
+  type CustomerRefreshOverrides,
+} from "./create-customer-refresh.js";
 import { createDocumentTriageCustomers } from "./create-document-triage-customers.js";
+import { createNoticesHttp } from "./create-notices-http.js";
 import {
   createOrderSubmission,
   type OrderSubmissionOverrides,
 } from "./create-order-submission.js";
 import { createErpSyncHttpDependencies } from "./create-erp-sync-http.js";
+import { purgeExpiredTriageData } from "./purge-expired-triage-data.js";
+import {
+  createMonitoringMetricsHttpDependencies,
+  type MonitoringMetricsOptions,
+} from "./create-monitoring-metrics-http.js";
 import {
   createSalesDashboardHttpDependencies,
   type SalesDashboardOptions,
 } from "./create-sales-dashboard-http.js";
 
 interface DocumentTriageOptions {
+  purge?: (now: Date) => Promise<number>;
   governance?: DocumentTriageExecution["governance"];
   customers?: DocumentTriageExecution["customers"];
   analyzer?: DocumentTriageExecution["analyzer"];
   client?: Pick<Anthropic, "messages">;
+  now?: () => Date;
 }
 
 interface CreateAppOptions {
@@ -85,7 +130,15 @@ interface CreateAppOptions {
   erpSync?: Partial<ErpSyncHttpDependencies>;
   orderSubmission?: OrderSubmissionOverrides;
   salesDashboard?: SalesDashboardOptions;
+  monitoringMetrics?: MonitoringMetricsOptions;
   documentTriage?: DocumentTriageOptions;
+  contractProposal?: {
+    analyzer?: ReturnType<typeof createClaudeContractAnalyzer>;
+    governance?: ReturnType<typeof createAiRunGovernance>;
+    now?: () => Date;
+  };
+  churnRisk?: { now?: () => Date };
+  customerRefresh?: CustomerRefreshOverrides;
   logger?: ReturnType<typeof createLogger>;
 }
 
@@ -95,7 +148,11 @@ export function createApp({
   erpSync = {},
   orderSubmission,
   salesDashboard = {},
+  monitoringMetrics = {},
   documentTriage,
+  contractProposal,
+  churnRisk,
+  customerRefresh,
   logger: suppliedLogger,
 }: CreateAppOptions): Express {
   const app = express();
@@ -106,6 +163,8 @@ export function createApp({
   if (environment.TRUST_PROXY_HOPS > 0)
     app.set("trust proxy", environment.TRUST_PROXY_HOPS);
   app.use(helmet());
+  // Before everything else under the API, so refusals and errors carry it too.
+  app.use("/api/v1", noStore);
   app.use(
     pinoHttp({
       logger,
@@ -121,7 +180,9 @@ export function createApp({
           method: request.method,
           url: request.url?.startsWith("/api/v1/document-triage")
             ? "/api/v1/document-triage"
-            : request.url?.split("?", 1)[0],
+            : request.url?.startsWith("/api/v1/document-forwards")
+              ? "/api/v1/document-forwards"
+              : request.url?.split("?", 1)[0],
         }),
         res: (response: ServerResponse) => ({
           statusCode: response.statusCode,
@@ -153,7 +214,18 @@ export function createApp({
   }
   // No client compresses a request body. Refusing every content encoding but
   // identity (415) keeps zlib away from bodies sent by anyone, before login.
-  app.use(express.json({ limit: "1mb", inflate: false }));
+  const parseJson = express.json({ limit: "1mb", inflate: false });
+  app.use((request, response, next) => {
+    if (
+      !triageExecution &&
+      request.method === "POST" &&
+      /^\/api\/v1\/document-triage\/?$/i.test(request.path)
+    ) {
+      next();
+      return;
+    }
+    parseJson(request, response, next);
+  });
 
   app.get("/health/live", (_request, response) =>
     response.json({ status: "ok" }),
@@ -188,35 +260,88 @@ export function createApp({
     ),
     ...erpSync,
   };
+  const triageRepository = createDocumentTriageRepository(database);
+  const orderImportRepository = createOrderImportRepository(database);
+  const forwardsRepository = createDocumentForwardsRepository(database);
+  const contractProposalsRepository =
+    createContractProposalsRepository(database);
   app.use("/api/v1/auth", createLoginRouter(authService));
   // The scheduler authenticates with X-Sync-Secret, not a session, so the run
   // route mounts before the session middleware rejects anonymous requests.
   app.use("/api/v1/erp-sync", createErpSyncRunRouter(erpSyncDependencies));
+  app.use(
+    "/api/v1/document-triage",
+    createDocumentTriagePurgeRouter({
+      repository: {
+        ...triageRepository,
+        purgeExpired: (at) =>
+          documentTriage?.purge
+            ? documentTriage.purge(at)
+            : purgeExpiredTriageData(
+                {
+                  documents: triageRepository,
+                  imports: orderImportRepository,
+                  proposals: contractProposalsRepository,
+                  forwards: forwardsRepository,
+                },
+                at,
+              ),
+      },
+      now: () => new Date(),
+      schedulerSecret: environment.SYNC_CRON_SECRET,
+      logger: logger.child({ module: "document-triage" }),
+    }),
+  );
   app.use("/api/v1", authenticate);
   app.use("/api/v1/auth", createSessionRouter(authService));
+  const agentRuns = createAgentRunRepository(
+    database,
+    recoverAbandonedTriageDocuments,
+  );
   app.use(
     "/api/v1/agent-runs",
-    createAgentRunsRouter(
-      createAgentRunRepository(database),
-      environment.AI_SPEND_LIMIT_MICROS,
-    ),
+    createAgentRunsRouter(agentRuns, environment.AI_SPEND_LIMIT_MICROS),
   );
   app.use("/api/v1/erp-sync", createErpSyncStatusRouter(erpSyncDependencies));
   app.use(
     "/api/v1/history-load",
     createHistoryLoadRouter(createHistoryLoadRepository(database)),
   );
+  app.use("/api/v1/users", createUsersRouter(createUsersRepository(database)));
+  const customersNow = customerRefresh?.now ?? (() => new Date());
   const customersService = createCustomersService(
     createCustomersRepository(database),
-    () => new Date(),
+    customersNow,
   );
   app.use("/api/v1/customers", createCustomersRouter(customersService));
+  app.use(
+    "/api/v1/customers",
+    createCustomerRefreshRouter(
+      createCustomerRefresh({
+        database,
+        environment,
+        records: customersService,
+        logger: logger.child({ module: "customer-refresh" }),
+        now: customersNow,
+        fetch: customerRefresh?.fetch,
+      }),
+    ),
+  );
   const contractsService = createContractsService(
     createContractsRepository(database),
     () => new Date(),
     environment.CONTRACT_NOTICE_WARNING_DAYS,
   );
+  app.use(
+    "/api/v1/notices",
+    createNoticesHttp(database, environment.CONTRACT_NOTICE_WARNING_DAYS),
+  );
   app.use("/api/v1/contracts", createContractsRouter(contractsService));
+  const churnRiskService = createChurnRiskService(
+    createChurnRiskRepository(database),
+    churnRisk?.now ?? (() => new Date()),
+  );
+  app.use("/api/v1/churn-risk", createChurnRiskRouter(churnRiskService));
   const aiModel = environment.AI_MODEL ?? "claude-opus-5-5";
   const aiPrices = resolveModelPrices(aiModel, {
     inputPerMtokMicros: environment.AI_PRICE_INPUT_PER_MTOK_MICROS,
@@ -234,38 +359,77 @@ export function createApp({
       "AI analysis is off: the configured model has no price.",
     );
   }
-  const triageExecution: DocumentTriageExecution | undefined =
+  // One client, governance and model for both readings of a document.
+  const ai =
     triageRequested && aiPrices
       ? {
+          client:
+            documentTriage?.client ??
+            new Anthropic({
+              apiKey: environment.ANTHROPIC_API_KEY,
+              maxRetries: 0,
+              timeout: environment.AI_REQUEST_TIMEOUT_MS ?? 120_000,
+            }),
+          governance: createAiRunGovernance(agentRuns, {
+            model: aiModel,
+            logger: logger.child({ module: "ai-runs" }),
+            prices: aiPrices,
+            spendLimitMicros: environment.AI_SPEND_LIMIT_MICROS,
+            reserveMicros: environment.AI_RUN_RESERVE_MICROS,
+          }),
+          model: {
+            model: aiModel,
+            effort: environment.AI_EFFORT ?? "low",
+            timeoutMs: environment.AI_REQUEST_TIMEOUT_MS ?? 120_000,
+          },
+        }
+      : undefined;
+  const triageExecution: DocumentTriageExecution | undefined = ai && {
+    governance: documentTriage?.governance ?? ai.governance,
+    customers:
+      documentTriage?.customers ?? createDocumentTriageCustomers(database),
+    analyzer:
+      documentTriage?.analyzer ??
+      createClaudeDocumentAnalyzer(ai.client, ai.model),
+  };
+  const orderExtraction: OrderExtraction | undefined = ai && {
+    governance: ai.governance,
+    extractor: createClaudeOrderExtractor(ai.client, ai.model),
+    timeoutMs: ai.model.timeoutMs,
+  };
+  const proposalExecution =
+    ai && aiPrices
+      ? {
           governance:
-            documentTriage?.governance ??
-            createAiRunGovernance(createAgentRunRepository(database), {
+            contractProposal?.governance ??
+            // The shared repository carries the triage recovery: admission may
+            // close an abandoned triage run, and its document must fail too.
+            createAiRunGovernance(agentRuns, {
               model: aiModel,
               logger: logger.child({ module: "ai-runs" }),
               prices: aiPrices,
               spendLimitMicros: environment.AI_SPEND_LIMIT_MICROS,
               reserveMicros: environment.AI_RUN_RESERVE_MICROS,
+              purpose: "contract_extraction",
             }),
-          customers:
-            documentTriage?.customers ??
-            createDocumentTriageCustomers(database),
           analyzer:
-            documentTriage?.analyzer ??
-            createClaudeDocumentAnalyzer(
-              documentTriage?.client ??
-                new Anthropic({
-                  apiKey: environment.ANTHROPIC_API_KEY,
-                  maxRetries: 0,
-                  timeout: environment.AI_REQUEST_TIMEOUT_MS ?? 120_000,
-                }),
-              {
-                model: aiModel,
-                effort: environment.AI_EFFORT ?? "low",
-                timeoutMs: environment.AI_REQUEST_TIMEOUT_MS ?? 120_000,
-              },
-            ),
+            contractProposal?.analyzer ??
+            createClaudeContractAnalyzer(ai.client, ai.model),
         }
       : undefined;
+  const proposalService = createContractProposalService(
+    contractProposalsRepository,
+    proposalExecution,
+    contractProposal?.now ?? (() => new Date()),
+  );
+  app.use(
+    "/api/v1/contract-proposals",
+    createContractProposalsRouter(proposalService),
+  );
+  app.use(
+    "/api/v1/document-triage",
+    createProposalFromTriageRouter(proposalService),
+  );
   // Unlike the general limiter, it is also on in tests. The count lives in the
   // process memory and includes the attempts refused afterwards.
   const uploadLimiter = rateLimit({
@@ -288,16 +452,6 @@ export function createApp({
       );
     },
   });
-  app.use(
-    "/api/v1/document-triage",
-    createDocumentTriageRouter({
-      repository: createDocumentTriageRepository(database),
-      execution: triageExecution,
-      uploadLimiter,
-      now: () => new Date(),
-      logger: logger.child({ module: "document-triage" }),
-    }),
-  );
   app.use(
     "/api/v1/products",
     createProductsRouter(
@@ -346,11 +500,44 @@ export function createApp({
       );
     },
   });
+  const ordersRepository = createOrdersRepository(database);
   const ordersService = createOrdersService(
-    createOrdersRepository(database),
+    ordersRepository,
     ordersNow,
     orderDependencies,
   );
+  const triageLogger = logger.child({ module: "document-triage" });
+  const triageNow = documentTriage?.now ?? (() => new Date());
+  const orderDrafts = createDocumentOrderDrafts({
+    documents: triageRepository,
+    imports: orderImportRepository,
+    orders: ordersService,
+    findProducts: (codes) => ordersRepository.findProducts(codes),
+    readCatalog: createCatalogReader(database),
+    extraction: orderExtraction,
+    logger: triageLogger,
+    now: triageNow,
+  });
+  app.use(
+    "/api/v1/document-triage",
+    createDocumentTriageRouter({
+      repository: triageRepository,
+      execution: triageExecution,
+      uploadLimiter,
+      orderDrafts,
+      now: triageNow,
+      logger: triageLogger,
+    }),
+  );
+  app.use(
+    "/api/v1/document-forwards",
+    createDocumentForwardsRouter({
+      repository: forwardsRepository,
+      now: triageNow,
+      logger: triageLogger,
+    }),
+  );
+  app.use("/api/v1/orders", createOrderImportLinesRouter(orderDrafts));
   app.use(
     "/api/v1/orders",
     createOrdersRouter(ordersService, { submitLimiter }),
@@ -360,6 +547,16 @@ export function createApp({
     "/api/v1/sales-dashboard",
     createSalesDashboardRouter(
       createSalesDashboardHttpDependencies(database, salesDashboard),
+    ),
+  );
+  app.use(
+    "/api/v1/monitoring-metrics",
+    createMonitoringMetricsRouter(
+      createMonitoringMetricsHttpDependencies(
+        database,
+        environment,
+        monitoringMetrics,
+      ),
     ),
   );
   app.use(notFoundHandler);

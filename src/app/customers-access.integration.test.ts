@@ -29,6 +29,7 @@ import {
 } from "../shared/database/create-database.js";
 import type {
   CustomerStatus,
+  OrderStatus,
   Role,
 } from "../shared/database/generated/enums.js";
 import * as logging from "../shared/logging/logger.js";
@@ -119,6 +120,9 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  await db().order.deleteMany();
+  await db().historyOrder.deleteMany();
+  await db().historyReceivable.deleteMany();
   await db().customerSellerChange.deleteMany();
   await db().receivable.deleteMany();
   await db().customer.deleteMany();
@@ -188,6 +192,55 @@ async function insertReceivable(
   });
 }
 
+function insertOrder(
+  customerCode: string,
+  status: OrderStatus,
+  createdAt: string,
+  seller = sessions.juliana,
+  sellerCode = "Juliana Freitas",
+) {
+  return db().order.create({
+    data: {
+      customerCode,
+      status,
+      createdAt: new Date(createdAt),
+      createdByUserId: seller.id,
+      sellerCode,
+    },
+  });
+}
+
+function insertHistoryReceivable(customerCode: string, issuedOn: string) {
+  sequence += 1;
+  return db().historyReceivable.create({
+    data: {
+      number: 20_000 + sequence,
+      customerCode,
+      orderNumber: "HISTORICAL-ORDER",
+      installment: "1/1",
+      amountCents: 600_000,
+      issuedOn: new Date(`${issuedOn}T00:00:00Z`),
+      dueOn: new Date(`${dayOffset(-1)}T00:00:00Z`),
+      status: "VENCIDO",
+      sourceFile: "receivables.xlsx",
+      sourceLine: sequence,
+      payloadDigest: String(sequence),
+    },
+  });
+}
+
+function transfer(code: string, from: string, to: string, day: string) {
+  return db().customerSellerChange.create({
+    data: {
+      customerCode: code,
+      previousSellerCode: from,
+      newSellerCode: to,
+      erpChangedAt: new Date(`${day}T12:00:00Z`),
+      detectedAt: new Date(`${day}T13:00:00Z`),
+    },
+  });
+}
+
 /** A calendar day relative to today in Recife, as YYYY-MM-DD. */
 function dayOffset(days: number): string {
   const today = todayInRecife(new Date());
@@ -214,9 +267,14 @@ function record(token: string | undefined, code: string) {
   return get(token, `/api/v1/customers/${encodeURIComponent(code)}`);
 }
 
+function recent(token?: string) {
+  return get(token, "/api/v1/customers/recent");
+}
+
 interface FoundCustomer {
   code: string;
   companyName: string;
+  hasOverdue: boolean;
 }
 
 function found(response: { body: unknown }): FoundCustomer[] {
@@ -252,6 +310,7 @@ describe("search", () => {
           state: "PE",
           seller: "Juliana Freitas",
           status: "ATIVO",
+          hasOverdue: false,
         },
       ],
     });
@@ -363,10 +422,17 @@ describe("search", () => {
   it("caps the result at 20 in company-name order ignoring accents and case", async () => {
     for (let index = 1; index <= 24; index += 1) {
       await insertCustomer({
+        erpCode: `CAP-${String(index).padStart(2, "0")}`,
         companyName: `Comercial ${String(index).padStart(2, "0")}`,
       });
     }
-    await insertCustomer({ companyName: "Álamo Comercial" });
+    await insertCustomer({
+      erpCode: "CAP-ALAMO",
+      companyName: "Álamo Comercial",
+    });
+    for (const code of ["CAP-01", "CAP-19", "CAP-20"]) {
+      await insertReceivable(code, { dueOn: dayOffset(-1) });
+    }
 
     const response = await search(sessions.manager.token, "comercial").expect(
       200,
@@ -377,6 +443,15 @@ describe("search", () => {
     expect(names[0]).toBe("Álamo Comercial");
     expect(names[1]).toBe("Comercial 01");
     expect(names[19]).toBe("Comercial 19");
+    expect(
+      found(response).map(({ code, hasOverdue }) => ({ code, hasOverdue })),
+    ).toEqual([
+      { code: "CAP-ALAMO", hasOverdue: false },
+      ...Array.from({ length: 19 }, (_, index) => ({
+        code: `CAP-${String(index + 1).padStart(2, "0")}`,
+        hasOverdue: index === 0 || index === 18,
+      })),
+    ]);
   });
 
   it("breaks a tie between equal company names by customer code", async () => {
@@ -421,6 +496,306 @@ describe("search", () => {
     ])("answers 200 for a text of $name", async ({ text }) => {
       await search(sessions.manager.token, text).expect(200);
     });
+  });
+});
+
+describe("recent customers", () => {
+  const juliana = "Juliana Freitas";
+  const patricia = "Patrícia";
+
+  it("returns the five latest customers across portal orders and billed titles", async () => {
+    const dates = [
+      "2026-11-11",
+      "2026-11-14",
+      "2026-11-12",
+      "2026-11-16",
+      "2026-11-13",
+      "2026-11-17",
+      "2026-11-15",
+    ];
+    for (const [index, issuedOn] of dates.entries()) {
+      const customerCode = `RECENT-${String(index)}`;
+      await insertCustomer({ erpCode: customerCode });
+      await insertReceivable(customerCode, { issuedOn });
+    }
+    await insertOrder("RECENT-0", "SENT", "2026-11-19T14:00:00Z");
+    await insertOrder("RECENT-2", "SENT", "2026-11-18T14:00:00Z");
+    await insertOrder("RECENT-6", "SENT", "2026-11-10T14:00:00Z");
+
+    const response = await recent(sessions.juliana.token).expect(200);
+    expect(Object.keys(response.body as object)).toEqual(["customers"]);
+    expect(found(response).map(({ code }) => code)).toEqual([
+      "RECENT-0",
+      "RECENT-2",
+      "RECENT-5",
+      "RECENT-3",
+      "RECENT-6",
+    ]);
+    for (const customer of found(response)) {
+      expect(Object.keys(customer).sort()).toEqual(
+        [
+          "code",
+          "companyName",
+          "cnpj",
+          "city",
+          "state",
+          "seller",
+          "status",
+          "hasOverdue",
+        ].sort(),
+      );
+      expect(customer.hasOverdue).toBe(true);
+    }
+
+    const other = await createSession("SELLER", { sellerCode: patricia });
+    await insertCustomer({ erpCode: "LEGACY", sellerCode: patricia });
+    await insertCustomer({ erpCode: "ERP", sellerCode: patricia });
+    await insertHistoryReceivable("LEGACY", "2026-09-30");
+    await insertReceivable("ERP", { issuedOn: "2026-10-01" });
+    expect(
+      found(await recent(other.token).expect(200)).map(({ code }) => code),
+    ).toEqual(["ERP", "LEGACY"]);
+  });
+
+  it("lists across portfolios for managers and finance and enforces session and role", async () => {
+    await insertCustomer({ erpCode: "JULIANA" });
+    await insertCustomer({ erpCode: "PATRICIA", sellerCode: patricia });
+    await insertReceivable("JULIANA", { issuedOn: "2026-11-12" });
+    await insertReceivable("PATRICIA", { issuedOn: "2026-11-13" });
+
+    for (const { token } of [sessions.manager, sessions.finance]) {
+      expect(
+        found(await recent(token).expect(200)).map(({ code }) => code),
+      ).toEqual(["PATRICIA", "JULIANA"]);
+    }
+    await recent(sessions.admin.token)
+      .expect(403)
+      .expect("Content-Type", /application\/problem\+json/);
+    const expired = await createSession("MANAGER", { expiresInMs: -1 });
+    for (const token of [undefined, "invalid-token", expired.token]) {
+      await recent(token)
+        .expect(401)
+        .expect("Content-Type", /application\/problem\+json/);
+    }
+  });
+
+  it("excludes a transferred customer from the former seller's recent list and withholds its credit flag in search", async () => {
+    const other = await createSession("SELLER", { sellerCode: patricia });
+    const code = "SURUBIM";
+    await insertCustomer({
+      erpCode: code,
+      companyName: "Comercial Surubim",
+      sellerCode: patricia,
+    });
+    await insertCustomer({ erpCode: "JULIANA" });
+    await insertReceivable("JULIANA");
+    await transfer(code, juliana, patricia, "2026-11-20");
+    await insertReceivable(code, {
+      issuedOn: "2026-11-19",
+      dueOn: dayOffset(-1),
+    });
+    await insertReceivable(code, {
+      issuedOn: "2026-11-22",
+      dueOn: dayOffset(-1),
+    });
+    await insertOrder(code, "SENT", "2026-11-23T10:00:00Z", other, patricia);
+
+    expect(
+      found(await recent(sessions.juliana.token).expect(200)).map(
+        ({ code }) => code,
+      ),
+    ).toEqual(["JULIANA"]);
+    expect(found(await recent(other.token).expect(200))).toMatchObject([
+      { code, hasOverdue: true },
+    ]);
+    expect(
+      found(await search(sessions.juliana.token, "Surubim").expect(200)),
+    ).toMatchObject([{ code, hasOverdue: false }]);
+    for (const { token } of [other, sessions.manager, sessions.finance]) {
+      expect(found(await search(token, "Surubim").expect(200))).toMatchObject([
+        { code, hasOverdue: true },
+      ]);
+    }
+  });
+
+  it("uses exact current seller codes, ignores query overrides and reflects changes on the next request", async () => {
+    const other = await createSession("SELLER", { sellerCode: patricia });
+    await insertCustomer({ erpCode: "JULIANA" });
+    await insertCustomer({ erpCode: "PATRICIA", sellerCode: patricia });
+    await insertReceivable("JULIANA", { issuedOn: "2026-11-13" });
+    await insertReceivable("PATRICIA", { issuedOn: "2026-11-12" });
+
+    const own = await recent(sessions.juliana.token)
+      .query({ seller: patricia })
+      .expect(200);
+    expect(found(own).map(({ code }) => code)).toEqual(["JULIANA"]);
+    expect(
+      found(await recent(other.token).expect(200)).map(({ code }) => code),
+    ).toEqual(["PATRICIA"]);
+    for (const { token } of [
+      sessions.lowerCase,
+      sessions.trailing,
+      sessions.noCode,
+    ]) {
+      expect((await recent(token).expect(200)).body).toEqual({ customers: [] });
+    }
+
+    await db().customer.update({
+      where: { erpCode: "JULIANA" },
+      data: { sellerCode: patricia },
+    });
+    await transfer("JULIANA", juliana, patricia, "2026-11-20");
+    expect((await recent(sessions.juliana.token).expect(200)).body).toEqual({
+      customers: [],
+    });
+    expect(
+      found(await recent(other.token).expect(200)).map(({ code }) => code),
+    ).toEqual(["JULIANA", "PATRICIA"]);
+    await db().user.update({
+      where: { id: other.id },
+      data: { sellerCode: juliana },
+    });
+    expect((await recent(other.token).expect(200)).body).toEqual({
+      customers: [],
+    });
+  });
+
+  it("excludes draft orders, sheet orders and customers without activity", async () => {
+    await insertCustomer({ erpCode: "NO-ACTIVITY" });
+    await insertCustomer({ erpCode: "DRAFT-ONLY" });
+    await insertCustomer({ erpCode: "SHEET-ORDER" });
+    await insertOrder("DRAFT-ONLY", "DRAFT", "2026-11-20T12:00:00Z");
+    await db().historyOrder.create({
+      data: {
+        orderNumber: "LEGACY-ORDER",
+        customerCode: "SHEET-ORDER",
+        orderedOn: new Date("2026-09-30T00:00:00Z"),
+        sellerCode: juliana,
+        cancelled: false,
+        payloadDigest: "legacy-order",
+      },
+    });
+
+    expect((await recent(sessions.juliana.token).expect(200)).body).toEqual({
+      customers: [],
+    });
+    await insertCustomer({ erpCode: "REJECTED-ONLY" });
+    await insertOrder("REJECTED-ONLY", "REJECTED", "2026-11-19T12:00:00Z");
+    expect(
+      found(await recent(sessions.juliana.token).expect(200)).map(
+        ({ code }) => code,
+      ),
+    ).toEqual(["REJECTED-ONLY"]);
+  });
+
+  const nonDraftStatuses = [
+    "SENDING",
+    "SENT",
+    "SEND_ERROR",
+    "CREDIT_BLOCKED",
+    "AWAITING_FINANCE",
+    "APPROVED",
+    "REJECTED",
+  ] as const satisfies readonly OrderStatus[];
+  it.each(nonDraftStatuses)(
+    "counts a portal order in status %s",
+    async (status) => {
+      await insertCustomer({ erpCode: "ONLY-ORDER" });
+      await insertOrder("ONLY-ORDER", status, "2026-11-20T12:00:00Z");
+      expect(
+        found(await recent(sessions.juliana.token).expect(200)).map(
+          ({ code }) => code,
+        ),
+      ).toEqual(["ONLY-ORDER"]);
+    },
+  );
+
+  it("ranks by the Recife day and breaks ties by customer code", async () => {
+    for (const code of ["A-TITLE", "B-ORDER", "ERP-BEFORE-CUTOFF"]) {
+      await insertCustomer({ erpCode: code });
+    }
+    await insertReceivable("A-TITLE", { issuedOn: "2026-11-19" });
+    await insertOrder("B-ORDER", "SENT", "2026-11-20T02:00:00Z");
+    await insertReceivable("ERP-BEFORE-CUTOFF", { issuedOn: "2026-09-30" });
+    expect(
+      found(await recent(sessions.juliana.token).expect(200)).map(
+        ({ code }) => code,
+      ),
+    ).toEqual(["A-TITLE", "B-ORDER"]);
+
+    await insertOrder("B-ORDER", "SENT", "2026-11-20T03:00:00Z");
+    expect(
+      found(await recent(sessions.juliana.token).expect(200)).map(
+        ({ code }) => code,
+      ),
+    ).toEqual(["B-ORDER", "A-TITLE"]);
+  });
+
+  it("ignores spreadsheet titles on or after the billing cutoff", async () => {
+    const code = "AFTER-CUTOFF";
+    await insertCustomer({ erpCode: code });
+
+    // Relax the test database constraint to exercise the cutoff in the query.
+    await db().$executeRaw`
+      ALTER TABLE history_receivables DROP CONSTRAINT history_receivables_cutoff_check
+    `;
+    try {
+      await insertHistoryReceivable(code, "2026-10-01");
+      expect((await recent(sessions.juliana.token).expect(200)).body).toEqual({
+        customers: [],
+      });
+    } finally {
+      await db().historyReceivable.deleteMany({
+        where: { customerCode: code },
+      });
+      await db().$executeRaw`
+        ALTER TABLE history_receivables
+          ADD CONSTRAINT history_receivables_cutoff_check
+          CHECK (issued_on < DATE '2026-10-01')
+      `;
+    }
+  });
+
+  it("uses unpaid ERP due dates for the flag in both lists and agrees with the record", async () => {
+    const cases = [
+      { code: "DUE-YESTERDAY", hasOverdue: true },
+      { code: "DUE-TODAY", hasOverdue: false },
+      { code: "PAID", hasOverdue: false },
+      { code: "STALE-PAID-STATUS", hasOverdue: true },
+      { code: "SHEET-ONLY", hasOverdue: false },
+    ];
+    for (const { code } of cases) {
+      await insertCustomer({ erpCode: code });
+    }
+    await insertReceivable("DUE-YESTERDAY", { dueOn: dayOffset(-1) });
+    await insertReceivable("DUE-TODAY", { dueOn: dayOffset(0) });
+    await insertReceivable("PAID", {
+      dueOn: dayOffset(-1),
+      paidOn: dayOffset(0),
+      status: "VENCIDO",
+    });
+    await insertReceivable("STALE-PAID-STATUS", {
+      dueOn: dayOffset(-1),
+      status: "PAGO",
+    });
+    await insertHistoryReceivable("SHEET-ONLY", "2026-09-30");
+
+    const { token } = sessions.manager;
+    const searched = found(await search(token, "Maracatu").expect(200));
+    const listed = found(await recent(token).expect(200));
+    expect(searched).toHaveLength(cases.length);
+    expect(listed).toHaveLength(cases.length);
+    for (const { code, hasOverdue } of cases) {
+      expect(
+        searched.find((customer) => customer.code === code)?.hasOverdue,
+      ).toBe(hasOverdue);
+      expect(
+        listed.find((customer) => customer.code === code)?.hasOverdue,
+      ).toBe(hasOverdue);
+      const response = await record(token, code).expect(200);
+      const customer = customerRecordResponseSchema.parse(response.body);
+      expect((customer.overdueReceivables?.length ?? 0) > 0).toBe(hasOverdue);
+    }
   });
 });
 
@@ -477,6 +852,7 @@ describe("record", () => {
       ],
       newOrder: { allowed: false, reasons: ["OVERDUE_RECEIVABLES"] },
       asOf: todayInRecife(new Date()),
+      dataAsOf: null,
     });
     expect(customerRecordResponseSchema.safeParse(response.body).success).toBe(
       true,
@@ -784,18 +1160,6 @@ describe("historical customer access", () => {
     newOrder: null,
   };
 
-  function transfer(code: string, from: string, to: string, day: string) {
-    return db().customerSellerChange.create({
-      data: {
-        customerCode: code,
-        previousSellerCode: from,
-        newSellerCode: to,
-        erpChangedAt: new Date(`${day}T12:00:00Z`),
-        detectedAt: new Date(`${day}T13:00:00Z`),
-      },
-    });
-  }
-
   async function title(
     code: string,
     issuedOn: string,
@@ -841,6 +1205,7 @@ describe("historical customer access", () => {
         state: "PE",
         seller: patricia,
         status: "ATIVO",
+        hasOverdue: false,
       },
     ]);
     const response = await record(token, code).expect(200);
@@ -854,6 +1219,7 @@ describe("historical customer access", () => {
       seller: patricia,
       status: "ATIVO",
       asOf: todayInRecife(new Date()),
+      dataAsOf: null,
       access: "FORMER_SELLER",
       titles: [lastHigherNumber, last, november, october],
       ...noCredit,
@@ -1084,14 +1450,19 @@ describe("historical customer access", () => {
 });
 
 describe("stored data only", () => {
-  it("answers both routes without any outgoing network call", async () => {
+  it("answers the search, recent list and record without any outgoing network call", async () => {
     await insertCustomer({ erpCode: "C0001" });
+    await insertReceivable("C0001");
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(() => {
       throw new Error("The ERP must not be called.");
     });
     try {
       await search(sessions.manager.token, "maracatu").expect(200);
       await record(sessions.manager.token, "C0001").expect(200);
+      const response = await recent(sessions.manager.token).expect(200);
+      expect(found(response)).toMatchObject([
+        { code: "C0001", hasOverdue: true },
+      ]);
 
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
@@ -1159,6 +1530,58 @@ describe("logs and failures", () => {
       query: { customer: { findMany: fail, findFirst: fail } },
     }) as unknown as Database;
   }
+
+  it.each([
+    {
+      name: "recent activity",
+      path: "/api/v1/customers/recent",
+      queryPattern: /\bFROM\s+orders\b/i,
+    },
+    {
+      name: "search due dates",
+      path: "/api/v1/customers?search=Maracatu",
+      queryPattern: /\bpaid_on\s+IS\s+NULL\b/i,
+    },
+  ])(
+    "redacts a failure during the $name query",
+    async ({ path, queryPattern }) => {
+      await insertCustomer({ erpCode: "C0001" });
+      await insertReceivable("C0001");
+      let failedRead = false;
+      const failing = db().$extends({
+        query: {
+          async $queryRaw({ args, query }) {
+            if (queryPattern.test(args.sql)) {
+              failedRead = true;
+              throw new Error(
+                "read failed for Construtora Maracatu 12.345.678/0001-90",
+              );
+            }
+            return query(args);
+          },
+        },
+      }) as unknown as Database;
+      const logs = captureLogs();
+      try {
+        const response = await request(appLoggingInfo(failing))
+          .get(path)
+          .set(managerAuth())
+          .expect(500)
+          .expect("Content-Type", /application\/problem\+json/);
+        expect(failedRead).toBe(true);
+        expect(response.body).toMatchObject({
+          detail: "An unexpected error occurred.",
+        });
+        expect(JSON.stringify(response.body)).not.toMatch(
+          /stack|read failed|maracatu|12\.345\.678/i,
+        );
+        expect(logs.output()).not.toMatch(/read failed|maracatu|12\.345\.678/i);
+      } finally {
+        logs.stop();
+      }
+    },
+  );
+
   it("redacts a storage failure during the customer title query", async () => {
     const code = "C0001";
     await insertCustomer({ erpCode: code });
@@ -1333,7 +1756,7 @@ describe("historical access guards", () => {
 });
 
 describe("historical access response time", () => {
-  it("answers seller search, historical record and weekly revenue in under 2 seconds with a seeded portfolio", async () => {
+  it("answers search, recent customers, historical record and weekly revenue in under 2 seconds with a seeded portfolio", async () => {
     const customerCodes = Array.from(
       { length: 150 },
       (_, index) => `P${String(index).padStart(4, "0")}`,
@@ -1422,5 +1845,17 @@ describe("historical access response time", () => {
     expect(searchMs, "seller search response time").toBeLessThan(2_000);
     expect(recordMs, "former-seller record response time").toBeLessThan(2_000);
     expect(revenueMs, "weekly revenue response time").toBeLessThan(2_000);
+    for (const [role, { token }] of [
+      ["SELLER", sessions.juliana],
+      ["MANAGER", sessions.manager],
+    ] as const) {
+      const start = performance.now();
+      const recentCustomers = await recent(token).expect(200);
+      const elapsed = performance.now() - start;
+      expect(found(recentCustomers)).toHaveLength(5);
+      expect(elapsed, `${role} recent customers response time`).toBeLessThan(
+        2_000,
+      );
+    }
   });
 });

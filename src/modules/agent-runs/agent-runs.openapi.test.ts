@@ -17,4 +17,11 @@ it("publishes both ADMIN run-reading routes from their runtime schemas", () => {
     expect(route?.responses).toHaveProperty("403");
   }
   expect(detail?.responses).toHaveProperty("404");
+  const agentRunSchema = contract.components?.schemas?.AgentRun as
+    { properties?: { purpose?: { enum?: string[] } } } | undefined;
+  expect(agentRunSchema?.properties?.purpose?.enum).toEqual([
+    "document_triage",
+    "order_extraction",
+    "contract_extraction",
+  ]);
 });

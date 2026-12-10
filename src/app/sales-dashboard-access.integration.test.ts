@@ -252,12 +252,34 @@ describe("weekly revenue access", () => {
             previousTotalCents: 100_000,
           },
         ],
+        bySellerAndState: [
+          {
+            seller: patricia,
+            state: "PE",
+            totalCents: 1_100_000,
+            previousTotalCents: 100_000,
+          },
+        ],
       });
       expect(after.body).toEqual({
         ...before.body,
         bySeller: [
           { seller: juliana, totalCents: 800_000, previousTotalCents: 100_000 },
           { seller: patricia, totalCents: 300_000, previousTotalCents: 0 },
+        ],
+        bySellerAndState: [
+          {
+            seller: juliana,
+            state: "PE",
+            totalCents: 800_000,
+            previousTotalCents: 100_000,
+          },
+          {
+            seller: patricia,
+            state: "PE",
+            totalCents: 300_000,
+            previousTotalCents: 0,
+          },
         ],
       });
       expect(twice.body).toEqual(after.body);

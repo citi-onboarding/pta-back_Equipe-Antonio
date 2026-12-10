@@ -43,6 +43,14 @@ model CustomerSellerChange {
   @@map("customer_seller_changes")
 }
 
+model CustomerRefresh {
+  customerCode String    @id @map("customer_code")
+  attemptedAt  DateTime  @map("attempted_at") @db.Timestamptz(3)
+  refreshedAt  DateTime? @map("refreshed_at") @db.Timestamptz(3)
+
+  @@map("customer_refreshes")
+}
+
 model Product {
   erpCode        String      @id @map("erp_code")
   description    String
@@ -285,6 +293,9 @@ model User {
   orders          Order[]
   statusChanges   OrderStatusChange[]
   agentRuns       AgentRun[]
+  proposalsCreated ContractProposal[] @relation("ProposalCreator")
+  proposalsDecided ContractProposal[] @relation("ProposalDecider")
+  documentForwards DocumentForward[]
 
   @@map("users")
 }
@@ -330,6 +341,34 @@ model Contract {
   @@map("contracts")
 }
 
+model ContractProposal {
+  id                  String   @id @default(uuid()) @db.Uuid
+  triageDocumentId    String   @unique @map("triage_document_id") @db.Uuid
+  customerCode        String   @map("customer_code")
+  number              String?
+  signedOn            DateTime? @map("signed_on") @db.Date
+  startsOn            DateTime? @map("starts_on") @db.Date
+  endsOn              DateTime? @map("ends_on") @db.Date
+  endsOnCalculated    Boolean  @default(false) @map("ends_on_calculated")
+  noticeDays          Int?     @map("notice_days")
+  autoRenewal         Boolean? @map("auto_renewal")
+  paymentTermsDays    Int?     @map("payment_terms_days")
+  minimumMonthlyCents Int?     @map("minimum_monthly_cents")
+  hasAmendment        Boolean? @map("has_amendment")
+  evidence            Json?
+  status              String   @default("pending")
+  createdByUserId     String   @map("created_by_user_id") @db.Uuid
+  createdBy           User     @relation("ProposalCreator", fields: [createdByUserId], references: [id])
+  decidedByUserId     String?  @map("decided_by_user_id") @db.Uuid
+  decidedBy           User?    @relation("ProposalDecider", fields: [decidedByUserId], references: [id])
+  decidedAt           DateTime? @map("decided_at") @db.Timestamptz(3)
+  /// How many confirmable fields the person changed (S3-19); NULL before it.
+  correctedFields     Int?     @map("corrected_fields")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("contract_proposals")
+}
+
 enum TriageDocumentStatus {
   processing
   classified
@@ -358,11 +397,32 @@ model TriageDocument {
   result           Json?
   createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   deleteAfter      DateTime             @map("delete_after") @db.Timestamptz(3)
+  forward          DocumentForward?
 
   @@index([uploadedByUserId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([createdAt(sort: Desc), id(sort: Desc)])
   @@index([deleteAfter])
   @@map("triage_documents")
+}
+
+/// One human-confirmed forward of an `other` document to a role (S3-18).
+model DocumentForward {
+  triageDocumentId  String         @id @map("triage_document_id") @db.Uuid
+  triageDocument    TriageDocument @relation(fields: [triageDocumentId], references: [id], onDelete: Cascade)
+  /// FINANCE or MANAGER, enforced by a CHECK in the migration.
+  destination       String         @db.VarChar(16)
+  /// Copied from the triage result; cleared by the purge at delete_after.
+  summary           String?        @db.VarChar(400)
+  forwardedByUserId String         @map("forwarded_by_user_id") @db.Uuid
+  forwardedBy       User           @relation(fields: [forwardedByUserId], references: [id], onDelete: Cascade)
+  /// SELLER or MANAGER as of the forward, enforced by a CHECK in the migration.
+  forwardedByRole   String         @map("forwarded_by_role") @db.VarChar(16)
+  forwardedAt       DateTime       @map("forwarded_at") @db.Timestamptz(3)
+  deleteAfter       DateTime       @map("delete_after") @db.Timestamptz(3)
+
+  @@index([destination, forwardedAt(sort: Desc), triageDocumentId(sort: Desc)], map: "document_forwards_queue_idx")
+  @@index([forwardedByUserId, forwardedAt(sort: Desc)], map: "document_forwards_sender_idx")
+  @@map("document_forwards")
 }
 
 enum OrderStatus {
@@ -390,6 +450,8 @@ model Order {
   createdBy       User                @relation(fields: [createdByUserId], references: [id])
   items           OrderItem[]
   statusChanges   OrderStatusChange[]
+  pdfImport       OrderImport?
+  importLines     OrderImportLine[]
 
   @@index([createdByUserId, createdAt(sort: Desc)])
   @@index([customerCode])
@@ -422,4 +484,77 @@ model OrderStatusChange {
 
   @@index([orderId, changedAt])
   @@map("order_status_changes")
+}
+
+// Churn scores imported from the offline model (ADR-0020). `band` and `source`
+// are restricted by CHECK constraints that exist only in the migration.
+model ChurnScore {
+  customerCode String   @id @map("customer_code")
+  band         String
+  mainReason   String   @map("main_reason")
+  scoredOn     DateTime @map("scored_on") @db.Date
+  source       String
+  loadedAt     DateTime @map("loaded_at") @db.Timestamptz(3)
+
+  @@map("churn_scores")
+}
+
+model ChurnContact {
+  id           Int      @id @default(autoincrement())
+  customerCode String   @map("customer_code")
+  userId       String   @map("user_id") @db.Uuid
+  contactedAt  DateTime @map("contacted_at") @db.Timestamptz(3)
+
+  @@map("churn_contacts")
+}
+
+model OrderImport {
+  triageDocumentId String    @id @map("triage_document_id") @db.Uuid
+  orderId          String?   @unique @map("order_id") @db.Uuid
+  claimToken       String    @map("claim_token") @db.Uuid
+  claimedAt        DateTime  @map("claimed_at") @db.Timestamptz(3)
+  completedAt      DateTime? @map("completed_at") @db.Timestamptz(3)
+  order            Order?    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("order_imports")
+}
+
+model OrderImportLine {
+  orderId               String  @map("order_id") @db.Uuid
+  triageDocumentId      String  @map("triage_document_id") @db.Uuid
+  lineNumber            Int     @map("line_number")
+  printedText           String? @map("printed_text") @db.VarChar(500)
+  productCode           String? @map("product_code")
+  quantity              Int?
+  unit                  String? @db.VarChar(20)
+  printedUnitPriceCents Int?    @map("printed_unit_price_cents")
+  status                String  @db.VarChar(20)
+  order                 Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@id([orderId, lineNumber])
+  @@index([triageDocumentId])
+  @@map("order_import_lines")
+}
+
+// ERP orders counted per Recife month by the synchronization (S3-19, D-A).
+// `reason` is restricted by a CHECK constraint that exists only in the migration.
+model ErpOrderMonthCount {
+  month               DateTime @id @db.Date
+  orders              Int      @default(0)
+  withPortalReference Int      @default(0) @map("with_portal_reference")
+  reason              String?  @db.VarChar(40)
+  updatedAt           DateTime @map("updated_at") @db.Timestamptz(3)
+
+  @@map("erp_order_month_counts")
+}
+
+// The single forward position of the ERP order count (S3-19, D-A).
+model ErpOrderCountState {
+  id                Int      @id @default(1)
+  countingStartedAt DateTime @map("counting_started_at") @db.Timestamptz(3)
+  countedThrough    DateTime @map("counted_through") @db.Timestamptz(3)
+  lastNumero        Int      @map("last_numero")
+  lastPage          Int      @map("last_page")
+
+  @@map("erp_order_count_state")
 }
