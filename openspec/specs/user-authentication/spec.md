@@ -194,3 +194,56 @@ The API SHALL treat a server-generated authentication response that violates its
 
 - **WHEN** a sign-in request has an invalid email or missing password
 - **THEN** the API returns 400 Problem Details and does not invoke sign-in
+
+### Requirement: API responses are not cached
+
+Every response under `/api/v1` SHALL carry `Cache-Control: no-store`, including refusals and errors.
+
+#### Scenario: Successful responses
+
+- **WHEN** a user signs in, reads the current user, or calls a private route
+- **THEN** the response carries `Cache-Control: no-store`
+
+#### Scenario: Refused requests
+
+- **WHEN** the API refuses a request under `/api/v1` with `400`, `401`, or `429`
+- **THEN** the response carries `Cache-Control: no-store`
+
+#### Scenario: Server error
+
+- **WHEN** a request under `/api/v1` ends in a `500`
+- **THEN** the response carries `Cache-Control: no-store`
+
+#### Scenario: Routes outside the API
+
+- **WHEN** a client calls the liveness route
+- **THEN** the response carries no `Cache-Control` header added by this rule
+
+### Requirement: An operator revokes every session of a user
+
+A local command that receives an email SHALL revoke every session of the user with that email, matched case-insensitively, and SHALL keep the sessions of other users. It SHALL print neither tokens nor emails.
+
+#### Scenario: Revoke a user with sessions
+
+- **WHEN** the command runs with the email of a user who has two live sessions
+- **THEN** both tokens return `401`, the sessions of other users stay live, and the command reports two revoked sessions and exits with success
+
+#### Scenario: User without sessions
+
+- **WHEN** the command runs with the email of a user who has no session
+- **THEN** it reports zero revoked sessions and exits with success
+
+#### Scenario: Unknown email
+
+- **WHEN** the command runs with an email that no user has
+- **THEN** it says that no user has that email, revokes nothing and exits with failure
+
+#### Scenario: Missing or invalid argument
+
+- **WHEN** the command runs without exactly one valid email
+- **THEN** it prints how to use it and exits with failure
+
+#### Scenario: Database failure
+
+- **WHEN** the database cannot be reached
+- **THEN** it prints a fixed message without internal details and exits with failure

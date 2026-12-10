@@ -73,6 +73,8 @@ import { createProductsRouter } from "../modules/products/products.router.js";
 import { createProductsService } from "../modules/products/products.service.js";
 import { createMonitoringMetricsRouter } from "../modules/monitoring-metrics/monitoring-metrics.router.js";
 import { createSalesDashboardRouter } from "../modules/sales-dashboard/sales-dashboard.router.js";
+import { createUsersRepository } from "../modules/users/users.repository.js";
+import { createUsersRouter } from "../modules/users/users.router.js";
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
 import {
@@ -80,6 +82,7 @@ import {
   notFoundHandler,
   problemHandler,
 } from "../shared/http/problem.js";
+import { noStore } from "../shared/http/no-store.js";
 import { createLogger } from "../shared/logging/logger.js";
 import { createAgentRunRepository } from "../shared/ai/agent-run-repository.js";
 import { createAiRunGovernance } from "../shared/ai/agent-run-recorder.js";
@@ -160,6 +163,8 @@ export function createApp({
   if (environment.TRUST_PROXY_HOPS > 0)
     app.set("trust proxy", environment.TRUST_PROXY_HOPS);
   app.use(helmet());
+  // Before everything else under the API, so refusals and errors carry it too.
+  app.use("/api/v1", noStore);
   app.use(
     pinoHttp({
       logger,
@@ -302,6 +307,7 @@ export function createApp({
     "/api/v1/history-load",
     createHistoryLoadRouter(createHistoryLoadRepository(database)),
   );
+  app.use("/api/v1/users", createUsersRouter(createUsersRepository(database)));
   const customersNow = customerRefresh?.now ?? (() => new Date());
   const customersService = createCustomersService(
     createCustomersRepository(database),

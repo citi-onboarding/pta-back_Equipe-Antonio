@@ -15,6 +15,7 @@ import { registerNoticesOpenApi } from "../modules/notices/notices.openapi.js";
 import { registerOrdersOpenApi } from "../modules/orders/orders.openapi.js";
 import { registerProductsOpenApi } from "../modules/products/products.openapi.js";
 import { registerSalesDashboardOpenApi } from "../modules/sales-dashboard/sales-dashboard.openapi.js";
+import { registerUsersOpenApi } from "../modules/users/users.openapi.js";
 import {
   createOpenApiDocument,
   openApiRegistry,
@@ -38,5 +39,6 @@ export function createApiContract() {
   registerSalesDashboardOpenApi(registry, "bearerAuth");
   registerHistoryLoadOpenApi(registry, "bearerAuth");
   registerMonitoringMetricsOpenApi(registry, "bearerAuth");
+  registerUsersOpenApi(registry, "bearerAuth");
   return createOpenApiDocument(registry);
 }
