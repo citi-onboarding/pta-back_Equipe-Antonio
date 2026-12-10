@@ -257,7 +257,7 @@ describe("session lifecycle", () => {
     },
   );
 
-  it.fails("S3-34-A2 forbids caching the sign-in response", async () => {
+  it("S3-34-A2 forbids caching the sign-in response", async () => {
     const response = await build().signIn().expect(200);
     expect(response.body).toMatchObject({
       token: expect.any(String),
@@ -267,7 +267,7 @@ describe("session lifecycle", () => {
     expect(response.headers["cache-control"]).toBe("no-store");
   });
 
-  it.fails("S3-34-A2 forbids caching the current user", async () => {
+  it("S3-34-A2 forbids caching the current user", async () => {
     const { token } = await createTestSession(database, {
       email: "current-user@example.com",
       role: "SELLER",
@@ -278,7 +278,7 @@ describe("session lifecycle", () => {
     expect(response.headers["cache-control"]).toBe("no-store");
   });
 
-  it.fails("S3-34-A2 forbids caching a private business route", async () => {
+  it("S3-34-A2 forbids caching a private business route", async () => {
     const { token } = await createTestSession(database, {
       email: "contracts-manager@example.com",
       role: "MANAGER",
@@ -286,6 +286,19 @@ describe("session lifecycle", () => {
     const response = await build().get("/api/v1/contracts", token).expect(200);
 
     expect(response.headers["cache-control"]).toBe("no-store");
+  });
+
+  it("S3-34-A2 forbids caching a refused and a throttled sign-in", async () => {
+    const { signIn } = build();
+    for (let i = 0; i < 5; i++) {
+      const refused = await signIn(email, wrongPassword).expect(401);
+      expect(refused.headers["cache-control"]).toBe("no-store");
+    }
+
+    const blocked = await signIn().expect(429);
+
+    expect(blocked.headers["retry-after"]).toBeDefined();
+    expect(blocked.headers["cache-control"]).toBe("no-store");
   });
 
   function revokeUserSessions(address: string) {

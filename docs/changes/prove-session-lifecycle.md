@@ -18,11 +18,11 @@ Prove sign-in, throttling and session lifetime end to end against a real Postgre
 
 Tests only. A new integration file drives the real application with a controlled clock, and a helper creates a user with a live session directly in the database. The three findings are `it.fails` tests, so each fix turns its own tests on by removing `.fails`:
 
-| Finding                                                | Severity | Tests | Observed today                                                                    | Expected                     | Fix branch     |
-| ------------------------------------------------------ | -------- | ----- | --------------------------------------------------------------------------------- | ---------------------------- | -------------- |
-| S3-34-A1: no maximum session lifetime                  | medium   | 2     | a session used hourly answers 200, and signs out with 204, 12 hours after sign-in | 401                          | `fix/s3-34-a1` |
-| S3-34-A2: responses may be cached                      | medium   | 3     | no `Cache-Control` on sign-in, current user or a private route                    | `no-store`                   | `fix/s3-34-a2` |
-| S3-34-A3: no way to revoke every session of one person | medium   | 1     | the revocation command does not exist                                             | the command revokes them all | `fix/s3-34-a3` |
+| Finding                                                | Severity | Tests | Observed today                                                                    | Expected                     | Fix branch                                                             |
+| ------------------------------------------------------ | -------- | ----- | --------------------------------------------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------- |
+| S3-34-A1: no maximum session lifetime                  | medium   | 2     | a session used hourly answers 200, and signs out with 204, 12 hours after sign-in | 401                          | `fix/s3-34-a1`                                                         |
+| S3-34-A2: responses may be cached                      | medium   | 3     | no `Cache-Control` on sign-in, current user or a private route                    | `no-store`                   | fixed in [forbid-api-response-caching](forbid-api-response-caching.md) |
+| S3-34-A3: no way to revoke every session of one person | medium   | 1     | the revocation command does not exist                                             | the command revokes them all | `fix/s3-34-a3`                                                         |
 
 ## Resulting behavior
 
