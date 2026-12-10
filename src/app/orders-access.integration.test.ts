@@ -1072,7 +1072,8 @@ describe("products and orders behind the session", () => {
       .post("/api/v1/orders")
       .set(auth(sessions.juliana))
       .send({ customerCode: "C0007" });
-    expect(foreign.status).toBe(403);
+    // ADR-0036: another portfolio is answered like an unknown code.
+    expect(foreign.status).toBe(404);
     expect(await db().order.count()).toBe(0);
   });
 });

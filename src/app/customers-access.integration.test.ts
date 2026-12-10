@@ -1739,7 +1739,8 @@ describe("historical access guards", () => {
         .post("/api/v1/orders")
         .set("Authorization", `Bearer ${sessions.juliana.token}`)
         .send({ customerCode })
-        .expect(403);
+        // ADR-0036: outside the current portfolio looks like an unknown code.
+        .expect(404);
     const historical = await createDraft(transferred);
     const foreign = await createDraft(unrelated);
 

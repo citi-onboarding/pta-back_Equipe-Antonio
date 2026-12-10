@@ -271,7 +271,8 @@ describe("POST /orders/:id/back-to-draft", () => {
       data: { sellerCode: "Seller B" },
     });
 
-    expect((await back(id)).status).toBe(404);
+    // ADR-0036: the creator still reads the order, so the refusal is 403.
+    expect((await back(id)).status).toBe(403);
     expect(erp.calls).toHaveLength(0);
     expect((await back(id, { userId: other })).status).toBe(200);
     expect(await read(id)).toMatchObject({
