@@ -31,6 +31,7 @@ const record = {
   ],
   newOrder: { allowed: false, reasons: ["OVERDUE_RECEIVABLES"] },
   asOf: "2026-11-29",
+  dataAsOf: "2026-11-29T13:00:00.000Z",
 };
 
 const searchSummary = { ...summary, hasOverdue: true };
@@ -167,6 +168,8 @@ describe("customerRecordResponseSchema", () => {
     { name: "a fractional amount", change: { creditLimitCents: 1.5 } },
     { name: "an unknown status", change: { status: "ACTIVE" } },
     { name: "an asOf that is not an ISO day", change: { asOf: "29/11/2026" } },
+    { name: "a record without dataAsOf", change: { dataAsOf: undefined } },
+    { name: "a dataAsOf that is a day", change: { dataAsOf: "2026-11-29" } },
     {
       name: "an unknown new-order reason",
       change: { newOrder: { allowed: false, reasons: ["TOO_RICH"] } },
