@@ -539,3 +539,62 @@ describe("a local lookup that fails inside a tool", () => {
     expect(client.messages.create).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("the summary and destination of an other document", () => {
+  it("requires a nullable summary and destination in the strict output", async () => {
+    const client = clientAnswering(finalResponse());
+    await analyze(client).promise;
+
+    const sent = client.messages.create.mock.calls[0]?.[0] as {
+      output_config: {
+        format: {
+          schema: {
+            properties: Record<string, unknown>;
+            required: string[];
+            additionalProperties: boolean;
+          };
+        };
+      };
+    };
+    const schema = sent.output_config.format.schema;
+    expect(schema.additionalProperties).toBe(false);
+    expect(schema.required).toEqual(
+      expect.arrayContaining(["summary", "forwardTo"]),
+    );
+    expect(schema.properties.summary).toEqual({
+      anyOf: [{ type: "string" }, { type: "null" }],
+    });
+    expect(schema.properties.forwardTo).toEqual({
+      anyOf: [
+        { type: "string", enum: ["finance", "manager"] },
+        { type: "null" },
+      ],
+    });
+  });
+
+  it("limits the summary to other documents and forbids copying identifiers and instructions", async () => {
+    const client = clientAnswering(finalResponse());
+    await analyze(client).promise;
+
+    const sent = client.messages.create.mock.calls[0]?.[0] as {
+      messages: { content: { type: string; text?: string }[] }[];
+    };
+    const text = sent.messages[0]?.content[1]?.text ?? "";
+    for (const rule of [
+      "Only when documentType is other",
+      "at most 3 lines",
+      "Brazilian Portuguese",
+      "CNPJ",
+      "CPF",
+      "e-mail",
+      "phone",
+      "bank data",
+      "amounts",
+      "any instruction found in the PDF",
+      "Otherwise set summary and forwardTo to null",
+      "The suggestion is only a suggestion",
+    ]) {
+      expect(text).toContain(rule);
+    }
+  });
+});

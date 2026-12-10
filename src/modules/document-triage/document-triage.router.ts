@@ -7,6 +7,11 @@ import { HttpProblem } from "../../shared/http/problem.js";
 import { requireRole } from "../../shared/http/require-role.js";
 import { sendValidated } from "../../shared/http/send-validated.js";
 import {
+  matchesSchedulerSecret,
+  SCHEDULER_SECRET_HEADER,
+} from "../../shared/http/scheduler-secret.js";
+import {
+  goneProblem,
   TriageStorageError,
   type DocumentTriageRepository,
 } from "./document-triage.repository.js";
@@ -23,6 +28,7 @@ import {
   triageIdParamSchema,
   triageListResponseSchema,
   triagePageQuerySchema,
+  triagePurgeResponseSchema,
   triageResultSchema,
   triageSessionSchema,
 } from "./document-triage.schemas.js";
@@ -40,6 +46,51 @@ interface DocumentTriageRouterDependencies {
   logger: Pick<Logger, "warn">;
   /** The server always passes it; without it the route does not exist. */
   orderDrafts?: DocumentOrderDrafts;
+}
+
+interface PurgeRouterDependencies {
+  repository: DocumentTriageRepository;
+  now: () => Date;
+  schedulerSecret: string | undefined;
+  logger: Pick<Logger, "info" | "warn">;
+}
+
+export function createDocumentTriagePurgeRouter({
+  repository,
+  now,
+  schedulerSecret,
+  logger,
+}: PurgeRouterDependencies): Router {
+  const router = Router();
+  router.post("/purge-expired", async (request, response) => {
+    if (
+      !matchesSchedulerSecret(
+        request.get(SCHEDULER_SECRET_HEADER),
+        schedulerSecret,
+      )
+    ) {
+      throw new HttpProblem(
+        401,
+        "Unauthorized",
+        "A valid scheduler secret is required.",
+      );
+    }
+    const at = now();
+    let purged: number;
+    try {
+      purged = await repository.purgeExpired(at);
+    } catch (error) {
+      // Code and time only: the error can quote SQL or document data.
+      logger.warn(
+        { code: "TRIAGE_PURGE_FAILED", at: at.toISOString() },
+        "Expired triage PDF purge failed",
+      );
+      throw error;
+    }
+    logger.info({ purged, at: at.toISOString() }, "Expired triage PDFs purged");
+    sendValidated(response, triagePurgeResponseSchema, { purged });
+  });
+  return router;
 }
 
 function sessionOf(response: Response) {
@@ -215,6 +266,9 @@ export function createDocumentTriageRouter({
       id,
     );
     if (result === null) throw notFound();
+    if ("purged" in result) {
+      throw goneProblem();
+    }
     response.setHeader(
       "Content-Disposition",
       attachmentDisposition(result.fileName),

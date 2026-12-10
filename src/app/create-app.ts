@@ -33,12 +33,18 @@ import {
   createProposalFromTriageRouter,
 } from "../modules/contract-proposals/contract-proposals.router.js";
 import { createCustomersRepository } from "../modules/customers/customers.repository.js";
-import { createCustomersRouter } from "../modules/customers/customers.router.js";
+import {
+  createCustomerRefreshRouter,
+  createCustomersRouter,
+} from "../modules/customers/customers.router.js";
 import { createCustomersService } from "../modules/customers/customers.service.js";
 import {
+  createDocumentTriagePurgeRouter,
   createDocumentTriageRouter,
   createOrderImportLinesRouter,
 } from "../modules/document-triage/document-triage.router.js";
+import { createDocumentForwardsRepository } from "../modules/document-triage/document-triage.forwards.repository.js";
+import { createDocumentForwardsRouter } from "../modules/document-triage/document-triage.forwards.router.js";
 import { createOrderImportRepository } from "../modules/document-triage/document-triage.order-imports.repository.js";
 import {
   createDocumentTriageRepository,
@@ -65,6 +71,7 @@ import { createOrdersService } from "../modules/orders/orders.service.js";
 import { createProductsRepository } from "../modules/products/products.repository.js";
 import { createProductsRouter } from "../modules/products/products.router.js";
 import { createProductsService } from "../modules/products/products.service.js";
+import { createMonitoringMetricsRouter } from "../modules/monitoring-metrics/monitoring-metrics.router.js";
 import { createSalesDashboardRouter } from "../modules/sales-dashboard/sales-dashboard.router.js";
 import { createUsersRepository } from "../modules/users/users.repository.js";
 import { createUsersRouter } from "../modules/users/users.router.js";
@@ -86,6 +93,10 @@ import {
   createDocumentOrderDrafts,
   type OrderExtraction,
 } from "./create-document-order-draft.js";
+import {
+  createCustomerRefresh,
+  type CustomerRefreshOverrides,
+} from "./create-customer-refresh.js";
 import { createDocumentTriageCustomers } from "./create-document-triage-customers.js";
 import { createNoticesHttp } from "./create-notices-http.js";
 import {
@@ -93,12 +104,18 @@ import {
   type OrderSubmissionOverrides,
 } from "./create-order-submission.js";
 import { createErpSyncHttpDependencies } from "./create-erp-sync-http.js";
+import { purgeExpiredTriageData } from "./purge-expired-triage-data.js";
+import {
+  createMonitoringMetricsHttpDependencies,
+  type MonitoringMetricsOptions,
+} from "./create-monitoring-metrics-http.js";
 import {
   createSalesDashboardHttpDependencies,
   type SalesDashboardOptions,
 } from "./create-sales-dashboard-http.js";
 
 interface DocumentTriageOptions {
+  purge?: (now: Date) => Promise<number>;
   governance?: DocumentTriageExecution["governance"];
   customers?: DocumentTriageExecution["customers"];
   analyzer?: DocumentTriageExecution["analyzer"];
@@ -112,6 +129,7 @@ interface CreateAppOptions {
   erpSync?: Partial<ErpSyncHttpDependencies>;
   orderSubmission?: OrderSubmissionOverrides;
   salesDashboard?: SalesDashboardOptions;
+  monitoringMetrics?: MonitoringMetricsOptions;
   documentTriage?: DocumentTriageOptions;
   contractProposal?: {
     analyzer?: ReturnType<typeof createClaudeContractAnalyzer>;
@@ -119,6 +137,7 @@ interface CreateAppOptions {
     now?: () => Date;
   };
   churnRisk?: { now?: () => Date };
+  customerRefresh?: CustomerRefreshOverrides;
   logger?: ReturnType<typeof createLogger>;
 }
 
@@ -128,9 +147,11 @@ export function createApp({
   erpSync = {},
   orderSubmission,
   salesDashboard = {},
+  monitoringMetrics = {},
   documentTriage,
   contractProposal,
   churnRisk,
+  customerRefresh,
   logger: suppliedLogger,
 }: CreateAppOptions): Express {
   const app = express();
@@ -156,7 +177,9 @@ export function createApp({
           method: request.method,
           url: request.url?.startsWith("/api/v1/document-triage")
             ? "/api/v1/document-triage"
-            : request.url?.split("?", 1)[0],
+            : request.url?.startsWith("/api/v1/document-forwards")
+              ? "/api/v1/document-forwards"
+              : request.url?.split("?", 1)[0],
         }),
         res: (response: ServerResponse) => ({
           statusCode: response.statusCode,
@@ -234,10 +257,38 @@ export function createApp({
     ),
     ...erpSync,
   };
+  const triageRepository = createDocumentTriageRepository(database);
+  const orderImportRepository = createOrderImportRepository(database);
+  const forwardsRepository = createDocumentForwardsRepository(database);
+  const contractProposalsRepository =
+    createContractProposalsRepository(database);
   app.use("/api/v1/auth", createLoginRouter(authService));
   // The scheduler authenticates with X-Sync-Secret, not a session, so the run
   // route mounts before the session middleware rejects anonymous requests.
   app.use("/api/v1/erp-sync", createErpSyncRunRouter(erpSyncDependencies));
+  app.use(
+    "/api/v1/document-triage",
+    createDocumentTriagePurgeRouter({
+      repository: {
+        ...triageRepository,
+        purgeExpired: (at) =>
+          documentTriage?.purge
+            ? documentTriage.purge(at)
+            : purgeExpiredTriageData(
+                {
+                  documents: triageRepository,
+                  imports: orderImportRepository,
+                  proposals: contractProposalsRepository,
+                  forwards: forwardsRepository,
+                },
+                at,
+              ),
+      },
+      now: () => new Date(),
+      schedulerSecret: environment.SYNC_CRON_SECRET,
+      logger: logger.child({ module: "document-triage" }),
+    }),
+  );
   app.use("/api/v1", authenticate);
   app.use("/api/v1/auth", createSessionRouter(authService));
   const agentRuns = createAgentRunRepository(
@@ -254,11 +305,25 @@ export function createApp({
     createHistoryLoadRouter(createHistoryLoadRepository(database)),
   );
   app.use("/api/v1/users", createUsersRouter(createUsersRepository(database)));
+  const customersNow = customerRefresh?.now ?? (() => new Date());
   const customersService = createCustomersService(
     createCustomersRepository(database),
-    () => new Date(),
+    customersNow,
   );
   app.use("/api/v1/customers", createCustomersRouter(customersService));
+  app.use(
+    "/api/v1/customers",
+    createCustomerRefreshRouter(
+      createCustomerRefresh({
+        database,
+        environment,
+        records: customersService,
+        logger: logger.child({ module: "customer-refresh" }),
+        now: customersNow,
+        fetch: customerRefresh?.fetch,
+      }),
+    ),
+  );
   const contractsService = createContractsService(
     createContractsRepository(database),
     () => new Date(),
@@ -350,7 +415,7 @@ export function createApp({
         }
       : undefined;
   const proposalService = createContractProposalService(
-    createContractProposalsRepository(database),
+    contractProposalsRepository,
     proposalExecution,
     contractProposal?.now ?? (() => new Date()),
   );
@@ -438,12 +503,11 @@ export function createApp({
     ordersNow,
     orderDependencies,
   );
-  const triageRepository = createDocumentTriageRepository(database);
   const triageLogger = logger.child({ module: "document-triage" });
   const triageNow = documentTriage?.now ?? (() => new Date());
   const orderDrafts = createDocumentOrderDrafts({
     documents: triageRepository,
-    imports: createOrderImportRepository(database),
+    imports: orderImportRepository,
     orders: ordersService,
     findProducts: (codes) => ordersRepository.findProducts(codes),
     readCatalog: createCatalogReader(database),
@@ -462,6 +526,14 @@ export function createApp({
       logger: triageLogger,
     }),
   );
+  app.use(
+    "/api/v1/document-forwards",
+    createDocumentForwardsRouter({
+      repository: forwardsRepository,
+      now: triageNow,
+      logger: triageLogger,
+    }),
+  );
   app.use("/api/v1/orders", createOrderImportLinesRouter(orderDrafts));
   app.use(
     "/api/v1/orders",
@@ -472,6 +544,16 @@ export function createApp({
     "/api/v1/sales-dashboard",
     createSalesDashboardRouter(
       createSalesDashboardHttpDependencies(database, salesDashboard),
+    ),
+  );
+  app.use(
+    "/api/v1/monitoring-metrics",
+    createMonitoringMetricsRouter(
+      createMonitoringMetricsHttpDependencies(
+        database,
+        environment,
+        monitoringMetrics,
+      ),
     ),
   );
   app.use(notFoundHandler);

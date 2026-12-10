@@ -281,6 +281,54 @@ describe("contract proposal transaction", () => {
     ).toBe(3_500_000);
   });
 
+  it("records the count of corrected fields with the confirmation, once (T07)", async () => {
+    const user = await manager();
+    // Proposed: another number and no notice; everything else as confirmed.
+    const proposal = await database.contractProposal.create({
+      data: {
+        triageDocumentId: randomUUID(),
+        customerCode: "C-S3-04",
+        number: "S3-19-PROPOSED",
+        startsOn: date("2026-03-05"),
+        endsOn: date("2028-03-04"),
+        noticeDays: null,
+        autoRenewal: true,
+        paymentTermsDays: 30,
+        minimumMonthlyCents: 3_500_000,
+        hasAmendment: false,
+        evidence,
+        createdByUserId: user.id,
+      },
+    });
+    const repository = createContractProposalsRepository(database);
+    const correctedFields = async () =>
+      (
+        await database.$queryRaw<{ corrected_fields: number | null }[]>`
+          SELECT corrected_fields FROM contract_proposals
+           WHERE id = ${proposal.id}::uuid`
+      )[0]?.corrected_fields;
+
+    expect(await correctedFields()).toBeNull();
+    await repository.decide({
+      id: proposal.id,
+      userId: user.id,
+      at: new Date(),
+      action: "confirm",
+      fields: fields("S3-19-A"),
+    });
+    expect(await correctedFields()).toBe(2);
+
+    const again = await repository.decide({
+      id: proposal.id,
+      userId: user.id,
+      at: new Date(),
+      action: "confirm",
+      fields: { ...fields("S3-19-B"), noticeDays: 90 },
+    });
+    expect(again.kind).toBe("decided");
+    expect(await correctedFields()).toBe(2);
+  });
+
   it("refuses an import queued after confirmation", async () => {
     const user = await manager();
     const proposal = await pending(user.id);
@@ -781,6 +829,7 @@ describe("contract proposal requests through the application", () => {
     minimumMonthlyCents: extracted(3_000_000),
     hasAmendment: extracted(false),
   };
+  const schedulerSecret = "synthetic-scheduler-secret-for-tests";
   let token: string;
   let managerId: string;
 
@@ -826,6 +875,7 @@ describe("contract proposal requests through the application", () => {
         AI_TRIAGE_ENABLED: "true",
         AI_SPEND_LIMIT_MICROS: String(spendLimitMicros),
         AI_RUN_RESERVE_MICROS: String(reserveMicros),
+        SYNC_CRON_SECRET: schedulerSecret,
       }),
       documentTriage: { client: { messages: { create } } as never },
       ...(now ? { contractProposal: { now } } : {}),
@@ -976,6 +1026,45 @@ describe("contract proposal requests through the application", () => {
       .set("Authorization", `Bearer ${token}`);
     expect(readAfterLateConfirm.status).toBe(200);
     expect(readAfterLateConfirm.body.proposal.evidence).toEqual(evidence);
+  });
+
+  it("clears expired pending excerpts in the daily purge and keeps excerpts of timely confirmations", async () => {
+    const { app } = appWith();
+    const pendingSource = await contractTriage();
+    const confirmedSource = await contractTriage();
+    const pendingProposal = await propose(app, pendingSource.id);
+    const confirmedProposal = await propose(app, confirmedSource.id);
+    expect(pendingProposal.status).toBe(201);
+    expect(confirmedProposal.status).toBe(201);
+    const confirmed = await request(app)
+      .post(
+        `/api/v1/contract-proposals/${String(confirmedProposal.body.proposal.id)}/confirm`,
+      )
+      .set("Authorization", `Bearer ${token}`)
+      .send(fields("S3-15-PURGE-TIMELY"));
+    expect(confirmed.status).toBe(201);
+    await database.triageDocument.updateMany({
+      where: { id: { in: [pendingSource.id, confirmedSource.id] } },
+      data: { deleteAfter: new Date(Date.now() - 1_000) },
+    });
+
+    const purge = await request(app)
+      .post("/api/v1/document-triage/purge-expired")
+      .set("X-Sync-Secret", schedulerSecret);
+
+    expect(purge.status).toBe(200);
+    expect(purge.body).toEqual({ purged: 2 });
+    const stored = await database.contractProposal.findMany({
+      orderBy: { status: "asc" },
+      select: { status: true, evidence: true },
+    });
+    expect(stored).toEqual([
+      {
+        status: "confirmed",
+        evidence: expect.objectContaining({ customer: "Cláusula sintética" }),
+      },
+      { status: "pending", evidence: null },
+    ]);
   });
 
   it("serves excerpts over HTTP before expiry, hides them at delete_after for pending proposals, and retains them for timely confirmations", async () => {

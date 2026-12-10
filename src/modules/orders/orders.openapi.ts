@@ -30,6 +30,9 @@ import {
   replaceItemsBodySchema,
   retryOrderBodySchema,
   retryOrderConflictSchema,
+  returnToDraftBodySchema,
+  returnToDraftConflictSchema,
+  returnToDraftResponseSchema,
   submitOrderBodySchema,
   submitOrderConflictSchema,
   submitOrderSentSchema,
@@ -155,7 +158,7 @@ export function registerOrdersOpenApi(
     path: "/api/v1/orders/{id}",
     summary: "Read an order",
     description:
-      "Returns the order with its lines ordered by product code, the total, the status history and the credit position of today. A SELLER may read the orders the seller created and those of customers currently in the seller's portfolio; MANAGER and FINANCE may read all. The credit position is null for a SELLER reading an order of a customer outside the own portfolio. Reading never checks whether the customer may still order. isOwner is true only for a SELLER who created the order while its customer is in the seller's current portfolio, the ownership that submitting, retrying and replacing items require; it does not say that a submission would succeed. submissionEnabled is true when the server delivers orders to the ERP (ERP_ORDER_WRITES is on) and false when submit and retry answer 503 because delivery is not configured; it is the same for every reader, and reading never calls the ERP.",
+      "Returns the order with its lines ordered by product code, the total, the status history and the credit position of today. A SELLER may read the orders the seller created and those of customers currently in the seller's portfolio; MANAGER and FINANCE may read all. The credit position is null for a SELLER reading an order of a customer outside the own portfolio. Reading never checks whether the customer may still order. isOwner is true only for a SELLER who created the order while its customer is in the seller's current portfolio, the ownership that submitting, retrying and replacing items require; it does not say that a submission would succeed. submissionEnabled is true when the server delivers orders to the ERP (ERP_ORDER_WRITES is on) and false when submit and retry answer 503 because delivery is not configured; it is the same for every reader. Credit deducts other in-transit orders and reports its source: live ERP figures for DRAFT, CREDIT_BLOCKED, AWAITING_FINANCE or REJECTED when delivery is configured and the read succeeds, or synchronized figures otherwise. canReturnToDraft reports return eligibility by status and portfolio; the return request checks timing and ERP presence when needed.",
     security: [session],
     request: { params: orderIdParamSchema },
     responses: {
@@ -300,7 +303,7 @@ export function registerOrdersOpenApi(
         "The body uses an unsupported media type, charset or content encoding.",
       ),
       429: problem(
-        "The user sent more than 10 submissions, retries or approvals in a minute; nothing was read or changed.",
+        "The user sent more than 10 submissions, retries, approvals, or returns to draft in a minute; nothing was read or changed.",
       ),
       500: unexpectedErrorResponse,
       503: problem(
@@ -368,7 +371,7 @@ export function registerOrdersOpenApi(
         },
       },
       429: problem(
-        "The user sent more than 10 submissions, retries or approvals in a minute; nothing was read or changed.",
+        "The user sent more than 10 submissions, retries, approvals, or returns to draft in a minute; nothing was read or changed.",
       ),
       500: unexpectedErrorResponse,
       503: problem(
@@ -450,10 +453,60 @@ export function registerOrdersOpenApi(
 
   registry.registerPath({
     method: "post",
+    path: "/api/v1/orders/{id}/back-to-draft",
+    summary: "Return an order to draft",
+    description:
+      "The SELLER who created a CREDIT_BLOCKED or REJECTED order can return it while the customer remains in the seller's portfolio. The current seller of the customer can also return a SEND_ERROR order at least 30 seconds old or an order in SENDING for more than two minutes, provided a search by reference confirms the ERP does not hold it. The return records the seller and server time in the status history and shares the submission limit.",
+    security: [session],
+    request: {
+      params: orderIdParamSchema,
+      body: {
+        required: false,
+        content: { "application/json": { schema: returnToDraftBodySchema } },
+      },
+    },
+    responses: {
+      200: {
+        description: "The order is back in DRAFT.",
+        content: {
+          "application/json": { schema: returnToDraftResponseSchema },
+        },
+      },
+      400: badRequest,
+      401: problem("A valid session is required."),
+      403: problem("Only a SELLER with a seller code can return an order."),
+      404: problem(
+        "The order was not found or cannot be accessed by this seller.",
+      ),
+      409: {
+        description:
+          "The order cannot return (order-not-returnable), is being sent or failed too recently (order-being-sent), is already held by the ERP (order-in-erp), or its presence in the ERP could not be established (order-erp-presence-unknown).",
+        headers: {
+          "Retry-After": {
+            description:
+              "After a failure less than 30 seconds ago, the remaining whole seconds rounded up.",
+            schema: { type: "integer", minimum: 1 },
+          },
+        },
+        content: {
+          "application/problem+json": { schema: returnToDraftConflictSchema },
+        },
+      },
+      415: unsupportedBody,
+      429: problem(
+        "The user sent more than 10 submissions, retries, approvals, or returns to draft in a minute; nothing was read or changed.",
+      ),
+      503: problem(
+        "Order delivery is not configured, so an ERP check for a failed or stuck delivery cannot run.",
+      ),
+    },
+  });
+  registry.registerPath({
+    method: "post",
     path: decisionPath("approve"),
     summary: "Approve a waiting order and send it",
     description:
-      "FINANCE or MANAGER approves an order in AWAITING_FINANCE created by someone else. The creator must still be a seller holding the customer, and the customer is read again in the ERP (status, overdue titles and seller); the credit limit and the prices are not checked. The approval is recorded and the order is delivered like a submission, with the order id as idempotency key. Can take up to about 65 seconds. Shares the submission limit.",
+      "FINANCE or MANAGER approves an order in AWAITING_FINANCE created by someone else. The creator must still be a seller holding the customer, and the customer is read again in the ERP (status, overdue titles and seller); the excess may be at most 20% of the credit limit. The server checks the synchronized credit position before calling the ERP and rechecks with the live credit and current in-transit orders in the approval transaction. The approval is recorded and the order is delivered like a submission, with the order id as idempotency key. Can take up to about 65 seconds. Shares the submission limit.",
     security: [session],
     request: {
       params: orderIdParamSchema,
@@ -474,7 +527,7 @@ export function registerOrdersOpenApi(
       ),
       404: problem("No order has this id."),
       409: conflict(
-        "The order is not waiting for finance (type order-not-awaiting-finance) or is already being sent (type order-being-sent); or the customer cannot get it now (type customer-not-eligible, with reasons; CUSTOMER_TRANSFERRED comes alone). The order keeps its status.",
+        "The order is not waiting for finance (type order-not-awaiting-finance) or is already being sent (type order-being-sent); or the customer cannot get it now (type customer-not-eligible, with reasons; CUSTOMER_TRANSFERRED comes alone), or the credit exceeds the approval ceiling (type order-over-approval-ceiling). The order keeps its status.",
         approveOrderConflictSchema,
       ),
       ...unreadableBodyResponses,
@@ -489,7 +542,7 @@ export function registerOrdersOpenApi(
         },
       },
       429: problem(
-        "The user sent more than 10 submissions, retries or approvals in a minute; nothing was read or changed.",
+        "The user sent more than 10 submissions, retries, approvals, or returns to draft in a minute; nothing was read or changed.",
       ),
       500: problem("An unexpected error occurred."),
       503: problem(

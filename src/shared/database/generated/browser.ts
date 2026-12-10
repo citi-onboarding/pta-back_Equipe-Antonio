@@ -28,6 +28,11 @@ export type Customer = Prisma.CustomerModel
  */
 export type CustomerSellerChange = Prisma.CustomerSellerChangeModel
 /**
+ * Model CustomerRefresh
+ * 
+ */
+export type CustomerRefresh = Prisma.CustomerRefreshModel
+/**
  * Model Product
  * 
  */
@@ -123,6 +128,11 @@ export type ContractProposal = Prisma.ContractProposalModel
  */
 export type TriageDocument = Prisma.TriageDocumentModel
 /**
+ * Model DocumentForward
+ * One human-confirmed forward of an `other` document to a role (S3-18).
+ */
+export type DocumentForward = Prisma.DocumentForwardModel
+/**
  * Model Order
  * 
  */
@@ -157,3 +167,13 @@ export type OrderImport = Prisma.OrderImportModel
  * 
  */
 export type OrderImportLine = Prisma.OrderImportLineModel
+/**
+ * Model ErpOrderMonthCount
+ * 
+ */
+export type ErpOrderMonthCount = Prisma.ErpOrderMonthCountModel
+/**
+ * Model ErpOrderCountState
+ * 
+ */
+export type ErpOrderCountState = Prisma.ErpOrderCountStateModel

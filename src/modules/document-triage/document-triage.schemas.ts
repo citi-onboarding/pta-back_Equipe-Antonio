@@ -1,5 +1,8 @@
 import { z } from "../../shared/http/openapi-zod.js";
 
+/** The detail of every answer about a PDF the daily purge already erased. */
+export const purgedFileDetail = "O arquivo foi apagado depois de 90 dias";
+
 export const triageResultSchema = z
   .object({
     id: z.uuid(),
@@ -16,6 +19,14 @@ export const triageResultSchema = z
     ),
     observations: z.array(z.string()),
     steps: z.array(z.object({ kind: z.string(), summary: z.string() })),
+    /** Only for an `other` document; absent in results stored before it. */
+    forwarding: z
+      .object({
+        summary: z.string().nullable(),
+        suggestedDestination: z.enum(["FINANCE", "MANAGER"]).nullable(),
+      })
+      .nullable()
+      .optional(),
   })
   .openapi("DocumentTriageResult");
 
@@ -80,3 +91,6 @@ export const orderImportResponseSchema = z
     ),
   })
   .openapi("OrderImport");
+export const triagePurgeResponseSchema = z
+  .object({ purged: z.int().nonnegative() })
+  .openapi("DocumentTriagePurgeResult");
