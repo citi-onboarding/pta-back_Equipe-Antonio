@@ -44,15 +44,15 @@ For the fix plans: the A1 fix changes sessions and a table, and the A3 fix delet
 
 Node 22.23.5, `VITEST_MAX_WORKERS=2`.
 
-| Command                                                                                                                 | Result                                                                                |
-| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `vitest run --config vitest.integration.config.ts src/modules/auth/auth-session-lifecycle.integration.test.ts`, 3 times | `Tests 5 passed \| 6 expected fail (11)` each time                                    |
-| `pnpm format:check`                                                                                                     | `All matched files use Prettier code style!`                                          |
-| `pnpm verify` (includes `pnpm typecheck`)                                                                               | exit 0, `Tests 1993 passed (1993)`, OpenSpec `Totals: 30 passed, 0 failed (30 items)` |
-| `pnpm test:coverage`                                                                                                    | exit 0, `Tests 1993 passed (1993)`, 92.96% lines                                      |
-| `pnpm build`                                                                                                            | exit 0                                                                                |
-| `DOTENV_CONFIG_PATH=tests/no-dotenv pnpm test:integration`                                                              | `Test Files 46 passed (46)`, `Tests 1085 passed \| 6 expected fail (1091)`            |
-| `openspec validate prove-session-lifecycle --strict`                                                                    | `Change 'prove-session-lifecycle' is valid`                                           |
+| Command                                                                                                                 | Result                                                                                                  |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `vitest run --config vitest.integration.config.ts src/modules/auth/auth-session-lifecycle.integration.test.ts`, 3 times | `Tests 5 passed \| 6 expected fail (11)` each time                                                      |
+| `pnpm format:check`                                                                                                     | `All matched files use Prettier code style!`                                                            |
+| `pnpm verify` (includes `pnpm typecheck`)                                                                               | exit 0, `Tests 1993 passed (1993)`, OpenSpec `Totals: 29 passed, 0 failed (29 items)` after the archive |
+| `pnpm test:coverage`                                                                                                    | exit 0, `Tests 1993 passed (1993)`, 92.96% lines                                                        |
+| `pnpm build`                                                                                                            | exit 0                                                                                                  |
+| `DOTENV_CONFIG_PATH=tests/no-dotenv pnpm test:integration`                                                              | `Test Files 46 passed (46)`, `Tests 1085 passed \| 6 expected fail (1091)`                              |
+| `openspec validate prove-session-lifecycle --strict`                                                                    | `Change 'prove-session-lifecycle' is valid`                                                             |
 
 A first `pnpm test:integration` run, which loaded the developer's local `.env`, failed 7 tests of `sync-erp-command.integration.test.ts` because that file's `ORDER_PRICE_QUOTE_SECRET` is shorter than 32 characters. This change does not touch those tests, and CI has no `.env`.
 

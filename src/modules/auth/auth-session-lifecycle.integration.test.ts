@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
 
 import request from "supertest";
 import {
@@ -23,6 +24,7 @@ import { parseEnvironment } from "../../shared/config/env.js";
 import { createDatabase } from "../../shared/database/create-database.js";
 import { hashPassword } from "../../shared/security/password.js";
 
+const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const email = "lifecycle-seller@example.com";
 const password = "correct-horse-battery-staple-7f3a";
 const wrongPassword = "wrong-horse-battery-staple-91c4";
@@ -291,6 +293,7 @@ describe("session lifecycle", () => {
       process.execPath,
       ["--import", "tsx", "scripts/revoke-user-sessions.ts", address],
       {
+        cwd: repositoryRoot,
         env: {
           ...process.env,
           DATABASE_URL: databaseUrl,
