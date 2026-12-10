@@ -27,7 +27,12 @@ let sequence = 0;
  */
 export async function createTestSession(
   database: Database,
-  { role, email, sellerCode = null, expiresInMs = 3_600_000 }: TestSessionOptions,
+  {
+    role,
+    email,
+    sellerCode = null,
+    expiresInMs = 3_600_000,
+  }: TestSessionOptions,
 ): Promise<TestSession> {
   sequence += 1;
   const user = await database.user.create({
