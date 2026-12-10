@@ -405,14 +405,30 @@ describe("portfolio (RN-08)", () => {
     ).id;
   });
 
-  async function statusOf(
+  interface Answer {
+    status: number;
+    type: unknown;
+    title: unknown;
+    detail: unknown;
+  }
+
+  // The whole answer counts, not only the status: a 404 whose detail names the
+  // record would still tell that it exists. `instance` changes with the URL.
+  async function answerOf(
     method: Method,
     url: string,
     body?: object,
-  ): Promise<number> {
+  ): Promise<Answer> {
     let pending = request(app)[method](url).set(sellerA);
     if (body !== undefined) pending = pending.send(body);
-    return (await pending).status;
+    const response = await pending;
+    const problem = (response.body ?? {}) as Record<string, unknown>;
+    return {
+      status: response.status,
+      type: problem.type,
+      title: problem.title,
+      detail: problem.detail,
+    };
   }
 
   async function expectLikeMissing(
@@ -422,9 +438,10 @@ describe("portfolio (RN-08)", () => {
     missing: string,
     body?: object,
   ): Promise<void> {
-    const outside = await statusOf(method, template(other), body);
-    const absent = await statusOf(method, template(missing), body);
-    expect({ outside, absent }).toEqual({ outside: 404, absent: 404 });
+    const outside = await answerOf(method, template(other), body);
+    const absent = await answerOf(method, template(missing), body);
+    expect(absent.status).toBe(404);
+    expect(outside).toEqual(absent);
   }
 
   it("S3-33-A1 answers 404 for a customer outside the portfolio", async () => {

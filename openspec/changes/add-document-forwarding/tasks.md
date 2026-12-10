@@ -34,8 +34,8 @@
 
 ## 6b. Audit fixes (scope audit, 2026-12-09)
 
-- [x] 6b.1 Red: a malicious-instruction result drops the suggestion; a sender whose role changed keeps the stored role in every list.
-- [x] 6b.2 Green: `suggestedDestination` null on `maliciousInstruction`; migration `forwarded_by_role` and repository.
+- [x] 6b.1 Red: a malicious-instruction result drops the suggestion (superseded by 8.2: it now drops the whole `forwarding`); a sender whose role changed keeps the stored role in every list.
+- [x] 6b.2 Green: `suggestedDestination` null on `maliciousInstruction` (superseded by 8.2: `forwarding: null`); migration `forwarded_by_role` and repository.
 - [x] 6b.3 Refactor and fix the rollback text of the PR.
 
 ## 7. Consolidation

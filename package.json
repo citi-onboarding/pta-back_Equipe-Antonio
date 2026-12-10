@@ -42,6 +42,7 @@
     "db:migrate:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "users:provision": "node --import tsx scripts/provision-users.ts",
+    "sessions:revoke": "node --import tsx scripts/revoke-user-sessions.ts",
     "db:studio": "prisma studio",
     "init:project": "node scripts/initialize-project.mjs",
     "gen:module": "node scripts/generate-module.mjs",

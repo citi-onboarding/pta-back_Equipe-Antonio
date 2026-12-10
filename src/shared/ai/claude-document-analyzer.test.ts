@@ -598,3 +598,17 @@ describe("the summary and destination of an other document", () => {
     }
   });
 });
+
+describe("a CNPJ visible in the document", () => {
+  it("tells the model to look it up before answering", async () => {
+    const client = clientAnswering(finalResponse());
+    await analyze(client).promise;
+
+    const sent = client.messages.create.mock.calls[0]?.[0] as {
+      messages: { content: { type: string; text?: string }[] }[];
+    };
+    expect(sent.messages[0]?.content[1]?.text).toContain(
+      "When a CNPJ is visible in the PDF, call findCustomerByCnpj with it before answering.",
+    );
+  });
+});

@@ -52,6 +52,21 @@ export const weeklyRevenueResponseSchema = z
         previousTotalCents: centsSchema,
       }),
     ),
+    bySellerAndState: z
+      .array(
+        z.object({
+          seller: z.string().openapi({
+            description: "The customer's seller as copied from the ERP.",
+          }),
+          state: z.string(),
+          totalCents: centsSchema,
+          previousTotalCents: centsSchema,
+        }),
+      )
+      .openapi({
+        description:
+          "Revenue crossed by seller and state: one entry per pair with revenue in either week, by totalCents descending, then seller and state ascending. Each seller's entries add up to that seller's bySeller entry and each state's entries to that state's byState entry.",
+      }),
   })
   .openapi("WeeklyRevenue");
 

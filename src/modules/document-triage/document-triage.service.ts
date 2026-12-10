@@ -161,6 +161,14 @@ function spendLimitReached(): HttpProblem {
   );
 }
 
+/** Formats 14 CNPJ digits as 00.000.000/0000-00. */
+function formattedCnpj(digits: string): string {
+  return digits.replace(
+    /^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,
+    "$1.$2.$3/$4-$5",
+  );
+}
+
 function baseResult(saved: { id: string; fileName: string; createdAt: Date }) {
   return {
     id: saved.id,
@@ -431,10 +439,10 @@ export function createDocumentTriageService(
         const cnpj = outcome.customerCnpj?.replace(/\D/g, "") ?? "";
         const hasObservedCnpjLookup =
           cnpj.length === 14 && observedCnpjLookups.has(cnpj);
-        let options: LocalCustomer[] = [];
+        let cnpjMatches: LocalCustomer[] = [];
         if (cnpj.length === 14) {
           const matches = await execution.customers.findByCnpj(cnpj, scope);
-          options = uniqueOptions(
+          cnpjMatches = uniqueOptions(
             matches.filter(
               (candidate) => candidate.cnpj.replace(/\D/g, "") === cnpj,
             ),
@@ -447,16 +455,22 @@ export function createDocumentTriageService(
               summary: "Consulta local por CNPJ feita pelo sistema.",
             });
         }
-        if (!hasObservedCnpjLookup && options.length === 0)
-          options = uniqueOptions(
-            outcome.customerSearch
-              ? await execution.customers.searchByName(
-                  outcome.customerSearch,
-                  scope,
-                )
-              : observedNameCandidates,
-          );
-        const soleOption = options.length === 1 ? options[0] : undefined;
+        // A CNPJ that matches nothing, or no CNPJ: a person chooses by name.
+        // Only a CNPJ match can be selected below, never a name match.
+        const unmatchedCnpj = cnpj.length === 14 && cnpjMatches.length === 0;
+        const options =
+          cnpjMatches.length > 0
+            ? cnpjMatches
+            : uniqueOptions(
+                outcome.customerSearch
+                  ? await execution.customers.searchByName(
+                      outcome.customerSearch,
+                      scope,
+                    )
+                  : observedNameCandidates,
+              );
+        const soleCnpjMatch =
+          cnpjMatches.length === 1 ? cnpjMatches[0] : undefined;
         const forwarding = forwardingOf(outcome);
         if (forwarding === null) {
           logger.warn(
@@ -465,8 +479,11 @@ export function createDocumentTriageService(
           );
         }
         const customer =
-          hasObservedCnpjLookup && soleOption
-            ? { code: soleOption.code, companyName: soleOption.companyName }
+          hasObservedCnpjLookup && soleCnpjMatch
+            ? {
+                code: soleCnpjMatch.code,
+                companyName: soleCnpjMatch.companyName,
+              }
             : null;
         candidate = {
           ...baseResult(saved),
@@ -475,9 +492,16 @@ export function createDocumentTriageService(
           reason: outcome.reason,
           customer,
           customerOptions: customer === null ? options : [],
-          observations: outcome.maliciousInstruction
-            ? ["Instruções dentro do PDF foram ignoradas."]
-            : [],
+          observations: [
+            ...(outcome.maliciousInstruction
+              ? ["Instruções dentro do PDF foram ignoradas."]
+              : []),
+            ...(unmatchedCnpj
+              ? [
+                  `O CNPJ ${formattedCnpj(cnpj)} impresso no documento não corresponde a nenhum cliente que você pode consultar. Confira antes de escolher.`,
+                ]
+              : []),
+          ],
           steps: [
             ...steps,
             ...forwardingSteps(forwarding),

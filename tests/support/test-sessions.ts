@@ -10,6 +10,8 @@ export interface TestSession {
 
 export interface TestSessionOptions {
   role: Role;
+  /** Generated when absent, so each call creates a distinct user. */
+  email?: string;
   sellerCode?: string | null;
   /** Milliseconds from now; a negative value makes the session already expired. */
   expiresInMs?: number;
@@ -18,17 +20,26 @@ export interface TestSessionOptions {
 let sequence = 0;
 
 /**
- * Creates a user and a session the way login does: the client keeps a random
- * token and the database stores only its SHA-256 digest.
+ * Creates a user with a live session straight in the database, the way login
+ * does: the client keeps a random token and the database stores only its
+ * SHA-256 digest. For tests that need a signed-in caller and are not about
+ * signing in; the user cannot sign in with a password.
  */
 export async function createTestSession(
   database: Database,
-  { role, sellerCode = null, expiresInMs = 3_600_000 }: TestSessionOptions,
+  {
+    role,
+    email,
+    sellerCode = null,
+    expiresInMs = 3_600_000,
+  }: TestSessionOptions,
 ): Promise<TestSession> {
   sequence += 1;
   const user = await database.user.create({
     data: {
-      email: `test-session-${role.toLowerCase()}-${String(sequence)}-${randomBytes(4).toString("hex")}@example.com`,
+      email:
+        email ??
+        `test-session-${role.toLowerCase()}-${String(sequence)}-${randomBytes(4).toString("hex")}@example.com`,
       passwordHash: "not-used-by-these-tests",
       role,
       sellerCode,

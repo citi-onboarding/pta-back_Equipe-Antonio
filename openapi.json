@@ -3313,6 +3313,34 @@
                 "previousTotalCents"
               ]
             }
+          },
+          "bySellerAndState": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "seller": {
+                  "type": "string",
+                  "description": "The customer's seller as copied from the ERP."
+                },
+                "state": {
+                  "type": "string"
+                },
+                "totalCents": {
+                  "type": "integer"
+                },
+                "previousTotalCents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "seller",
+                "state",
+                "totalCents",
+                "previousTotalCents"
+              ]
+            },
+            "description": "Revenue crossed by seller and state: one entry per pair with revenue in either week, by totalCents descending, then seller and state ascending. Each seller's entries add up to that seller's bySeller entry and each state's entries to that state's byState entry."
           }
         },
         "required": [
@@ -3321,7 +3349,8 @@
           "totalCents",
           "previousTotalCents",
           "bySeller",
-          "byState"
+          "byState",
+          "bySellerAndState"
         ]
       },
       "BusinessWeek": {
