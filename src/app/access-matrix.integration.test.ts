@@ -427,17 +427,14 @@ describe("portfolio (RN-08)", () => {
     expect({ outside, absent }).toEqual({ outside: 404, absent: 404 });
   }
 
-  it.fails(
-    "S3-33-A1 answers 404 for a customer outside the portfolio",
-    async () => {
-      await expectLikeMissing(
-        "get",
-        (code) => `/api/v1/customers/${code}`,
-        otherCustomer,
-        missingCode,
-      );
-    },
-  );
+  it("S3-33-A1 answers 404 for a customer outside the portfolio", async () => {
+    await expectLikeMissing(
+      "get",
+      (code) => `/api/v1/customers/${code}`,
+      otherCustomer,
+      missingCode,
+    );
+  });
 
   it("answers a customer refresh outside the portfolio like a missing one", async () => {
     await expectLikeMissing(
@@ -466,7 +463,7 @@ describe("portfolio (RN-08)", () => {
     );
   });
 
-  it.fails.each([
+  it.each([
     ["put", "items", { items: [] }],
     ["post", "submit", {}],
     ["post", "retry", {}],

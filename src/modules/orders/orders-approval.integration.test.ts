@@ -352,7 +352,7 @@ describe("who may forward", () => {
     { name: "a manager", user: "manager", role: "MANAGER", status: 403 },
     { name: "finance", user: "finance", role: "FINANCE", status: 403 },
     { name: "an admin", user: "admin", role: "ADMIN", status: 403 },
-    { name: "another seller", user: "juliana", role: "SELLER", status: 403 },
+    { name: "another seller", user: "juliana", role: "SELLER", status: 404 },
   ] as const)("answers $status to $name", async ({ user, role, status }) => {
     const id = await insertOrder("CREDIT_BLOCKED");
     if (user === undefined || role === undefined) session = undefined;

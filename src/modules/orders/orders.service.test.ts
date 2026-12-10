@@ -467,7 +467,7 @@ describe("orders service submitOrder", () => {
     {
       name: "another owner",
       order: { ...draft, createdByUserId: "another" },
-      status: 403,
+      status: 404,
     },
     { name: "an unknown order", order: null, status: 404 },
     {
@@ -1166,7 +1166,7 @@ describe("orders service submitOrder", () => {
   });
 
   it.each([
-    ["another owner", { ...failedOrder, createdByUserId: "another" }, 403],
+    ["another owner", { ...failedOrder, createdByUserId: "another" }, 404],
     ["an unknown order", null, 404],
   ])("refuses a retry of %s", async (_case, order, status) => {
     const { repository, deliveries } = setupDelivery();
@@ -2133,7 +2133,7 @@ describe("orders service replaceItems guards", () => {
     },
   );
 
-  it("answers 403 for an order of another seller and does not replace", async () => {
+  it("answers 404 for an order of another seller and does not replace", async () => {
     const repository = fakeRepository({
       findOrder: vi.fn(() =>
         Promise.resolve(storedOrder({ createdByUserId: "user-juliana" })),
@@ -2142,7 +2142,7 @@ describe("orders service replaceItems guards", () => {
 
     const problem = await rejection(replace(repository));
 
-    expect(problem.status).toBe(403);
+    expect(problem.status).toBe(404);
     expect(repository.replaceItems).not.toHaveBeenCalled();
   });
 

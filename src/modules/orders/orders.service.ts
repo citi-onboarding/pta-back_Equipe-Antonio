@@ -395,8 +395,9 @@ export function createOrdersService(
     if (order === null) {
       throw orderNotFound();
     }
+    // RN-08: another seller's order looks like one that does not exist.
     if (order.createdByUserId !== session.id) {
-      throw forbidden();
+      throw orderNotFound();
     }
 
     const customer = await repository.findCustomer(

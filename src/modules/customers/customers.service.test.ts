@@ -230,7 +230,7 @@ describe("customers service record", () => {
     );
   });
 
-  it("answers 403 for a customer of another seller and reads no receivable", async () => {
+  it("answers 404 for a customer of another seller, as for a missing one, and reads no receivable", async () => {
     const repository = fakeRepository({
       findCustomer: vi.fn(() => Promise.resolve(null)),
       customerExists: vi.fn(() => Promise.resolve(true)),
@@ -242,7 +242,7 @@ describe("customers service record", () => {
       .catch((e: unknown) => e);
 
     expect(failure).toBeInstanceOf(HttpProblem);
-    expect(failure).toMatchObject({ status: 403 });
+    expect(failure).toMatchObject({ status: 404 });
     expect(repository.listUnpaidReceivables).not.toHaveBeenCalled();
   });
 

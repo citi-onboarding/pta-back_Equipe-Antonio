@@ -254,10 +254,9 @@ export function createCustomersService(
 
         const portfolio = portfolioOf(scope);
         const customer = await snapshot.findCustomer(code, portfolio);
+        // RN-08: a customer outside the portfolio looks like one that does
+        // not exist, so the codes that exist cannot be discovered.
         if (customer === null) {
-          if (await snapshot.customerExists(code)) {
-            throw forbidden();
-          }
           throw notFound();
         }
 

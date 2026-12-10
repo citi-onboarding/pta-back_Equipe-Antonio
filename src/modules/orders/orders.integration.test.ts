@@ -2156,12 +2156,12 @@ describe("PUT /orders/:id/items access and state", () => {
     expect((await request(app()).get(`/orders/${id}`)).status).toBe(200);
   });
 
-  it("answers 403 for another seller, a seller without code and other roles, changing nothing", async () => {
+  it("answers 404 for another seller, 403 for a seller without code and other roles, changing nothing", async () => {
     const id = await draftWithOneLine();
     const before = await snapshot(id);
 
     sign("juliana", "SELLER");
-    expect((await put(id, replacement)).status).toBe(403);
+    expect((await put(id, replacement)).status).toBe(404);
     sign("noCode", "SELLER");
     expect((await put(id, replacement)).status).toBe(403);
     for (const [key, role] of [
@@ -3027,7 +3027,14 @@ describe("GET /orders/:id ownership", () => {
         await request(app()).post(`/orders/${before}/submit`),
         await request(app()).post(`/orders/${before}/retry`),
       ];
-      expect(writes.map((write) => write.status)).toEqual([403, 403, 403]);
+      // Patricia holds the customer now but did not create the order: it looks
+      // missing to her (RN-08). Juliana created it and still knows it exists.
+      const expected = key === "patricia" ? 404 : 403;
+      expect(writes.map((write) => write.status)).toEqual([
+        expected,
+        expected,
+        expected,
+      ]);
       expect(await stored()).toEqual(untouched);
     },
   );
