@@ -5,7 +5,7 @@ status: in-progress
 owners: [Bruno Rodrigues]
 tags: [authentication, sessions]
 related_adrs: []
-openspec_change: openspec/changes/revoke-user-sessions/
+openspec_change: openspec/changes/archive/2026-12-09-revoke-user-sessions/
 ---
 
 # S3-34-A3 revoke every session of a user
@@ -45,10 +45,10 @@ Before the code, the command tests did not load and both `S3-34-A3` integration 
 
 ## Related artifacts
 
-- [Proposal](../../openspec/changes/revoke-user-sessions/proposal.md)
-- [Specification delta](../../openspec/changes/revoke-user-sessions/specs/user-authentication/spec.md)
-- [Design](../../openspec/changes/revoke-user-sessions/design.md)
-- [Tasks](../../openspec/changes/revoke-user-sessions/tasks.md)
+- [Proposal](../../openspec/changes/archive/2026-12-09-revoke-user-sessions/proposal.md)
+- [Specification delta](../../openspec/changes/archive/2026-12-09-revoke-user-sessions/specs/user-authentication/spec.md)
+- [Design](../../openspec/changes/archive/2026-12-09-revoke-user-sessions/design.md)
+- [Tasks](../../openspec/changes/archive/2026-12-09-revoke-user-sessions/tasks.md)
 - ADR: Not applicable. A local, reversible command that changes no contract, dependency or session strategy.
 
 ## Usage
