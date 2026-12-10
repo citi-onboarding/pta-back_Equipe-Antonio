@@ -47,7 +47,6 @@ function fakeRepository(
     listRecentCustomers: vi.fn(() => Promise.resolve([])),
     listUnpaidDueDates: vi.fn(() => Promise.resolve([])),
     findCustomer: vi.fn(() => Promise.resolve(customerRow())),
-    customerExists: vi.fn(() => Promise.resolve(true)),
     listTitles: vi.fn(() => Promise.resolve([])),
     listUnpaidReceivables: vi.fn(() => Promise.resolve([])),
     findDataAsOf: vi.fn(() => Promise.resolve(null)),
@@ -233,7 +232,6 @@ describe("customers service record", () => {
   it("answers 404 for a customer of another seller, as for a missing one, and reads no receivable", async () => {
     const repository = fakeRepository({
       findCustomer: vi.fn(() => Promise.resolve(null)),
-      customerExists: vi.fn(() => Promise.resolve(true)),
     });
     const service = createCustomersService(repository, now);
 
@@ -250,7 +248,6 @@ describe("customers service record", () => {
     for (const user of [seller, manager, finance]) {
       const repository = fakeRepository({
         findCustomer: vi.fn(() => Promise.resolve(null)),
-        customerExists: vi.fn(() => Promise.resolve(false)),
       });
       const service = createCustomersService(repository, now);
 
@@ -267,7 +264,6 @@ describe("customers service record", () => {
   it("answers 403 for a seller without a seller code, even for a missing code, and reads nothing else", async () => {
     const repository = fakeRepository({
       findSellerCode: vi.fn(() => Promise.resolve(null)),
-      customerExists: vi.fn(() => Promise.resolve(false)),
     });
     const service = createCustomersService(repository, now);
 
@@ -278,34 +274,25 @@ describe("customers service record", () => {
     expect(failure).toBeInstanceOf(HttpProblem);
     expect(failure).toMatchObject({ status: 403 });
     expect(repository.findCustomer).not.toHaveBeenCalled();
-    expect(repository.customerExists).not.toHaveBeenCalled();
     expect(repository.listUnpaidReceivables).not.toHaveBeenCalled();
   });
 
-  it("keeps customer data out of the 403 and 404 messages", async () => {
-    const foreign = createCustomersService(
+  it("keeps customer data out of the 404 message", async () => {
+    const service = createCustomersService(
       fakeRepository({
         findCustomer: vi.fn(() => Promise.resolve(null)),
-        customerExists: vi.fn(() => Promise.resolve(true)),
-      }),
-      now,
-    );
-    const missing = createCustomersService(
-      fakeRepository({
-        findCustomer: vi.fn(() => Promise.resolve(null)),
-        customerExists: vi.fn(() => Promise.resolve(false)),
       }),
       now,
     );
 
-    const forbidden = await foreign
+    const forSeller = await service
       .getRecord(seller, "C0001")
       .catch((e: unknown) => e);
-    const notFound = await missing
+    const forManager = await service
       .getRecord(manager, "C0001")
       .catch((e: unknown) => e);
 
-    for (const failure of [forbidden, notFound]) {
+    for (const failure of [forSeller, forManager]) {
       expect(failure).toBeInstanceOf(HttpProblem);
       expect((failure as HttpProblem).message).not.toContain("C0001");
     }

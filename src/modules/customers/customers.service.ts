@@ -78,7 +78,6 @@ export interface CustomerReads {
     code: string,
     portfolio: string | undefined,
   ): Promise<CustomerRow | null>;
-  customerExists(code: string): Promise<boolean>;
   listTitles(
     customerCode: string,
     portfolio: string | undefined,

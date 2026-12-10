@@ -294,7 +294,6 @@ export interface OrdersRepository
     OrderApprovalRepository {
   findSellerCode(userId: string): Promise<string | null>;
   findCustomer(code: string, portfolio: string): Promise<OrderCustomer | null>;
-  customerExists(code: string): Promise<boolean>;
   listUnpaidReceivables(customerCode: string): Promise<UnpaidReceivable[]>;
   readOrderCredit(
     orderId: string,
@@ -395,15 +394,17 @@ export function createOrdersService(
     if (order === null) {
       throw orderNotFound();
     }
-    // RN-08: another seller's order looks like one that does not exist.
-    if (order.createdByUserId !== session.id) {
-      throw orderNotFound();
-    }
-
+    // Read once, before the creator, so that every 404 makes the same reads.
     const customer = await repository.findCustomer(
       order.customerCode,
       sellerCode,
     );
+    if (order.createdByUserId !== session.id) {
+      // RN-08 and ADR-0036: an order the seller cannot read looks missing;
+      // one read through the current portfolio is only not theirs to change.
+      throw customer === null ? orderNotFound() : forbidden();
+    }
+    // The creator still reads an order whose customer left the portfolio.
     if (customer === null) {
       throw forbidden();
     }
@@ -614,11 +615,10 @@ export function createOrdersService(
   ) {
     const sellerCode = await sellerCodeOf(session);
 
+    // RN-08 and ADR-0036: a customer outside the current portfolio is
+    // answered like an unknown code, so the codes that exist stay hidden.
     const customer = await repository.findCustomer(customerCode, sellerCode);
     if (customer === null) {
-      if (await repository.customerExists(customerCode)) {
-        throw forbidden();
-      }
       throw notFound();
     }
 

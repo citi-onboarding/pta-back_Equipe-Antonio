@@ -563,10 +563,14 @@ describe("who may ask, and for what", () => {
     expect(response.body.type).toBe(problem("document-customer-fixed"));
   });
 
-  it("refuses a chosen customer of another portfolio", async () => {
-    await expectRefusal(await insertDocument({ customerCode: null }), 403, {
-      body: { customerCode: "C0009" },
-    });
+  it("answers a chosen customer of another portfolio like an unknown one", async () => {
+    const response = await expectRefusal(
+      await insertDocument({ customerCode: null }),
+      404,
+      { body: { customerCode: "C0009" } },
+    );
+
+    expect(response.body.detail).toBe("Customer was not found.");
   });
 
   it("refuses a triaged customer that moved to another portfolio", async () => {
@@ -575,7 +579,9 @@ describe("who may ask, and for what", () => {
       data: { sellerCode: "S002" },
     });
 
-    await expectRefusal(await insertDocument(), 403);
+    // The order module does not read the portfolio history, so a customer that
+    // left the portfolio is answered like one that does not exist (ADR-0036).
+    await expectRefusal(await insertDocument(), 404);
   });
 
   it.each([
