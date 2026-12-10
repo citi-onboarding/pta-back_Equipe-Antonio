@@ -73,6 +73,8 @@ import { createProductsRouter } from "../modules/products/products.router.js";
 import { createProductsService } from "../modules/products/products.service.js";
 import { createMonitoringMetricsRouter } from "../modules/monitoring-metrics/monitoring-metrics.router.js";
 import { createSalesDashboardRouter } from "../modules/sales-dashboard/sales-dashboard.router.js";
+import { createUsersRepository } from "../modules/users/users.repository.js";
+import { createUsersRouter } from "../modules/users/users.router.js";
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
 import {
@@ -302,6 +304,7 @@ export function createApp({
     "/api/v1/history-load",
     createHistoryLoadRouter(createHistoryLoadRepository(database)),
   );
+  app.use("/api/v1/users", createUsersRouter(createUsersRepository(database)));
   const customersNow = customerRefresh?.now ?? (() => new Date());
   const customersService = createCustomersService(
     createCustomersRepository(database),
