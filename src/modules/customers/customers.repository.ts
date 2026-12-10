@@ -195,13 +195,6 @@ function createCustomerReads(
         : { ...details, access: "FORMER_SELLER", creditLimitCents: null };
     },
 
-    async customerExists(code) {
-      const count = await database.customer.count({
-        where: { erpCode: code },
-      });
-      return count > 0;
-    },
-
     async listTitles(customerCode, portfolio) {
       const allowed =
         portfolio === undefined
@@ -287,7 +280,6 @@ function createCustomerReads(
       readOrFail(() => reads.listUnpaidDueDates(customerCodes, portfolio)),
     findCustomer: (code, portfolio) =>
       readOrFail(() => reads.findCustomer(code, portfolio)),
-    customerExists: (code) => readOrFail(() => reads.customerExists(code)),
     listTitles: (customerCode, portfolio) =>
       readOrFail(() => reads.listTitles(customerCode, portfolio)),
     listUnpaidReceivables: (customerCode, portfolio) =>

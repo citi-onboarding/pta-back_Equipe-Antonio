@@ -250,19 +250,6 @@ describe("findCustomer", () => {
   });
 });
 
-describe("customerExists", () => {
-  it("is true for a customer of any seller and false for an unknown code", async () => {
-    const repository = createCustomersRepository(db());
-    const stored = await insertCustomer({ sellerCode: "Carla Menezes" });
-
-    await expect(repository.customerExists(stored.erpCode)).resolves.toBe(true);
-    await expect(repository.customerExists("NOPE")).resolves.toBe(false);
-    await expect(
-      repository.customerExists(stored.erpCode.toLowerCase()),
-    ).resolves.toBe(false);
-  });
-});
-
 describe("listUnpaidReceivables", () => {
   it("ignores the stored ERP status and keeps only the receivables without a paid date", async () => {
     const repository = createCustomersRepository(db());

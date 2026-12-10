@@ -225,12 +225,16 @@ describe("POST /orders creating a draft", () => {
     expect(await orderCount()).toBe(2);
   });
 
-  it("answers 403 for a customer of another portfolio and writes nothing", async () => {
+  it("answers a customer of another portfolio like an unknown one and writes nothing", async () => {
     const response = await request(app())
       .post("/orders")
       .send({ customerCode: "C0008" });
+    const unknown = await request(app())
+      .post("/orders")
+      .send({ customerCode: "C9999" });
 
-    expect(response.status).toBe(403);
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual(unknown.body);
     expect(await orderCount()).toBe(0);
     expect(await db().orderStatusChange.count()).toBe(0);
   });
@@ -2156,12 +2160,12 @@ describe("PUT /orders/:id/items access and state", () => {
     expect((await request(app()).get(`/orders/${id}`)).status).toBe(200);
   });
 
-  it("answers 403 for another seller, a seller without code and other roles, changing nothing", async () => {
+  it("answers 404 for another seller, 403 for a seller without code and other roles, changing nothing", async () => {
     const id = await draftWithOneLine();
     const before = await snapshot(id);
 
     sign("juliana", "SELLER");
-    expect((await put(id, replacement)).status).toBe(403);
+    expect((await put(id, replacement)).status).toBe(404);
     sign("noCode", "SELLER");
     expect((await put(id, replacement)).status).toBe(403);
     for (const [key, role] of [
@@ -3026,8 +3030,17 @@ describe("GET /orders/:id ownership", () => {
           .send({ items: [{ productCode: "P00012", quantity: 2 }] }),
         await request(app()).post(`/orders/${before}/submit`),
         await request(app()).post(`/orders/${before}/retry`),
+        await request(app())
+          .post(`/orders/${before}/forward`)
+          .send({ justification: "Justificativa fictícia de teste." }),
+        await request(app()).post(`/orders/${before}/back-to-draft`),
       ];
-      expect(writes.map((write) => write.status)).toEqual([403, 403, 403]);
+      // Both read the order (200), so a 404 would hide nothing: Patricia holds
+      // the customer but did not create it, Juliana created it but lost the
+      // customer. Only an order the seller cannot read looks missing (RN-08).
+      expect(writes.map((write) => write.status)).toEqual([
+        403, 403, 403, 403, 403,
+      ]);
       expect(await stored()).toEqual(untouched);
     },
   );

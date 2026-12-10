@@ -356,11 +356,14 @@ describe("portfolio (RN-08)", () => {
   let sellerB: TestSession;
   let otherOrderId: string;
   let otherDocumentId: string;
+  let ownOrderDocumentId: string;
 
   beforeAll(async () => {
-    sellerA = {
-      Authorization: `Bearer ${(await createTestSession(db(), { role: "SELLER", sellerCode: "S3-33 Seller A" })).token}`,
-    };
+    const sessionA = await createTestSession(db(), {
+      role: "SELLER",
+      sellerCode: "S3-33 Seller A",
+    });
+    sellerA = { Authorization: `Bearer ${sessionA.token}` };
     sellerB = await createTestSession(db(), {
       role: "SELLER",
       sellerCode: "S3-33 Seller B",
@@ -403,6 +406,35 @@ describe("portfolio (RN-08)", () => {
         },
       })
     ).id;
+    // Seller A's own order document, with no customer found by the triage.
+    ownOrderDocumentId = randomUUID();
+    const createdAt = new Date();
+    await db().triageDocument.create({
+      data: {
+        id: ownOrderDocumentId,
+        uploadedByUserId: sessionA.userId,
+        fileName: "pedido-fictício.pdf",
+        sizeBytes: 4,
+        sha256: "1".repeat(64),
+        content: Buffer.from("%PDF"),
+        status: "classified",
+        documentType: "order",
+        createdAt,
+        deleteAfter: new Date(Date.now() + 86_400_000),
+        result: {
+          id: ownOrderDocumentId,
+          fileName: "pedido-fictício.pdf",
+          createdAt: createdAt.toISOString(),
+          status: "classified",
+          documentType: "order",
+          reason: null,
+          customer: null,
+          customerOptions: [],
+          observations: [],
+          steps: [],
+        },
+      },
+    });
   });
 
   interface Answer {
@@ -444,15 +476,34 @@ describe("portfolio (RN-08)", () => {
     expect(outside).toEqual(absent);
   }
 
-  it.fails(
-    "S3-33-A1 answers 404 for a customer outside the portfolio",
-    async () => {
-      await expectLikeMissing(
-        "get",
-        (code) => `/api/v1/customers/${code}`,
-        otherCustomer,
-        missingCode,
-      );
+  it("S3-33-A1 answers 404 for a customer outside the portfolio", async () => {
+    await expectLikeMissing(
+      "get",
+      (code) => `/api/v1/customers/${code}`,
+      otherCustomer,
+      missingCode,
+    );
+  });
+
+  // A1: a new order for a code outside the portfolio must not tell that the
+  // code exists. The refusal comes before any model call.
+  it.each([
+    ["POST /orders", (): string => "/api/v1/orders"],
+    [
+      "POST /document-triage/{id}/order-draft",
+      (): string => `/api/v1/document-triage/${ownOrderDocumentId}/order-draft`,
+    ],
+  ] as const)(
+    "answers %s for a customer outside the portfolio like a missing one",
+    async (_name, url) => {
+      const outside = await answerOf("post", url(), {
+        customerCode: otherCustomer,
+      });
+      const absent = await answerOf("post", url(), {
+        customerCode: missingCode,
+      });
+      expect(absent.status).toBe(404);
+      expect(outside).toEqual(absent);
     },
   );
 
@@ -483,7 +534,7 @@ describe("portfolio (RN-08)", () => {
     );
   });
 
-  it.fails.each([
+  it.each([
     ["put", "items", { items: [] }],
     ["post", "submit", {}],
     ["post", "retry", {}],

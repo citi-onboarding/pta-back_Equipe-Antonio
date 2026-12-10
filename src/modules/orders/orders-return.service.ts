@@ -40,6 +40,14 @@ function orderNotFound() {
   return new HttpProblem(404, "Not Found", "Order was not found.");
 }
 
+function forbidden() {
+  return new HttpProblem(
+    403,
+    "Forbidden",
+    "You do not have access to this customer.",
+  );
+}
+
 function notReturnable() {
   return new HttpProblem(
     409,
@@ -81,12 +89,15 @@ export function createReturnUseCases({
       const recoveringDelivery =
         order.status === "SEND_ERROR" || order.status === "SENDING";
       const requireCreator = !recoveringDelivery;
-      if (requireCreator && order.createdByUserId !== session.id) {
-        throw orderNotFound();
-      }
-      if (!(await repository.findCustomer(order.customerCode, sellerCode))) {
-        throw orderNotFound();
-      }
+      const isCreator = order.createdByUserId === session.id;
+      // Read once, before the creator, so that every 404 makes the same reads.
+      // ADR-0036: who cannot read the order gets 404; who reads it (creator or
+      // current portfolio) but may not return it gets 403.
+      const inPortfolio =
+        (await repository.findCustomer(order.customerCode, sellerCode)) !==
+        null;
+      if (!inPortfolio && !isCreator) throw orderNotFound();
+      if (!inPortfolio || (requireCreator && !isCreator)) throw forbidden();
       if (
         requireCreator &&
         order.status !== "CREDIT_BLOCKED" &&

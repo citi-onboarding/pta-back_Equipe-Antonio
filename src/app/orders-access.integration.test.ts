@@ -513,7 +513,7 @@ describe("order submission composition", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
 
     // Another seller has a count of its own.
-    await request(server).post(path).set(auth(sessions.juliana)).expect(403);
+    await request(server).post(path).set(auth(sessions.juliana)).expect(404);
   });
 
   it("rejects unsupported submission media before querying the ERP", async () => {
@@ -843,7 +843,7 @@ describe("order submission composition", () => {
     { name: "manager", status: 403 },
     { name: "finance", status: 403 },
     { name: "admin", status: 403 },
-    { name: "another seller", status: 403 },
+    { name: "another seller", status: 404 },
     { name: "seller without code", status: 403 },
     // 27.15 item 11: a code made only of spaces is no code.
     { name: "seller with a blank code", status: 403 },
@@ -1072,7 +1072,8 @@ describe("products and orders behind the session", () => {
       .post("/api/v1/orders")
       .set(auth(sessions.juliana))
       .send({ customerCode: "C0007" });
-    expect(foreign.status).toBe(403);
+    // ADR-0036: another portfolio is answered like an unknown code.
+    expect(foreign.status).toBe(404);
     expect(await db().order.count()).toBe(0);
   });
 });

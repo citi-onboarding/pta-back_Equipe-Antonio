@@ -278,14 +278,6 @@ export function createOrdersRepository(database: Database): OrdersRepository {
         };
       }),
 
-    customerExists: (code) =>
-      failSafely(async () => {
-        const count = await database.customer.count({
-          where: { erpCode: code },
-        });
-        return count > 0;
-      }),
-
     // The ERP status of a receivable can be stale, so only the paid date
     // decides whether it is unpaid.
     listUnpaidReceivables: (customerCode) =>

@@ -918,7 +918,7 @@ describe("retry access", () => {
     { name: "a manager", who: ["manager", "MANAGER"], status: 403 },
     { name: "finance", who: ["finance", "FINANCE"], status: 403 },
     { name: "an administrator", who: ["admin", "ADMIN"], status: 403 },
-    { name: "another seller", who: ["juliana", "SELLER"], status: 403 },
+    { name: "another seller", who: ["juliana", "SELLER"], status: 404 },
     { name: "a seller without code", who: ["noCode", "SELLER"], status: 403 },
   ] as const)("refuses $name", async ({ who, status }) => {
     const id = await insertOrder("SEND_ERROR");

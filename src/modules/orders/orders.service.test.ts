@@ -83,7 +83,6 @@ function fakeRepository(
   return {
     findSellerCode: vi.fn(() => Promise.resolve("Patrícia Lins")),
     findCustomer: vi.fn(() => Promise.resolve(customer())),
-    customerExists: vi.fn(() => Promise.resolve(true)),
     listUnpaidReceivables: vi.fn(() => Promise.resolve([])),
     readOrderCredit: vi.fn(() =>
       Promise.resolve({
@@ -465,7 +464,13 @@ describe("orders service submitOrder", () => {
 
   it.each([
     {
-      name: "another owner",
+      name: "another seller's order",
+      order: { ...draft, createdByUserId: "another" },
+      outsidePortfolio: true,
+      status: 404,
+    },
+    {
+      name: "an order the seller reads but did not create",
       order: { ...draft, createdByUserId: "another" },
       status: 403,
     },
@@ -476,16 +481,22 @@ describe("orders service submitOrder", () => {
       status: 409,
     },
     { name: "an empty draft", order: storedOrder(), status: 422 },
-  ])("refuses $name before making ERP calls", async ({ order, status }) => {
-    const { repository, erp, sender, submit } = setup();
-    repository.findOrder.mockResolvedValue(order);
+  ])(
+    "refuses $name before making ERP calls",
+    async ({ order, outsidePortfolio, status }) => {
+      const { repository, erp, sender, submit } = setup();
+      repository.findOrder.mockResolvedValue(order);
+      if (outsidePortfolio === true) {
+        vi.mocked(repository.findCustomer).mockResolvedValue(null);
+      }
 
-    await expect(submit()).rejects.toMatchObject({ status });
-    expect(erp.getCustomer).not.toHaveBeenCalled();
-    expect(erp.listCustomerReceivables).not.toHaveBeenCalled();
-    expect(repository.commitSubmission).not.toHaveBeenCalled();
-    expect(sender.send).not.toHaveBeenCalled();
-  });
+      await expect(submit()).rejects.toMatchObject({ status });
+      expect(erp.getCustomer).not.toHaveBeenCalled();
+      expect(erp.listCustomerReceivables).not.toHaveBeenCalled();
+      expect(repository.commitSubmission).not.toHaveBeenCalled();
+      expect(sender.send).not.toHaveBeenCalled();
+    },
+  );
 
   it("refuses an inactive product before making ERP calls", async () => {
     const { repository, erp, sender, submit } = setup();
@@ -1166,11 +1177,24 @@ describe("orders service submitOrder", () => {
   });
 
   it.each([
-    ["another owner", { ...failedOrder, createdByUserId: "another" }, 403],
-    ["an unknown order", null, 404],
-  ])("refuses a retry of %s", async (_case, order, status) => {
+    [
+      "another seller's order",
+      { ...failedOrder, createdByUserId: "another" },
+      false,
+      404,
+    ],
+    [
+      "an order the seller reads but did not create",
+      { ...failedOrder, createdByUserId: "another" },
+      true,
+      403,
+    ],
+    ["an unknown order", null, true, 404],
+  ])("refuses a retry of %s", async (_case, order, inPortfolio, status) => {
     const { repository, deliveries } = setupDelivery();
     repository.findOrder.mockResolvedValue(order);
+    if (!inPortfolio)
+      vi.mocked(repository.findCustomer).mockResolvedValue(null);
 
     await expect(deliveries.retry()).rejects.toMatchObject({ status });
     expect(repository.claimForSending).not.toHaveBeenCalled();
@@ -1201,24 +1225,45 @@ describe("orders service submitOrder", () => {
       expect(repository.returnToDraft).not.toHaveBeenCalled();
     });
 
-    it("hides a non-owned order before checking the portfolio", async () => {
+    it.each([
+      [true, 403],
+      [false, 404],
+    ] as const)(
+      "answers a rejected order of another creator, customer in portfolio %s, with %s",
+      async (inPortfolio, status) => {
+        const repository = fakeRepository({
+          findOrder: vi.fn(() =>
+            Promise.resolve(
+              storedOrder({
+                status: "REJECTED",
+                createdByUserId: "other-seller",
+              }),
+            ),
+          ),
+          ...(inPortfolio
+            ? {}
+            : { findCustomer: vi.fn(() => Promise.resolve(null)) }),
+        });
+
+        await expect(
+          createOrdersService(repository, now).returnToDraft(orderId, seller),
+        ).rejects.toMatchObject({ status });
+        expect(repository.returnToDraft).not.toHaveBeenCalled();
+      },
+    );
+
+    it("answers 403 to the creator whose portfolio lost the customer", async () => {
       const repository = fakeRepository({
         findOrder: vi.fn(() =>
-          Promise.resolve(
-            storedOrder({
-              status: "REJECTED",
-              createdByUserId: "other-seller",
-            }),
-          ),
+          Promise.resolve(storedOrder({ status: "REJECTED" })),
         ),
+        findCustomer: vi.fn(() => Promise.resolve(null)),
       });
 
       await expect(
         createOrdersService(repository, now).returnToDraft(orderId, seller),
-      ).rejects.toMatchObject({
-        status: 404,
-      });
-      expect(repository.findCustomer).not.toHaveBeenCalled();
+      ).rejects.toMatchObject({ status: 403 });
+      expect(repository.returnToDraft).not.toHaveBeenCalled();
     });
 
     it("rejects a second return when the order is already a draft", async () => {
@@ -1370,7 +1415,6 @@ describe("orders service createDraft", () => {
   it("refuses a seller without a seller code, even for an unknown customer", async () => {
     const repository = fakeRepository({
       findSellerCode: vi.fn(() => Promise.resolve(null)),
-      customerExists: vi.fn(() => Promise.resolve(false)),
     });
 
     const problem = await rejection(
@@ -1399,27 +1443,18 @@ describe("orders service createDraft", () => {
     },
   );
 
-  it("answers 403 for a customer of another portfolio and 404 for an unknown one", async () => {
-    const other = fakeRepository({
+  it("answers a customer outside the portfolio like an unknown one", async () => {
+    const repository = fakeRepository({
       findCustomer: vi.fn(() => Promise.resolve(null)),
-      customerExists: vi.fn(() => Promise.resolve(true)),
-    });
-    const unknown = fakeRepository({
-      findCustomer: vi.fn(() => Promise.resolve(null)),
-      customerExists: vi.fn(() => Promise.resolve(false)),
     });
 
-    const forbidden = await rejection(
-      createOrdersService(other, now).createDraft(seller, "C0008"),
-    );
-    const missing = await rejection(
-      createOrdersService(unknown, now).createDraft(seller, "C9999"),
+    const problem = await rejection(
+      createOrdersService(repository, now).createDraft(seller, "C0008"),
     );
 
-    expect(forbidden.status).toBe(403);
-    expect(missing.status).toBe(404);
-    expect(other.createDraft).not.toHaveBeenCalled();
-    expect(unknown.createDraft).not.toHaveBeenCalled();
+    expect(problem.status).toBe(404);
+    expect(problem.message).toBe("Customer was not found.");
+    expect(repository.createDraft).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -2133,7 +2168,23 @@ describe("orders service replaceItems guards", () => {
     },
   );
 
-  it("answers 403 for an order of another seller and does not replace", async () => {
+  it("answers 404 for an order of another seller and does not replace", async () => {
+    const repository = fakeRepository({
+      findOrder: vi.fn(() =>
+        Promise.resolve(storedOrder({ createdByUserId: "user-juliana" })),
+      ),
+      findCustomer: vi.fn(() => Promise.resolve(null)),
+    });
+
+    const problem = await rejection(replace(repository));
+
+    expect(problem.status).toBe(404);
+    expect(repository.replaceItems).not.toHaveBeenCalled();
+  });
+
+  // The seller reads the order through the customer, so a 404 would hide
+  // nothing: only the creator writes it.
+  it("answers 403 for an order the seller reads but did not create", async () => {
     const repository = fakeRepository({
       findOrder: vi.fn(() =>
         Promise.resolve(storedOrder({ createdByUserId: "user-juliana" })),
@@ -2459,7 +2510,7 @@ describe("orders service drafts made from a document", () => {
       ),
     );
 
-    expect(problem.status).toBe(403);
+    expect(problem.status).toBe(404);
     expect(repository.createLinkedDraft).not.toHaveBeenCalled();
   });
 

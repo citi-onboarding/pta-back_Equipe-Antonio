@@ -22,7 +22,7 @@ A user allowed to see an order (capability `order-tracking`) SHALL be able to re
 
 ### Requirement: Return an order to draft
 
-`POST /api/v1/orders/{id}/back-to-draft` SHALL validate the session and SELLER role before validating the UUID and optional empty JSON body. It SHALL enforce the shared submission rate limit. A SELLER without a seller code SHALL receive 403. An unknown order or one the seller cannot return SHALL answer the same 404. Only the creator with the customer in the current portfolio SHALL return a CREDIT_BLOCKED or REJECTED order. SEND_ERROR and SENDING SHALL instead follow the seller and ERP checks in order-delivery. An authorized request for another status SHALL return 409 `order-not-returnable`. The API SHALL validate all responses and document the request, successful response, conflicts and other error statuses.
+`POST /api/v1/orders/{id}/back-to-draft` SHALL validate the session and SELLER role before validating the UUID and optional empty JSON body. It SHALL enforce the shared submission rate limit. A SELLER without a seller code SHALL receive 403. An unknown order or one the seller cannot read SHALL answer the same 404, with the same body. An order the seller reads but may not return, because the seller did not create it or created it and lost the customer, SHALL answer 403 (ADR-0036). Only the creator with the customer in the current portfolio SHALL return a CREDIT_BLOCKED or REJECTED order. SEND_ERROR and SENDING SHALL instead follow the seller and ERP checks in order-delivery. An authorized request for another status SHALL return 409 `order-not-returnable`. The API SHALL validate all responses and document the request, successful response, conflicts and other error statuses.
 
 A successful return SHALL answer 200 `{"status":"DRAFT"}` and atomically record the transition, requesting user and server time. A return from CREDIT_BLOCKED or REJECTED SHALL have a null note and work with delivery disabled without calling the ERP. The API SHALL update only the order version checked by the request and only while the seller retains the required ownership or portfolio access. If the order changed before the transition, the API SHALL write nothing and return 409 `order-being-sent` when the order is now SENDING, or 409 `order-not-returnable` otherwise.
 
@@ -38,8 +38,8 @@ A successful return SHALL answer 200 `{"status":"DRAFT"}` and atomically record 
 
 #### Scenario: Return authorization and conflicts
 
-- **WHEN** a different seller requests a CREDIT_BLOCKED order, a seller requests a missing order, or a MANAGER or FINANCE user requests a return
-- **THEN** the API returns 404, 404, 403 or 403 respectively with no change
+- **WHEN** a different seller who does not hold the customer requests a CREDIT_BLOCKED order, a seller requests a missing order, a seller who holds the customer but did not create the order requests it, or a MANAGER or FINANCE user requests a return
+- **THEN** the API returns 404, 404, 403, 403 or 403 respectively with no change
 - **AND** a seller otherwise authorized to return an order in an unsupported state gets 409 `order-not-returnable`
 
 #### Scenario: Concurrent order transitions

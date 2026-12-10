@@ -120,7 +120,7 @@ The guide SHALL check the sign-in and the portfolio of one real seller through t
 #### Scenario: Seller portfolio
 
 - **WHEN** a real seller signs in through the check
-- **THEN** a customer of that seller answers 200, a customer of another seller answers 403 and no session row remains
+- **THEN** a customer of that seller answers 200, a customer of another seller answers 404 and no session row remains
 
 ### Requirement: Close out private material
 
