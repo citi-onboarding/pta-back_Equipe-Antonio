@@ -1,5 +1,5 @@
 ---
-title: ADR-0034
+title: ADR-0035
 status: proposed
 date: 2026-12-09
 owners: [Bruno Rodrigues]
@@ -8,7 +8,7 @@ supersedes: null
 superseded_by: null
 ---
 
-# 0034: Forbid caching of every API response
+# 0035: Forbid caching of every API response
 
 ## Context
 

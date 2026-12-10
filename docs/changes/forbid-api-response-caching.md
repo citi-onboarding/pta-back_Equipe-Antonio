@@ -4,7 +4,7 @@ date: 2026-12-09
 status: in-progress
 owners: [Bruno Rodrigues]
 tags: [security, http]
-related_adrs: [ADR-0034]
+related_adrs: [ADR-0035]
 openspec_change: openspec/changes/archive/2026-12-09-forbid-api-response-caching/
 ---
 
@@ -46,7 +46,7 @@ Before the change, 4 tests of `src/app/no-store.test.ts` and 4 of the authentica
 - [Specification delta](../../openspec/changes/archive/2026-12-09-forbid-api-response-caching/specs/user-authentication/spec.md)
 - [Design](../../openspec/changes/archive/2026-12-09-forbid-api-response-caching/design.md)
 - [Tasks](../../openspec/changes/archive/2026-12-09-forbid-api-response-caching/tasks.md)
-- [ADR-0034](../adr/0034-forbid-caching-of-api-responses.md)
+- [ADR-0035](../adr/0035-forbid-caching-of-api-responses.md)
 
 ## Usage
 

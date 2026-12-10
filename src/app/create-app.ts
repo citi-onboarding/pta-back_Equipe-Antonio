@@ -33,13 +33,18 @@ import {
   createProposalFromTriageRouter,
 } from "../modules/contract-proposals/contract-proposals.router.js";
 import { createCustomersRepository } from "../modules/customers/customers.repository.js";
-import { createCustomersRouter } from "../modules/customers/customers.router.js";
+import {
+  createCustomerRefreshRouter,
+  createCustomersRouter,
+} from "../modules/customers/customers.router.js";
 import { createCustomersService } from "../modules/customers/customers.service.js";
 import {
   createDocumentTriagePurgeRouter,
   createDocumentTriageRouter,
   createOrderImportLinesRouter,
 } from "../modules/document-triage/document-triage.router.js";
+import { createDocumentForwardsRepository } from "../modules/document-triage/document-triage.forwards.repository.js";
+import { createDocumentForwardsRouter } from "../modules/document-triage/document-triage.forwards.router.js";
 import { createOrderImportRepository } from "../modules/document-triage/document-triage.order-imports.repository.js";
 import {
   createDocumentTriageRepository,
@@ -68,6 +73,8 @@ import { createProductsRouter } from "../modules/products/products.router.js";
 import { createProductsService } from "../modules/products/products.service.js";
 import { createMonitoringMetricsRouter } from "../modules/monitoring-metrics/monitoring-metrics.router.js";
 import { createSalesDashboardRouter } from "../modules/sales-dashboard/sales-dashboard.router.js";
+import { createUsersRepository } from "../modules/users/users.repository.js";
+import { createUsersRouter } from "../modules/users/users.router.js";
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
 import {
@@ -87,6 +94,10 @@ import {
   createDocumentOrderDrafts,
   type OrderExtraction,
 } from "./create-document-order-draft.js";
+import {
+  createCustomerRefresh,
+  type CustomerRefreshOverrides,
+} from "./create-customer-refresh.js";
 import { createDocumentTriageCustomers } from "./create-document-triage-customers.js";
 import { createNoticesHttp } from "./create-notices-http.js";
 import {
@@ -127,6 +138,7 @@ interface CreateAppOptions {
     now?: () => Date;
   };
   churnRisk?: { now?: () => Date };
+  customerRefresh?: CustomerRefreshOverrides;
   logger?: ReturnType<typeof createLogger>;
 }
 
@@ -140,6 +152,7 @@ export function createApp({
   documentTriage,
   contractProposal,
   churnRisk,
+  customerRefresh,
   logger: suppliedLogger,
 }: CreateAppOptions): Express {
   const app = express();
@@ -167,7 +180,9 @@ export function createApp({
           method: request.method,
           url: request.url?.startsWith("/api/v1/document-triage")
             ? "/api/v1/document-triage"
-            : request.url?.split("?", 1)[0],
+            : request.url?.startsWith("/api/v1/document-forwards")
+              ? "/api/v1/document-forwards"
+              : request.url?.split("?", 1)[0],
         }),
         res: (response: ServerResponse) => ({
           statusCode: response.statusCode,
@@ -247,6 +262,7 @@ export function createApp({
   };
   const triageRepository = createDocumentTriageRepository(database);
   const orderImportRepository = createOrderImportRepository(database);
+  const forwardsRepository = createDocumentForwardsRepository(database);
   const contractProposalsRepository =
     createContractProposalsRepository(database);
   app.use("/api/v1/auth", createLoginRouter(authService));
@@ -266,6 +282,7 @@ export function createApp({
                   documents: triageRepository,
                   imports: orderImportRepository,
                   proposals: contractProposalsRepository,
+                  forwards: forwardsRepository,
                 },
                 at,
               ),
@@ -290,11 +307,26 @@ export function createApp({
     "/api/v1/history-load",
     createHistoryLoadRouter(createHistoryLoadRepository(database)),
   );
+  app.use("/api/v1/users", createUsersRouter(createUsersRepository(database)));
+  const customersNow = customerRefresh?.now ?? (() => new Date());
   const customersService = createCustomersService(
     createCustomersRepository(database),
-    () => new Date(),
+    customersNow,
   );
   app.use("/api/v1/customers", createCustomersRouter(customersService));
+  app.use(
+    "/api/v1/customers",
+    createCustomerRefreshRouter(
+      createCustomerRefresh({
+        database,
+        environment,
+        records: customersService,
+        logger: logger.child({ module: "customer-refresh" }),
+        now: customersNow,
+        fetch: customerRefresh?.fetch,
+      }),
+    ),
+  );
   const contractsService = createContractsService(
     createContractsRepository(database),
     () => new Date(),
@@ -493,6 +525,14 @@ export function createApp({
       execution: triageExecution,
       uploadLimiter,
       orderDrafts,
+      now: triageNow,
+      logger: triageLogger,
+    }),
+  );
+  app.use(
+    "/api/v1/document-forwards",
+    createDocumentForwardsRouter({
+      repository: forwardsRepository,
       now: triageNow,
       logger: triageLogger,
     }),

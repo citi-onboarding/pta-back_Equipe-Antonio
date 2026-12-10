@@ -41,6 +41,7 @@ const record: CustomerRecord = {
   ],
   newOrder: { allowed: false, reasons: ["OVERDUE_RECEIVABLES"] },
   asOf: "2026-11-29",
+  dataAsOf: null,
 };
 
 const seller: SessionUser = {

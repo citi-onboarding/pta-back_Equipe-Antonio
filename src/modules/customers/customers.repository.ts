@@ -264,6 +264,17 @@ function createCustomerReads(
         dueOn: databaseDateToIsoDay(receivable.dueOn),
       }));
     },
+
+    // GREATEST ignores a missing side and is null only when both are missing.
+    async findDataAsOf(customerCode) {
+      const [row] = await database.$queryRaw<{ dataAsOf: Date | null }[]>`
+        SELECT GREATEST(
+          (SELECT last_succeeded_at FROM erp_sync_status WHERE id = 1),
+          (SELECT refreshed_at FROM customer_refreshes
+            WHERE customer_code = ${customerCode})
+        ) AS "dataAsOf"`;
+      return row?.dataAsOf ?? null;
+    },
   };
 
   return {
@@ -281,6 +292,8 @@ function createCustomerReads(
       readOrFail(() => reads.listTitles(customerCode, portfolio)),
     listUnpaidReceivables: (customerCode, portfolio) =>
       readOrFail(() => reads.listUnpaidReceivables(customerCode, portfolio)),
+    findDataAsOf: (customerCode) =>
+      readOrFail(() => reads.findDataAsOf(customerCode)),
   };
 }
 
