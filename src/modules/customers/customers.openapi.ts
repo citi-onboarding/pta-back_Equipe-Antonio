@@ -8,13 +8,18 @@ import {
   customerCodeParamSchema,
   customerRecentResponseSchema,
   customerRecordResponseSchema,
+  customerRefreshResponseSchema,
+  customerRefreshTooSoonSchema,
+  customerRefreshTooSoonType,
+  customerRefreshUnavailableSchema,
+  customerRefreshUnavailableType,
   customerSearchResponseSchema,
   searchQuerySchema,
 } from "./customers.schemas.js";
 import { unexpectedErrorResponse } from "../../shared/http/openapi.js";
 
 /**
- * Documents customer lists and records. `sessionScheme`
+ * Documents customer lists, records and the record refresh. `sessionScheme`
  * names the security scheme the authentication module registers for signed-in
  * users; it is passed in because a module does not import another module.
  */
@@ -100,6 +105,47 @@ export function registerCustomersOpenApi(
       ),
       404: problem("No customer has this code."),
       500: unexpectedErrorResponse,
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/v1/customers/{code}/refresh",
+    summary: "Refresh a customer from the ERP",
+    description:
+      "Reads the customer and its titles from the ERP, stores them and answers the recalculated record. A seller refreshes only customers of the current portfolio. One refresh per customer every 120 seconds, with at most 4 ERP reads. It can take about 15 seconds.",
+    security: [session],
+    request: { params: customerCodeParamSchema },
+    responses: {
+      200: {
+        description:
+          "The refreshed record. FORMER_SELLER when the ERP moved the customer to another seller.",
+        content: {
+          "application/json": { schema: customerRefreshResponseSchema },
+        },
+      },
+      400: invalidInput("The customer code is not 1 to 64 characters."),
+      401: unauthorized,
+      403: problem("The signed-in user may not refresh customers."),
+      404: problem(
+        "No customer has this code, or it is not in the seller's current portfolio.",
+      ),
+      429: {
+        description: `The customer was refreshed less than 120 seconds ago (type ${customerRefreshTooSoonType}). Retry-After and retryAfter give the seconds to wait.`,
+        content: {
+          "application/problem+json": {
+            schema: customerRefreshTooSoonSchema,
+          },
+        },
+      },
+      500: unexpectedErrorResponse,
+      503: {
+        description: `The ERP cannot be used now (type ${customerRefreshUnavailableType}). record is the stored record.`,
+        content: {
+          "application/problem+json": {
+            schema: customerRefreshUnavailableSchema,
+          },
+        },
+      },
     },
   });
 }

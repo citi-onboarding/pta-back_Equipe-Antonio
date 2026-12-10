@@ -33,7 +33,10 @@ import {
   createProposalFromTriageRouter,
 } from "../modules/contract-proposals/contract-proposals.router.js";
 import { createCustomersRepository } from "../modules/customers/customers.repository.js";
-import { createCustomersRouter } from "../modules/customers/customers.router.js";
+import {
+  createCustomerRefreshRouter,
+  createCustomersRouter,
+} from "../modules/customers/customers.router.js";
 import { createCustomersService } from "../modules/customers/customers.service.js";
 import {
   createDocumentTriagePurgeRouter,
@@ -88,6 +91,10 @@ import {
   createDocumentOrderDrafts,
   type OrderExtraction,
 } from "./create-document-order-draft.js";
+import {
+  createCustomerRefresh,
+  type CustomerRefreshOverrides,
+} from "./create-customer-refresh.js";
 import { createDocumentTriageCustomers } from "./create-document-triage-customers.js";
 import { createNoticesHttp } from "./create-notices-http.js";
 import {
@@ -128,6 +135,7 @@ interface CreateAppOptions {
     now?: () => Date;
   };
   churnRisk?: { now?: () => Date };
+  customerRefresh?: CustomerRefreshOverrides;
   logger?: ReturnType<typeof createLogger>;
 }
 
@@ -141,6 +149,7 @@ export function createApp({
   documentTriage,
   contractProposal,
   churnRisk,
+  customerRefresh,
   logger: suppliedLogger,
 }: CreateAppOptions): Express {
   const app = express();
@@ -293,11 +302,25 @@ export function createApp({
     "/api/v1/history-load",
     createHistoryLoadRouter(createHistoryLoadRepository(database)),
   );
+  const customersNow = customerRefresh?.now ?? (() => new Date());
   const customersService = createCustomersService(
     createCustomersRepository(database),
-    () => new Date(),
+    customersNow,
   );
   app.use("/api/v1/customers", createCustomersRouter(customersService));
+  app.use(
+    "/api/v1/customers",
+    createCustomerRefreshRouter(
+      createCustomerRefresh({
+        database,
+        environment,
+        records: customersService,
+        logger: logger.child({ module: "customer-refresh" }),
+        now: customersNow,
+        fetch: customerRefresh?.fetch,
+      }),
+    ),
+  );
   const contractsService = createContractsService(
     createContractsRepository(database),
     () => new Date(),

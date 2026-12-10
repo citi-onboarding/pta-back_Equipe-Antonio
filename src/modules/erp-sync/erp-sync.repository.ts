@@ -411,6 +411,26 @@ export function createErpSyncRepository(
         }
       });
     },
+    /**
+     * Records a wait the ERP asked of a customer refresh, so rounds and other
+     * refreshes respect it. It only extends a wait, never shortens one, and
+     * leaves the round's own fields alone: a refresh is not a round. Without a
+     * status row (no round has run yet) nothing is recorded.
+     */
+    async extendCooldown(
+      until: Date,
+      lease: Lease,
+      deadlineMs?: number,
+    ): Promise<void> {
+      await bounded(deadlineMs, async (client) => {
+        await assertLease(client, lease);
+        await client.$executeRaw`
+          UPDATE erp_sync_status
+          SET cooldown_until = GREATEST(COALESCE(cooldown_until, ${until}), ${until})
+          WHERE id = 1
+        `;
+      });
+    },
     async findOrderCountState(
       deadlineMs?: number,
     ): Promise<OrderCountState | null> {
