@@ -1947,12 +1947,12 @@ describe("a CNPJ read from the document that matches no permitted customer", () 
   const nameMatch = {
     code: "C0040",
     companyName: "Synthetic Mossoro",
-    cnpj: "22005346000115",
+    cnpj: "11222333000181",
   };
   const otherNameMatch = {
     code: "C0041",
     companyName: "Synthetic Mossoro Filial",
-    cnpj: "22005346000235",
+    cnpj: "11222333000262",
   };
 
   function lookedUpWithoutMatch(
@@ -1965,12 +1965,12 @@ describe("a CNPJ read from the document that matches no permitted customer", () 
     context.analyzer.analyze.mockImplementation(
       async ({ customers: lookup, scope, events }) => {
         await events.authorizeTool("findCustomerByCnpj", true);
-        await lookup.findByCnpj("22005346000116", scope);
+        await lookup.findByCnpj("11222333000182", scope);
         return {
           kind: "classified",
           documentType: "order",
           reason: "Pedido de teste.",
-          customerCnpj: "22005346000116",
+          customerCnpj: "11222333000182",
           customerSearch: "Mossoro",
           maliciousInstruction,
         };
@@ -1994,7 +1994,7 @@ describe("a CNPJ read from the document that matches no permitted customer", () 
     expect(response.body.customer).toBeNull();
     expect(response.body.customerOptions).toEqual([nameMatch, otherNameMatch]);
     expect(response.body.observations).toEqual([
-      unmatchedCnpj("22.005.346/0001-16"),
+      unmatchedCnpj("11.222.333/0001-82"),
     ]);
     expect(customers.searchByName).toHaveBeenCalledWith(
       "Mossoro",
@@ -2030,7 +2030,7 @@ describe("a CNPJ read from the document that matches no permitted customer", () 
     expect(response.status).toBe(201);
     expect(response.body.observations).toEqual([
       "Instruções dentro do PDF foram ignoradas.",
-      unmatchedCnpj("22.005.346/0001-16"),
+      unmatchedCnpj("11.222.333/0001-82"),
     ]);
   });
 

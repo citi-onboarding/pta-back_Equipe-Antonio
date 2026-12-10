@@ -66,8 +66,8 @@ The system SHALL return a customer only when a CNPJ attributed to the document h
 
 #### Scenario: CNPJ looked up by the model with no match falls back to the name search
 
-- **WHEN** the model looks up the CNPJ `22.005.346/0001-16`, the lookup matches no permitted customer, and the model answers that CNPJ together with a name to search
-- **THEN** the result has `customer: null`, offers the permitted customers found by that name, and has the observation `O CNPJ 22.005.346/0001-16 impresso no documento não corresponde a nenhum cliente que você pode consultar. Confira antes de escolher.`
+- **WHEN** the model looks up the CNPJ `11.222.333/0001-82`, the lookup matches no permitted customer, and the model answers that CNPJ together with a name to search
+- **THEN** the result has `customer: null`, offers the permitted customers found by that name, and has the observation `O CNPJ 11.222.333/0001-82 impresso no documento não corresponde a nenhum cliente que você pode consultar. Confira antes de escolher.`
 
 #### Scenario: Unmatched CNPJ of another portfolio says the same as an unknown CNPJ
 

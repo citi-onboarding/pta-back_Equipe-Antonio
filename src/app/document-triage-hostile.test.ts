@@ -400,7 +400,7 @@ describe("S3-35 A1: a PDF built to hold the reader", () => {
   // A 0.4 MB file whose object stream inflates to 400 MB: pdf-lib inflates it
   // synchronously and holds the event loop. A file with many objects only
   // costs time (the reader yields), so it stays in the measurement
-  // (tasks/S3-35/medicao-pdf-hostil.md) until the deadline is decided (D1).
+  // (docs/changes/prove-hostile-pdf-triage.md) until the deadline is decided (D1).
   function objectStreamBomb(expandedBytes: number): Buffer {
     const inner = Buffer.alloc(expandedBytes, 0x20);
     inner.write("4 0 7", 0, "latin1");
