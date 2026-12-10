@@ -397,8 +397,10 @@ describe("S3-35 A2: the hourly quota is counted after the PDF is opened", () => 
 });
 
 describe("S3-35 A1: a PDF built to hold the reader", () => {
-  // A 0.4 MB file whose object stream inflates to 400 MB, and a 0.5 MB file
-  // with 20 thousand objects. Measured in tasks/S3-35/medicao-pdf-hostil.md.
+  // A 0.4 MB file whose object stream inflates to 400 MB: pdf-lib inflates it
+  // synchronously and holds the event loop. A file with many objects only
+  // costs time (the reader yields), so it stays in the measurement
+  // (tasks/S3-35/medicao-pdf-hostil.md) until the deadline is decided (D1).
   function objectStreamBomb(expandedBytes: number): Buffer {
     const inner = Buffer.alloc(expandedBytes, 0x20);
     inner.write("4 0 7", 0, "latin1");
@@ -417,29 +419,12 @@ describe("S3-35 A1: a PDF built to hold the reader", () => {
     ]);
   }
 
-  function manyObjects(count: number): Buffer {
-    let body = "";
-    for (let index = 4; index < count + 4; index += 1)
-      body += `${index} 0 obj\n[${index}]\nendobj\n`;
-    return Buffer.from(
-      "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" +
-        "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n" +
-        "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n" +
-        body +
-        "trailer\n<< /Root 1 0 R >>\n%%EOF\n",
-    );
-  }
-
-  it.fails.each([
-    { name: "an object stream that inflates to 400 MB", size: 400_000_000 },
-    { name: "20 thousand objects", count: 20_000 },
-  ])(
-    "S3-35-A1 answers 422 in Portuguese and keeps the API answering for $name",
+  it.fails(
+    "S3-35-A1 answers 422 in Portuguese and keeps the API answering for an object stream that inflates to 400 MB",
     { timeout: 120_000 },
-    async ({ size, count }) => {
+    async () => {
       const { app, analyzer } = triageApp();
-      const content =
-        size === undefined ? manyObjects(count ?? 0) : objectStreamBomb(size);
+      const content = objectStreamBomb(400_000_000);
       const started = Date.now();
       let settled = false;
       const hostile = upload(app, content).then((response) => {
