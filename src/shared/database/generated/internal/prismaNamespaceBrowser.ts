@@ -73,6 +73,7 @@ export const ModelName = {
   Contract: 'Contract',
   ContractProposal: 'ContractProposal',
   TriageDocument: 'TriageDocument',
+  DocumentForward: 'DocumentForward',
   Order: 'Order',
   OrderItem: 'OrderItem',
   OrderStatusChange: 'OrderStatusChange',
@@ -413,6 +414,19 @@ export const TriageDocumentScalarFieldEnum = {
 } as const
 
 export type TriageDocumentScalarFieldEnum = (typeof TriageDocumentScalarFieldEnum)[keyof typeof TriageDocumentScalarFieldEnum]
+
+
+export const DocumentForwardScalarFieldEnum = {
+  triageDocumentId: 'triageDocumentId',
+  destination: 'destination',
+  summary: 'summary',
+  forwardedByUserId: 'forwardedByUserId',
+  forwardedByRole: 'forwardedByRole',
+  forwardedAt: 'forwardedAt',
+  deleteAfter: 'deleteAfter'
+} as const
+
+export type DocumentForwardScalarFieldEnum = (typeof DocumentForwardScalarFieldEnum)[keyof typeof DocumentForwardScalarFieldEnum]
 
 
 export const OrderScalarFieldEnum = {

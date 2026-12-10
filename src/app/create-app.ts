@@ -43,6 +43,8 @@ import {
   createDocumentTriageRouter,
   createOrderImportLinesRouter,
 } from "../modules/document-triage/document-triage.router.js";
+import { createDocumentForwardsRepository } from "../modules/document-triage/document-triage.forwards.repository.js";
+import { createDocumentForwardsRouter } from "../modules/document-triage/document-triage.forwards.router.js";
 import { createOrderImportRepository } from "../modules/document-triage/document-triage.order-imports.repository.js";
 import {
   createDocumentTriageRepository,
@@ -173,7 +175,9 @@ export function createApp({
           method: request.method,
           url: request.url?.startsWith("/api/v1/document-triage")
             ? "/api/v1/document-triage"
-            : request.url?.split("?", 1)[0],
+            : request.url?.startsWith("/api/v1/document-forwards")
+              ? "/api/v1/document-forwards"
+              : request.url?.split("?", 1)[0],
         }),
         res: (response: ServerResponse) => ({
           statusCode: response.statusCode,
@@ -253,6 +257,7 @@ export function createApp({
   };
   const triageRepository = createDocumentTriageRepository(database);
   const orderImportRepository = createOrderImportRepository(database);
+  const forwardsRepository = createDocumentForwardsRepository(database);
   const contractProposalsRepository =
     createContractProposalsRepository(database);
   app.use("/api/v1/auth", createLoginRouter(authService));
@@ -272,6 +277,7 @@ export function createApp({
                   documents: triageRepository,
                   imports: orderImportRepository,
                   proposals: contractProposalsRepository,
+                  forwards: forwardsRepository,
                 },
                 at,
               ),
@@ -513,6 +519,14 @@ export function createApp({
       execution: triageExecution,
       uploadLimiter,
       orderDrafts,
+      now: triageNow,
+      logger: triageLogger,
+    }),
+  );
+  app.use(
+    "/api/v1/document-forwards",
+    createDocumentForwardsRouter({
+      repository: forwardsRepository,
       now: triageNow,
       logger: triageLogger,
     }),
