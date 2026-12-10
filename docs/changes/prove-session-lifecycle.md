@@ -5,7 +5,7 @@ status: in-progress
 owners: [Bruno Rodrigues]
 tags: [authentication, sessions, tests]
 related_adrs: []
-openspec_change: openspec/changes/prove-session-lifecycle/
+openspec_change: openspec/changes/archive/2026-12-09-prove-session-lifecycle/
 ---
 
 # S3-34 proof of sign-in, throttling and session lifetime
@@ -71,10 +71,10 @@ Each new test was also run against a temporary mutation of the production code, 
 
 ## Related artifacts
 
-- [Proposal](../../openspec/changes/prove-session-lifecycle/proposal.md)
+- [Proposal](../../openspec/changes/archive/2026-12-09-prove-session-lifecycle/proposal.md)
 - Specifications: Not applicable (`skip_specs: true`); the tests trace to [`user-authentication`](../../openspec/specs/user-authentication/spec.md)
-- [Design](../../openspec/changes/prove-session-lifecycle/design.md)
-- [Tasks](../../openspec/changes/prove-session-lifecycle/tasks.md)
+- [Design](../../openspec/changes/archive/2026-12-09-prove-session-lifecycle/design.md)
+- [Tasks](../../openspec/changes/archive/2026-12-09-prove-session-lifecycle/tasks.md)
 - ADR: Not applicable. The change adds tests and takes no decision about a system boundary, data contract, dependency or security invariant. The maximum session lifetime is decided in the A1 fix.
 
 ## Usage
