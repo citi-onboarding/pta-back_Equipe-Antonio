@@ -189,6 +189,7 @@ export type UserWhereInput = {
   agentRuns?: Prisma.AgentRunListRelationFilter
   proposalsCreated?: Prisma.ContractProposalListRelationFilter
   proposalsDecided?: Prisma.ContractProposalListRelationFilter
+  documentForwards?: Prisma.DocumentForwardListRelationFilter
 }
 
 export type UserOrderByWithRelationInput = {
@@ -204,6 +205,7 @@ export type UserOrderByWithRelationInput = {
   agentRuns?: Prisma.AgentRunOrderByRelationAggregateInput
   proposalsCreated?: Prisma.ContractProposalOrderByRelationAggregateInput
   proposalsDecided?: Prisma.ContractProposalOrderByRelationAggregateInput
+  documentForwards?: Prisma.DocumentForwardOrderByRelationAggregateInput
 }
 
 export type UserWhereUniqueInput = Prisma.AtLeast<{
@@ -222,6 +224,7 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
   agentRuns?: Prisma.AgentRunListRelationFilter
   proposalsCreated?: Prisma.ContractProposalListRelationFilter
   proposalsDecided?: Prisma.ContractProposalListRelationFilter
+  documentForwards?: Prisma.DocumentForwardListRelationFilter
 }, "id" | "email">
 
 export type UserOrderByWithAggregationInput = {
@@ -259,6 +262,7 @@ export type UserCreateInput = {
   agentRuns?: Prisma.AgentRunCreateNestedManyWithoutUserInput
   proposalsCreated?: Prisma.ContractProposalCreateNestedManyWithoutCreatedByInput
   proposalsDecided?: Prisma.ContractProposalCreateNestedManyWithoutDecidedByInput
+  documentForwards?: Prisma.DocumentForwardCreateNestedManyWithoutForwardedByInput
 }
 
 export type UserUncheckedCreateInput = {
@@ -274,6 +278,7 @@ export type UserUncheckedCreateInput = {
   agentRuns?: Prisma.AgentRunUncheckedCreateNestedManyWithoutUserInput
   proposalsCreated?: Prisma.ContractProposalUncheckedCreateNestedManyWithoutCreatedByInput
   proposalsDecided?: Prisma.ContractProposalUncheckedCreateNestedManyWithoutDecidedByInput
+  documentForwards?: Prisma.DocumentForwardUncheckedCreateNestedManyWithoutForwardedByInput
 }
 
 export type UserUpdateInput = {
@@ -289,6 +294,7 @@ export type UserUpdateInput = {
   agentRuns?: Prisma.AgentRunUpdateManyWithoutUserNestedInput
   proposalsCreated?: Prisma.ContractProposalUpdateManyWithoutCreatedByNestedInput
   proposalsDecided?: Prisma.ContractProposalUpdateManyWithoutDecidedByNestedInput
+  documentForwards?: Prisma.DocumentForwardUpdateManyWithoutForwardedByNestedInput
 }
 
 export type UserUncheckedUpdateInput = {
@@ -304,6 +310,7 @@ export type UserUncheckedUpdateInput = {
   agentRuns?: Prisma.AgentRunUncheckedUpdateManyWithoutUserNestedInput
   proposalsCreated?: Prisma.ContractProposalUncheckedUpdateManyWithoutCreatedByNestedInput
   proposalsDecided?: Prisma.ContractProposalUncheckedUpdateManyWithoutDecidedByNestedInput
+  documentForwards?: Prisma.DocumentForwardUncheckedUpdateManyWithoutForwardedByNestedInput
 }
 
 export type UserCreateManyInput = {
@@ -440,6 +447,20 @@ export type UserUpdateOneRequiredWithoutTriageDocumentsNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutTriageDocumentsInput, Prisma.UserUpdateWithoutTriageDocumentsInput>, Prisma.UserUncheckedUpdateWithoutTriageDocumentsInput>
 }
 
+export type UserCreateNestedOneWithoutDocumentForwardsInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutDocumentForwardsInput, Prisma.UserUncheckedCreateWithoutDocumentForwardsInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutDocumentForwardsInput
+  connect?: Prisma.UserWhereUniqueInput
+}
+
+export type UserUpdateOneRequiredWithoutDocumentForwardsNestedInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutDocumentForwardsInput, Prisma.UserUncheckedCreateWithoutDocumentForwardsInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutDocumentForwardsInput
+  upsert?: Prisma.UserUpsertWithoutDocumentForwardsInput
+  connect?: Prisma.UserWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutDocumentForwardsInput, Prisma.UserUpdateWithoutDocumentForwardsInput>, Prisma.UserUncheckedUpdateWithoutDocumentForwardsInput>
+}
+
 export type UserCreateNestedOneWithoutOrdersInput = {
   create?: Prisma.XOR<Prisma.UserCreateWithoutOrdersInput, Prisma.UserUncheckedCreateWithoutOrdersInput>
   connectOrCreate?: Prisma.UserCreateOrConnectWithoutOrdersInput
@@ -480,6 +501,7 @@ export type UserCreateWithoutAgentRunsInput = {
   statusChanges?: Prisma.OrderStatusChangeCreateNestedManyWithoutChangedByInput
   proposalsCreated?: Prisma.ContractProposalCreateNestedManyWithoutCreatedByInput
   proposalsDecided?: Prisma.ContractProposalCreateNestedManyWithoutDecidedByInput
+  documentForwards?: Prisma.DocumentForwardCreateNestedManyWithoutForwardedByInput
 }
 
 export type UserUncheckedCreateWithoutAgentRunsInput = {
@@ -494,6 +516,7 @@ export type UserUncheckedCreateWithoutAgentRunsInput = {
   statusChanges?: Prisma.OrderStatusChangeUncheckedCreateNestedManyWithoutChangedByInput
   proposalsCreated?: Prisma.ContractProposalUncheckedCreateNestedManyWithoutCreatedByInput
   proposalsDecided?: Prisma.ContractProposalUncheckedCreateNestedManyWithoutDecidedByInput
+  documentForwards?: Prisma.DocumentForwardUncheckedCreateNestedManyWithoutForwardedByInput
 }
 
 export type UserCreateOrConnectWithoutAgentRunsInput = {
@@ -524,6 +547,7 @@ export type UserUpdateWithoutAgentRunsInput = {
   statusChanges?: Prisma.OrderStatusChangeUpdateManyWithoutChangedByNestedInput
   proposalsCreated?: Prisma.ContractProposalUpdateManyWithoutCreatedByNestedInput
   proposalsDecided?: Prisma.ContractProposalUpdateManyWithoutDecidedByNestedInput
+  documentForwards?: Prisma.DocumentForwardUpdateManyWithoutForwardedByNestedInput
 }
 
 export type UserUncheckedUpdateWithoutAgentRunsInput = {
@@ -538,6 +562,7 @@ export type UserUncheckedUpdateWithoutAgentRunsInput = {
   statusChanges?: Prisma.OrderStatusChangeUncheckedUpdateManyWithoutChangedByNestedInput
   proposalsCreated?: Prisma.ContractProposalUncheckedUpdateManyWithoutCreatedByNestedInput
   proposalsDecided?: Prisma.ContractProposalUncheckedUpdateManyWithoutDecidedByNestedInput
+  documentForwards?: Prisma.DocumentForwardUncheckedUpdateManyWithoutForwardedByNestedInput
 }
 
 export type UserCreateWithoutSessionsInput = {
@@ -552,6 +577,7 @@ export type UserCreateWithoutSessionsInput = {
   agentRuns?: Prisma.AgentRunCreateNestedManyWithoutUserInput
   proposalsCreated?: Prisma.ContractProposalCreateNestedManyWithoutCreatedByInput
   proposalsDecided?: Prisma.ContractProposalCreateNestedManyWithoutDecidedByInput
+  documentForwards?: Prisma.DocumentForwardCreateNestedManyWithoutForwardedByInput
 }
 
 export type UserUncheckedCreateWithoutSessionsInput = {
@@ -566,6 +592,7 @@ export type UserUncheckedCreateWithoutSessionsInput = {
   agentRuns?: Prisma.AgentRunUncheckedCreateNestedManyWithoutUserInput
   proposalsCreated?: Prisma.ContractProposalUncheckedCreateNestedManyWithoutCreatedByInput
   proposalsDecided?: Prisma.ContractProposalUncheckedCreateNestedManyWithoutDecidedByInput
+  documentForwards?: Prisma.DocumentForwardUncheckedCreateNestedManyWithoutForwardedByInput
 }
 
 export type UserCreateOrConnectWithoutSessionsInput = {
@@ -596,6 +623,7 @@ export type UserUpdateWithoutSessionsInput = {
   agentRuns?: Prisma.AgentRunUpdateManyWithoutUserNestedInput
   proposalsCreated?: Prisma.ContractProposalUpdateManyWithoutCreatedByNestedInput
   proposalsDecided?: Prisma.ContractProposalUpdateManyWithoutDecidedByNestedInput
+  documentForwards?: Prisma.DocumentForwardUpdateManyWithoutForwardedByNestedInput
 }
 
 export type UserUncheckedUpdateWithoutSessionsInput = {
@@ -610,6 +638,7 @@ export type UserUncheckedUpdateWithoutSessionsInput = {
   agentRuns?: Prisma.AgentRunUncheckedUpdateManyWithoutUserNestedInput
   proposalsCreated?: Prisma.ContractProposalUncheckedUpdateManyWithoutCreatedByNestedInput
   proposalsDecided?: Prisma.ContractProposalUncheckedUpdateManyWithoutDecidedByNestedInput
+  documentForwards?: Prisma.DocumentForwardUncheckedUpdateManyWithoutForwardedByNestedInput
 }
 
 export type UserCreateWithoutProposalsCreatedInput = {
@@ -624,6 +653,7 @@ export type UserCreateWithoutProposalsCreatedInput = {
   statusChanges?: Prisma.OrderStatusChangeCreateNestedManyWithoutChangedByInput
   agentRuns?: Prisma.AgentRunCreateNestedManyWithoutUserInput
   proposalsDecided?: Prisma.ContractProposalCreateNestedManyWithoutDecidedByInput
+  documentForwards?: Prisma.DocumentForwardCreateNestedManyWithoutForwardedByInput
 }
 
 export type UserUncheckedCreateWithoutProposalsCreatedInput = {
@@ -638,6 +668,7 @@ export type UserUncheckedCreateWithoutProposalsCreatedInput = {
   statusChanges?: Prisma.OrderStatusChangeUncheckedCreateNestedManyWithoutChangedByInput
   agentRuns?: Prisma.AgentRunUncheckedCreateNestedManyWithoutUserInput
   proposalsDecided?: Prisma.ContractProposalUncheckedCreateNestedManyWithoutDecidedByInput
+  documentForwards?: Prisma.DocumentForwardUncheckedCreateNestedManyWithoutForwardedByInput
 }
 
 export type UserCreateOrConnectWithoutProposalsCreatedInput = {
@@ -657,6 +688,7 @@ export type UserCreateWithoutProposalsDecidedInput = {
   statusChanges?: Prisma.OrderStatusChangeCreateNestedManyWithoutChangedByInput
   agentRuns?: Prisma.AgentRunCreateNestedManyWithoutUserInput
   proposalsCreated?: Prisma.ContractProposalCreateNestedManyWithoutCreatedByInput
+  documentForwards?: Prisma.DocumentForwardCreateNestedManyWithoutForwardedByInput
 }
 
 export type UserUncheckedCreateWithoutProposalsDecidedInput = {
@@ -671,6 +703,7 @@ export type UserUncheckedCreateWithoutProposalsDecidedInput = {
   statusChanges?: Prisma.OrderStatusChangeUncheckedCreateNestedManyWithoutChangedByInput
   agentRuns?: Prisma.AgentRunUncheckedCreateNestedManyWithoutUserInput
   proposalsCreated?: Prisma.ContractProposalUncheckedCreateNestedManyWithoutCreatedByInput
+  documentForwards?: Prisma.DocumentForwardUncheckedCreateNestedManyWithoutForwardedByInput
 }
 
 export type UserCreateOrConnectWithoutProposalsDecidedInput = {
@@ -701,6 +734,7 @@ export type UserUpdateWithoutProposalsCreatedInput = {
   statusChanges?: Prisma.OrderStatusChangeUpdateManyWithoutChangedByNestedInput
   agentRuns?: Prisma.AgentRunUpdateManyWithoutUserNestedInput
   proposalsDecided?: Prisma.ContractProposalUpdateManyWithoutDecidedByNestedInput
+  documentForwards?: Prisma.DocumentForwardUpdateManyWithoutForwardedByNestedInput
 }
 
 export type UserUncheckedUpdateWithoutProposalsCreatedInput = {
@@ -715,6 +749,7 @@ export type UserUncheckedUpdateWithoutProposalsCreatedInput = {
   statusChanges?: Prisma.OrderStatusChangeUncheckedUpdateManyWithoutChangedByNestedInput
   agentRuns?: Prisma.AgentRunUncheckedUpdateManyWithoutUserNestedInput
   proposalsDecided?: Prisma.ContractProposalUncheckedUpdateManyWithoutDecidedByNestedInput
+  documentForwards?: Prisma.DocumentForwardUncheckedUpdateManyWithoutForwardedByNestedInput
 }
 
 export type UserUpsertWithoutProposalsDecidedInput = {
@@ -740,6 +775,7 @@ export type UserUpdateWithoutProposalsDecidedInput = {
   statusChanges?: Prisma.OrderStatusChangeUpdateManyWithoutChangedByNestedInput
   agentRuns?: Prisma.AgentRunUpdateManyWithoutUserNestedInput
   proposalsCreated?: Prisma.ContractProposalUpdateManyWithoutCreatedByNestedInput
+  documentForwards?: Prisma.DocumentForwardUpdateManyWithoutForwardedByNestedInput
 }
 
 export type UserUncheckedUpdateWithoutProposalsDecidedInput = {
@@ -754,6 +790,7 @@ export type UserUncheckedUpdateWithoutProposalsDecidedInput = {
   statusChanges?: Prisma.OrderStatusChangeUncheckedUpdateManyWithoutChangedByNestedInput
   agentRuns?: Prisma.AgentRunUncheckedUpdateManyWithoutUserNestedInput
   proposalsCreated?: Prisma.ContractProposalUncheckedUpdateManyWithoutCreatedByNestedInput
+  documentForwards?: Prisma.DocumentForwardUncheckedUpdateManyWithoutForwardedByNestedInput
 }
 
 export type UserCreateWithoutTriageDocumentsInput = {
@@ -768,6 +805,7 @@ export type UserCreateWithoutTriageDocumentsInput = {
   agentRuns?: Prisma.AgentRunCreateNestedManyWithoutUserInput
   proposalsCreated?: Prisma.ContractProposalCreateNestedManyWithoutCreatedByInput
   proposalsDecided?: Prisma.ContractProposalCreateNestedManyWithoutDecidedByInput
+  documentForwards?: Prisma.DocumentForwardCreateNestedManyWithoutForwardedByInput
 }
 
 export type UserUncheckedCreateWithoutTriageDocumentsInput = {
@@ -782,6 +820,7 @@ export type UserUncheckedCreateWithoutTriageDocumentsInput = {
   agentRuns?: Prisma.AgentRunUncheckedCreateNestedManyWithoutUserInput
   proposalsCreated?: Prisma.ContractProposalUncheckedCreateNestedManyWithoutCreatedByInput
   proposalsDecided?: Prisma.ContractProposalUncheckedCreateNestedManyWithoutDecidedByInput
+  documentForwards?: Prisma.DocumentForwardUncheckedCreateNestedManyWithoutForwardedByInput
 }
 
 export type UserCreateOrConnectWithoutTriageDocumentsInput = {
@@ -812,6 +851,7 @@ export type UserUpdateWithoutTriageDocumentsInput = {
   agentRuns?: Prisma.AgentRunUpdateManyWithoutUserNestedInput
   proposalsCreated?: Prisma.ContractProposalUpdateManyWithoutCreatedByNestedInput
   proposalsDecided?: Prisma.ContractProposalUpdateManyWithoutDecidedByNestedInput
+  documentForwards?: Prisma.DocumentForwardUpdateManyWithoutForwardedByNestedInput
 }
 
 export type UserUncheckedUpdateWithoutTriageDocumentsInput = {
@@ -821,6 +861,83 @@ export type UserUncheckedUpdateWithoutTriageDocumentsInput = {
   role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
   sellerCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
+  orders?: Prisma.OrderUncheckedUpdateManyWithoutCreatedByNestedInput
+  statusChanges?: Prisma.OrderStatusChangeUncheckedUpdateManyWithoutChangedByNestedInput
+  agentRuns?: Prisma.AgentRunUncheckedUpdateManyWithoutUserNestedInput
+  proposalsCreated?: Prisma.ContractProposalUncheckedUpdateManyWithoutCreatedByNestedInput
+  proposalsDecided?: Prisma.ContractProposalUncheckedUpdateManyWithoutDecidedByNestedInput
+  documentForwards?: Prisma.DocumentForwardUncheckedUpdateManyWithoutForwardedByNestedInput
+}
+
+export type UserCreateWithoutDocumentForwardsInput = {
+  id?: string
+  email: string
+  passwordHash: string
+  role: $Enums.Role
+  sellerCode?: string | null
+  sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
+  triageDocuments?: Prisma.TriageDocumentCreateNestedManyWithoutUploadedByInput
+  orders?: Prisma.OrderCreateNestedManyWithoutCreatedByInput
+  statusChanges?: Prisma.OrderStatusChangeCreateNestedManyWithoutChangedByInput
+  agentRuns?: Prisma.AgentRunCreateNestedManyWithoutUserInput
+  proposalsCreated?: Prisma.ContractProposalCreateNestedManyWithoutCreatedByInput
+  proposalsDecided?: Prisma.ContractProposalCreateNestedManyWithoutDecidedByInput
+}
+
+export type UserUncheckedCreateWithoutDocumentForwardsInput = {
+  id?: string
+  email: string
+  passwordHash: string
+  role: $Enums.Role
+  sellerCode?: string | null
+  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
+  triageDocuments?: Prisma.TriageDocumentUncheckedCreateNestedManyWithoutUploadedByInput
+  orders?: Prisma.OrderUncheckedCreateNestedManyWithoutCreatedByInput
+  statusChanges?: Prisma.OrderStatusChangeUncheckedCreateNestedManyWithoutChangedByInput
+  agentRuns?: Prisma.AgentRunUncheckedCreateNestedManyWithoutUserInput
+  proposalsCreated?: Prisma.ContractProposalUncheckedCreateNestedManyWithoutCreatedByInput
+  proposalsDecided?: Prisma.ContractProposalUncheckedCreateNestedManyWithoutDecidedByInput
+}
+
+export type UserCreateOrConnectWithoutDocumentForwardsInput = {
+  where: Prisma.UserWhereUniqueInput
+  create: Prisma.XOR<Prisma.UserCreateWithoutDocumentForwardsInput, Prisma.UserUncheckedCreateWithoutDocumentForwardsInput>
+}
+
+export type UserUpsertWithoutDocumentForwardsInput = {
+  update: Prisma.XOR<Prisma.UserUpdateWithoutDocumentForwardsInput, Prisma.UserUncheckedUpdateWithoutDocumentForwardsInput>
+  create: Prisma.XOR<Prisma.UserCreateWithoutDocumentForwardsInput, Prisma.UserUncheckedCreateWithoutDocumentForwardsInput>
+  where?: Prisma.UserWhereInput
+}
+
+export type UserUpdateToOneWithWhereWithoutDocumentForwardsInput = {
+  where?: Prisma.UserWhereInput
+  data: Prisma.XOR<Prisma.UserUpdateWithoutDocumentForwardsInput, Prisma.UserUncheckedUpdateWithoutDocumentForwardsInput>
+}
+
+export type UserUpdateWithoutDocumentForwardsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  passwordHash?: Prisma.StringFieldUpdateOperationsInput | string
+  role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
+  sellerCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
+  triageDocuments?: Prisma.TriageDocumentUpdateManyWithoutUploadedByNestedInput
+  orders?: Prisma.OrderUpdateManyWithoutCreatedByNestedInput
+  statusChanges?: Prisma.OrderStatusChangeUpdateManyWithoutChangedByNestedInput
+  agentRuns?: Prisma.AgentRunUpdateManyWithoutUserNestedInput
+  proposalsCreated?: Prisma.ContractProposalUpdateManyWithoutCreatedByNestedInput
+  proposalsDecided?: Prisma.ContractProposalUpdateManyWithoutDecidedByNestedInput
+}
+
+export type UserUncheckedUpdateWithoutDocumentForwardsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  passwordHash?: Prisma.StringFieldUpdateOperationsInput | string
+  role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
+  sellerCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
+  triageDocuments?: Prisma.TriageDocumentUncheckedUpdateManyWithoutUploadedByNestedInput
   orders?: Prisma.OrderUncheckedUpdateManyWithoutCreatedByNestedInput
   statusChanges?: Prisma.OrderStatusChangeUncheckedUpdateManyWithoutChangedByNestedInput
   agentRuns?: Prisma.AgentRunUncheckedUpdateManyWithoutUserNestedInput
@@ -840,6 +957,7 @@ export type UserCreateWithoutOrdersInput = {
   agentRuns?: Prisma.AgentRunCreateNestedManyWithoutUserInput
   proposalsCreated?: Prisma.ContractProposalCreateNestedManyWithoutCreatedByInput
   proposalsDecided?: Prisma.ContractProposalCreateNestedManyWithoutDecidedByInput
+  documentForwards?: Prisma.DocumentForwardCreateNestedManyWithoutForwardedByInput
 }
 
 export type UserUncheckedCreateWithoutOrdersInput = {
@@ -854,6 +972,7 @@ export type UserUncheckedCreateWithoutOrdersInput = {
   agentRuns?: Prisma.AgentRunUncheckedCreateNestedManyWithoutUserInput
   proposalsCreated?: Prisma.ContractProposalUncheckedCreateNestedManyWithoutCreatedByInput
   proposalsDecided?: Prisma.ContractProposalUncheckedCreateNestedManyWithoutDecidedByInput
+  documentForwards?: Prisma.DocumentForwardUncheckedCreateNestedManyWithoutForwardedByInput
 }
 
 export type UserCreateOrConnectWithoutOrdersInput = {
@@ -884,6 +1003,7 @@ export type UserUpdateWithoutOrdersInput = {
   agentRuns?: Prisma.AgentRunUpdateManyWithoutUserNestedInput
   proposalsCreated?: Prisma.ContractProposalUpdateManyWithoutCreatedByNestedInput
   proposalsDecided?: Prisma.ContractProposalUpdateManyWithoutDecidedByNestedInput
+  documentForwards?: Prisma.DocumentForwardUpdateManyWithoutForwardedByNestedInput
 }
 
 export type UserUncheckedUpdateWithoutOrdersInput = {
@@ -898,6 +1018,7 @@ export type UserUncheckedUpdateWithoutOrdersInput = {
   agentRuns?: Prisma.AgentRunUncheckedUpdateManyWithoutUserNestedInput
   proposalsCreated?: Prisma.ContractProposalUncheckedUpdateManyWithoutCreatedByNestedInput
   proposalsDecided?: Prisma.ContractProposalUncheckedUpdateManyWithoutDecidedByNestedInput
+  documentForwards?: Prisma.DocumentForwardUncheckedUpdateManyWithoutForwardedByNestedInput
 }
 
 export type UserCreateWithoutStatusChangesInput = {
@@ -912,6 +1033,7 @@ export type UserCreateWithoutStatusChangesInput = {
   agentRuns?: Prisma.AgentRunCreateNestedManyWithoutUserInput
   proposalsCreated?: Prisma.ContractProposalCreateNestedManyWithoutCreatedByInput
   proposalsDecided?: Prisma.ContractProposalCreateNestedManyWithoutDecidedByInput
+  documentForwards?: Prisma.DocumentForwardCreateNestedManyWithoutForwardedByInput
 }
 
 export type UserUncheckedCreateWithoutStatusChangesInput = {
@@ -926,6 +1048,7 @@ export type UserUncheckedCreateWithoutStatusChangesInput = {
   agentRuns?: Prisma.AgentRunUncheckedCreateNestedManyWithoutUserInput
   proposalsCreated?: Prisma.ContractProposalUncheckedCreateNestedManyWithoutCreatedByInput
   proposalsDecided?: Prisma.ContractProposalUncheckedCreateNestedManyWithoutDecidedByInput
+  documentForwards?: Prisma.DocumentForwardUncheckedCreateNestedManyWithoutForwardedByInput
 }
 
 export type UserCreateOrConnectWithoutStatusChangesInput = {
@@ -956,6 +1079,7 @@ export type UserUpdateWithoutStatusChangesInput = {
   agentRuns?: Prisma.AgentRunUpdateManyWithoutUserNestedInput
   proposalsCreated?: Prisma.ContractProposalUpdateManyWithoutCreatedByNestedInput
   proposalsDecided?: Prisma.ContractProposalUpdateManyWithoutDecidedByNestedInput
+  documentForwards?: Prisma.DocumentForwardUpdateManyWithoutForwardedByNestedInput
 }
 
 export type UserUncheckedUpdateWithoutStatusChangesInput = {
@@ -970,6 +1094,7 @@ export type UserUncheckedUpdateWithoutStatusChangesInput = {
   agentRuns?: Prisma.AgentRunUncheckedUpdateManyWithoutUserNestedInput
   proposalsCreated?: Prisma.ContractProposalUncheckedUpdateManyWithoutCreatedByNestedInput
   proposalsDecided?: Prisma.ContractProposalUncheckedUpdateManyWithoutDecidedByNestedInput
+  documentForwards?: Prisma.DocumentForwardUncheckedUpdateManyWithoutForwardedByNestedInput
 }
 
 
@@ -985,6 +1110,7 @@ export type UserCountOutputType = {
   agentRuns: number
   proposalsCreated: number
   proposalsDecided: number
+  documentForwards: number
 }
 
 export type UserCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -995,6 +1121,7 @@ export type UserCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.I
   agentRuns?: boolean | UserCountOutputTypeCountAgentRunsArgs
   proposalsCreated?: boolean | UserCountOutputTypeCountProposalsCreatedArgs
   proposalsDecided?: boolean | UserCountOutputTypeCountProposalsDecidedArgs
+  documentForwards?: boolean | UserCountOutputTypeCountDocumentForwardsArgs
 }
 
 /**
@@ -1056,6 +1183,13 @@ export type UserCountOutputTypeCountProposalsDecidedArgs<ExtArgs extends runtime
   where?: Prisma.ContractProposalWhereInput
 }
 
+/**
+ * UserCountOutputType without action
+ */
+export type UserCountOutputTypeCountDocumentForwardsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.DocumentForwardWhereInput
+}
+
 
 export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -1070,6 +1204,7 @@ export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   agentRuns?: boolean | Prisma.User$agentRunsArgs<ExtArgs>
   proposalsCreated?: boolean | Prisma.User$proposalsCreatedArgs<ExtArgs>
   proposalsDecided?: boolean | Prisma.User$proposalsDecidedArgs<ExtArgs>
+  documentForwards?: boolean | Prisma.User$documentForwardsArgs<ExtArgs>
   _count?: boolean | Prisma.UserCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["user"]>
 
@@ -1106,6 +1241,7 @@ export type UserInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   agentRuns?: boolean | Prisma.User$agentRunsArgs<ExtArgs>
   proposalsCreated?: boolean | Prisma.User$proposalsCreatedArgs<ExtArgs>
   proposalsDecided?: boolean | Prisma.User$proposalsDecidedArgs<ExtArgs>
+  documentForwards?: boolean | Prisma.User$documentForwardsArgs<ExtArgs>
   _count?: boolean | Prisma.UserCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type UserIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
@@ -1121,6 +1257,7 @@ export type $UserPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     agentRuns: Prisma.$AgentRunPayload<ExtArgs>[]
     proposalsCreated: Prisma.$ContractProposalPayload<ExtArgs>[]
     proposalsDecided: Prisma.$ContractProposalPayload<ExtArgs>[]
+    documentForwards: Prisma.$DocumentForwardPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -1529,6 +1666,7 @@ export interface Prisma__UserClient<T, Null = never, ExtArgs extends runtime.Typ
   agentRuns<T extends Prisma.User$agentRunsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$agentRunsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AgentRunPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   proposalsCreated<T extends Prisma.User$proposalsCreatedArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$proposalsCreatedArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ContractProposalPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   proposalsDecided<T extends Prisma.User$proposalsDecidedArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$proposalsDecidedArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ContractProposalPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  documentForwards<T extends Prisma.User$documentForwardsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$documentForwardsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$DocumentForwardPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -2121,6 +2259,30 @@ export type User$proposalsDecidedArgs<ExtArgs extends runtime.Types.Extensions.I
   take?: number
   skip?: number
   distinct?: Prisma.ContractProposalScalarFieldEnum | Prisma.ContractProposalScalarFieldEnum[]
+}
+
+/**
+ * User.documentForwards
+ */
+export type User$documentForwardsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the DocumentForward
+   */
+  select?: Prisma.DocumentForwardSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the DocumentForward
+   */
+  omit?: Prisma.DocumentForwardOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.DocumentForwardInclude<ExtArgs> | null
+  where?: Prisma.DocumentForwardWhereInput
+  orderBy?: Prisma.DocumentForwardOrderByWithRelationInput | Prisma.DocumentForwardOrderByWithRelationInput[]
+  cursor?: Prisma.DocumentForwardWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.DocumentForwardScalarFieldEnum | Prisma.DocumentForwardScalarFieldEnum[]
 }
 
 /**

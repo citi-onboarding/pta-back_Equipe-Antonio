@@ -287,6 +287,7 @@ model User {
   agentRuns       AgentRun[]
   proposalsCreated ContractProposal[] @relation("ProposalCreator")
   proposalsDecided ContractProposal[] @relation("ProposalDecider")
+  documentForwards DocumentForward[]
 
   @@map("users")
 }
@@ -388,11 +389,32 @@ model TriageDocument {
   result           Json?
   createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   deleteAfter      DateTime             @map("delete_after") @db.Timestamptz(3)
+  forward          DocumentForward?
 
   @@index([uploadedByUserId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([createdAt(sort: Desc), id(sort: Desc)])
   @@index([deleteAfter])
   @@map("triage_documents")
+}
+
+/// One human-confirmed forward of an `other` document to a role (S3-18).
+model DocumentForward {
+  triageDocumentId  String         @id @map("triage_document_id") @db.Uuid
+  triageDocument    TriageDocument @relation(fields: [triageDocumentId], references: [id], onDelete: Cascade)
+  /// FINANCE or MANAGER, enforced by a CHECK in the migration.
+  destination       String         @db.VarChar(16)
+  /// Copied from the triage result; cleared by the purge at delete_after.
+  summary           String?        @db.VarChar(400)
+  forwardedByUserId String         @map("forwarded_by_user_id") @db.Uuid
+  forwardedBy       User           @relation(fields: [forwardedByUserId], references: [id], onDelete: Cascade)
+  /// SELLER or MANAGER as of the forward, enforced by a CHECK in the migration.
+  forwardedByRole   String         @map("forwarded_by_role") @db.VarChar(16)
+  forwardedAt       DateTime       @map("forwarded_at") @db.Timestamptz(3)
+  deleteAfter       DateTime       @map("delete_after") @db.Timestamptz(3)
+
+  @@index([destination, forwardedAt(sort: Desc), triageDocumentId(sort: Desc)], map: "document_forwards_queue_idx")
+  @@index([forwardedByUserId, forwardedAt(sort: Desc)], map: "document_forwards_sender_idx")
+  @@map("document_forwards")
 }
 
 enum OrderStatus {
