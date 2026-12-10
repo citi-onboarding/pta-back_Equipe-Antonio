@@ -318,7 +318,7 @@ describe("session lifecycle", () => {
     );
   }
 
-  it.fails("S3-34-A3 revokes every session of one user", async () => {
+  it("S3-34-A3 revokes every session of one user", async () => {
     const other = "other-seller@example.com";
     await database.user.create({
       data: {
@@ -342,5 +342,20 @@ describe("session lifecycle", () => {
     await me(otherToken).expect(200);
     for (const sensitive of [firstToken, secondToken, otherToken, email, other])
       expect(result.stdout + result.stderr).not.toContain(sensitive);
+  });
+
+  it("S3-34-A3 matches the email in any case and fails for an unknown one", async () => {
+    const { signIn, me } = build();
+    const token = (await signIn().expect(200)).body.token as string;
+
+    const unknown = revokeUserSessions("nobody@example.com");
+    expect(unknown.status).toBe(1);
+    await me(token).expect(200);
+
+    const result = revokeUserSessions(email.toUpperCase());
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("Revoked 1 session(s).");
+    await me(token).expect(401);
   });
 });
