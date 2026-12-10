@@ -19,6 +19,14 @@ export const triageResultSchema = z
     ),
     observations: z.array(z.string()),
     steps: z.array(z.object({ kind: z.string(), summary: z.string() })),
+    /** Only for an `other` document; absent in results stored before it. */
+    forwarding: z
+      .object({
+        summary: z.string().nullable(),
+        suggestedDestination: z.enum(["FINANCE", "MANAGER"]).nullable(),
+      })
+      .nullable()
+      .optional(),
   })
   .openapi("DocumentTriageResult");
 

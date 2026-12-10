@@ -471,10 +471,6 @@ export type ReceivableSumOrderByAggregateInput = {
   amountCents?: Prisma.SortOrder
 }
 
-export type NullableDateTimeFieldUpdateOperationsInput = {
-  set?: Date | string | null
-}
-
 export type EnumReceivableStatusFieldUpdateOperationsInput = {
   set?: $Enums.ReceivableStatus
 }

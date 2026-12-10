@@ -25,8 +25,86 @@ const modelOutcomeSchema = z.discriminatedUnion("kind", [
     customerCnpj: z.string().max(32).nullable(),
     customerSearch: z.string().trim().max(100).nullable(),
     maliciousInstruction: z.boolean().optional(),
+    // Optional: answers recorded before the summary existed carry neither.
+    summary: z.unknown().optional(),
+    forwardTo: z.unknown().optional(),
   }),
 ]);
+
+type ClassifiedOutcome = Extract<
+  z.infer<typeof modelOutcomeSchema>,
+  { kind: "classified" }
+>;
+
+const forwardingSummarySchema = z
+  .string()
+  .trim()
+  .max(400)
+  // Control characters other than the line break, which separates the lines.
+  .refine((value) => {
+    for (let index = 0; index < value.length; index += 1) {
+      const code = value.charCodeAt(index);
+      if (code !== 10 && (code <= 31 || code === 127)) return false;
+    }
+    return true;
+  })
+  .refine((value) => {
+    const lines = value.split("\n");
+    return (
+      lines.length <= 3 &&
+      lines.every((line) => line.length >= 1 && line.length <= 160)
+    );
+  })
+  // The prompt forbids personal data; the server checks it: an e-mail, or 11
+  // or more digits (CPF, CNPJ, phone with area code, account) drops the summary.
+  .refine(
+    (value) =>
+      !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(value) &&
+      !/\d(?:[\s.\-/()]*\d){10,}/.test(value),
+  );
+
+const destinations = { finance: "FINANCE", manager: "MANAGER" } as const;
+
+/**
+ * The summary and suggestion of an `other` document, validated after the
+ * model. Undefined when the answer carries neither, null when they break the
+ * limits: the classification stays either way, and nothing is forwarded.
+ */
+function forwardingOf(outcome: ClassifiedOutcome) {
+  const { summary, forwardTo } = outcome;
+  if (summary === undefined && forwardTo === undefined) return undefined;
+  if (outcome.documentType !== "other") {
+    return summary == null && forwardTo == null ? undefined : null;
+  }
+  // Text written from a PDF that gives orders to the assistant must not reach
+  // a queue, neither as a summary nor as a suggested destination.
+  if (outcome.maliciousInstruction === true) return null;
+  const parsed = forwardingSummarySchema.safeParse(summary);
+  const destination = z
+    .enum(["finance", "manager"])
+    .nullable()
+    .safeParse(forwardTo);
+  if (!parsed.success || !destination.success) return null;
+  return {
+    summary: parsed.data,
+    suggestedDestination:
+      destination.data == null ? null : destinations[destination.data],
+  };
+}
+
+/** The step that tells whether the summary is ready; none without one. */
+function forwardingSteps(forwarding: ReturnType<typeof forwardingOf>) {
+  if (forwarding === undefined) return [];
+  return [
+    {
+      kind: "forwarding",
+      summary:
+        forwarding === null
+          ? "Resumo indisponível."
+          : "Resumo e sugestão de encaminhamento prontos.",
+    },
+  ];
+}
 
 const localCustomerSchema = z.object({
   code: z.string().min(1).max(64),
@@ -103,6 +181,7 @@ const resultPathKeys = new Set([
   "cnpj",
   "kind",
   "summary",
+  "suggestedDestination",
 ]);
 
 export async function validateTriageResult(
@@ -378,6 +457,13 @@ export function createDocumentTriageService(
               : observedNameCandidates,
           );
         const soleOption = options.length === 1 ? options[0] : undefined;
+        const forwarding = forwardingOf(outcome);
+        if (forwarding === null) {
+          logger.warn(
+            { code: "TRIAGE_FORWARDING_INVALID", documentId: saved.id },
+            "Document triage summary was discarded",
+          );
+        }
         const customer =
           hasObservedCnpjLookup && soleOption
             ? { code: soleOption.code, companyName: soleOption.companyName }
@@ -394,11 +480,15 @@ export function createDocumentTriageService(
             : [],
           steps: [
             ...steps,
+            ...forwardingSteps(forwarding),
             {
               kind: "conclusion",
               summary: "Resultado provisório para revisão.",
             },
           ],
+          ...(outcome.documentType === "other" && forwarding !== undefined
+            ? { forwarding }
+            : {}),
         };
       } catch {
         return fail("TRIAGE_CUSTOMER_LOOKUP_FAILED");
