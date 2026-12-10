@@ -119,6 +119,41 @@ body broke its schema; the log line carries no body).
 A `SIGTERM` from Railway can cut a round short. This is safe: the page in
 progress rolls back and the next round resumes.
 
+## Order count (monthly metrics)
+
+After a round finishes the three listings, it counts the orders the ERP lists,
+per Recife month, for the manager metrics (S3-19). This costs extra reads of
+`GET /v1/pedidos`:
+
+- The first round only reads page 1 and the last page, to fix where counting
+  starts. Nothing before that point is counted: there is no backfill.
+- Every later round reads at most 5 pages of 50 orders, going forward from the
+  saved position, which is the page that holds the last counted order. It goes
+  on to the next page only when the listing reports it. When the listing has no
+  new orders, it reads one page again. With the production schedule of one round every 30 minutes, this is at most 10 extra reads per hour, and at least one read per round.
+- The step runs after the round outcome is decided, with a deadline 5 seconds
+  before the round's. It is skipped, and the round result does not change, when
+  less than 20 seconds of its budget remain, when the round already waited for a 429,
+  when the ERP refuses or times out the page, or when the database fails during
+  the step. The next round tries again.
+- A page whose order numbers do not increase, or whose creation times go back,
+  is not counted. The months it could affect get the reason
+  `erp_order_listing_unordered`. An order without a valid creation time is not
+  counted and flags its month with `erp_order_date_missing`.
+
+Log lines (fixed codes, no order data): `ERP_ORDER_COUNT_ADVANCED` with `pages`
+and `rows`, and `ERP_ORDER_COUNT_SKIPPED` with a `reason` of `rate_limited`,
+`deadline_near`, `erp_error`, `storage_error` or
+`erp_order_listing_unordered`.
+
+Recovery of an unordered listing: the count stops on the same page every round
+and logs `ERP_ORDER_COUNT_SKIPPED` with `erp_order_listing_unordered`. Once the
+ERP listing is fixed, an operator deletes the row of `erp_order_count_state`
+(`DELETE FROM erp_order_count_state WHERE id = 1`). The next round sets a new
+starting point at the end of the listing and counts forward from there, so
+orders created in between are not counted. The months flagged before the reset
+keep their reason and stay partial; the months after it start clean.
+
 ## Freshness status
 
 `GET /api/v1/erp-sync/status` returns `lastSucceededAt`, `lastAttemptAt`,

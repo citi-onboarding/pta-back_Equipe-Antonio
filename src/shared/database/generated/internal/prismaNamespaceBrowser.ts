@@ -72,13 +72,16 @@ export const ModelName = {
   Contract: 'Contract',
   ContractProposal: 'ContractProposal',
   TriageDocument: 'TriageDocument',
+  DocumentForward: 'DocumentForward',
   Order: 'Order',
   OrderItem: 'OrderItem',
   OrderStatusChange: 'OrderStatusChange',
   ChurnScore: 'ChurnScore',
   ChurnContact: 'ChurnContact',
   OrderImport: 'OrderImport',
-  OrderImportLine: 'OrderImportLine'
+  OrderImportLine: 'OrderImportLine',
+  ErpOrderMonthCount: 'ErpOrderMonthCount',
+  ErpOrderCountState: 'ErpOrderCountState'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -377,6 +380,7 @@ export const ContractProposalScalarFieldEnum = {
   createdByUserId: 'createdByUserId',
   decidedByUserId: 'decidedByUserId',
   decidedAt: 'decidedAt',
+  correctedFields: 'correctedFields',
   createdAt: 'createdAt'
 } as const
 
@@ -400,6 +404,19 @@ export const TriageDocumentScalarFieldEnum = {
 } as const
 
 export type TriageDocumentScalarFieldEnum = (typeof TriageDocumentScalarFieldEnum)[keyof typeof TriageDocumentScalarFieldEnum]
+
+
+export const DocumentForwardScalarFieldEnum = {
+  triageDocumentId: 'triageDocumentId',
+  destination: 'destination',
+  summary: 'summary',
+  forwardedByUserId: 'forwardedByUserId',
+  forwardedByRole: 'forwardedByRole',
+  forwardedAt: 'forwardedAt',
+  deleteAfter: 'deleteAfter'
+} as const
+
+export type DocumentForwardScalarFieldEnum = (typeof DocumentForwardScalarFieldEnum)[keyof typeof DocumentForwardScalarFieldEnum]
 
 
 export const OrderScalarFieldEnum = {
@@ -487,6 +504,28 @@ export const OrderImportLineScalarFieldEnum = {
 } as const
 
 export type OrderImportLineScalarFieldEnum = (typeof OrderImportLineScalarFieldEnum)[keyof typeof OrderImportLineScalarFieldEnum]
+
+
+export const ErpOrderMonthCountScalarFieldEnum = {
+  month: 'month',
+  orders: 'orders',
+  withPortalReference: 'withPortalReference',
+  reason: 'reason',
+  updatedAt: 'updatedAt'
+} as const
+
+export type ErpOrderMonthCountScalarFieldEnum = (typeof ErpOrderMonthCountScalarFieldEnum)[keyof typeof ErpOrderMonthCountScalarFieldEnum]
+
+
+export const ErpOrderCountStateScalarFieldEnum = {
+  id: 'id',
+  countingStartedAt: 'countingStartedAt',
+  countedThrough: 'countedThrough',
+  lastNumero: 'lastNumero',
+  lastPage: 'lastPage'
+} as const
+
+export type ErpOrderCountStateScalarFieldEnum = (typeof ErpOrderCountStateScalarFieldEnum)[keyof typeof ErpOrderCountStateScalarFieldEnum]
 
 
 export const SortOrder = {

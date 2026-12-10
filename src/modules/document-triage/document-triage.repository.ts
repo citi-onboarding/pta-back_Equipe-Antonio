@@ -3,8 +3,14 @@ import { createHash } from "node:crypto";
 import type { AiCallerScope } from "../../shared/ai/customer-lookup.js";
 import type { Database } from "../../shared/database/create-database.js";
 import { Prisma } from "../../shared/database/generated/client.js";
-import { SafeOperationalError } from "../../shared/http/problem.js";
-import { triageResultSchema } from "./document-triage.schemas.js";
+import {
+  HttpProblem,
+  SafeOperationalError,
+} from "../../shared/http/problem.js";
+import {
+  purgedFileDetail,
+  triageResultSchema,
+} from "./document-triage.schemas.js";
 import type { PdfUpload } from "./document-triage.upload.js";
 
 export interface StoredTriage {
@@ -83,6 +89,11 @@ export class TriageStorageError extends SafeOperationalError {
   }
 }
 
+/** The answer for a PDF whose 90 days have passed, shared by both file routes. */
+export function goneProblem(): HttpProblem {
+  return new HttpProblem(410, "Gone", purgedFileDetail);
+}
+
 export async function storageCall<T>(operation: () => Promise<T>): Promise<T> {
   try {
     return await operation();
@@ -95,6 +106,16 @@ function verifiedResult(value: unknown) {
   const parsed = triageResultSchema.safeParse(value);
   if (!parsed.success) throw new TriageStorageError();
   return parsed.data;
+}
+
+/** A result may finish after its PDF has already been purged. */
+function withoutPurgedSummary(result: Record<string, unknown>) {
+  const forwarding = result.forwarding;
+  return forwarding !== null &&
+    typeof forwarding === "object" &&
+    !Array.isArray(forwarding)
+    ? { ...result, forwarding: { ...forwarding, summary: null } }
+    : result;
 }
 
 function visibleWhere(scope: TriageReadScope, at: Date) {
@@ -141,7 +162,12 @@ export function createDocumentTriageRepository(
           const resultObject = result as Record<string, Prisma.InputJsonValue>;
           await transaction.triageDocument.update({
             where: { id },
-            data: { result: { ...resultObject, fileName: purgedFileName } },
+            data: {
+              result: {
+                ...withoutPurgedSummary(resultObject),
+                fileName: purgedFileName,
+              },
+            },
           });
         }
       }),
@@ -169,7 +195,7 @@ export function createDocumentTriageRepository(
                 typeof row.result === "object" &&
                 !Array.isArray(row.result)
                   ? ({
-                      ...row.result,
+                      ...withoutPurgedSummary(row.result),
                       fileName: purgedFileName,
                     } as Prisma.InputJsonValue)
                   : undefined;

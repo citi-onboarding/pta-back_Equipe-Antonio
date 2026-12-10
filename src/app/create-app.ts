@@ -40,6 +40,8 @@ import {
   createDocumentTriageRouter,
   createOrderImportLinesRouter,
 } from "../modules/document-triage/document-triage.router.js";
+import { createDocumentForwardsRepository } from "../modules/document-triage/document-triage.forwards.repository.js";
+import { createDocumentForwardsRouter } from "../modules/document-triage/document-triage.forwards.router.js";
 import { createOrderImportRepository } from "../modules/document-triage/document-triage.order-imports.repository.js";
 import {
   createDocumentTriageRepository,
@@ -66,6 +68,7 @@ import { createOrdersService } from "../modules/orders/orders.service.js";
 import { createProductsRepository } from "../modules/products/products.repository.js";
 import { createProductsRouter } from "../modules/products/products.router.js";
 import { createProductsService } from "../modules/products/products.service.js";
+import { createMonitoringMetricsRouter } from "../modules/monitoring-metrics/monitoring-metrics.router.js";
 import { createSalesDashboardRouter } from "../modules/sales-dashboard/sales-dashboard.router.js";
 import type { Environment } from "../shared/config/env.js";
 import type { Database } from "../shared/database/create-database.js";
@@ -94,6 +97,10 @@ import {
 import { createErpSyncHttpDependencies } from "./create-erp-sync-http.js";
 import { purgeExpiredTriageData } from "./purge-expired-triage-data.js";
 import {
+  createMonitoringMetricsHttpDependencies,
+  type MonitoringMetricsOptions,
+} from "./create-monitoring-metrics-http.js";
+import {
   createSalesDashboardHttpDependencies,
   type SalesDashboardOptions,
 } from "./create-sales-dashboard-http.js";
@@ -113,6 +120,7 @@ interface CreateAppOptions {
   erpSync?: Partial<ErpSyncHttpDependencies>;
   orderSubmission?: OrderSubmissionOverrides;
   salesDashboard?: SalesDashboardOptions;
+  monitoringMetrics?: MonitoringMetricsOptions;
   documentTriage?: DocumentTriageOptions;
   contractProposal?: {
     analyzer?: ReturnType<typeof createClaudeContractAnalyzer>;
@@ -129,6 +137,7 @@ export function createApp({
   erpSync = {},
   orderSubmission,
   salesDashboard = {},
+  monitoringMetrics = {},
   documentTriage,
   contractProposal,
   churnRisk,
@@ -157,7 +166,9 @@ export function createApp({
           method: request.method,
           url: request.url?.startsWith("/api/v1/document-triage")
             ? "/api/v1/document-triage"
-            : request.url?.split("?", 1)[0],
+            : request.url?.startsWith("/api/v1/document-forwards")
+              ? "/api/v1/document-forwards"
+              : request.url?.split("?", 1)[0],
         }),
         res: (response: ServerResponse) => ({
           statusCode: response.statusCode,
@@ -237,6 +248,7 @@ export function createApp({
   };
   const triageRepository = createDocumentTriageRepository(database);
   const orderImportRepository = createOrderImportRepository(database);
+  const forwardsRepository = createDocumentForwardsRepository(database);
   const contractProposalsRepository =
     createContractProposalsRepository(database);
   app.use("/api/v1/auth", createLoginRouter(authService));
@@ -256,6 +268,7 @@ export function createApp({
                   documents: triageRepository,
                   imports: orderImportRepository,
                   proposals: contractProposalsRepository,
+                  forwards: forwardsRepository,
                 },
                 at,
               ),
@@ -487,6 +500,14 @@ export function createApp({
       logger: triageLogger,
     }),
   );
+  app.use(
+    "/api/v1/document-forwards",
+    createDocumentForwardsRouter({
+      repository: forwardsRepository,
+      now: triageNow,
+      logger: triageLogger,
+    }),
+  );
   app.use("/api/v1/orders", createOrderImportLinesRouter(orderDrafts));
   app.use(
     "/api/v1/orders",
@@ -497,6 +518,16 @@ export function createApp({
     "/api/v1/sales-dashboard",
     createSalesDashboardRouter(
       createSalesDashboardHttpDependencies(database, salesDashboard),
+    ),
+  );
+  app.use(
+    "/api/v1/monitoring-metrics",
+    createMonitoringMetricsRouter(
+      createMonitoringMetricsHttpDependencies(
+        database,
+        environment,
+        monitoringMetrics,
+      ),
     ),
   );
   app.use(notFoundHandler);

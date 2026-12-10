@@ -843,3 +843,135 @@ it.each([
     expect(error.kind).toBe("invalid_payload");
   },
 );
+
+// S3-19 (D-A): one page of the order listing, read for the monthly count.
+function countingPage(
+  page: number,
+  dados: object[],
+  { total = 120, totalPaginas = 3, tamanho = 50 } = {},
+) {
+  return { dados, pagina: page, tamanho, total, totalPaginas };
+}
+
+it("reads one page of orders for the count, keeping only counts and times", async () => {
+  const requests: Request[] = [];
+  const client = createTestClient((input, init) => {
+    requests.push(new Request(input, init));
+    return Promise.resolve(
+      Response.json(
+        countingPage(2, [
+          {
+            ...listedOrder(70_050, "portal-reference-secret"),
+            criadoEm: "2026-12-06T12:00:00-03:00",
+          },
+          { ...listedOrder(70_051), criadoEm: "not-a-date" },
+          listedOrder(70_052),
+          { numero: 70_053, referenciaPortal: "" },
+        ]),
+      ),
+    );
+  });
+
+  const result = await client.readOrdersPage({
+    page: 2,
+    pageSize: 50,
+    deadlineMs: Date.now() + 15_000,
+  });
+
+  expect(requests).toHaveLength(1);
+  expect(new URL(requests[0]?.url ?? "").search).toBe("?pagina=2&tamanho=50");
+  expect(result).toEqual({
+    page: 2,
+    total: 120,
+    totalPages: 3,
+    rows: [
+      {
+        numero: 70_050,
+        hasPortalReference: true,
+        createdAt: new Date("2026-12-06T15:00:00.000Z"),
+      },
+      { numero: 70_051, hasPortalReference: false, createdAt: null },
+      { numero: 70_052, hasPortalReference: false, createdAt: null },
+      { numero: 70_053, hasPortalReference: false, createdAt: null },
+    ],
+  });
+  // The reference itself never leaves the client.
+  expect(JSON.stringify(result)).not.toContain("portal-reference-secret");
+});
+
+it("refuses a counted page other than the one requested", async () => {
+  const { client } = orderClient(() =>
+    Response.json(countingPage(1, [listedOrder(70_001)])),
+  );
+
+  const error = await captureRejection(
+    client.readOrdersPage({
+      page: 2,
+      pageSize: 50,
+      deadlineMs: Date.now() + 15_000,
+    }),
+  );
+
+  assert.instanceOf(error, ErpRequestError);
+  expect(error.kind).toBe("invalid_payload");
+});
+
+it("refuses a counted page of another size", async () => {
+  const { client } = orderClient(() =>
+    Response.json(countingPage(1, [listedOrder(70_001)], { tamanho: 20 })),
+  );
+
+  const error = await captureRejection(
+    client.readOrdersPage({
+      page: 1,
+      pageSize: 50,
+      deadlineMs: Date.now() + 15_000,
+    }),
+  );
+
+  assert.instanceOf(error, ErpRequestError);
+  expect(error.kind).toBe("invalid_payload");
+});
+
+it("waits for Retry-After once when counting and tells the caller", async () => {
+  const waits: number[] = [];
+  const retries: string[] = [];
+  let calls = 0;
+  const client = createTestClient(() => {
+    calls += 1;
+    return Promise.resolve(
+      calls === 1
+        ? problem(429)
+        : Response.json(countingPage(1, [listedOrder(70_001)])),
+    );
+  }, recordingWait(waits));
+
+  await client.readOrdersPage({
+    page: 1,
+    pageSize: 50,
+    deadlineMs: Date.now() + 15_000,
+    onRetry: (kind) => retries.push(kind),
+  });
+
+  expect(calls).toBe(2);
+  expect(waits).toEqual([1000]);
+  expect(retries).toEqual(["rate_limited"]);
+});
+
+it("stops counting at the round deadline", async () => {
+  const { client, requests } = orderClient(() =>
+    Response.json(countingPage(1, [listedOrder(70_001)])),
+  );
+
+  const error = await captureRejection(
+    client.readOrdersPage({
+      page: 1,
+      pageSize: 50,
+      deadlineMs: Date.now() - 1,
+    }),
+  );
+
+  assert.instanceOf(error, ErpRequestError);
+  expect(error.kind).toBe("timeout");
+  expect(requests).toHaveLength(0);
+});
