@@ -29,7 +29,7 @@ T06 to T11 are written as `it.fails`: they pass, then fail on the expected asser
 
 ## 5. Consolidation
 
-- [ ] 5.1 Run the new file 3 times in a row.
-- [ ] 5.2 Run `pnpm format:check`, `pnpm verify` (includes typecheck), `pnpm test:coverage`, `pnpm build` and `pnpm test:integration`, and record each result.
-- [ ] 5.3 Write `docs/changes/prove-session-lifecycle.md` from `docs/templates/change.md`.
+- [x] 5.1 Run the new file 3 times in a row.
+- [x] 5.2 Run `pnpm format:check`, `pnpm verify` (includes typecheck), `pnpm test:coverage`, `pnpm build` and `pnpm test:integration`, and record each result.
+- [x] 5.3 Write `docs/changes/prove-session-lifecycle.md` from `docs/templates/change.md`.
 - [ ] 5.4 Pass Gate 2 and prepare the pull request with the research plan and the findings table.
