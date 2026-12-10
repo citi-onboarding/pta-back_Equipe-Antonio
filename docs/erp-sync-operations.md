@@ -100,9 +100,9 @@ the synchronization's own writers, under the same lease, for at most 60 s. It
 changes no checkpoint or run record. When the ERP answers it `429` with
 `Retry-After`, it records that wait in `cooldown_until` (extended, never
 shortened, at most 5 minutes), so no refresh calls the ERP until it ends and a
-round triggered meanwhile answers `cooling_down` without calling the ERP. A trigger that arrives meanwhile
-answers `409 already_running` without calling the ERP, so **that round is
-skipped**. The trigger runs every 30 minutes, so a skipped round leaves other
+round triggered within that wait answers `cooling_down` without calling the ERP.
+A trigger that arrives while a refresh holds the lease answers
+`409 already_running` without calling the ERP, so **that round is skipped**. The trigger runs every 30 minutes, so a skipped round leaves other
 data about 1 hour old at worst, within the 1 hour of US-002.
 
 Under `module: "customer-refresh"` the API logs, at `warn`:

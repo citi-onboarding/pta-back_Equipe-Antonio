@@ -41,16 +41,16 @@ Let a seller, manager or finance user bring one customer's registration and titl
 
 ## Validations executed
 
-Node 22, pnpm 12.5.1, on 2026-12-07.
+Node 24.12.0, pnpm 12.5.1, on 2026-12-09, on `26a2993` (after the review fixes and the merge of `develop`).
 
-| Command                 | Result                                                                                                                                   |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm format:check`     | `All matched files use Prettier code style!`                                                                                             |
-| `pnpm verify`           | typecheck and lint clean; `Tests 1699 passed (1699)`; architecture `3 passed`; `openspec validate --all --strict`: `24 passed, 0 failed` |
-| `pnpm test:coverage`    | `Tests 1699 passed (1699)`; lines 93.77% overall, 96.8% in `modules/customers`                                                           |
-| `pnpm test:integration` | `Test Files 37 passed (37)`, `Tests 948 passed (948)`                                                                                    |
-| `pnpm test:container`   | `All migrations have been successfully applied.`, `Production container smoke test passed.`                                              |
-| `pnpm build`            | exit 0                                                                                                                                   |
+| Command                 | Result                                                                                                                                                           |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check`     | `All matched files use Prettier code style!`                                                                                                                     |
+| `pnpm verify`           | typecheck and lint clean; `Test Files 98 passed`, `Tests 1999 passed (1999)`; architecture `3 passed`; `openspec validate --all --strict`: `30 passed, 0 failed` |
+| `pnpm test:coverage`    | `Tests 1999 passed (1999)`; lines 92.89% overall                                                                                                                 |
+| `pnpm build`            | exit 0                                                                                                                                                           |
+| `pnpm test:integration` | `Test Files 46 passed (46)`, `Tests 1132 passed (1132)`                                                                                                          |
+| `pnpm test:container`   | `All migrations have been successfully applied.` (25 migrations), `Production container smoke test passed.`                                                      |
 
 `pnpm openapi:check` and `pnpm typecheck` run inside `pnpm verify`.
 
