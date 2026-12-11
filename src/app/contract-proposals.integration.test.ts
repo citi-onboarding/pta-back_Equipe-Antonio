@@ -1389,9 +1389,9 @@ describe("contract proposal requests through the application", () => {
         repository.claim(source.id, new Date(), anHourAgo),
       ).resolves.toEqual({ outcome: "busy" });
 
-      expect((await propose(app, source.id)).status).toBe(201);
-      await database.contractProposal.deleteMany();
-
+      const soon = new Date(Date.now() - 60_000);
+      const taken = await repository.claim(source.id, new Date(), soon);
+      if (taken.outcome !== "claimed") throw new Error("Expected takeover.");
       await expect(
         repository.create({
           token: old.token,
@@ -1402,6 +1402,28 @@ describe("contract proposal requests through the application", () => {
         }),
       ).resolves.toBeNull();
       expect(await database.contractProposal.count()).toBe(0);
+      // The old reader cannot free the new owner's reservation either.
+      await repository.release(source.id, old.token);
+      await expect(
+        database.contractProposalClaim.findMany(),
+      ).resolves.toMatchObject([{ claimToken: taken.token }]);
+      await repository.release(source.id, taken.token);
+
+      await repository.claim(source.id, anHourAgo, anHourAgo);
+      expect((await propose(app, source.id)).status).toBe(201);
+    });
+
+    it("reads a proposal made before the flag as not flagged (C-B10)", async () => {
+      const source = await contractTriage();
+      const old = await pending(managerId, source.id);
+      const { app } = appWith();
+
+      const response = await request(app)
+        .get(`/api/v1/contract-proposals/${old.id}`)
+        .set("Authorization", `Bearer ${token}`);
+
+      expect(response.status).toBe(200);
+      expect(response.body.proposal.maliciousInstruction).toBe(false);
     });
 
     it("logs why the provider failed, without any document text (C-B07)", async () => {

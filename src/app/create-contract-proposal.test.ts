@@ -1,10 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { AiRunEvents } from "../shared/ai/ai-run-events.js";
-import {
-  ClaudeAnalysisError,
-  RunBudgetExceededError,
-} from "../shared/ai/ai-errors.js";
+import { ClaudeAnalysisError } from "../shared/ai/ai-errors.js";
 import { AiRunExecutionError } from "../shared/ai/agent-run-recorder.js";
 import { SpendLimitError } from "../shared/ai/spend-guard.js";
 import { InvalidStructuredOutputError } from "../shared/ai/structured-output.js";
@@ -262,7 +259,7 @@ describe("contract proposal service", () => {
       { category: "rate_limited", status: 429, requestId: "req_1" },
     ],
     [new InvalidStructuredOutputError(), { category: "invalid_output" }],
-    [new RunBudgetExceededError(), { category: "run_budget" }],
+    [new AiRunExecutionError(true), { category: "run_budget" }],
     [new AiRunExecutionError(), { category: "governance" }],
     [new Error("TRECHO-DO-PDF"), { category: "unknown" }],
   ])("logs the category of %o and no text", async (error, expected) => {

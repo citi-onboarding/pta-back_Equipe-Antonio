@@ -538,9 +538,10 @@ describe("AI run governance", () => {
         recordedResponse("end_turn", [{ type: "text", text: "not json" }]),
       );
 
-    await expect(analyzeGoverned(governance, create)).rejects.toThrow(
-      "AI execution failed.",
-    );
+    await expect(analyzeGoverned(governance, create)).rejects.toMatchObject({
+      message: "AI execution failed.",
+      runBudgetExceeded: true,
+    });
 
     expect(create).toHaveBeenCalledTimes(1);
     expect(store.finish).toHaveBeenCalledWith(

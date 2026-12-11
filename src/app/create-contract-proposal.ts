@@ -4,7 +4,6 @@ import type { AiRunEvents } from "../shared/ai/ai-run-events.js";
 import {
   AiSpendLimitError,
   ClaudeAnalysisError,
-  RunBudgetExceededError,
 } from "../shared/ai/ai-errors.js";
 import { AiRunExecutionError } from "../shared/ai/agent-run-recorder.js";
 import { InvalidStructuredOutputError } from "../shared/ai/structured-output.js";
@@ -46,8 +45,8 @@ interface Execution {
 function failureCategory(error: unknown): string {
   if (error instanceof ClaudeAnalysisError) return error.kind;
   if (error instanceof InvalidStructuredOutputError) return "invalid_output";
-  if (error instanceof RunBudgetExceededError) return "run_budget";
-  if (error instanceof AiRunExecutionError) return "governance";
+  if (error instanceof AiRunExecutionError)
+    return error.runBudgetExceeded ? "run_budget" : "governance";
   if (error instanceof ProposalStorageError) return "storage";
   return "unknown";
 }

@@ -25,7 +25,8 @@ export interface AiPrices {
 }
 
 export class AiRunExecutionError extends Error {
-  constructor() {
+  /** `runBudgetExceeded`: the run stopped for having spent its reservation. */
+  constructor(readonly runBudgetExceeded = false) {
     super("AI execution failed.");
   }
 }
@@ -314,7 +315,9 @@ export function createAiRunGovernance(
         ) {
           throw error;
         }
-        throw new AiRunExecutionError();
+        throw new AiRunExecutionError(
+          failureState.budgetExceeded && !failureState.recordingFailed,
+        );
       }
     },
   };
