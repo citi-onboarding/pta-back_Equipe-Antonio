@@ -69,7 +69,10 @@ Cron) needs a design change before use.
 
 An administrator signed in through S1-01 can also start a round without the
 secret, by sending the session as `Authorization: Bearer <token>`. Any other
-signed-in role gets `403`.
+signed-in role gets `403`. Administrator sessions share a five-minute interval
+between round starts. An early session trigger returns `429` with the remaining
+seconds in `Retry-After`. Scheduler and CLI triggers follow the existing cadence
+and lease rules.
 
 | HTTP  | Body `status`            | Meaning                                            |
 | ----- | ------------------------ | -------------------------------------------------- |

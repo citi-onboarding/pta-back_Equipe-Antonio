@@ -93,7 +93,8 @@ export type RoundResult =
   | { status: "interrupted" }
   | { status: "failed"; kind: ErpFailureKind | "unexpected" | "lease_lost" }
   | { status: "cooling_down"; until: Date }
-  | { status: "already_running" };
+  | { status: "already_running" }
+  | { status: "session_rate_limited"; retryAfter: number };
 
 /** The ERP listings a round reads; satisfied by the shared ERP client. */
 export type ErpListingClient = Pick<
@@ -106,6 +107,7 @@ export type ErpSyncStore = Pick<
   ReturnType<typeof createErpSyncRepository>,
   | "acquireLease"
   | "openRun"
+  | "findRecentSessionStart"
   | "releaseLease"
   | "findStatus"
   | "recordOutcome"
@@ -139,6 +141,7 @@ function erpStatus(error: unknown): number | undefined {
 /** Incremental scans filter by `atualizadoDesde`; full scans read every record. */
 type ScanMode = "incremental" | "full";
 type SyncState = Awaited<ReturnType<ErpSyncStore["findSyncState"]>>;
+const SESSION_INTERVAL_MS = 5 * 60_000;
 const CLEANUP_GRACE_MS = 5_000;
 /** The order count stops this long before the round deadline. */
 const ORDER_COUNT_MARGIN_MS = 5_000;
@@ -477,7 +480,10 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
     };
   }
 
-  async function runWithLease(round: Round): Promise<RoundResult> {
+  async function runWithLease(
+    round: Round,
+    startedBySession: boolean,
+  ): Promise<RoundResult> {
     try {
       // Like the outcome, the record opens even when the budget is spent, so
       // such a round still ends interrupted rather than failing to open it.
@@ -485,6 +491,7 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
         new Date(round.startedAt),
         round.lease(),
         Math.max(round.deadlineMs, now() + CLEANUP_GRACE_MS),
+        startedBySession,
       );
       const outcome =
         (await copyAll(round)) && now() < round.deadlineMs
@@ -527,7 +534,10 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
     }
   }
 
-  async function runRound(startedAt: number): Promise<RoundResult> {
+  async function runRound(
+    startedAt: number,
+    startedBySession: boolean,
+  ): Promise<RoundResult> {
     const deadlineMs = startedAt + options.maxDurationMs;
     const status = await repository.findStatus(deadlineMs);
     if (status?.cooldownUntil && status.cooldownUntil.getTime() > startedAt) {
@@ -550,12 +560,31 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
       ) {
         return { status: "cooling_down", until: lockedStatus.cooldownUntil };
       }
-      return await runWithLease({
-        startedAt,
-        deadlineMs,
-        lease: () => ({ owner, at: new Date(now()) }),
-        retries: { rateLimitWaits: 0, outageRetries: 0 },
-      });
+      const lease = () => ({ owner, at: new Date(now()) });
+      if (startedBySession) {
+        const recent = await repository.findRecentSessionStart(
+          new Date(startedAt - SESSION_INTERVAL_MS),
+          lease(),
+          deadlineMs,
+        );
+        if (recent) {
+          const remainingMs =
+            recent.startedAt.getTime() + SESSION_INTERVAL_MS - startedAt;
+          return {
+            status: "session_rate_limited",
+            retryAfter: Math.ceil(remainingMs / 1_000),
+          };
+        }
+      }
+      return await runWithLease(
+        {
+          startedAt,
+          deadlineMs,
+          lease,
+          retries: { rateLimitWaits: 0, outageRetries: 0 },
+        },
+        startedBySession,
+      );
     } finally {
       await releaseLease(owner);
     }
@@ -574,10 +603,10 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
   }
 
   return {
-    async run(): Promise<RoundResult> {
+    async run(startedBySession = false): Promise<RoundResult> {
       const startedAt = now();
       try {
-        const result = await runRound(startedAt);
+        const result = await runRound(startedAt, startedBySession);
         if (result.status !== "failed") {
           log.info(
             {

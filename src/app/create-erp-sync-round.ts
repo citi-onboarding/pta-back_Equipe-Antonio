@@ -26,8 +26,8 @@ export function createErpSyncRound(
   database: Database,
   environment: Environment,
   { log, now = Date.now }: ErpSyncRoundOptions = {},
-): () => Promise<RoundResult> {
-  return async () => {
+): (startedBySession?: boolean) => Promise<RoundResult> {
+  return async (startedBySession) => {
     if (!environment.ERP_API_URL || !environment.ERP_API_KEY) {
       throw new HttpProblem(
         503,
@@ -53,6 +53,6 @@ export function createErpSyncRound(
       pageSize: PAGE_SIZE,
       ...(log === undefined ? {} : { log }),
     });
-    return service.run();
+    return service.run(startedBySession);
   };
 }

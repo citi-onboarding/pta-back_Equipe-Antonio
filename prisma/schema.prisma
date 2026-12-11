@@ -136,6 +136,7 @@ model SyncRun {
   id                Int                @id @default(autoincrement())
   kind              SyncRunKind
   startedAt         DateTime           @map("started_at") @db.Timestamptz(3)
+  startedBySession  Boolean            @default(false) @map("started_by_session")
   endedAt           DateTime?          @map("ended_at") @db.Timestamptz(3)
   result            SyncRunResult
   failureKind       String?            @map("failure_kind")

@@ -330,6 +330,24 @@ export function createErpSyncRepository(
         client.erpSyncStatus.findUnique({ where: { id: 1 } }),
       );
     },
+    async findRecentSessionStart(
+      after: Date,
+      lease: Lease,
+      deadlineMs: number,
+    ) {
+      return bounded(deadlineMs, async (client) => {
+        await assertLease(client, lease);
+        return client.syncRun.findFirst({
+          where: {
+            kind: "erp_sync",
+            startedBySession: true,
+            startedAt: { gt: after },
+          },
+          orderBy: { startedAt: "desc" },
+          select: { startedAt: true },
+        });
+      });
+    },
     /**
      * Opens the run record of a round that holds the lease. Any sync record
      * still running belongs to a round that no longer holds it, so it is closed
@@ -339,6 +357,7 @@ export function createErpSyncRepository(
       startedAt: Date,
       lease: Lease,
       deadlineMs?: number,
+      startedBySession = false,
     ): Promise<number> {
       return bounded(deadlineMs, async (client) => {
         await assertLease(client, lease);
@@ -351,7 +370,12 @@ export function createErpSyncRepository(
           },
         });
         const run = await client.syncRun.create({
-          data: { kind: "erp_sync", startedAt, result: "running" },
+          data: {
+            kind: "erp_sync",
+            startedAt,
+            startedBySession,
+            result: "running",
+          },
           select: { id: true },
         });
         return run.id;

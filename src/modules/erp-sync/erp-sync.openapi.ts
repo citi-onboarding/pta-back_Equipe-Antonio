@@ -64,6 +64,12 @@ export function registerErpSyncOpenApi(
       ),
       403: problem("The signed-in user is not an administrator."),
       409: roundResult("Another round is already running."),
+      429: {
+        ...problem(
+          "An administrator started a round less than five minutes ago.",
+        ),
+        headers: { "Retry-After": { schema: { type: "integer", minimum: 1 } } },
+      },
       500: unexpectedErrorResponse,
       502: roundResult("The round failed; the body carries the failure kind."),
       503: problem("ERP synchronization is not configured."),
