@@ -75,13 +75,6 @@ export function createCustomerRefreshRepository(database: Database) {
         data: { attemptedAt: new Date(at.getTime() - windowMs) },
       });
     },
-    /** Dates the stored data: only after every write of a refresh succeeded. */
-    async markRefreshed(customerCode: string, at: Date): Promise<void> {
-      await database.customerRefresh.update({
-        where: { customerCode },
-        data: { refreshedAt: at },
-      });
-    },
   };
 
   return {
@@ -91,7 +84,5 @@ export function createCustomerRefreshRepository(database: Database) {
       withoutDetails(() => slots.claimUserRefresh(...args)),
     releaseClaim: (...args: Parameters<typeof slots.releaseClaim>) =>
       withoutDetails(() => slots.releaseClaim(...args)),
-    markRefreshed: (...args: Parameters<typeof slots.markRefreshed>) =>
-      withoutDetails(() => slots.markRefreshed(...args)),
   };
 }

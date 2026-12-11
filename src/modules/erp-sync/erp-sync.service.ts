@@ -572,7 +572,12 @@ export function createErpSyncService(options: ErpSyncServiceOptions) {
             recent.startedAt.getTime() + SESSION_INTERVAL_MS - startedAt;
           return {
             status: "session_rate_limited",
-            retryAfter: Math.ceil(remainingMs / 1_000),
+            // A run dated ahead by another clock never asks for more than
+            // the interval itself, like the per-user refresh limit.
+            retryAfter: Math.min(
+              300,
+              Math.max(1, Math.ceil(remainingMs / 1_000)),
+            ),
           };
         }
       }

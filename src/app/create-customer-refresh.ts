@@ -38,8 +38,6 @@ const writeBudgetMs = 10_000;
 // (`maxClientRetryDelayMs` in erp-client.ts). A longer wait is left for the
 // next round to meet and record with its own cap.
 const refreshCooldownCapMs = 5 * 60_000;
-// Each slice of titles is one bounded transaction.
-const titlesPerWrite = 50;
 
 /** Test overrides of the customer refresh; the server passes none. */
 export interface CustomerRefreshOverrides {
@@ -179,21 +177,20 @@ export function createCustomerRefresh({
   // refused write is kept.
   async function store(
     owner: string,
+    attemptedAt: Date,
     customer: ErpCustomer,
     titles: readonly ErpReceivable[],
   ) {
     const lease = { owner, at: now() };
     const deadlineMs = lease.at.getTime() + writeBudgetMs;
     try {
-      await sync.saveCustomers([customer], undefined, lease, deadlineMs);
-      for (let from = 0; from < titles.length; from += titlesPerWrite) {
-        await sync.saveReceivables(
-          titles.slice(from, from + titlesPerWrite),
-          undefined,
-          lease,
-          deadlineMs,
-        );
-      }
+      await sync.saveCustomerRefresh(
+        customer,
+        titles,
+        attemptedAt,
+        lease,
+        deadlineMs,
+      );
       return true;
     } catch (error) {
       if (error instanceof LeaseLostError) return false;
@@ -262,10 +259,9 @@ export function createCustomerRefresh({
         }
         throw await unavailable(session, code);
       }
-      if (!(await store(turn.owner, read.customer, read.titles))) {
+      if (!(await store(turn.owner, at, read.customer, read.titles))) {
         throw await unavailable(session, code);
       }
-      await slots.markRefreshed(code, at);
 
       const record = await records.getRecord(session, code);
       return { ...record, refreshedAt: at.toISOString() };
