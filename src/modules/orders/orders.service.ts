@@ -869,7 +869,6 @@ export function createOrdersService(
       };
     },
 
-    /** Refuses, as createDraft would, without creating anything. */
     /** The seller's review of a PDF draft, made on its current items. */
     async reviewImportedDraft<T extends object>(
       session: OrderSession,
@@ -883,6 +882,7 @@ export function createOrdersService(
       return outcome;
     },
 
+    /** Refuses, as createDraft would, without creating anything. */
     async assertCanDraft(
       session: OrderSession,
       customerCode: string,

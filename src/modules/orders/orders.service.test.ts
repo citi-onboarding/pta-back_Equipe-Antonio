@@ -295,6 +295,15 @@ describe("orders service submitOrder", () => {
       expect(sender.send).toHaveBeenCalledOnce();
     });
 
+    it("answers an empty PDF cart before the review", async () => {
+      const reviews = reviewed(null);
+      const { submit, repository } = setup(now, reviews);
+      repository.findOrder.mockResolvedValue({ ...draft, items: [] });
+
+      await expect(submit()).rejects.toMatchObject({ status: 422 });
+      expect(reviews.importReview).not.toHaveBeenCalled();
+    });
+
     it("checks the draft state before the review", async () => {
       const reviews = reviewed(null);
       const { submit, repository } = setup(now, reviews);

@@ -30,7 +30,10 @@ import { createLogger } from "../shared/logging/logger.js";
 import { createDocumentTriageRepository } from "../modules/document-triage/document-triage.repository.js";
 import { createOrderImportRepository } from "../modules/document-triage/document-triage.order-imports.repository.js";
 import { createOrdersRepository } from "../modules/orders/orders.repository.js";
-import { createOrdersService } from "../modules/orders/orders.service.js";
+import {
+  createOrdersService,
+  orderItemsDigest,
+} from "../modules/orders/orders.service.js";
 import { createApp } from "./create-app.js";
 import {
   createCatalogReader,
@@ -1738,6 +1741,28 @@ describe("S3-39 a person decides what the PDF draft becomes", () => {
     await expectSentOnce(app, erp, orderId, { reviewConfirmed: true });
   });
 
+  it("requires the confirmation once a product of a manual order is sold by the metre", async () => {
+    const { app, erp } = await sendableDraftSetup();
+    const created = await request(app)
+      .post("/api/v1/orders")
+      .set("Authorization", `Bearer ${tokens.seller}`)
+      .send({ customerCode: "C0010" });
+    const orderId = String(created.body.id);
+    const filled = await request(app)
+      .put(`/api/v1/orders/${orderId}/items`)
+      .set("Authorization", `Bearer ${tokens.seller}`)
+      .send({ items: [{ productCode: "P00001", quantity: 3 }] });
+    expect(filled.status).toBe(200);
+    // The item was added as a unit: only the product read now says metre.
+    await database.product.update({
+      where: { erpCode: "P00001" },
+      data: { unit: "M" },
+    });
+
+    await expectReviewRequired(app, erp, orderId);
+    await expectSentOnce(app, erp, orderId, { reviewConfirmed: true });
+  });
+
   it("asks for the price confirmation after the review when prices changed (T14)", async () => {
     const { app, erp, orderId } = await draftedFrom();
     await database.product.update({
@@ -2041,6 +2066,39 @@ describe("reviewing the imported lines", () => {
 
     expect(response.status).toBe(200);
     expect(response.body.lines[0].printedText).toBeNull();
+  });
+});
+
+describe("a review that fails halfway", () => {
+  it("keeps neither the decisions nor the review", async () => {
+    const app = appWith(reading([line("P00001")]));
+    const created = await createDraft(app, await insertDocument());
+    const orderId = created.body.orderId as string;
+    const imports = createOrderImportRepository(database);
+    let wrote = false;
+
+    await expect(
+      createOrdersRepository(database).withLockedDraftItems(
+        orderId,
+        async (transaction, current) => {
+          await imports.saveReview(transaction, {
+            orderId,
+            userId: ids.seller,
+            itemsDigest: orderItemsDigest(current),
+            at: new Date(),
+            decisions: [{ lineNumber: 1, decision: "excluded" }],
+          });
+          wrote = true;
+          throw new Error("step failed");
+        },
+      ),
+    ).rejects.toThrow("Order data could not be read or saved.");
+    expect(wrote).toBe(true);
+
+    expect(await database.orderImportReview.count()).toBe(0);
+    await expect(
+      database.orderImportLine.findFirstOrThrow({ where: { orderId } }),
+    ).resolves.toMatchObject({ decision: null, decidedProductCode: null });
   });
 });
 
