@@ -121,6 +121,29 @@ describe("evaluation of recorded order readings", () => {
     expect(report).toContain("wrong matched 1,");
   });
 
+  it("flags a document whose line count differs from the answer sheet", async () => {
+    const first = readings.documents[0]?.lines[0];
+    const { report } = await run(answers, {
+      catalog,
+      documents: [
+        {
+          ...readings.documents[0],
+          lines: [...(readings.documents[0]?.lines ?? []), first],
+        },
+      ],
+    });
+    const [line, total] = report.split("\n");
+
+    expect(line).toMatch(/^pedido 01: lines 3\/2, .* \(misaligned\)$/);
+    expect(total).not.toContain("misaligned");
+  });
+
+  it("does not flag a document with as many lines as the answer sheet", async () => {
+    const { report } = await run(answers, readings);
+
+    expect(report).not.toContain("misaligned");
+  });
+
   it.each([
     [
       "a missing cost",

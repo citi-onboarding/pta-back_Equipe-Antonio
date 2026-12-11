@@ -106,6 +106,7 @@ export function createChurnRiskRepository(
           contacted AS (
             SELECT customer_code, MAX(contacted_at) AS contacted_at
               FROM churn_contacts
+             WHERE cleared_at IS NULL
              GROUP BY customer_code
           ),
           listed AS (
@@ -151,6 +152,29 @@ export function createChurnRiskRepository(
            WHERE c.erp_code = ${customerCode}
              ${portfolioOf(sellerUserId)}`;
         return inserted === 1;
+      }),
+
+    // Like the mark, the portfolio check and the clear are one statement. The
+    // marks stay stored; only the list stops showing them.
+    clearContact: ({ customerCode, userId, clearedAt, sellerUserId }) =>
+      guarded("written", async () => {
+        const rows = await database.$queryRaw<{ found: boolean }[]>`
+          WITH target AS (
+            SELECT c.erp_code
+              FROM customers c
+             WHERE c.erp_code = ${customerCode}
+               ${portfolioOf(sellerUserId)}
+          ),
+          -- Postgres runs a data-modifying WITH even when nothing reads it.
+          cleared AS (
+            UPDATE churn_contacts k
+               SET cleared_at = ${clearedAt}, cleared_by = ${userId}::uuid
+              FROM target t
+             WHERE k.customer_code = t.erp_code
+               AND k.cleared_at IS NULL
+          )
+          SELECT EXISTS (SELECT 1 FROM target) AS found`;
+        return rows[0]?.found === true;
       }),
   };
 }

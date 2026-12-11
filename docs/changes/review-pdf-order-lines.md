@@ -29,7 +29,10 @@ line, and no product is chosen on weak evidence (RN-10).
 ## Resulting behavior
 
 - Unreviewed or outdated PDF orders: 409 `import-review-required` before any ERP
-  read, even through the API.
+  read, even through the API, and before the 503 when sending is turned off; a
+  manual order still hears the 503 first (S3-39).
+- A review that excludes a `matched` line while its product stays in the order,
+  with no `included` line naming it, is refused with 422.
 - Weakly supported lines are `needs_review` and add no item.
 - The imported lines show each decision and whether the review is current.
 
@@ -37,6 +40,8 @@ line, and no product is chosen on weak evidence (RN-10).
 
 - API: one route, new response fields, a new 409 on submit; the web ships with it.
 - Database: additive migration. Rollback: revert the code; columns can stay.
+- Archive `prove-ai-human-decision` before this change (it adds the requirement
+  this change modifies).
 - Orders already CREDIT_BLOCKED or AWAITING_FINANCE are not rechecked.
 - Existing PDF drafts need a review before they can be sent.
 

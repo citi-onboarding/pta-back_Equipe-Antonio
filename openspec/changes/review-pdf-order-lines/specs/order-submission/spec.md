@@ -9,7 +9,9 @@ an order without `reviewConfirmed: true` SHALL answer 422 Problem Details of typ
 `order-review-required` with the detail `Confira as linhas marcadas para revisão
 antes de enviar.`, before any ERP read, and MUST leave the order in DRAFT with
 nothing recorded. The confirmation is not stored. An order that needs no review
-SHALL be submitted as before. Authorization is checked first.
+SHALL be submitted as before. Authorization is checked first, and when order
+submission is turned off the answer SHALL be the submission-unavailable 503
+before the review check.
 
 #### Scenario: Hand-typed metre item
 
@@ -17,6 +19,19 @@ SHALL be submitted as before. Authorization is checked first.
 - **THEN** the answer is 422 `order-review-required`
 - **WHEN** it is sent with `reviewConfirmed: true`
 - **THEN** the submission continues
+
+#### Scenario: Changed prices
+
+- **WHEN** a manual order that needs review also has changed prices
+- **THEN** the seller needs both `confirmPrices` with the current quote and
+  `reviewConfirmed`
+
+#### Scenario: Sending turned off
+
+- **WHEN** order submission is turned off and the seller submits, without the
+  confirmation, a manual order that needs review
+- **THEN** the answer is the submission-unavailable 503, never 422, and the
+  order stays DRAFT
 
 #### Scenario: Manual order with nothing to review
 
@@ -38,7 +53,10 @@ Details of type `import-review-required` when there is no stored review
 (`reason: missing`) or its digest differs from the current items
 (`reason: stale`), before any ERP read, leaving the order in DRAFT with nothing
 recorded. A current review makes `reviewConfirmed` unnecessary. Authorization and
-the draft state are checked first.
+the draft state are checked first. The stored review outlives the submission
+switch, so when order submission is turned off a PDF order without a current
+review SHALL answer this 409, and one with a current review the
+submission-unavailable 503.
 
 #### Scenario: Never reviewed, through the API
 
@@ -53,6 +71,14 @@ the draft state are checked first.
 - **THEN** the answer is 409 with `reason: stale`
 - **WHEN** it is reviewed again and submitted
 - **THEN** it is sent once
+
+#### Scenario: Sending turned off
+
+- **WHEN** order submission is turned off and the seller submits a PDF draft
+  without a current review
+- **THEN** the answer is 409 `import-review-required` and the order stays DRAFT
+- **WHEN** the draft has a current review and is submitted with sending still off
+- **THEN** the answer is the submission-unavailable 503 and the order stays DRAFT
 
 #### Scenario: Back to draft
 

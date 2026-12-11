@@ -757,7 +757,10 @@ export function createOrdersService(
       const codes = [...quantities.keys()].sort(compareText);
       const products = await repository.findProducts(codes);
       const priced = priceItems(codes, quantities, products);
-      // With sending off, the order cannot leave: 503 comes first (70.8).
+      // With sending off, the order cannot leave. A manual order hears the 503
+      // before the confirmation check (70.8); a PDF order already heard the 409
+      // above when its stored review is missing or stale, since that review
+      // outlives the switch.
       if (!submission) throw submitUnavailable();
       if (
         imported === null &&

@@ -74,7 +74,9 @@ two or more MUST give `needs_review` with no product and no item.
 `PUT /api/v1/orders/{id}/import-review` SHALL accept, from the SELLER who owns the
 DRAFT, the items the screen showed (`productCode`, `quantity`) and exactly one
 decision per imported line: `included` with a product that is in the order, or
-`excluded` with no product. It SHALL store the decision of each line, the user,
+`excluded` with no product. A line the AI matched put its product in the order,
+so it MUST NOT be `excluded` while that product is still in the order and no
+`included` line names it. It SHALL store the decision of each line, the user,
 the time and a digest of the order items, replacing an earlier review, and answer
 the imported lines. Nothing MUST be stored when the request is refused.
 
@@ -92,6 +94,15 @@ the imported lines. Nothing MUST be stored when the request is refused.
 
 - **WHEN** an `included` line names a product that is not in the order items
 - **THEN** the answer is 422 and nothing is stored
+
+#### Scenario: Excluded line whose item stays
+
+- **WHEN** a `matched` line is `excluded`, its product is still in the order and
+  no `included` line names it
+- **THEN** the answer is 422 and nothing is stored
+- **WHEN** the item is taken out of the order and the same decisions are sent
+  with the current items
+- **THEN** the review is stored
 
 #### Scenario: Items changed since the screen read them
 
