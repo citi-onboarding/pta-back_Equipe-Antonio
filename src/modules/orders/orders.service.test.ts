@@ -315,6 +315,35 @@ describe("orders service submitOrder", () => {
       });
       expect(reviews.importReview).not.toHaveBeenCalled();
     });
+
+    // RN-10 with sending off: the stored review outlives the switch, so a PDF
+    // order without a current review hears the 409 first; with one, the 503.
+    it.each([
+      [
+        "without a review",
+        null,
+        {
+          status: 409,
+          type: problemType("import-review-required"),
+          extensions: { reason: "missing" },
+        },
+      ],
+      ["with a current review", currentDigest, { status: 503 }],
+    ])(
+      "answers a PDF order %s when sending is off",
+      async (_name, digest, problem) => {
+        const { repository } = setup(now, reviewed(digest));
+
+        await expect(
+          createOrdersService(repository, now, reviewed(digest)).submitOrder(
+            orderId,
+            seller,
+            { reviewConfirmed: true },
+          ),
+        ).rejects.toMatchObject(problem);
+        expect(repository.commitSubmission).not.toHaveBeenCalled();
+      },
+    );
   });
 
   // S3-39 70.8: with sending off, the order answers 503 even when it has
