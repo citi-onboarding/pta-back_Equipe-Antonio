@@ -1,5 +1,12 @@
+import type { Logger } from "pino";
+
 import type { AiRunEvents } from "../shared/ai/ai-run-events.js";
-import { AiSpendLimitError } from "../shared/ai/ai-errors.js";
+import {
+  AiSpendLimitError,
+  ClaudeAnalysisError,
+  RunBudgetExceededError,
+} from "../shared/ai/ai-errors.js";
+import { AiRunExecutionError } from "../shared/ai/agent-run-recorder.js";
 import { InvalidStructuredOutputError } from "../shared/ai/structured-output.js";
 import { contractExtractionSchema } from "../shared/ai/contract-extraction.js";
 import {
@@ -8,7 +15,10 @@ import {
   isCivilDate,
 } from "../shared/time/business-date.js";
 import { HttpProblem } from "../shared/http/problem.js";
-import type { createContractProposalsRepository } from "../modules/contract-proposals/contract-proposals.repository.js";
+import {
+  ProposalStorageError,
+  type createContractProposalsRepository,
+} from "../modules/contract-proposals/contract-proposals.repository.js";
 import {
   confirmBodySchema,
   proposalProblemTypes,
@@ -19,6 +29,7 @@ type Repository = ReturnType<typeof createContractProposalsRepository>;
 interface Execution {
   /** The model call limit; a reservation older than several of them is dead. */
   timeoutMs: number;
+  logger: Pick<Logger, "warn">;
   analyzer: {
     analyze(input: { content: Buffer; events: AiRunEvents }): Promise<unknown>;
   };
@@ -30,6 +41,15 @@ interface Execution {
       checks?: { reportedInstruction?: (result: unknown) => boolean },
     ): Promise<unknown>;
   };
+}
+
+function failureCategory(error: unknown): string {
+  if (error instanceof ClaudeAnalysisError) return error.kind;
+  if (error instanceof InvalidStructuredOutputError) return "invalid_output";
+  if (error instanceof RunBudgetExceededError) return "run_budget";
+  if (error instanceof AiRunExecutionError) return "governance";
+  if (error instanceof ProposalStorageError) return "storage";
+  return "unknown";
 }
 
 const conflict = () =>
@@ -112,21 +132,42 @@ export function createContractProposalService(
     }
   }
 
-  async function read(
+  // Only a category and the provider's identifiers: a failure message can quote
+  // the document.
+  function logFailure(
+    logger: Execution["logger"],
+    documentId: string,
+    error: unknown,
+    startedAt: number,
+  ) {
+    const failure = error instanceof ClaudeAnalysisError ? error : undefined;
+    logger.warn(
+      {
+        code: "CONTRACT_EXTRACTION_FAILED",
+        documentId,
+        category: failureCategory(error),
+        status: failure?.status,
+        requestId: failure?.requestId,
+        durationMs: Math.max(0, Date.now() - startedAt),
+      },
+      "Contract extraction failed",
+    );
+  }
+
+  async function extract(
     execution: Execution,
-    token: string,
     documentId: string,
     userId: string,
-    source: { customerCode: string; content: Uint8Array },
+    content: Uint8Array,
   ) {
-    let raw: unknown;
+    const startedAt = Date.now();
     try {
       await execution.governance.assertCanStart({ userId });
-      raw = await execution.governance.execute(
+      const raw = await execution.governance.execute(
         { documentId, userId },
         async (events) => {
           const result = await execution.analyzer.analyze({
-            content: Buffer.from(source.content),
+            content: Buffer.from(content),
             events,
           });
           const parsed = contractExtractionSchema.safeParse(result);
@@ -139,20 +180,54 @@ export function createContractProposalService(
               ?.maliciousInstruction === true,
         },
       );
+      const parsed = contractExtractionSchema.safeParse(raw);
+      if (!parsed.success) throw new InvalidStructuredOutputError();
+      return parsed.data;
     } catch (error) {
-      if (error instanceof AiSpendLimitError) throw unavailable();
+      if (error instanceof AiSpendLimitError) {
+        execution.logger.warn(
+          { code: "CONTRACT_EXTRACTION_BUDGET_EXCEEDED", documentId },
+          "Contract extraction was refused",
+        );
+        throw new HttpProblem(
+          503,
+          "Service Unavailable",
+          "Limite de uso da IA atingido",
+        );
+      }
+      logFailure(execution.logger, documentId, error, startedAt);
       throw unavailable();
     }
-    const parsed = contractExtractionSchema.safeParse(raw);
-    if (!parsed.success) throw unavailable();
-    const proposal = await repository.create({
-      token,
+  }
+
+  async function read(
+    execution: Execution,
+    token: string,
+    documentId: string,
+    userId: string,
+    source: { customerCode: string; content: Uint8Array },
+  ) {
+    const extraction = await extract(
+      execution,
       documentId,
-      customerCode: source.customerCode,
       userId,
-      extraction: parsed.data,
-      at: now(),
-    });
+      source.content,
+    );
+    const startedAt = Date.now();
+    let proposal;
+    try {
+      proposal = await repository.create({
+        token,
+        documentId,
+        customerCode: source.customerCode,
+        userId,
+        extraction,
+        at: now(),
+      });
+    } catch (error) {
+      logFailure(execution.logger, documentId, error, startedAt);
+      throw error;
+    }
     if (!proposal) throw inProgress();
     if (proposal.status !== "pending") throw conflict();
     return proposal;

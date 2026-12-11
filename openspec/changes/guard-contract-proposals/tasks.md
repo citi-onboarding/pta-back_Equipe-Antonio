@@ -12,7 +12,7 @@
 
 ## 4. Failures and limit
 
-- [ ] 4.1 Categorised failure log and budget answer
+- [x] 4.1 Categorised failure log and budget answer
 - [ ] 4.2 Shared hourly limit
 
 ## 5. Contract and evaluation

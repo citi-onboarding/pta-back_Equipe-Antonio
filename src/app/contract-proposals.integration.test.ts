@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { Writable } from "node:stream";
 
 import request from "supertest";
 import {
@@ -23,6 +24,7 @@ import {
 import { createContractsImportRepository } from "../modules/contracts/contracts.repository.js";
 import { createContractProposalsRepository } from "../modules/contract-proposals/contract-proposals.repository.js";
 import { parseEnvironment } from "../shared/config/env.js";
+import { createLogger } from "../shared/logging/logger.js";
 import { createApp } from "./create-app.js";
 
 let postgres: TestPostgres;
@@ -857,6 +859,7 @@ describe("contract proposal requests through the application", () => {
     spendLimitMicros = 18_000_000,
     reserveMicros = 1_000_000,
     now?: () => Date,
+    logger?: ReturnType<typeof createLogger>,
   ) {
     const create = vi.fn().mockImplementation(() =>
       Promise.resolve({
@@ -880,6 +883,7 @@ describe("contract proposal requests through the application", () => {
       }),
       documentTriage: { client: { messages: { create } } as never },
       ...(now ? { contractProposal: { now } } : {}),
+      ...(logger ? { logger } : {}),
     });
     return { app, create };
   }
@@ -1396,6 +1400,30 @@ describe("contract proposal requests through the application", () => {
         }),
       ).resolves.toBeNull();
       expect(await database.contractProposal.count()).toBe(0);
+    });
+
+    it("logs why the provider failed, without any document text (C-B07)", async () => {
+      const source = await contractTriage();
+      let output = "";
+      const destination = new Writable({
+        write(chunk, _encoding, callback) {
+          output += String(chunk);
+          callback();
+        },
+      });
+      const { app, create } = appWith(
+        undefined,
+        undefined,
+        undefined,
+        createLogger({ LOG_LEVEL: "info" }, destination),
+      );
+      create.mockRejectedValue(new Error("TRECHO-DO-CONTRATO"));
+
+      expect((await propose(app, source.id)).status).toBe(503);
+
+      expect(output).toContain('"code":"CONTRACT_EXTRACTION_FAILED"');
+      expect(output).toContain('"category":"unexpected"');
+      expect(output).not.toContain("TRECHO-DO-CONTRATO");
     });
 
     it("flags a contract that gives instructions and keeps it pending (C-B08)", async () => {

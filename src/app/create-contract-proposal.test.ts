@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { AiRunEvents } from "../shared/ai/ai-run-events.js";
+import {
+  ClaudeAnalysisError,
+  RunBudgetExceededError,
+} from "../shared/ai/ai-errors.js";
+import { AiRunExecutionError } from "../shared/ai/agent-run-recorder.js";
 import { SpendLimitError } from "../shared/ai/spend-guard.js";
+import { InvalidStructuredOutputError } from "../shared/ai/structured-output.js";
+import { ProposalStorageError } from "../modules/contract-proposals/contract-proposals.repository.js";
 import { createContractProposalService } from "./create-contract-proposal.js";
 
 const id = "00000000-0000-4000-8000-000000000001";
@@ -87,12 +94,13 @@ function fixture() {
           }),
       ),
   };
+  const logger = { warn: vi.fn() };
   const service = createContractProposalService(
     repository,
-    { analyzer, governance, timeoutMs: 1_000 },
+    { analyzer, governance, timeoutMs: 1_000, logger },
     () => at,
   );
-  return { repository, analyzer, governance, service };
+  return { repository, analyzer, governance, service, logger };
 }
 
 describe("contract proposal service", () => {
@@ -224,6 +232,70 @@ describe("contract proposal service", () => {
     await expect(service.create(id, userId)).resolves.toEqual(proposal);
     expect(analyzer.analyze).not.toHaveBeenCalled();
     expect(repository.release).toHaveBeenCalledWith(id, "token-1");
+  });
+
+  it.each(["assertCanStart", "execute"] as const)(
+    "says the AI limit was reached when %s refuses the budget",
+    async (step) => {
+      const { service, governance, repository, logger } = fixture();
+      governance[step].mockRejectedValue(new SpendLimitError());
+
+      await expect(service.create(id, userId)).rejects.toMatchObject({
+        status: 503,
+        message: "Limite de uso da IA atingido",
+      });
+      expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+        { code: "CONTRACT_EXTRACTION_BUDGET_EXCEEDED", documentId: id },
+        "Contract extraction was refused",
+      );
+      expect(repository.create).not.toHaveBeenCalled();
+      expect(repository.release).toHaveBeenCalledWith(id, "token-1");
+    },
+  );
+
+  it.each([
+    [
+      new ClaudeAnalysisError("rate_limited", {
+        status: 429,
+        requestId: "req_1",
+      }),
+      { category: "rate_limited", status: 429, requestId: "req_1" },
+    ],
+    [new InvalidStructuredOutputError(), { category: "invalid_output" }],
+    [new RunBudgetExceededError(), { category: "run_budget" }],
+    [new AiRunExecutionError(), { category: "governance" }],
+    [new Error("TRECHO-DO-PDF"), { category: "unknown" }],
+  ])("logs the category of %o and no text", async (error, expected) => {
+    const { service, governance, logger } = fixture();
+    governance.execute.mockRejectedValue(error);
+
+    await expect(service.create(id, userId)).rejects.toMatchObject({
+      status: 503,
+      message: "Contract extraction is not available.",
+    });
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        code: "CONTRACT_EXTRACTION_FAILED",
+        documentId: id,
+        durationMs: expect.any(Number),
+        ...expected,
+      }),
+      "Contract extraction failed",
+    );
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain("TRECHO");
+  });
+
+  it("logs a proposal that could not be stored", async () => {
+    const { service, repository, logger } = fixture();
+    repository.create.mockRejectedValue(new ProposalStorageError());
+
+    await expect(service.create(id, userId)).rejects.toBeInstanceOf(
+      ProposalStorageError,
+    );
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ category: "storage" }),
+      "Contract extraction failed",
+    );
   });
 
   it("returns 503 without a provider call when the shared AI budget refuses", async () => {
