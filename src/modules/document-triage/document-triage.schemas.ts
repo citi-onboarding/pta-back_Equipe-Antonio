@@ -48,7 +48,8 @@ export const triageListResponseSchema = z
   .openapi("DocumentTriageList");
 
 export const triagePageQuerySchema = z.object({
-  page: z.coerce.number().int().positive().default(1),
+  // S3-43-A1: a ceiling keeps the OFFSET bounded.
+  page: z.coerce.number().int().positive().max(10_000).default(1),
 });
 
 export const triageIdParamSchema = z.object({ id: z.uuid() });
