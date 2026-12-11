@@ -59,16 +59,34 @@ export interface ContractEvalCommand {
 }
 
 // Counts, labels and field names only: nothing quotes the PDF.
+// Its message is fixed text: a parser or file error can quote the input, which
+// carries excerpts of the client's PDFs.
+class EvalInputError extends Error {}
+
 async function read<T>(
   source: () => Promise<string>,
   schema: z.ZodType<T>,
-  name: string,
+  variable: string,
 ): Promise<T> {
+  let text: string;
   try {
-    return schema.parse(JSON.parse(await source()));
+    text = await source();
   } catch {
-    throw new Error(`The ${name} file is missing or invalid.`);
+    throw new EvalInputError(`${variable}: the file could not be read.`);
   }
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new EvalInputError(`${variable}: the file is not valid JSON.`);
+  }
+  const parsed = schema.safeParse(json);
+  if (!parsed.success) {
+    throw new EvalInputError(
+      `${variable}: the file does not have the expected format.`,
+    );
+  }
+  return parsed.data;
 }
 
 // Compared without case or surrounding spaces.
@@ -117,8 +135,16 @@ export async function runContractEval({
 }: ContractEvalCommand): Promise<number> {
   let report: string[];
   try {
-    const sheet = await read(answers, answerSheetSchema, "answers");
-    const recorded = await read(readings, readingsSchema, "readings");
+    const sheet = await read(
+      answers,
+      answerSheetSchema,
+      "CONTRACT_EVAL_ANSWERS",
+    );
+    const recorded = await read(
+      readings,
+      readingsSchema,
+      "CONTRACT_EVAL_READINGS",
+    );
     const total = {
       fields: 0,
       correct: 0,
@@ -135,7 +161,7 @@ export async function runContractEval({
         ({ label: found }) => found === expected.label,
       );
       if (!reading) {
-        throw new Error(`No recorded reading for ${expected.label}.`);
+        throw new EvalInputError(`No recorded reading for ${expected.label}.`);
       }
       const result = score(expected, reading.extraction);
       total.fields += result.fields;
@@ -156,7 +182,9 @@ export async function runContractEval({
       `total: fields ${String(total.correct)}/${String(total.fields)}, dates right in ${String(total.dates)} of ${String(sheet.documents.length)}, excerpts ${String(total.excerpts)}/${String(total.values)}, human corrections ${String(total.humanCorrections)}, time ${String(total.durationMs)} ms, calls ${String(total.calls)}, cost ${String(total.costMicros)}`,
     );
   } catch (error) {
-    writeError(error instanceof Error ? error.message : "Evaluation failed.");
+    writeError(
+      error instanceof EvalInputError ? error.message : "Evaluation failed.",
+    );
     return 2;
   }
   for (const line of report) write(line);
