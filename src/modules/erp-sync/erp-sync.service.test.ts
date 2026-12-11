@@ -629,6 +629,34 @@ it("checks a cooldown recorded while acquiring the lease and releases the lease"
   expect(releases).toBe(1);
 });
 
+it("caps the wait of a session start after a run dated in the future", async () => {
+  const start = Date.now();
+  let requests = 0;
+  let releases = 0;
+  const client = listingClient({
+    listCustomers: () => {
+      requests += 1;
+      return Promise.resolve(emptyPage());
+    },
+  });
+  // A session run started by an instance whose clock is 10 minutes ahead.
+  const repository = store({
+    findRecentSessionStart: () =>
+      Promise.resolve({ startedAt: new Date(start + 600_000) }),
+    releaseLease: () => {
+      releases += 1;
+      return Promise.resolve();
+    },
+  });
+
+  expect(await round(client, repository, () => start).run(true)).toEqual({
+    status: "session_rate_limited",
+    retryAfter: 300,
+  });
+  expect(requests).toBe(0);
+  expect(releases).toBe(1);
+});
+
 it.each([
   {
     name: "ERP unavailability",
