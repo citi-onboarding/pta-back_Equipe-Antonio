@@ -6,6 +6,7 @@ import {
   validationProblemSchema,
 } from "../../shared/http/problem.js";
 import {
+  churnContactClearedResponseSchema,
   churnContactParamsSchema,
   churnContactResponseSchema,
   churnRiskListResponseSchema,
@@ -80,6 +81,34 @@ export function registerChurnRiskOpenApi(
       400: badRequest("An invalid customer code."),
       401: problem("A valid session is required."),
       403: problem("Only a seller or a manager may record a contact."),
+      404: problem(
+        "No such customer, or one outside the seller's portfolio; the two are not told apart.",
+      ),
+      500: unexpectedErrorResponse,
+    },
+  });
+
+  registry.registerPath({
+    method: "delete",
+    path: "/api/v1/churn-risk/{customerCode}/contact",
+    summary: "Clear the contact shown for a customer",
+    description:
+      "A seller unmarks a customer of the own portfolio; a manager unmarks any customer. " +
+      "Every mark of the customer, by any user, stops being shown and stays stored; " +
+      "a later mark is shown again. Unmarking a customer with nothing marked answers the same. " +
+      "The request has no body.",
+    security,
+    request: { params: churnContactParamsSchema },
+    responses: {
+      200: {
+        description: "The customer has no contact shown.",
+        content: {
+          "application/json": { schema: churnContactClearedResponseSchema },
+        },
+      },
+      400: badRequest("An invalid customer code."),
+      401: problem("A valid session is required."),
+      403: problem("Only a seller or a manager may clear a contact."),
       404: problem(
         "No such customer, or one outside the seller's portfolio; the two are not told apart.",
       ),

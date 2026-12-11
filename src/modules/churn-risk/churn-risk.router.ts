@@ -3,6 +3,7 @@ import { type Response, Router } from "express";
 import { requireRole } from "../../shared/http/require-role.js";
 import { sendValidated } from "../../shared/http/send-validated.js";
 import {
+  churnContactClearedResponseSchema,
   churnContactParamsSchema,
   churnContactResponseSchema,
   churnRiskListResponseSchema,
@@ -46,6 +47,20 @@ export function createChurnRiskRouter(service: ChurnRiskService): Router {
 
       response.status(201);
       sendValidated(response, churnContactResponseSchema, contact);
+    },
+  );
+
+  router.delete(
+    "/:customerCode/contact",
+    allowRiskReaders,
+    async (request, response) => {
+      const { customerCode } = churnContactParamsSchema.parse(request.params);
+      const cleared = await service.clearContact(
+        sessionOf(response),
+        customerCode,
+      );
+
+      sendValidated(response, churnContactClearedResponseSchema, cleared);
     },
   );
 
