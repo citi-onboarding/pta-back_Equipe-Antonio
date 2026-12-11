@@ -18,7 +18,7 @@
 ## 5. Contract and evaluation
 
 - [x] 5.1 OpenAPI
-- [ ] 5.2 Offline evaluation
+- [x] 5.2 Offline evaluation
 
 ## 6. Close
 

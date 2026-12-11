@@ -50,7 +50,7 @@ it("documents that a notice read from the PDF must be sent", () => {
   );
   const propose =
     paths?.["/api/v1/document-triage/{id}/contract-proposal"]?.post;
-  expect(JSON.stringify(propose?.responses["409"])).toContain(
+  expect(JSON.stringify(propose?.responses?.["409"])).toContain(
     "contract-proposal-in-progress",
   );
 });

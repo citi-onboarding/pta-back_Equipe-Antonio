@@ -6,7 +6,7 @@ import type { Database } from "../../shared/database/create-database.js";
 import { databaseDateToIsoDay } from "../../shared/time/business-date.js";
 import type { ContractExtraction } from "../../shared/ai/contract-extraction.js";
 import {
-  endsOnForMonths,
+  endsOnFromExtraction,
   startsOnFromExtraction,
 } from "./contract-proposal-dates.js";
 import { proposalEvidenceSchema } from "./contract-proposals.schemas.js";
@@ -286,14 +286,8 @@ export function createContractProposalsRepository(database: Database) {
         explicitEnd === null &&
         signedOn !== null &&
         extraction.durationMonths.value !== null;
-      let endsOn = explicitEnd;
       try {
-        if (
-          signedOn !== null &&
-          explicitEnd === null &&
-          extraction.durationMonths.value !== null
-        )
-          endsOn = endsOnForMonths(signedOn, extraction.durationMonths.value);
+        const endsOn = endsOnFromExtraction(extraction);
         const evidence = {
           customer: extraction.customer.excerpt,
           number: extraction.number.excerpt,

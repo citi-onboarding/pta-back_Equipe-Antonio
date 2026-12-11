@@ -1,0 +1,28 @@
+{
+  "documents": [
+    {
+      "label": "contract-a",
+      "customer": "Fictitious Company",
+      "number": "CT-1",
+      "startsOn": "2026-03-05",
+      "endsOn": "2028-03-04",
+      "noticeDays": 45,
+      "autoRenewal": true,
+      "paymentTermsDays": 30,
+      "minimumMonthlyCents": 3500000,
+      "hasAmendment": false
+    },
+    {
+      "label": "contract-b",
+      "customer": "Fictitious Company",
+      "number": "CT-1",
+      "startsOn": "2026-03-05",
+      "endsOn": "2027-03-04",
+      "noticeDays": 30,
+      "autoRenewal": true,
+      "paymentTermsDays": 30,
+      "minimumMonthlyCents": 3500000,
+      "hasAmendment": false
+    }
+  ]
+}
