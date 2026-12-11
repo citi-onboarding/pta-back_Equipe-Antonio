@@ -649,6 +649,35 @@ describe("when the ERP cannot be used", () => {
     },
   );
 
+  it("retains stored titles and freshness when the second ERP page is incomplete", async () => {
+    const code = await insertCustomer();
+    const erp = fakeCustomerErp(seller);
+    const app = startInstance(erp);
+    erp.setTitles(titlesOf(code, 2, 94_300));
+    await refresh(app, code).expect(200);
+    const before = await storedData(code);
+    const record = await readRecord(app, code);
+
+    nowMs = start + 120_000;
+    erp.setTitles(titlesOf(code, 51, 94_400));
+    erp.answerWith((url) =>
+      isTitlePage(url, 2)
+        ? Response.json({
+            dados: [],
+            pagina: 2,
+            tamanho: 50,
+            total: 51,
+            totalPaginas: 2,
+          })
+        : undefined,
+    );
+
+    const answer = await refresh(app, code).expect(503);
+    expect(answer.body).toHaveProperty("record", record);
+    expect(await readRecord(app, code)).toEqual(record);
+    expect(await storedData(code)).toEqual(before);
+  });
+
   it("answers 503 with the stored record, keeping the window, when it is not configured", async () => {
     const erp = fakeCustomerErp(seller);
     const app = startInstance(erp, { erpConfigured: false });
@@ -759,6 +788,64 @@ describe("reads per refresh", () => {
 });
 
 describe("when the database fails", () => {
+  it.each([
+    { budget: "within", status: 200 },
+    { budget: "over", status: 500 },
+  ])(
+    "preserves atomicity for writes $budget the ten-second budget",
+    async ({ budget, status }) => {
+      const code = await insertCustomer();
+      const erp = fakeCustomerErp(seller);
+      const app = startInstance(erp);
+      erp.setTitles(titlesOf(code, 1, 98_100));
+      await refresh(app, code).expect(200);
+      const before = await storedData(code);
+      const record = await readRecord(app, code);
+
+      nowMs = start + 120_000;
+      erp.changeCustomer({ limiteCreditoCentavos: 7_000_000 });
+      erp.setTitles(titlesOf(code, 51, 98_000));
+      await db().$executeRawUnsafe(`
+      CREATE FUNCTION s340_slow_write() RETURNS trigger AS $$
+      BEGIN
+        IF NEW.erp_number IN (98000, 98050) OR
+           (TG_ARGV[0] = 'over' AND NEW.erp_number IN (98001, 98049)) THEN
+          PERFORM pg_sleep(2.65);
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql`);
+      try {
+        await db().$executeRawUnsafe(`
+        CREATE TRIGGER s340_slow_write BEFORE INSERT ON receivables
+        FOR EACH ROW EXECUTE FUNCTION s340_slow_write('${budget}')`);
+        try {
+          await refresh(app, code).expect(status);
+        } finally {
+          await db().$executeRawUnsafe(
+            "DROP TRIGGER s340_slow_write ON receivables",
+          );
+        }
+      } finally {
+        await db().$executeRawUnsafe("DROP FUNCTION s340_slow_write()");
+      }
+
+      if (status === 500) {
+        expect(await storedData(code)).toEqual(before);
+        expect(await readRecord(app, code)).toEqual(record);
+      } else {
+        expect(await readRecord(app, code)).toMatchObject({
+          creditLimitCents: 7_000_000,
+          dataAsOf: new Date(nowMs).toISOString(),
+        });
+        const { titles } = await storedData(code);
+        expect(titles.map(({ erpNumber }) => erpNumber)).toEqual(
+          Array.from({ length: 51 }, (_, index) => 98_000 + index),
+        );
+      }
+    },
+  );
+
   it("S3-40-A2 preserves the entire stored record when the second title batch fails", async () => {
     const code = await insertCustomer();
     const erp = fakeCustomerErp(seller);
@@ -947,6 +1034,27 @@ describe("when the database fails", () => {
       await db().$executeRawUnsafe("DROP FUNCTION fail_refresh()");
     }
   }
+
+  it("rolls back new titles and customer changes when deleting an omitted title fails", async () => {
+    const code = await insertCustomer();
+    const erp = fakeCustomerErp(seller);
+    const app = startInstance(erp);
+    erp.setTitles(titlesOf(code, 1, 94_600));
+    await refresh(app, code).expect(200);
+    const before = await storedData(code);
+    const record = await readRecord(app, code);
+
+    nowMs = start + 120_000;
+    erp.changeCustomer({ limiteCreditoCentavos: 7_000_000 });
+    erp.setTitles(titlesOf(code, 1, 94_601));
+
+    await failing("DELETE", "receivables", async () => {
+      await refresh(app, code).expect(500);
+    });
+
+    expect(await readRecord(app, code)).toEqual(record);
+    expect(await storedData(code)).toEqual(before);
+  });
 
   it.each([
     {
