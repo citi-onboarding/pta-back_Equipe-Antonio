@@ -2,7 +2,7 @@
 
 ### Requirement: Customer refresh on demand
 
-A signed-in SELLER, MANAGER or FINANCE user SHALL be able to refresh one customer with `POST /api/v1/customers/{code}/refresh`, without a body (US-003). The system SHALL read that customer and its receivables from the ERP, store them with the same rules as the synchronization (including the seller history) and answer 200 with the record, as the record read would give it to that caller, plus `refreshedAt`, the time of the refresh. All ERP reads SHALL finish before anything is stored. The refresh SHALL NOT change synchronization checkpoints, run records or status.
+A signed-in SELLER, MANAGER or FINANCE user SHALL be able to refresh one customer with `POST /api/v1/customers/{code}/refresh`, without a body (US-003). The system SHALL read that customer and its receivables from the ERP, store them with the same rules as the synchronization (including the seller history) and answer 200 with the record, as the record read would give it to that caller, plus `refreshedAt`, the time of the refresh. All ERP reads SHALL finish before anything is stored. A failed write SHALL leave the previous stored customer record, seller history, receivables and freshness intact. A successful refresh SHALL remove stored ERP titles for that customer that are absent from the complete ERP snapshot within its date coverage. The refresh SHALL NOT change synchronization checkpoints, run records or status.
 
 #### Scenario: A paid title raises the available credit (T01)
 
@@ -10,6 +10,13 @@ A signed-in SELLER, MANAGER or FINANCE user SHALL be able to refresh one custome
 - **WHEN** its seller refreshes the customer
 - **THEN** the answer is 200 with `availableCents` 4000000, that title with its `paidOn`, and `refreshedAt` and `dataAsOf` equal to the request time
 - **AND** the ERP received exactly one customer read and one receivables read of 50 per page, both authenticated with the team key
+
+#### Scenario: A complete snapshot omits a stored title
+
+- **GIVEN** a previously refreshed customer with two ERP titles in the covered period
+- **WHEN** a complete refresh returns only the second title
+- **THEN** the record keeps that title and removes the omitted one
+- **AND** an empty complete snapshot removes all covered titles for that customer, leaving other customers and earlier data intact
 
 #### Scenario: Manager and finance refresh any customer (T02)
 
@@ -48,7 +55,7 @@ A SELLER SHALL refresh only customers currently in their portfolio. Any other co
 
 ### Requirement: Refresh usage limit
 
-A customer SHALL be refreshed at most once every 120 seconds, across all users and all instances of the service (RN-15). A request inside that window SHALL be answered with 429 of type `https://node-boilerplate.dev/problems/customer-refresh-too-soon`, with `retryAfter` (whole seconds from 1 to 120, rounded up) and the `Retry-After` header, without any ERP read. An attempt that reached the ERP SHALL consume the window even when it failed. One refresh SHALL make at most 4 reads: the customer and up to 3 pages of 50 receivables, each retried at most once.
+A customer SHALL be refreshed at most once every 120 seconds, across all users and all instances of the service (RN-15). A request inside that window SHALL be answered with 429 of type `https://node-boilerplate.dev/problems/customer-refresh-too-soon`, with `retryAfter` (whole seconds from 1 to 120, rounded up) and the `Retry-After` header, without any ERP read. An attempt that reached the ERP SHALL consume the window even when it failed. One refresh SHALL read the customer and every valid page of 50 receivables reported by the ERP, each retried at most once, within the shared 15-second deadline.
 
 #### Scenario: Second click on another instance (T06)
 
@@ -66,10 +73,10 @@ A customer SHALL be refreshed at most once every 120 seconds, across all users a
 - **WHEN** the customer's receivables take 3 pages
 - **THEN** exactly 4 reads are made and every receivable is stored
 
-#### Scenario: Too many receivables (T05)
+#### Scenario: Four pages of receivables (T05)
 
 - **WHEN** the ERP reports 4 pages of receivables
-- **THEN** the answer is 503 after 2 reads and nothing is stored
+- **THEN** the answer is 200 after 5 reads and all 160 receivables are stored when the pages hold 50, 50, 50 and 10 valid titles within 15 seconds
 
 #### Scenario: One temporary failure (T05)
 
@@ -141,6 +148,12 @@ The refresh SHALL NOT write an ERP response body, the team key, a company name o
 
 - **WHEN** saving receivables fails with a storage error quoting the company name and CNPJ
 - **THEN** the answer is 500, the data time is unchanged, the turn is released and the log holds neither value
+
+#### Scenario: A later title write fails
+
+- **GIVEN** a previously refreshed customer and a new ERP snapshot with 120 titles, a different limit and a different seller
+- **WHEN** saving the new snapshot fails after the first 50 title writes
+- **THEN** the refresh returns 500 and a subsequent read gives the entire previous record, with the original titles, seller, credit limit and data time
 
 #### Scenario: Stored record breaks its schema (T19)
 

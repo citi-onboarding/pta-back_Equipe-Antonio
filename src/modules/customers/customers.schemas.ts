@@ -131,6 +131,9 @@ const formerSellerCustomerRecordSchema = z
 export const customerRefreshTooSoonType =
   "https://node-boilerplate.dev/problems/customer-refresh-too-soon";
 
+export const customerRefreshUserRateLimitType =
+  "https://node-boilerplate.dev/problems/customer-refresh-user-rate-limited";
+
 export const customerRefreshUnavailableType =
   "https://node-boilerplate.dev/problems/customer-refresh-unavailable";
 
@@ -151,6 +154,11 @@ export const customerRecordResponseSchema = z
 
 export const customerRefreshTooSoonSchema = problemSchema.extend({
   retryAfter: z.int().min(1).max(120),
+});
+
+export const customerRefreshUserRateLimitSchema = problemSchema.extend({
+  type: z.literal(customerRefreshUserRateLimitType),
+  retryAfter: z.int().min(1).max(60),
 });
 
 export const customerRefreshUnavailableSchema = problemSchema.extend({

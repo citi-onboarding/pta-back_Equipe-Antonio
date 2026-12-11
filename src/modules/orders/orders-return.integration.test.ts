@@ -7,7 +7,11 @@ import {
   startMigratedPostgres,
   type TestPostgres,
 } from "../../../tests/integration/start-postgres.js";
-import { fakeErp, gate } from "../../../tests/support/fake-orders-erp.js";
+import {
+  fakeErp,
+  gate,
+  upstreamProblem,
+} from "../../../tests/support/fake-orders-erp.js";
 import {
   createDatabase,
   type Database,
@@ -347,6 +351,75 @@ describe("POST /orders/:id/back-to-draft", () => {
     expect(refused.body.type).toBe(problemType("order-being-sent"));
     expect(refused.headers["retry-after"]).toBe(retryAfter);
     expect(erp.calls).toHaveLength(0);
+  });
+
+  // S3-38-A3: a return to draft cannot bypass the ERP's advertised wait.
+  it("waits for the ERP Retry-After of a 429 before returning", async () => {
+    erp.setCreditLimit(4_000_000);
+    const id = await insertOrder("DRAFT");
+    erp.posts.push(() => upstreamProblem(429, {}, { "Retry-After": "3600" }));
+    expect((await request(server()).post(`/orders/${id}/submit`)).status).toBe(
+      503,
+    );
+    const failed = await read(id);
+    const calls = erp.calls.length;
+
+    // `advance` sets the time since the failure.
+    for (const [age, retryAfter] of [
+      [31_000, "3569"],
+      [3_599_999, "1"],
+    ] as const) {
+      advance(age);
+      const refused = await back(id);
+      expect(refused.status).toBe(409);
+      expect(refused.body.type).toBe(problemType("order-being-sent"));
+      expect(refused.headers["retry-after"]).toBe(retryAfter);
+    }
+    expect(erp.calls).toHaveLength(calls);
+    expect(await read(id)).toEqual(failed);
+
+    advance(3_600_000);
+    expect((await back(id)).status).toBe(200);
+    expect(
+      erp.calls.slice(calls).map(({ method, path }) => [method, path]),
+    ).toEqual([["GET", "/v1/pedidos"]]);
+  });
+
+  // S3-38-A3: the row lock repeats the ERP wait on its own, whatever the use
+  // case checked before.
+  it("refuses at the row lock a return before the ERP wait", async () => {
+    const id = await insertOrder("SEND_ERROR");
+    const deadline = new Date(start.getTime() + 3_600_000);
+    await database.order.update({
+      where: { id },
+      data: { erpRetryNotBefore: deadline, updatedAt: start },
+    });
+    const failed = await read(id);
+    const write = (changedAt: Date) =>
+      createOrdersRepository(database).returnToDraft({
+        orderId: id,
+        changedByUserId: owner,
+        changedAt,
+        expectedStatus: "SEND_ERROR",
+        expectedUpdatedAt: start,
+        sellerCode: "Seller A",
+        requireCreator: false,
+        notes: { returned: checkedNote, takeover: null },
+      });
+
+    await expect(write(new Date(start.getTime() + 31_000))).resolves.toBe(
+      "being_sent",
+    );
+    await expect(write(new Date(deadline.getTime() - 1))).resolves.toBe(
+      "being_sent",
+    );
+    expect(await read(id)).toEqual(failed);
+
+    await expect(write(deadline)).resolves.toBe("returned");
+    expect(await read(id)).toMatchObject({
+      status: "DRAFT",
+      erpRetryNotBefore: null,
+    });
   });
 
   it("waits until SENDING is stale and preserves reconciliation on submission", async () => {

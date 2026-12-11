@@ -1758,6 +1758,61 @@ describe("historical access guards", () => {
 });
 
 describe("historical access response time", () => {
+  it("ranks billed spreadsheet history and portal orders within the portfolio in under 2 seconds", async () => {
+    const owned = ["V-ORDER", "V-HISTORY", "V-OLDER", "V-A", "V-B", "V-C"];
+    const foreign = Array.from(
+      { length: 144 },
+      (_, index) => `V-FOREIGN-${String(index)}`,
+    );
+    for (const code of [...owned, ...foreign]) {
+      await insertCustomer({
+        erpCode: code,
+        companyName: `${code} Volume Synthetic`,
+        sellerCode: owned.includes(code) ? "Juliana Freitas" : "Carla Menezes",
+      });
+    }
+    const other = await createSession("SELLER", {
+      sellerCode: "Carla Menezes",
+    });
+    await db().order.createMany({
+      data: foreign.flatMap((customerCode) =>
+        Array.from({ length: 30 }, () => ({
+          customerCode,
+          status: "SENT",
+          createdAt: new Date("2026-11-19T14:00:00Z"),
+          createdByUserId: other.id,
+          sellerCode: "Carla Menezes",
+        })),
+      ),
+    });
+    await insertOrder("V-ORDER", "SENT", "2026-10-02T14:00:00Z");
+    await insertOrder("V-OLDER", "SENT", "2026-09-29T14:00:00Z");
+    await insertHistoryReceivable("V-HISTORY", "2026-09-30");
+    for (const code of ["V-B", "V-A", "V-C"])
+      await insertHistoryReceivable(code, "2026-09-28");
+
+    const listed = await search(
+      sessions.juliana.token,
+      "Volume Synthetic",
+    ).expect(200);
+    expect(found(listed).map(({ code }) => code)).toEqual([...owned].sort());
+
+    const start = performance.now();
+    const response = await recent(sessions.juliana.token).expect(200);
+    const elapsed = performance.now() - start;
+    console.info(`S3-40 seller recent customers: ${elapsed.toFixed(1)} ms`);
+    expect(found(response).map(({ code }) => code)).toEqual([
+      "V-ORDER",
+      "V-HISTORY",
+      "V-OLDER",
+      "V-A",
+      "V-B",
+    ]);
+    expect(elapsed, "seller recent customers response time").toBeLessThan(
+      2_000,
+    );
+  });
+
   it("answers search, recent customers, historical record and weekly revenue in under 2 seconds with a seeded portfolio", async () => {
     const customerCodes = Array.from(
       { length: 150 },
