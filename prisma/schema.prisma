@@ -514,10 +514,12 @@ model ChurnScore {
 }
 
 model ChurnContact {
-  id           Int      @id @default(autoincrement())
-  customerCode String   @map("customer_code")
-  userId       String   @map("user_id") @db.Uuid
-  contactedAt  DateTime @map("contacted_at") @db.Timestamptz(3)
+  id           Int       @id @default(autoincrement())
+  customerCode String    @map("customer_code")
+  userId       String    @map("user_id") @db.Uuid
+  contactedAt  DateTime  @map("contacted_at") @db.Timestamptz(3)
+  clearedAt    DateTime? @map("cleared_at") @db.Timestamptz(3)
+  clearedBy    String?   @map("cleared_by") @db.Uuid
 
   @@map("churn_contacts")
 }
