@@ -6,8 +6,6 @@ export type ErpFailureKind =
   | "invalid_request"
   | "invalid_payload"
   | "timeout"
-  // The submission reads at most three title pages (S2-04).
-  | "too_many_receivables"
   // Order creation only: the idempotency key was used with other content.
   | "key_conflict"
   // Order creation only: the ERP may or may not have created the order.
