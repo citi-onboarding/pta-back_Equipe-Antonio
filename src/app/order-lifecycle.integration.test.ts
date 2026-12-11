@@ -184,12 +184,10 @@ describe("S3-38 order lifecycle through the application", () => {
     erp.holdTitles(() => Promise.resolve());
 
     expect(blockedResponses.map((r) => r.status)).toEqual([409, 409]);
-    expect(
-      blockedResponses.some(
-        (response) =>
-          response.body.type === problemType("order-submit-blocked"),
-      ),
-    ).toBe(true);
+    expect(blockedResponses.map((r) => r.body.type)).toEqual([
+      problemType("order-submit-blocked"),
+      problemType("order-submit-blocked"),
+    ]);
     expect(erp.postCount()).toBe(0);
     await request(app)
       .post(path(id, "forward"))
