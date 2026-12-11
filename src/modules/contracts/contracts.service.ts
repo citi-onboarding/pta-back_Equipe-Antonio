@@ -81,6 +81,7 @@ export interface ContractCustomer {
 
 export interface ContractRow extends ContractTerms {
   number: string;
+  startsOn: CivilDate;
   customer: ContractCustomer;
 }
 
