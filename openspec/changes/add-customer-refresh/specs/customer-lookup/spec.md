@@ -144,6 +144,12 @@ The refresh SHALL NOT write an ERP response body, the team key, a company name o
 - **WHEN** the ERP answers an error whose body holds a marker text
 - **THEN** the log has `CUSTOMER_REFRESH_ERP_FAILED` with kind and status, and neither the marker, the key, the company name nor the CNPJ
 
+#### Scenario: The atomic write uses its ten-second budget
+
+- **WHEN** storing a complete refresh takes more than five seconds but finishes within the ten-second write budget
+- **THEN** the updated record, titles and data time are committed together
+- **AND** exceeding the write budget returns a generic 500 and keeps the previous record, titles and data time
+
 #### Scenario: Storage failure while saving titles (T11)
 
 - **WHEN** saving receivables fails with a storage error quoting the company name and CNPJ
