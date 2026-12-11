@@ -229,10 +229,27 @@ describe("contract proposal service", () => {
     );
   });
 
-  it("uses extracted notice or explicit human correction", async () => {
+  it.each([45, 0])(
+    "refuses to confirm without the notice of %s days that was read",
+    async (noticeDays) => {
+      const { service, repository } = fixture();
+      repository.find.mockResolvedValue({ ...proposal, noticeDays });
+
+      await expect(service.confirm(id, userId, final)).rejects.toMatchObject({
+        status: 422,
+        message: "Confirm the notice days read from the PDF.",
+      });
+      expect(repository.decide).not.toHaveBeenCalled();
+    },
+  );
+
+  it("takes the sent notice, equal to or different from the one read", async () => {
     const { service, repository } = fixture();
     repository.find.mockResolvedValue({ ...proposal, noticeDays: 45 });
-    expect((await service.confirm(id, userId, final)).noticeDays).toBe(45);
+    expect(
+      (await service.confirm(id, userId, { ...final, noticeDays: 45 }))
+        .noticeDays,
+    ).toBe(45);
     expect(
       (await service.confirm(id, userId, { ...final, noticeDays: 60 }))
         .noticeDays,

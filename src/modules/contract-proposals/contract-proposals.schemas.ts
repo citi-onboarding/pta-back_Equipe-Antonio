@@ -75,7 +75,7 @@ export const confirmBodySchema = z
     endsOn: date,
     noticeDays: z.number().int().min(0).max(3650).optional().openapi({
       description:
-        "Optional. When omitted, the proposal's extracted notice applies, or 30 days if none was extracted.",
+        "Required when the proposal has noticeDays (422 otherwise). When the PDF gave none and it is omitted, 30 days apply.",
     }),
     autoRenewal: z.boolean(),
     paymentTermsDays: z.number().int().min(0).max(3650),

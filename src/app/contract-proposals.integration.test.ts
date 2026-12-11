@@ -1286,6 +1286,49 @@ describe("contract proposal requests through the application", () => {
       expect((await stored(proposal.id)).status).toBe("pending");
     });
 
+    it("requires the notice that was read, even after the PDF expired (C-B11, C-B13)", async () => {
+      const source = await contractTriage();
+      const { app, create } = appWith();
+      create.mockResolvedValue({
+        model: "synthetic-model",
+        stop_reason: "end_turn",
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              ...extraction,
+              noticeDays: extracted(45, "45 dias"),
+            }),
+          },
+        ],
+        usage: { input_tokens: 10, output_tokens: 5 },
+      });
+      const created = await propose(app, source.id);
+      const id = String(created.body.proposal.id);
+      await database.triageDocument.update({
+        where: { id: source.id },
+        data: { deleteAfter: new Date(Date.now() - 1_000) },
+      });
+      const confirm = (body: object) =>
+        request(app)
+          .post(`/api/v1/contract-proposals/${id}/confirm`)
+          .set("Authorization", `Bearer ${token}`)
+          .send(body);
+
+      const without = await confirm({
+        ...fields("IA-04-NOTICE"),
+        noticeDays: undefined,
+      });
+
+      expect(without.status).toBe(422);
+      expect(await database.contract.count()).toBe(0);
+      expect(
+        await database.contractProposal.findUniqueOrThrow({ where: { id } }),
+      ).toMatchObject({ status: "pending" });
+      const withNotice = await confirm(fields("IA-04-NOTICE"));
+      expect(withNotice.status).toBe(201);
+    });
+
     it("flags a contract that gives instructions and keeps it pending (C-B08)", async () => {
       const source = await contractTriage();
       const { app, create } = appWith();

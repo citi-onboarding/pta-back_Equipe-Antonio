@@ -136,9 +136,12 @@ export function createContractProposalService(
       const parsed = confirmBodySchema.safeParse(body);
       if (!parsed.success)
         throw invalid("The final contract fields are invalid.");
+      // A notice the AI read is never applied without the manager sending it.
+      if (proposal.noticeDays !== null && parsed.data.noticeDays === undefined)
+        throw invalid("Confirm the notice days read from the PDF.");
       const fields = {
         ...parsed.data,
-        noticeDays: parsed.data.noticeDays ?? proposal.noticeDays ?? 30,
+        noticeDays: parsed.data.noticeDays ?? 30,
       };
       if (
         !isCivilDate(fields.startsOn) ||

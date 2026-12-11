@@ -4,7 +4,7 @@
 
 ## 2. Explicit notice
 
-- [ ] 2.1 Require `noticeDays` when it was read
+- [x] 2.1 Require `noticeDays` when it was read
 
 ## 3. Reservation
 
