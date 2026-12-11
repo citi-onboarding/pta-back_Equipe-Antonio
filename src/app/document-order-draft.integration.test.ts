@@ -18,6 +18,7 @@ import {
   startMigratedPostgres,
   type TestPostgres,
 } from "../../tests/integration/start-postgres.js";
+import { fakeErp } from "../../tests/support/fake-orders-erp.js";
 import { parseEnvironment } from "../shared/config/env.js";
 import {
   createDatabase,
@@ -1498,4 +1499,78 @@ describe("reading the imported lines of an order", () => {
       lines: redactedLines,
     });
   });
+});
+
+describe("S3-39 a person decides what the PDF draft becomes", () => {
+  // The fake ERP only knows customer C0010; the seller here is S001.
+  async function sendableDraftSetup() {
+    await insertCustomer("C0010");
+    await insertProduct("P00010", "M", 1_890);
+    const erp = fakeErp();
+    erp.setCustomerSeller("S001");
+    const documentId = await insertDocument({ customerCode: "C0010" });
+    const model = reading([line("P00010", { printedUnit: "m" })]);
+    const app = appWith(
+      model,
+      {
+        ERP_ORDER_WRITES: "on",
+        ERP_API_URL: "https://erp.example.test",
+        ERP_API_KEY: "synthetic-erp-key",
+        ORDER_PRICE_QUOTE_SECRET: "synthetic-test-secret-for-order-quotes",
+      },
+      { orderSubmission: { fetch: erp.transport } },
+    );
+    return { app, erp, documentId, model };
+  }
+
+  const submit = (app: App, orderId: string, body?: object) => {
+    const call = request(app)
+      .post(`/api/v1/orders/${orderId}/submit`)
+      .set("Authorization", `Bearer ${tokens.seller}`);
+    return body === undefined ? call : call.send(body);
+  };
+
+  const orderOf = (id: string) =>
+    database.order.findUniqueOrThrow({ where: { id } });
+
+  it("answers the same order after it was rejected and returned to draft (T08)", async () => {
+    const { app, documentId, model } = await sendableDraftSetup();
+    const created = await createDraft(app, documentId);
+    expect(created.status).toBe(201);
+    const { orderId } = created.body;
+    await database.order.update({
+      where: { id: orderId },
+      data: { status: "REJECTED" },
+    });
+    const returned = await request(app)
+      .post(`/api/v1/orders/${String(orderId)}/back-to-draft`)
+      .set("Authorization", `Bearer ${tokens.seller}`);
+    expect(returned.status).toBe(200);
+    const modelCalls = model.mock.calls.length;
+
+    const again = await createDraft(app, documentId);
+
+    expect(again.status).toBe(201);
+    expect(again.body).toEqual(created.body);
+    expect(await database.order.count()).toBe(1);
+    expect(model).toHaveBeenCalledTimes(modelCalls);
+  });
+
+  it.fails(
+    "S3-39-A2 does not send a PDF draft whose lines were not reviewed (T11)",
+    async () => {
+      const { app, erp, documentId } = await sendableDraftSetup();
+      const { orderId } = (await createDraft(app, documentId)).body;
+
+      const response = await submit(app, orderId);
+
+      expect(response.status).toBe(422);
+      expect(response.body).toMatchObject({
+        type: problem("order-review-required"),
+        detail: "Confira as linhas marcadas para revisão antes de enviar.",
+      });
+      expect(erp.postCount()).toBe(0);
+      expect((await orderOf(orderId)).status).toBe("DRAFT");
+    },
+  );
 });
