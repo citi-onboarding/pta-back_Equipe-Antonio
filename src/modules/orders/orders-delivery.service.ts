@@ -1,6 +1,6 @@
 import { HttpProblem } from "../../shared/http/problem.js";
 import {
-  retryableFailureBefore,
+  failedDeliveryWaitMs,
   searchAnchor,
   staleSendingBefore,
   type ErpSearch,
@@ -118,9 +118,12 @@ export function createDeliveryUseCases({
         }
       } else if (order.status === "SEND_ERROR") {
         // D65: the ERP may still be creating the order of the failed attempt.
-        const waitMs =
-          (order.updatedAt ?? at).getTime() -
-          retryableFailureBefore(at).getTime();
+        // S3-38-A3: and it may have asked for a longer wait.
+        const waitMs = failedDeliveryWaitMs(
+          order.updatedAt ?? at,
+          order.erpRetryNotBefore,
+          at,
+        );
         if (waitMs > 0) throw retryTooEarly(waitMs);
       } else {
         throw notRetryable();

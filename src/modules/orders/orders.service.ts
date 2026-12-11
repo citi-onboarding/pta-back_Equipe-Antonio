@@ -88,6 +88,8 @@ export interface StoredOrder {
   totalCents: number;
   items: OrderItemToView[];
   updatedAt?: Date;
+  /** S3-38-A3: no retry or return before this instant. */
+  erpRetryNotBefore?: Date | null;
   financeRevision?: number | null;
 }
 

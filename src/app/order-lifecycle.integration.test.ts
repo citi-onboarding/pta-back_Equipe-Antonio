@@ -81,6 +81,23 @@ async function forwarded(): Promise<string> {
   return id;
 }
 
+function buildApp() {
+  if (!postgres) throw new Error("Test PostgreSQL is not available.");
+  return createApp({
+    database,
+    environment: parseEnvironment({
+      NODE_ENV: "test",
+      DATABASE_URL: postgres.url,
+      LOG_LEVEL: "silent",
+      ERP_ORDER_WRITES: "on",
+      ERP_API_URL: "https://erp.synthetic.test",
+      ERP_API_KEY: "synthetic-erp-key",
+      ORDER_PRICE_QUOTE_SECRET: "synthetic-test-secret-for-order-quotes",
+    }),
+    orderSubmission: { fetch: erp.transport },
+  });
+}
+
 beforeAll(async () => {
   postgres = await startMigratedPostgres();
   database = createDatabase(postgres.url);
@@ -142,20 +159,7 @@ beforeEach(async () => {
   erp = fakeErp();
   erp.setCreditLimit(1_000);
   erp.setPrice(1_150);
-  if (!postgres) throw new Error("Test PostgreSQL is not available.");
-  app = createApp({
-    database,
-    environment: parseEnvironment({
-      NODE_ENV: "test",
-      DATABASE_URL: postgres.url,
-      LOG_LEVEL: "silent",
-      ERP_ORDER_WRITES: "on",
-      ERP_API_URL: "https://erp.synthetic.test",
-      ERP_API_KEY: "synthetic-erp-key",
-      ORDER_PRICE_QUOTE_SECRET: "synthetic-test-secret-for-order-quotes",
-    }),
-    orderSubmission: { fetch: erp.transport },
-  });
+  app = buildApp();
   sellerToken = await signIn("seller-order-journey@example.com");
   financeToken = await signIn("finance-order-journey@example.com");
 });
@@ -441,36 +445,49 @@ describe("S3-38 order lifecycle through the application", () => {
     },
   );
 
-  it.fails(
-    "S3-38-A3 waits for the ERP Retry-After before a manual retry",
-    async () => {
-      erp.setCreditLimit(5_000);
-      await database.customer.update({
-        where: { erpCode: customerCode },
-        data: { creditLimitCents: 5_000 },
-      });
-      const id = await draft();
-      erp.posts.push(() => upstreamProblem(429, {}, { "Retry-After": "3600" }));
-      await request(app)
-        .post(path(id, "submit"))
-        .set(auth(sellerToken))
-        .expect(503);
-      await database.order.update({
+  it("S3-38-A3 waits for the ERP Retry-After before a manual retry", async () => {
+    erp.setCreditLimit(5_000);
+    await database.customer.update({
+      where: { erpCode: customerCode },
+      data: { creditLimitCents: 5_000 },
+    });
+    const id = await draft();
+    erp.posts.push(() => upstreamProblem(429, {}, { "Retry-After": "3600" }));
+    await request(app)
+      .post(path(id, "submit"))
+      .set(auth(sellerToken))
+      .expect(503);
+    // 31 seconds later, past the portal's own 30-second wait.
+    await database.order.update({
+      where: { id },
+      data: { updatedAt: new Date(Date.now() - 31_000) },
+    });
+    const stored = () =>
+      database.order.findUniqueOrThrow({
         where: { id },
-        data: { updatedAt: new Date(Date.now() - 31_000) },
+        include: { statusChanges: { orderBy: { id: "asc" } } },
       });
+    const failed = await stored();
+    const calls = erp.calls.length;
 
-      const retry = await request(app)
+    // Another instance of the API reads the wait from the database.
+    for (const instance of [app, buildApp()]) {
+      const retry = await request(instance)
         .post(path(id, "retry"))
         .set(auth(sellerToken));
 
       expect(retry.status).toBe(409);
-      expect(erp.postCount()).toBe(1);
-      expect(
-        (await database.order.findUniqueOrThrow({ where: { id } })).status,
-      ).toBe("SEND_ERROR");
-    },
-  );
+      expect(retry.body).toMatchObject({
+        type: problemType("order-being-sent"),
+      });
+      const seconds = Number(retry.headers["retry-after"]);
+      expect(seconds).toBeGreaterThan(3_500);
+      expect(seconds).toBeLessThanOrEqual(3_600);
+    }
+    expect(erp.calls).toHaveLength(calls);
+    expect(erp.postCount()).toBe(1);
+    expect(await stored()).toEqual(failed);
+  });
 
   it.fails(
     "S3-38-A2 refuses an own-order rejection after the creator gains FINANCE",

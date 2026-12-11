@@ -194,10 +194,12 @@ export function createOrdersRepository(database: Database): OrdersRepository {
               updatedAt: Date;
               customerCode: string;
               createdByUserId: string;
+              erpRetryNotBefore: Date | null;
             }[]
           >`
             SELECT status::text AS status, updated_at AS "updatedAt",
-              customer_code AS "customerCode", created_by_user_id AS "createdByUserId"
+              customer_code AS "customerCode", created_by_user_id AS "createdByUserId",
+              erp_retry_not_before AS "erpRetryNotBefore"
             FROM orders WHERE id = ${orderId}::uuid
             FOR NO KEY UPDATE
           `;
@@ -209,6 +211,12 @@ export function createOrdersRepository(database: Database): OrdersRepository {
             (requireCreator && current.createdByUserId !== changedByUserId)
           )
             return conflict;
+          // S3-38-A3: the ERP's wait holds at the row lock too.
+          if (
+            current.erpRetryNotBefore !== null &&
+            current.erpRetryNotBefore > changedAt
+          )
+            return "being_sent";
 
           const stillHeld = await lockSellerAndCustomer(transaction, {
             sellerId: changedByUserId,
@@ -219,7 +227,11 @@ export function createOrdersRepository(database: Database): OrdersRepository {
 
           await transaction.order.update({
             where: { id: orderId },
-            data: { status: "DRAFT", updatedAt: changedAt },
+            data: {
+              status: "DRAFT",
+              updatedAt: changedAt,
+              erpRetryNotBefore: null,
+            },
           });
           const entry = { orderId, changedByUserId, changedAt };
           if (current.status === "SENDING") {
@@ -344,6 +356,7 @@ export function createOrdersRepository(database: Database): OrdersRepository {
               createdByUserId: true,
               totalCents: true,
               updatedAt: true,
+              erpRetryNotBefore: true,
               items: itemsSelect,
               statusChanges: includeFinanceRevision
                 ? {
@@ -368,6 +381,7 @@ export function createOrdersRepository(database: Database): OrdersRepository {
           createdByUserId: order.createdByUserId,
           totalCents: order.totalCents,
           updatedAt: order.updatedAt,
+          erpRetryNotBefore: order.erpRetryNotBefore,
           items: order.items.map(toItem),
           financeRevision: includeFinanceRevision
             ? (order.statusChanges[0]?.id ?? null)

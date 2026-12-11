@@ -23,6 +23,39 @@ export function retryableFailureBefore(at: Date): Date {
   return new Date(at.getTime() - failedRetryAfterMs);
 }
 
+// Past this instant a date is outside what the database client writes as an
+// ISO timestamp; such a Retry-After is treated as invalid.
+const latestStorableMs = Date.parse("9999-12-31T23:59:59.999Z");
+
+/**
+ * S3-38-A3: the instant a 429 order POST asked the portal to wait for, or
+ * undefined when the ERP gave no usable wait.
+ */
+export function erpRetryNotBefore(
+  at: Date,
+  retryAfterMs: number | undefined,
+): Date | undefined {
+  if (retryAfterMs === undefined) return undefined;
+  const deadlineMs = at.getTime() + retryAfterMs;
+  return deadlineMs <= latestStorableMs ? new Date(deadlineMs) : undefined;
+}
+
+/**
+ * How long a SEND_ERROR must still wait at `at`: the later of 30 seconds after
+ * the failure (D65) and the ERP's advertised deadline (S3-38-A3). The
+ * deadline is inclusive, like the 30 seconds.
+ */
+export function failedDeliveryWaitMs(
+  failedAt: Date,
+  retryNotBefore: Date | null | undefined,
+  at: Date,
+): number {
+  return Math.max(
+    failedAt.getTime() - retryableFailureBefore(at).getTime(),
+    (retryNotBefore?.getTime() ?? 0) - at.getTime(),
+  );
+}
+
 /**
  * 35.1: the earliest instant at which the ERP may have created the order of
  * a delivery, its first entry into SENDING less 10 minutes of clock skew. An
@@ -90,6 +123,8 @@ export interface AcceptedDelivery extends StatusWrite {
 
 export interface FailedDelivery extends StatusWrite {
   claimedAt: Date;
+  /** S3-38-A3: the ERP's 429 deadline, stored with the failure. */
+  retryNotBefore?: Date;
 }
 
 export interface RefusedDelivery extends FailedDelivery {

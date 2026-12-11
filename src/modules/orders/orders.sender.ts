@@ -15,6 +15,7 @@ import {
   type ErpOrderRefusal,
 } from "../../shared/erp/erp-request-error.js";
 import {
+  erpRetryNotBefore,
   searchAnchor,
   type ErpSearch,
   type OrderDeliveryRepository,
@@ -239,10 +240,11 @@ export function createOrderSender({
         };
       }
 
-      async function fail(): Promise<SendOutcome> {
+      async function fail(retryNotBefore?: Date): Promise<SendOutcome> {
         const stored = await repository.markSendFailed({
           ...write(),
           claimedAt,
+          ...(retryNotBefore === undefined ? {} : { retryNotBefore }),
         });
         return stored ? { kind: "failed" } : superseded();
       }
@@ -298,6 +300,10 @@ export function createOrderSender({
           "The ERP did not accept an order.",
         );
         if (refusal !== undefined) return refuse(refusal);
+        // S3-38-A3: a 429 keeps the ERP's wait for the manual retry.
+        if (kind === "rate_limited") {
+          return fail(erpRetryNotBefore(now(), error.retryAfterMs));
+        }
         if (kind !== "uncertain") return fail();
         // Never a second request here: only a look at what the ERP holds.
         const outcome = await search();

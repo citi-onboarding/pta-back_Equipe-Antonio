@@ -49,12 +49,15 @@ export function createOrdersDeliveryRepository(
     { orderId, claimedAt, changedByUserId, changedAt }: FailedDelivery,
     toStatus: OrderStatus,
     note: string | null,
+    erpRetryNotBefore: Date | null,
   ) {
     return failSafely(() =>
       database.$transaction(async (transaction) => {
+        // S3-38-A3: the ERP wait is written with the status, so it belongs
+        // to this failure only; any other closing clears it.
         const updated = await transaction.order.updateMany({
           where: { id: orderId, status: "SENDING", updatedAt: claimedAt },
-          data: { status: toStatus, updatedAt: changedAt },
+          data: { status: toStatus, updatedAt: changedAt, erpRetryNotBefore },
         });
         if (updated.count !== 1) return false;
         await transaction.orderStatusChange.create({
@@ -125,13 +128,22 @@ export function createOrdersDeliveryRepository(
       failSafely(() =>
         database.$transaction(async (transaction) => {
           const { orderId, changedAt } = claim;
-          const data = { status: "SENDING" as const, updatedAt: changedAt };
+          const data = {
+            status: "SENDING" as const,
+            updatedAt: changedAt,
+            erpRetryNotBefore: null,
+          };
           const claimed = await transaction.order.updateMany({
             where: {
               id: orderId,
               status: "SEND_ERROR",
               // D65: SEND_ERROR only 30 seconds after the failure.
               updatedAt: { lte: retryableFailureBefore(changedAt) },
+              // S3-38-A3: and not before the ERP's advertised deadline.
+              OR: [
+                { erpRetryNotBefore: null },
+                { erpRetryNotBefore: { lte: changedAt } },
+              ],
             },
             data,
           });
@@ -207,6 +219,7 @@ export function createOrdersDeliveryRepository(
               erpOrderNumber,
               totalCents,
               updatedAt: changedAt,
+              erpRetryNotBefore: null,
             },
           });
           for (const { productCode, unitPriceCents } of repriced) {
@@ -225,8 +238,9 @@ export function createOrdersDeliveryRepository(
         }),
       ),
 
-    markRefused: (refusal) => closeClaim(refusal, "DRAFT", refusal.note),
+    markRefused: (refusal) => closeClaim(refusal, "DRAFT", refusal.note, null),
 
-    markSendFailed: (failure) => closeClaim(failure, "SEND_ERROR", null),
+    markSendFailed: (failure) =>
+      closeClaim(failure, "SEND_ERROR", null, failure.retryNotBefore ?? null),
   };
 }

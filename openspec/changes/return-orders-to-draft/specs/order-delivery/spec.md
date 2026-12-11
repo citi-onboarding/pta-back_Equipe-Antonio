@@ -2,18 +2,26 @@
 
 ### Requirement: Retry of a failed or stuck delivery
 
-`POST /api/v1/orders/{id}/retry` SHALL accept a UUID and no body field. Only the authenticated SELLER who owns the order, with the customer still in the seller's portfolio, SHALL use it. It SHALL accept an order in SEND_ERROR for at least 30 seconds since the failure, or in SENDING for more than 2 minutes, recording a take-over as SENDING to SEND_ERROR to SENDING, the first entry with the note `Registrado pelo sistema: o envio anterior ficou sem resposta e foi retomado.` and the second with a null note. A SEND_ERROR of less than 30 seconds SHALL answer 409 `order-being-sent` with the detail `Aguarde alguns segundos para tentar de novo.` and a `Retry-After` header with the whole seconds left, rounded up, without calling the ERP. Before claiming the order, it SHALL search the ERP orders by the reference. Only when that search succeeds and lists no order with the reference SHALL it read the customer and its titles from the ERP as a submission does: a customer the ERP has blocked, inactive, with an overdue title or no longer has SHALL answer 409 `customer-not-eligible` with `reasons` (`CUSTOMER_BLOCKED`, `CUSTOMER_INACTIVE`, `OVERDUE_RECEIVABLES`, `CUSTOMER_NOT_FOUND`); a customer the ERP assigns to another seller SHALL answer 403; a failed read SHALL answer 503 without a type; in each case the order SHALL not change. When the search finds the order or fails, it SHALL not read the customer: it SHALL adopt the order found under the same rule as an uncertain answer, or record the failed search as SEND_ERROR. It SHALL not check the credit limit or the prices again. It SHALL then resend the stored content with the same key, without searching the ERP a second time, and answer like a submission. It SHALL share the submission limit of 10 calls per minute per user. A return to draft is a separate operation and SHALL leave delivery only under the confirmed-absence requirement below.
+`POST /api/v1/orders/{id}/retry` SHALL accept a UUID and no body field. Only the authenticated SELLER who owns the order, with the customer still in the seller's portfolio, SHALL use it. It SHALL accept an order in SEND_ERROR only after the later of 30 seconds since failure and any valid ERP 429 POST `Retry-After` deadline, or in SENDING for more than 2 minutes, recording a take-over as SENDING to SEND_ERROR to SENDING, the first entry with the note `Registrado pelo sistema: o envio anterior ficou sem resposta e foi retomado.` and the second with a null note. A SEND_ERROR before that later deadline SHALL answer 409 `order-being-sent` with the detail `Aguarde alguns segundos para tentar de novo.` and a `Retry-After` header with the whole seconds left, rounded up, without calling the ERP. Before claiming the order, it SHALL search the ERP orders by the reference. Only when that search succeeds and lists no order with the reference SHALL it read the customer and its titles from the ERP as a submission does: a customer the ERP has blocked, inactive, with an overdue title or no longer has SHALL answer 409 `customer-not-eligible` with `reasons` (`CUSTOMER_BLOCKED`, `CUSTOMER_INACTIVE`, `OVERDUE_RECEIVABLES`, `CUSTOMER_NOT_FOUND`); a customer the ERP assigns to another seller SHALL answer 403; a failed read SHALL answer 503 without a type; in each case the order SHALL not change. When the search finds the order or fails, it SHALL not read the customer: it SHALL adopt the order found under the same rule as an uncertain answer, or record the failed search as SEND_ERROR. It SHALL not check the credit limit or the prices again. It SHALL then resend the stored content with the same key, without searching the ERP a second time, and answer like a submission. It SHALL share the submission limit of 10 calls per minute per user. A return to draft is a separate operation and SHALL leave delivery only under the confirmed-absence requirement below.
 
 #### Scenario: Retry after an outage
 
-- **WHEN** the owner retries, 30 seconds after the failure, a SEND_ERROR order that the ERP does not list, even though the local price or customer status changed meanwhile
+- **WHEN** the owner retries, 30 seconds after a failure with no longer ERP wait, a SEND_ERROR order that the ERP does not list, even though the local price or customer status changed meanwhile
 - **THEN** the ERP orders are searched once, the ERP customer and titles are read, one order request is made with the same key and a byte-identical body, and the order becomes SENT
 
 #### Scenario: Wait after a failure
 
 - **WHEN** the owner retries a SEND_ERROR order 0, 10 or 29.999 seconds after the failure
 - **THEN** the API returns 409 `order-being-sent` with `Retry-After` 30, 20 or 1, the ERP is not called and the order is unchanged
-- **AND** the same retry 30 seconds after the failure is accepted
+- **AND** the same retry 30 seconds after the failure is accepted when no later ERP wait applies
+
+#### Scenario: ERP POST asks for a longer wait
+
+- **WHEN** an ERP order POST returns 429 with `Retry-After` of 3600 seconds and the seller retries after 31 seconds, including on another service instance
+- **THEN** the API returns 409 `order-being-sent` with `Retry-After` representing the remaining advertised wait, makes no ERP read or POST, and keeps SEND_ERROR and its history unchanged
+- **AND** one millisecond before the advertised deadline the API still returns 409 with `Retry-After` 1, and exactly at the deadline the retry is accepted, as the 30-second wait is
+- **AND** after the full advertised wait, a permitted retry searches the ERP before any new POST and uses the same idempotency key and a byte-identical body
+- **AND** an absent or invalid `Retry-After`, or a date the database cannot store, leaves the existing 30-second minimum unchanged
 
 #### Scenario: Customer no longer eligible in the ERP
 
@@ -60,7 +68,7 @@
 
 ### Requirement: Confirm ERP absence before returning a failed or stuck delivery
 
-Only an authenticated SELLER currently holding the customer in their portfolio SHALL return a SEND_ERROR or SENDING order. Changing portfolio SHALL grant this operation to the current seller and deny it with 403 to the former seller who created the order, who still reads it, and with 404 to a seller who cannot read it (ADR-0036). The creator SHALL remain the same. A customer that became blocked SHALL still be eligible for this operation. If delivery is not configured the API SHALL answer 503. SENDING for at most two minutes or SEND_ERROR for less than 30 seconds SHALL produce 409 `order-being-sent` before contacting the ERP, with `Retry-After` rounded up to whole seconds for SEND_ERROR.
+Only an authenticated SELLER currently holding the customer in their portfolio SHALL return a SEND_ERROR or SENDING order. Changing portfolio SHALL grant this operation to the current seller and deny it with 403 to the former seller who created the order, who still reads it, and with 404 to a seller who cannot read it (ADR-0036). The creator SHALL remain the same. A customer that became blocked SHALL still be eligible for this operation. If delivery is not configured the API SHALL answer 503. SENDING for at most two minutes or SEND_ERROR before the later of 30 seconds and a valid ERP 429 POST `Retry-After` deadline SHALL produce 409 `order-being-sent` before contacting the ERP, with `Retry-After` rounded up to whole seconds for SEND_ERROR.
 
 The ERP search SHALL use the stable order reference and the same first-send anchor as retry. A failed search SHALL return 409 `order-erp-presence-unknown`; any returned order SHALL cause 409 `order-in-erp`. Only a successful empty search SHALL permit a return. A stale SENDING order SHALL first record SENDING to SEND_ERROR with the existing takeover note. SEND_ERROR to DRAFT SHALL record the confirmation that the order is absent from the ERP. The return SHALL never post an order to the ERP. A later submission SHALL reconcile the reference again before posting.
 
@@ -81,3 +89,9 @@ The ERP search SHALL use the stable order reference and the same first-send anch
 - **WHEN** the seller tries at 0 or 29.999 seconds after failure, or exactly two minutes after SENDING
 - **THEN** the API returns 409 without calling the ERP, with `Retry-After` of 30 or 1 for the two SEND_ERROR cases
 - **AND** for SENDING at two minutes and one millisecond with an empty ERP search, it records SENDING to SEND_ERROR to DRAFT, and the next submit searches before posting
+
+#### Scenario: Return cannot bypass an ERP POST wait
+
+- **WHEN** the ERP POST returned 429 with `Retry-After: 3600` and the current seller tries to return the SEND_ERROR order after 31 seconds
+- **THEN** the API returns 409 `order-being-sent` with the remaining `Retry-After`, makes no ERP read, and leaves the order and history unchanged
+- **AND** after the advertised wait, a permitted return still requires a successful empty ERP search before moving to DRAFT

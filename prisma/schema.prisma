@@ -444,6 +444,8 @@ model Order {
   status          OrderStatus         @default(DRAFT)
   totalCents      Int                 @default(0) @map("total_cents")
   erpOrderNumber  Int?                @map("erp_order_number")
+  /// S3-38-A3: no retry or return before this instant (ERP 429 Retry-After).
+  erpRetryNotBefore DateTime?         @map("erp_retry_not_before") @db.Timestamptz(3)
   createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
   customer        Customer            @relation(fields: [customerCode], references: [erpCode])

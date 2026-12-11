@@ -592,3 +592,69 @@ describe("storing a refused or failed delivery", () => {
     expect(await read(id)).toMatchObject({ status: "SENT", history: [] });
   });
 });
+
+// S3-38-A3: the ERP's 429 wait is stored with the failure, and the claim in
+// the database enforces it on its own, whatever instance checked before.
+describe("holding a failed delivery for the ERP wait", () => {
+  const deadline = later(3_600_000);
+  const fail = (orderId: string, claim: Date, retryNotBefore?: Date) =>
+    repository().markSendFailed({
+      orderId,
+      claimedAt: claim,
+      changedByUserId: sellerId,
+      changedAt: claimedAt,
+      ...(retryNotBefore === undefined ? {} : { retryNotBefore }),
+    });
+  const claim = (orderId: string, changedAt: Date) =>
+    repository().claimForSending({
+      orderId,
+      changedByUserId: sellerId,
+      changedAt,
+    });
+
+  it("refuses a claim before the stored wait and accepts one at it", async () => {
+    const id = await insertOrder("SENDING");
+    await expect(fail(id, claimedAt, deadline)).resolves.toBe(true);
+    const failed = await read(id);
+
+    await expect(claim(id, later(31_000))).resolves.toBe(false);
+    await expect(claim(id, new Date(deadline.getTime() - 1))).resolves.toBe(
+      false,
+    );
+    expect(await read(id)).toEqual(failed);
+
+    await expect(claim(id, deadline)).resolves.toBe(true);
+    expect((await read(id)).status).toBe("SENDING");
+  });
+
+  it("stores the wait with the failure and clears it on a failure without one", async () => {
+    const stored = async (orderId: string) =>
+      (
+        await db().order.findUniqueOrThrow({
+          where: { id: orderId },
+          select: { erpRetryNotBefore: true },
+        })
+      ).erpRetryNotBefore;
+    const id = await insertOrder("SENDING");
+    await expect(fail(id, claimedAt, deadline)).resolves.toBe(true);
+    expect(await stored(id)).toEqual(deadline);
+
+    // A leftover wait on a SENDING row is overwritten by the failure itself.
+    const other = await insertOrder("SENDING");
+    await db().order.update({
+      where: { id: other },
+      data: { erpRetryNotBefore: deadline, updatedAt: claimedAt },
+    });
+    await expect(fail(other, claimedAt)).resolves.toBe(true);
+    expect(await stored(other)).toBeNull();
+  });
+
+  it("stores no wait from a superseded attempt", async () => {
+    const id = await insertOrder("SENDING");
+
+    await expect(fail(id, later(-1), deadline)).resolves.toBe(false);
+    await expect(fail(id, claimedAt)).resolves.toBe(true);
+
+    await expect(claim(id, later(30_000))).resolves.toBe(true);
+  });
+});

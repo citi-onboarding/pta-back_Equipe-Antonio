@@ -602,11 +602,12 @@ export function createErpClient(options: {
         kind: ErpFailureKind,
         status?: number,
         refusal?: ErpOrderRefusal,
+        retryAfterMs?: number,
       ) =>
         new ErpRequestError(`ERP order creation failed (${kind}).`, {
           kind,
           status,
-          retryAfterMs: undefined,
+          retryAfterMs,
           ...(refusal === undefined ? {} : { refusal }),
         });
       const remainingMs = deadlineMs - now();
@@ -639,10 +640,13 @@ export function createErpClient(options: {
         const body: unknown = await response.json().catch(() => undefined);
         if (!response.ok) {
           const { status } = response;
+          // S3-38-A3: the whole advertised wait of a 429, uncapped, for the
+          // caller to hold the manual retry; the POST is never repeated here.
           throw failure(
             orderFailureKinds[status] ?? "uncertain",
             status,
             status === 422 ? refusalOf(body, request) : undefined,
+            status === 429 ? advertisedDelayMs(response, now()) : undefined,
           );
         }
         const order = createdOrderSchema.safeParse(body);

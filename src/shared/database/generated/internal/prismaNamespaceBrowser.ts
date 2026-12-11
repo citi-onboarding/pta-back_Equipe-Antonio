@@ -437,6 +437,7 @@ export const OrderScalarFieldEnum = {
   status: 'status',
   totalCents: 'totalCents',
   erpOrderNumber: 'erpOrderNumber',
+  erpRetryNotBefore: 'erpRetryNotBefore',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const

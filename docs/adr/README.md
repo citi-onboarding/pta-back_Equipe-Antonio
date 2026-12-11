@@ -23,6 +23,7 @@ Skip it for routine implementation details, formatting choices, or a local and r
 
 | Number | Title                                                                                                                                                           | Status   | Superseded by  |
 | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------------- |
+| 0038   | [Store the ERP's 429 wait on the order and enforce it on retry and return](0038-honor-erp-post-retry-after.md)                                                  | Proposed | —              |
 | 0036   | [Answer 404 to what a seller cannot read, and 403 only to what the seller reads](0036-hide-foreign-portfolio-existence.md)                                      | Accepted | —              |
 | 0035   | [Forbid caching of every API response](0035-forbid-caching-of-api-responses.md)                                                                                 | Proposed | —              |
 | 0034   | [Forward other documents to a role after a person confirms](0034-forward-other-documents-by-role.md)                                                            | Proposed | —              |
