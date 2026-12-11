@@ -352,35 +352,60 @@ async function storeTitle(title: ErpTitle) {
 }
 
 describe("what a refresh stores", () => {
-  it.fails(
-    "S3-40-A3 removes a title omitted by the next complete ERP snapshot",
-    async () => {
-      const code = await insertCustomer();
-      const erp = fakeCustomerErp(seller);
-      const app = startInstance(erp);
-      const removed = erpTitle(code, 95_001);
-      const retained = erpTitle(code, 95_002);
-      erp.setTitles([removed, retained]);
-      const original = await refresh(app, code).expect(200);
-      expect(original.body).toHaveProperty("titles", [
-        expect.objectContaining({ number: retained.numero }),
-        expect.objectContaining({ number: removed.numero }),
-      ]);
+  it("S3-40-A3 removes a title omitted by the next complete ERP snapshot", async () => {
+    const code = await insertCustomer();
+    const erp = fakeCustomerErp(seller);
+    const app = startInstance(erp);
+    const removed = erpTitle(code, 95_001);
+    const retained = erpTitle(code, 95_002);
+    const otherCustomer = await insertCustomer();
+    const otherTitle = erpTitle(otherCustomer, 95_003);
+    const outsideCoverage = erpTitle(code, 95_004, { emissao: "2026-09-30" });
+    await storeTitle(otherTitle);
+    erp.setTitles([removed, retained]);
+    const original = await refresh(app, code).expect(200);
+    expect(original.body).toHaveProperty("titles", [
+      expect.objectContaining({ number: retained.numero }),
+      expect.objectContaining({ number: removed.numero }),
+    ]);
 
-      nowMs += 120_000;
-      erp.setTitles([retained]);
-      const updated = await refresh(app, code).expect(200);
-      expect(updated.body).toMatchObject({
-        dataAsOf: new Date(nowMs).toISOString(),
-      });
-      expect(await readRecord(app, code)).toHaveProperty("titles", [
-        expect.objectContaining({
-          number: retained.numero,
-          amountCents: retained.valorCentavos,
-        }),
-      ]);
-    },
-  );
+    nowMs += 120_000;
+    erp.setTitles([retained]);
+    const updated = await refresh(app, code).expect(200);
+    expect(updated.body).toMatchObject({
+      dataAsOf: new Date(nowMs).toISOString(),
+    });
+    expect(await readRecord(app, code)).toHaveProperty("titles", [
+      expect.objectContaining({
+        number: retained.numero,
+        amountCents: retained.valorCentavos,
+      }),
+    ]);
+
+    nowMs += 120_000;
+    await storeTitle(outsideCoverage);
+    erp.setTitles([]);
+    await refresh(app, code).expect(200);
+    expect(
+      await db().receivable.findMany({
+        where: {
+          erpNumber: {
+            in: [
+              removed.numero,
+              retained.numero,
+              otherTitle.numero,
+              outsideCoverage.numero,
+            ],
+          },
+        },
+        orderBy: { erpNumber: "asc" },
+        select: { erpNumber: true },
+      }),
+    ).toEqual([
+      { erpNumber: otherTitle.numero },
+      { erpNumber: outsideCoverage.numero },
+    ]);
+  });
 
   it("raises the available credit when the ERP shows a title as paid", async () => {
     const erp = fakeCustomerErp(seller);
@@ -810,6 +835,89 @@ describe("when the database fails", () => {
         where: { customerCode: code },
       }),
     ).toBe(0);
+  });
+
+  it("S3-40-A3 restores an omitted title when dating the refresh fails after its removal", async () => {
+    const code = await insertCustomer();
+    const erp = fakeCustomerErp(seller);
+    const app = startInstance(erp);
+    const kept = erpTitle(code, 97_001);
+    const omitted = erpTitle(code, 97_002);
+    erp.setTitles([kept, omitted]);
+    await refresh(app, code).expect(200);
+    const originalTitles = await db().receivable.findMany({
+      where: { customerCode: code },
+      orderBy: { erpNumber: "asc" },
+    });
+    expect(originalTitles.map(({ erpNumber }) => erpNumber)).toEqual([
+      kept.numero,
+      omitted.numero,
+    ]);
+    nowMs += 120_000;
+    erp.setTitles([kept]);
+    const reads = erp.calls.length;
+
+    await db().$executeRawUnsafe("CREATE SEQUENCE refresh_title_removed");
+    try {
+      await db().$executeRawUnsafe(`
+        CREATE FUNCTION note_title_removal() RETURNS trigger AS $$
+        BEGIN
+          PERFORM nextval('refresh_title_removed');
+          RETURN OLD;
+        END;
+        $$ LANGUAGE plpgsql`);
+      await db().$executeRawUnsafe(`
+        CREATE FUNCTION fail_refresh_dating() RETURNS trigger AS $$
+        BEGIN RAISE EXCEPTION 'Synthetic dating failure'; END;
+        $$ LANGUAGE plpgsql`);
+      try {
+        await db().$executeRawUnsafe(`
+          CREATE TRIGGER note_title_removal BEFORE DELETE ON receivables
+          FOR EACH ROW EXECUTE FUNCTION note_title_removal()`);
+        // The claim also updates this row; only the final dating changes refreshed_at.
+        await db().$executeRawUnsafe(`
+          CREATE TRIGGER fail_refresh_dating BEFORE UPDATE ON customer_refreshes
+          FOR EACH ROW
+          WHEN (OLD.refreshed_at IS DISTINCT FROM NEW.refreshed_at)
+          EXECUTE FUNCTION fail_refresh_dating()`);
+        try {
+          await refresh(app, code).expect(500);
+          expect(erp.calls.slice(reads)).toEqual([
+            `/v1/clientes/${code}`,
+            "/v1/titulos",
+          ]);
+          const [removal] = await db().$queryRaw<{ is_called: boolean }[]>`
+            SELECT is_called FROM refresh_title_removed`;
+          expect(
+            removal?.is_called,
+            "the omitted title was removed before the dating failed",
+          ).toBe(true);
+        } finally {
+          await db().$executeRawUnsafe(
+            "DROP TRIGGER fail_refresh_dating ON customer_refreshes",
+          );
+          await db().$executeRawUnsafe(
+            "DROP TRIGGER note_title_removal ON receivables",
+          );
+        }
+      } finally {
+        await db().$executeRawUnsafe("DROP FUNCTION fail_refresh_dating()");
+        await db().$executeRawUnsafe("DROP FUNCTION note_title_removal()");
+      }
+    } finally {
+      await db().$executeRawUnsafe("DROP SEQUENCE refresh_title_removed");
+    }
+    expect(
+      await db().receivable.findMany({
+        where: { customerCode: code },
+        orderBy: { erpNumber: "asc" },
+      }),
+    ).toEqual(originalTitles);
+    expect(
+      await db().customerRefresh.findUnique({
+        where: { customerCode: code },
+      }),
+    ).toMatchObject({ refreshedAt: new Date(start) });
   });
 
   /** Makes a write fail with a message that quotes the customer. */
