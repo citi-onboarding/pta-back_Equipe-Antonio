@@ -23,7 +23,7 @@ import type {
   OrderStatus,
   Role,
 } from "../../shared/database/generated/enums.js";
-import { fakeErp } from "../../../tests/support/fake-orders-erp.js";
+import { fakeErp, gate } from "../../../tests/support/fake-orders-erp.js";
 import { createErpClient } from "../../shared/erp/erp-client.js";
 import { createOrdersDeliveryRepository } from "./orders-delivery.repository.js";
 import { createOrderSender } from "./orders.sender.js";
@@ -949,6 +949,210 @@ describe("POST /orders/:id/submit persistence", () => {
         },
       });
       expect(send).toHaveBeenCalledOnce();
+    });
+
+    // S3-38-A4: a second click that read the order as DRAFT and finds it
+    // already booked by the first. The title read holds it there.
+    describe("a submission overtaken by another one of the same order", () => {
+      type Setup = Awaited<ReturnType<typeof setup>>;
+
+      async function race(
+        context: Setup,
+        {
+          winnerQuote,
+          lateQuote,
+          between = () => Promise.resolve(),
+        }: {
+          winnerQuote?: string | undefined;
+          lateQuote?: string | undefined;
+          between?: (id: string) => Promise<unknown>;
+        } = {},
+      ) {
+        const reached = gate();
+        const held = gate();
+        context.listCustomerReceivables.mockImplementationOnce(async () => {
+          reached.open();
+          await held.opened;
+          return [currentTitle];
+        });
+        const late = context.submit(lateQuote).then((response) => response);
+        await reached.opened;
+        const winner = await context.submit(winnerQuote);
+        await between(context.id);
+        const before = await context.read();
+        held.open();
+        const response = await late;
+        expect(await context.read()).toEqual(before);
+        expect(context.send).not.toHaveBeenCalled();
+        return { winner, response };
+      }
+
+      const withoutRequestId = ({
+        requestId: _requestId,
+        ...body
+      }: Record<string, unknown>) => body;
+
+      it("answers the same credit block and records it once", async () => {
+        const context = await setup(2_000);
+
+        const { winner, response } = await race(context);
+
+        expect([winner.status, response.status]).toEqual([409, 409]);
+        expect(withoutRequestId(response.body)).toEqual(
+          withoutRequestId(winner.body),
+        );
+        expect(response.body).toMatchObject({
+          reasons: ["CREDIT_LIMIT"],
+          credit: {
+            availableCents: 1_000,
+            totalCents: 1_890,
+            exceedsCents: 890,
+          },
+        });
+        expect((await context.read()).statusChanges).toMatchObject([
+          { toStatus: "DRAFT" },
+          { toStatus: "CREDIT_BLOCKED" },
+        ]);
+      });
+
+      const lateReads = [
+        {
+          name: "reads enough credit",
+          customer: { limiteCreditoCentavos: 5_000 },
+        },
+        {
+          name: "reads a blocked customer",
+          customer: { status: "BLOQUEADO" as const },
+        },
+      ];
+
+      it.each(lateReads)(
+        "answers order-not-draft when it $name",
+        async ({ customer }) => {
+          const context = await setup(2_000);
+          context.getCustomer.mockResolvedValueOnce({
+            ...currentCustomer,
+            limiteCreditoCentavos: 2_000,
+            ...customer,
+          });
+
+          const { response } = await race(context);
+
+          expect(response.status).toBe(409);
+          expect(response.body).toMatchObject({
+            type: "https://node-boilerplate.dev/problems/order-not-draft",
+          });
+        },
+      );
+
+      const changes = [
+        {
+          name: "moved on to the finance queue",
+          between: (id: string) =>
+            db().order.update({
+              where: { id },
+              data: { status: "AWAITING_FINANCE" },
+            }),
+        },
+        {
+          name: "has another quantity",
+          between: (id: string) =>
+            db().orderItem.updateMany({
+              where: { orderId: id },
+              data: { quantity: 2 },
+            }),
+        },
+        {
+          name: "has a product with a new price",
+          between: () =>
+            db().product.update({
+              where: { erpCode: productCode },
+              data: { listPriceCents: 1_950 },
+            }),
+        },
+        {
+          name: "has a product that became inactive",
+          between: () =>
+            db().product.update({
+              where: { erpCode: productCode },
+              data: { active: false },
+            }),
+        },
+      ];
+
+      it.each(changes)(
+        "answers order-not-draft when the order $name",
+        async ({ between }) => {
+          const { response } = await race(await setup(2_000), { between });
+
+          expect(response.status).toBe(409);
+          expect(response.body).toMatchObject({
+            type: "https://node-boilerplate.dev/problems/order-not-draft",
+          });
+        },
+      );
+
+      it("answers 403 without figures when the seller lost the customer", async () => {
+        const { response } = await race(await setup(2_000), {
+          between: () => moveCustomer(customerCode, "Juliana Freitas"),
+        });
+
+        expect(response.status).toBe(403);
+        expect(response.body).not.toHaveProperty("credit");
+      });
+
+      /** A draft stored at 1,940 whose list price is now 1,890. */
+      async function repriced() {
+        const context = await setup(2_000);
+        await db().orderItem.updateMany({
+          where: { orderId: context.id },
+          data: { unitPriceCents: 1_940 },
+        });
+        await db().order.update({
+          where: { id: context.id },
+          data: { totalCents: 1_940 },
+        });
+        const preview = await context.submit().expect(409);
+        return { context, preview };
+      }
+
+      // The double click that confirms a new price: the first one rewrites the
+      // stored price and total, so the second compares with what it priced.
+      it("answers the same credit block to two confirmations of a new price", async () => {
+        const { context, preview } = await repriced();
+        const quote = preview.get("Order-Price-Quote");
+
+        const { winner, response } = await race(context, {
+          winnerQuote: quote,
+          lateQuote: quote,
+        });
+
+        expect([winner.status, response.status]).toEqual([409, 409]);
+        expect(withoutRequestId(response.body)).toEqual(
+          withoutRequestId(winner.body),
+        );
+        expect(response.body).toMatchObject({
+          reasons: ["CREDIT_LIMIT"],
+          credit: { totalCents: 1_890 },
+        });
+        expect((await context.read()).statusChanges).toMatchObject([
+          { toStatus: "DRAFT" },
+          { toStatus: "CREDIT_BLOCKED" },
+        ]);
+      });
+
+      it("answers order-not-draft when it has not accepted the new price", async () => {
+        const { context, preview } = await repriced();
+
+        const { winner, response } = await race(context, {
+          winnerQuote: preview.get("Order-Price-Quote"),
+        });
+
+        expect(winner.body).toMatchObject({ reasons: ["CREDIT_LIMIT"] });
+        expect(response.body).toMatchObject({
+          type: "https://node-boilerplate.dev/problems/order-not-draft",
+        });
+      });
     });
 
     it("lets exactly one of two submissions of the same customer pass at the same time", async () => {
