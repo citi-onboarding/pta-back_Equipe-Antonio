@@ -15902,7 +15902,7 @@
     "/api/v1/orders/{id}/reject": {
       "post": {
         "summary": "Reject a waiting order",
-        "description": "FINANCE or MANAGER rejects an order in AWAITING_FINANCE with a reason, which the seller reads in the order history. REJECTED is final. The ERP is not called.",
+        "description": "FINANCE or MANAGER may reject another user's order in AWAITING_FINANCE with a reason, which the seller reads in the order history. The creator cannot reject their own order even after changing roles. REJECTED is final. The ERP is not called.",
         "security": [
           {
             "bearerAuth": []
@@ -16073,7 +16073,7 @@
             }
           },
           "403": {
-            "description": "Only FINANCE and MANAGER reject.",
+            "description": "Only FINANCE and MANAGER may reject, and neither may reject an order they created.",
             "content": {
               "application/problem+json": {
                 "schema": {
