@@ -55,7 +55,7 @@ A SELLER SHALL refresh only customers currently in their portfolio. Any other co
 
 ### Requirement: Refresh usage limit
 
-A customer SHALL be refreshed at most once every 120 seconds, across all users and all instances of the service (RN-15). A request inside that window SHALL be answered with 429 of type `https://node-boilerplate.dev/problems/customer-refresh-too-soon`, with `retryAfter` (whole seconds from 1 to 120, rounded up) and the `Retry-After` header, without any ERP read. An attempt that reached the ERP SHALL consume the window even when it failed. One refresh SHALL make at most 4 reads: the customer and up to 3 pages of 50 receivables, each retried at most once.
+A customer SHALL be refreshed at most once every 120 seconds, across all users and all instances of the service (RN-15). A request inside that window SHALL be answered with 429 of type `https://node-boilerplate.dev/problems/customer-refresh-too-soon`, with `retryAfter` (whole seconds from 1 to 120, rounded up) and the `Retry-After` header, without any ERP read. An attempt that reached the ERP SHALL consume the window even when it failed. One refresh SHALL read the customer and every valid page of 50 receivables reported by the ERP, each retried at most once, within the shared 15-second deadline.
 
 #### Scenario: Second click on another instance (T06)
 
@@ -73,10 +73,10 @@ A customer SHALL be refreshed at most once every 120 seconds, across all users a
 - **WHEN** the customer's receivables take 3 pages
 - **THEN** exactly 4 reads are made and every receivable is stored
 
-#### Scenario: Too many receivables (T05)
+#### Scenario: Four pages of receivables (T05)
 
 - **WHEN** the ERP reports 4 pages of receivables
-- **THEN** the answer is 503 after 2 reads and nothing is stored
+- **THEN** the answer is 200 after 5 reads and all 160 receivables are stored when the pages hold 50, 50, 50 and 10 valid titles within 15 seconds
 
 #### Scenario: One temporary failure (T05)
 

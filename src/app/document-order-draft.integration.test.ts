@@ -14,10 +14,12 @@ import {
   vi,
 } from "vitest";
 
+import { noOrderImports } from "../../tests/support/no-order-imports.js";
 import {
   startMigratedPostgres,
   type TestPostgres,
 } from "../../tests/integration/start-postgres.js";
+import { fakeErp } from "../../tests/support/fake-orders-erp.js";
 import { parseEnvironment } from "../shared/config/env.js";
 import {
   createDatabase,
@@ -1117,7 +1119,11 @@ describe("a reservation that changed after the first read", () => {
     return createDocumentOrderDrafts({
       documents: createDocumentTriageRepository(database),
       imports: createOrderImportRepository(database),
-      orders: createOrdersService(ordersRepository, () => new Date()),
+      orders: createOrdersService(
+        ordersRepository,
+        () => new Date(),
+        noOrderImports,
+      ),
       findProducts: (codes) => ordersRepository.findProducts(codes),
       readCatalog: createCatalogReader(database),
       extraction: { governance, extractor: { extract }, timeoutMs: 1_000 },
@@ -1497,5 +1503,213 @@ describe("reading the imported lines of an order", () => {
       orderId: deletedOrderId,
       lines: redactedLines,
     });
+  });
+});
+
+describe("S3-39 a person decides what the PDF draft becomes", () => {
+  // The fake ERP only knows customer C0010; the seller here is S001.
+  async function sendableDraftSetup(
+    lines: unknown[] = [line("P00010", { printedUnit: "m" })],
+  ) {
+    await insertCustomer("C0010");
+    await insertProduct("P00010", "M", 1_890);
+    const erp = fakeErp();
+    erp.setCustomerSeller("S001");
+    const documentId = await insertDocument({ customerCode: "C0010" });
+    const model = reading(lines);
+    const app = appWith(
+      model,
+      {
+        ERP_ORDER_WRITES: "on",
+        ERP_API_URL: "https://erp.example.test",
+        ERP_API_KEY: "synthetic-erp-key",
+        ORDER_PRICE_QUOTE_SECRET: "synthetic-test-secret-for-order-quotes",
+      },
+      { orderSubmission: { fetch: erp.transport } },
+    );
+    return { app, erp, documentId, model };
+  }
+
+  const submit = (app: App, orderId: string, body?: object) => {
+    const call = request(app)
+      .post(`/api/v1/orders/${orderId}/submit`)
+      .set("Authorization", `Bearer ${tokens.seller}`);
+    return body === undefined ? call : call.send(body);
+  };
+
+  const orderOf = (id: string) =>
+    database.order.findUniqueOrThrow({ where: { id } });
+
+  it("answers the same order after it was rejected and returned to draft (T08)", async () => {
+    const { app, documentId, model } = await sendableDraftSetup();
+    const created = await createDraft(app, documentId);
+    expect(created.status).toBe(201);
+    const { orderId } = created.body;
+    await database.order.update({
+      where: { id: orderId },
+      data: { status: "REJECTED" },
+    });
+    const returned = await request(app)
+      .post(`/api/v1/orders/${String(orderId)}/back-to-draft`)
+      .set("Authorization", `Bearer ${tokens.seller}`);
+    expect(returned.status).toBe(200);
+    const modelCalls = model.mock.calls.length;
+
+    const again = await createDraft(app, documentId);
+
+    expect(again.status).toBe(201);
+    expect(again.body).toEqual(created.body);
+    expect(await database.order.count()).toBe(1);
+    expect(model).toHaveBeenCalledTimes(modelCalls);
+  });
+
+  it("S3-39-A2 does not send a PDF draft whose lines were not reviewed (T11)", async () => {
+    const { app, erp, documentId } = await sendableDraftSetup();
+    const { orderId } = (await createDraft(app, documentId)).body;
+
+    const response = await submit(app, orderId);
+
+    expect(response.status).toBe(422);
+    expect(response.body).toMatchObject({
+      type: problem("order-review-required"),
+      detail: "Confira as linhas marcadas para revisão antes de enviar.",
+    });
+    expect(erp.postCount()).toBe(0);
+    expect((await orderOf(orderId)).status).toBe("DRAFT");
+  });
+
+  const reviewRequired = {
+    type: problem("order-review-required"),
+    detail: "Confira as linhas marcadas para revisão antes de enviar.",
+  };
+
+  async function expectReviewRequired(
+    app: App,
+    erp: ReturnType<typeof fakeErp>,
+    orderId: string,
+    body?: object,
+  ) {
+    const response = await submit(app, orderId, body);
+    expect(response.status).toBe(422);
+    expect(response.body).toMatchObject(reviewRequired);
+    expect(erp.calls).toEqual([]);
+    expect((await orderOf(orderId)).status).toBe("DRAFT");
+  }
+
+  async function expectSentOnce(
+    app: App,
+    erp: ReturnType<typeof fakeErp>,
+    orderId: string,
+    body?: object,
+  ) {
+    const response = await submit(app, orderId, body);
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ status: "SENT" });
+    expect(erp.postCount()).toBe(1);
+  }
+
+  async function draftedFrom(lines?: unknown[]) {
+    const setup = await sendableDraftSetup(lines);
+    const created = await createDraft(setup.app, setup.documentId);
+    expect(created.status).toBe(201);
+    return { ...setup, orderId: String(created.body.orderId) };
+  }
+
+  it("sends the reviewed PDF draft once, and not with a false confirmation (T12)", async () => {
+    const { app, erp, orderId } = await draftedFrom();
+
+    await expectReviewRequired(app, erp, orderId, { reviewConfirmed: false });
+    await expectSentOnce(app, erp, orderId, { reviewConfirmed: true });
+  });
+
+  it("requires the review for a metre item typed by hand (T13)", async () => {
+    const { app, erp } = await sendableDraftSetup();
+    const created = await request(app)
+      .post("/api/v1/orders")
+      .set("Authorization", `Bearer ${tokens.seller}`)
+      .send({ customerCode: "C0010" });
+    const orderId = String(created.body.id);
+    const filled = await request(app)
+      .put(`/api/v1/orders/${orderId}/items`)
+      .set("Authorization", `Bearer ${tokens.seller}`)
+      .send({ items: [{ productCode: "P00010", quantity: 3 }] });
+    expect(filled.status).toBe(200);
+
+    await expectReviewRequired(app, erp, orderId);
+  });
+
+  it.each([
+    ["only a line not found", [line("P00001"), line(null)]],
+    ["a repeated product", [line("P00001"), line("P00001")]],
+  ])("requires the review for %s (T13)", async (_name, lines) => {
+    const { app, erp, orderId } = await draftedFrom(lines);
+    expect((await items(orderId)).map((item) => item.needsReview)).toEqual([
+      false,
+    ]);
+
+    await expectReviewRequired(app, erp, orderId);
+    await expectSentOnce(app, erp, orderId, { reviewConfirmed: true });
+  });
+
+  it("requires the review when the product became sold by the metre (T13)", async () => {
+    const { app, erp, orderId } = await draftedFrom([line("P00001")]);
+    await database.product.update({
+      where: { erpCode: "P00001" },
+      data: { unit: "M" },
+    });
+
+    await expectReviewRequired(app, erp, orderId);
+    await expectSentOnce(app, erp, orderId, { reviewConfirmed: true });
+  });
+
+  it("sends an order with nothing to review with no body (T13)", async () => {
+    const { app, erp, orderId } = await draftedFrom([line("P00001")]);
+
+    await expectSentOnce(app, erp, orderId);
+  });
+
+  it("asks for both confirmations when the prices changed (T14)", async () => {
+    const { app, erp, orderId } = await draftedFrom();
+    await database.product.update({
+      where: { erpCode: "P00010" },
+      data: { listPriceCents: 2_000 },
+    });
+
+    await expectReviewRequired(app, erp, orderId);
+    const preview = await submit(app, orderId, { reviewConfirmed: true });
+    expect(preview.status).toBe(409);
+    expect(preview.body.type).toBe(problem("order-prices-changed"));
+    const quote = String(preview.headers["order-price-quote"]);
+    const priceOnly = await submit(app, orderId, {
+      confirmPrices: true,
+    }).set("Order-Price-Quote", quote);
+    expect(priceOnly.body).toMatchObject(reviewRequired);
+    expect(erp.postCount()).toBe(0);
+
+    const sent = await submit(app, orderId, {
+      confirmPrices: true,
+      reviewConfirmed: true,
+    }).set("Order-Price-Quote", quote);
+
+    expect(sent.status).toBe(200);
+    expect(erp.postCount()).toBe(1);
+  });
+
+  it("answers who may not submit before asking for the review (T14)", async () => {
+    const { app, erp, orderId } = await draftedFrom();
+
+    const foreign = await request(app)
+      .post(`/api/v1/orders/${orderId}/submit`)
+      .set("Authorization", `Bearer ${tokens.other}`);
+    expect(foreign.status).toBe(404);
+    // Same portfolio, another creator.
+    await database.order.update({
+      where: { id: orderId },
+      data: { createdByUserId: ids.other },
+    });
+    const notCreator = await submit(app, orderId);
+
+    expect(notCreator.status).toBe(403);
+    expect(erp.calls).toEqual([]);
   });
 });

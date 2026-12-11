@@ -6,7 +6,7 @@ import {
   submitUnavailable,
 } from "./orders-delivery.service.js";
 import {
-  retryableFailureBefore,
+  failedDeliveryWaitMs,
   searchAnchor,
   staleSendingBefore,
   takeoverNote,
@@ -57,12 +57,18 @@ function notReturnable() {
   );
 }
 
-function assertRecoveryWindow(status: OrderStatus, updatedAt: Date, at: Date) {
+function assertRecoveryWindow(
+  status: OrderStatus,
+  updatedAt: Date,
+  retryNotBefore: Date | null | undefined,
+  at: Date,
+) {
   if (status === "SENDING" && updatedAt >= staleSendingBefore(at)) {
     throw beingSent();
   }
   if (status === "SEND_ERROR") {
-    const waitMs = updatedAt.getTime() - retryableFailureBefore(at).getTime();
+    // S3-38-A3: a return cannot bypass the ERP's wait either.
+    const waitMs = failedDeliveryWaitMs(updatedAt, retryNotBefore, at);
     if (waitMs > 0) throw retryTooEarly(waitMs);
   }
 }
@@ -110,7 +116,12 @@ export function createReturnUseCases({
 
       if (recoveringDelivery) {
         if (!submission) throw submitUnavailable();
-        assertRecoveryWindow(order.status, expectedUpdatedAt, now());
+        assertRecoveryWindow(
+          order.status,
+          expectedUpdatedAt,
+          order.erpRetryNotBefore,
+          now(),
+        );
         const searched = await searchErpOrders(
           submission.erp,
           order.id,

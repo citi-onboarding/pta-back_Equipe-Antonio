@@ -173,8 +173,9 @@ afterAll(async () => {
   await postgres?.stop();
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   nowMs = start;
+  await db().customerRefreshUserLimit.deleteMany();
 });
 
 describe("usage limit per customer", () => {
@@ -621,13 +622,6 @@ describe("when the ERP cannot be used", () => {
         );
       },
     },
-    {
-      name: "has 4 pages of titles",
-      reads: 2,
-      arrange: (erp, code) => {
-        erp.setTitles(titlesOf(code, 151, 91_200));
-      },
-    },
   ])(
     "answers 503 with the stored record and writes nothing when it $name",
     async ({ reads, arrange }) => {
@@ -748,6 +742,19 @@ describe("reads per refresh", () => {
     expect(erp.calls).toHaveLength(4);
     expect(await db().receivable.count({ where: { customerCode: code } })).toBe(
       101,
+    );
+  });
+
+  it("reads 160 titles on four pages and stores every title", async () => {
+    const erp = fakeCustomerErp(seller);
+    const code = await insertCustomer();
+    erp.setTitles(titlesOf(code, 160, 92_200));
+
+    await refresh(startInstance(erp), code).expect(200);
+
+    expect(erp.calls).toHaveLength(5);
+    expect(await db().receivable.count({ where: { customerCode: code } })).toBe(
+      160,
     );
   });
 

@@ -51,6 +51,14 @@ model CustomerRefresh {
   @@map("customer_refreshes")
 }
 
+model CustomerRefreshUserLimit {
+  userId    String     @id @map("user_id") @db.Uuid
+  startedAt DateTime[] @map("started_at") @db.Timestamptz(3)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("customer_refresh_user_limits")
+}
+
 model Product {
   erpCode        String      @id @map("erp_code")
   description    String
@@ -297,6 +305,7 @@ model User {
   proposalsCreated ContractProposal[] @relation("ProposalCreator")
   proposalsDecided ContractProposal[] @relation("ProposalDecider")
   documentForwards DocumentForward[]
+  refreshLimit     CustomerRefreshUserLimit?
 
   @@map("users")
 }
@@ -445,6 +454,8 @@ model Order {
   status          OrderStatus         @default(DRAFT)
   totalCents      Int                 @default(0) @map("total_cents")
   erpOrderNumber  Int?                @map("erp_order_number")
+  /// S3-38-A3: no retry or return before this instant (ERP 429 Retry-After).
+  erpRetryNotBefore DateTime?         @map("erp_retry_not_before") @db.Timestamptz(3)
   createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
   customer        Customer            @relation(fields: [customerCode], references: [erpCode])

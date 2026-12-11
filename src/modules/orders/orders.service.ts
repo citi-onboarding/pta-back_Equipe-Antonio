@@ -41,6 +41,7 @@ import type { ErpSearch, OrderDeliveryRepository } from "./orders-delivery.js";
 import {
   customerNotEligibleType,
   orderNotDraftType,
+  orderReviewRequiredType,
   orderSubmissionStaleType,
 } from "./orders.schemas.js";
 import type { SubmitOrderResult } from "./orders.schemas.js";
@@ -88,6 +89,8 @@ export interface StoredOrder {
   totalCents: number;
   items: OrderItemToView[];
   updatedAt?: Date;
+  /** S3-38-A3: no retry or return before this instant. */
+  erpRetryNotBefore?: Date | null;
   financeRevision?: number | null;
 }
 
@@ -224,6 +227,8 @@ type PricePreview = Extract<SubmitOrderResult, { kind: "prices_changed" }>;
 export interface SubmitOrderOptions {
   confirmPrices?: boolean;
   priceQuote?: string;
+  /** The seller reviewed the marked lines; never stored. */
+  reviewConfirmed?: boolean;
 }
 
 /**
@@ -339,7 +344,7 @@ export interface OrdersRepository
   >;
 }
 
-// D34 and ADR-0019: every submission read (customer and up to 3 title pages)
+// ADR-0039: every submission read (customer and all valid title pages)
 // shares this deadline; a Retry-After that does not fit fails at once.
 const submitErpBudgetMs = 15_000;
 export const maxQuantity = 9999;
@@ -359,9 +364,19 @@ const productNotAvailableType =
 const quantityTooLargeType =
   "https://node-boilerplate.dev/problems/quantity-too-large";
 
+/**
+ * What another module knows about an order's review, injected by the
+ * application (ADR-0026). Required, so the check cannot be left out silently.
+ */
+export interface OrderReviewSource {
+  /** A line read from a document did not match what the order holds. */
+  hasUnmatchedImportLines(orderId: string): Promise<boolean>;
+}
+
 export function createOrdersService(
   repository: OrdersRepository,
   now: () => Date,
+  reviews: OrderReviewSource,
   submission?: OrderSubmissionDependencies,
 ) {
   // A seller needs a seller code. It is read on every call, never taken from
@@ -570,6 +585,15 @@ export function createOrdersService(
     };
   }
 
+  // RN-10: lines to review reach the ERP only with the seller's confirmation.
+  // The items priced now count too: a product may have become sold by metre.
+  async function needsReview(order: StoredOrder, priced: OrderItemToView[]) {
+    return (
+      [...order.items, ...priced].some((item) => item.needsReview) ||
+      (await reviews.hasUnmatchedImportLines(order.id))
+    );
+  }
+
   const delivery = createDeliveryUseCases({
     repository,
     now,
@@ -686,7 +710,19 @@ export function createOrdersService(
       const codes = [...quantities.keys()].sort(compareText);
       const products = await repository.findProducts(codes);
       const priced = priceItems(codes, quantities, products);
+      // With sending off, the order cannot leave: 503 comes first (70.8).
       if (!submission) throw submitUnavailable();
+      if (
+        options.reviewConfirmed !== true &&
+        (await needsReview(order, priced.items))
+      ) {
+        throw new HttpProblem(
+          422,
+          "Unprocessable Content",
+          "Confira as linhas marcadas para revisão antes de enviar.",
+          orderReviewRequiredType,
+        );
+      }
       const { quoteSecret } = submission;
       const live = await readLiveCustomer(
         order,

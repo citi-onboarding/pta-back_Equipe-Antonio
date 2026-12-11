@@ -1113,4 +1113,197 @@ describe("contract proposal requests through the application", () => {
       "Cláusula sintética",
     );
   });
+
+  describe("S3-39 a person decides each proposal once", () => {
+    const otherCustomer = "C-S3-39";
+
+    beforeAll(async () => {
+      await database.customer.create({
+        data: {
+          erpCode: otherCustomer,
+          companyName: "Other Fictional Company",
+          cnpj: "00000000000200",
+          city: "Recife",
+          state: "PE",
+          segment: "Revenda",
+          creditLimitCents: 100_000,
+          sellerCode: "Seller",
+          registeredOn: date("2026-01-01"),
+          status: "ATIVO",
+          erpUpdatedAt: new Date("2026-12-07T12:00:00Z"),
+        },
+      });
+    });
+
+    // The shared cleanup of this describe keeps contracts; these tests count them.
+    beforeEach(async () => {
+      await database.contract.deleteMany();
+    });
+
+    // `.then` sends the supertest request as soon as the function is called.
+    const decide = (
+      app: ReturnType<typeof createApp>,
+      id: string,
+      action: "confirm" | "discard",
+      body?: object,
+      bearer: string = token,
+    ) => {
+      const call = request(app)
+        .post(`/api/v1/contract-proposals/${id}/${action}`)
+        .set("Authorization", `Bearer ${bearer}`);
+      return (body === undefined ? call : call.send(body)).then(
+        (response) => response,
+      );
+    };
+    const stored = (id: string) =>
+      database.contractProposal.findUniqueOrThrow({ where: { id } });
+
+    it("creates one contract for two simultaneous confirmations (T01)", async () => {
+      const { app } = appWith();
+      const proposal = await pending(managerId);
+
+      const [first, second] = (await runInLockOrder(
+        () => decide(app, proposal.id, "confirm", fields("S3-39-A")),
+        () => decide(app, proposal.id, "confirm", fields("S3-39-B")),
+      )) as request.Response[];
+
+      expect([first?.status, second?.status]).toEqual([201, 409]);
+      expect(await database.contract.findMany()).toEqual([
+        expect.objectContaining({ number: "S3-39-A" }),
+      ]);
+      expect((await stored(proposal.id)).status).toBe("confirmed");
+    }, 30_000);
+
+    it.each([
+      {
+        winner: "confirm" as const,
+        loser: "discard" as const,
+        statuses: [201, 409],
+        status: "confirmed",
+        contracts: 1,
+      },
+      {
+        winner: "discard" as const,
+        loser: "confirm" as const,
+        statuses: [204, 409],
+        status: "discarded",
+        contracts: 0,
+      },
+    ])(
+      "lets $winner win over a simultaneous $loser and leaves nothing half done (T02)",
+      async ({ winner, loser, statuses, status, contracts }) => {
+        const { app } = appWith();
+        const proposal = await pending(managerId);
+        const other = await manager();
+        const otherToken = randomBytes(32).toString("base64url");
+        await database.session.create({
+          data: {
+            userId: other.id,
+            tokenDigest: createHash("sha256").update(otherToken).digest("hex"),
+            expiresAt: new Date(Date.now() + 600_000),
+          },
+        });
+        const body = (action: string) =>
+          action === "confirm" ? fields("S3-39-T02") : undefined;
+
+        const [first, second] = (await runInLockOrder(
+          () => decide(app, proposal.id, winner, body(winner)),
+          () => decide(app, proposal.id, loser, body(loser), otherToken),
+        )) as request.Response[];
+
+        expect([first?.status, second?.status]).toEqual(statuses);
+        expect(await database.contract.count()).toBe(contracts);
+        expect(await stored(proposal.id)).toMatchObject({
+          status,
+          decidedByUserId: managerId,
+          decidedAt: expect.any(Date),
+        });
+      },
+      30_000,
+    );
+
+    it("refuses to confirm a discarded proposal and changes nothing (T03)", async () => {
+      const { app } = appWith();
+      const proposal = await pending(managerId);
+      expect((await decide(app, proposal.id, "discard")).status).toBe(204);
+      const discarded = await stored(proposal.id);
+
+      const response = await decide(
+        app,
+        proposal.id,
+        "confirm",
+        fields("S3-39-T03"),
+      );
+
+      expect(response.status).toBe(409);
+      expect(await database.contract.count()).toBe(0);
+      expect(await stored(proposal.id)).toEqual(discarded);
+    });
+
+    it("refuses to discard a confirmed proposal and changes nothing (T04)", async () => {
+      const { app } = appWith();
+      const proposal = await pending(managerId);
+      expect(
+        (await decide(app, proposal.id, "confirm", fields("S3-39-T04"))).status,
+      ).toBe(201);
+      const confirmed = await stored(proposal.id);
+
+      const response = await decide(app, proposal.id, "discard");
+
+      expect(response.status).toBe(409);
+      expect(await database.contract.count()).toBe(1);
+      expect(await stored(proposal.id)).toEqual(confirmed);
+    });
+
+    it("gives the contract to the customer the manager chose (T05)", async () => {
+      const { app } = appWith();
+      const proposal = await pending(managerId);
+
+      const response = await decide(app, proposal.id, "confirm", {
+        ...fields("S3-39-T05"),
+        customerCode: otherCustomer,
+      });
+
+      expect(response.status).toBe(201);
+      expect(response.body.contract.customerCode).toBe(otherCustomer);
+      expect(await database.contract.findMany()).toEqual([
+        expect.objectContaining({ customerCode: otherCustomer }),
+      ]);
+    });
+
+    it("keeps the proposal pending when the chosen customer is unknown (T06)", async () => {
+      const { app } = appWith();
+      const proposal = await pending(managerId);
+
+      const response = await decide(app, proposal.id, "confirm", {
+        ...fields("S3-39-T06"),
+        customerCode: "UNKNOWN",
+      });
+
+      expect(response.status).toBe(422);
+      expect(await database.contract.count()).toBe(0);
+      expect((await stored(proposal.id)).status).toBe("pending");
+    });
+
+    it("S3-39-A1 pays one analysis for two simultaneous requests of one document (T10)", async () => {
+      const source = await contractTriage();
+      const { app, create } = appWith();
+      const answerNow = create.getMockImplementation() as () => unknown;
+      // A fixed delay, not a wait for a second call: once fixed, it never comes.
+      create.mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        return answerNow();
+      });
+
+      const [first, second] = await Promise.all([
+        propose(app, source.id),
+        propose(app, source.id),
+      ]);
+
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(await database.agentRun.count()).toBe(1);
+      expect([first.status, second.status]).toEqual([201, 201]);
+      expect(second.body.proposal.id).toBe(first.body.proposal.id);
+    });
+  });
 });
