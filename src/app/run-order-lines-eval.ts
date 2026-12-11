@@ -161,7 +161,10 @@ export async function runOrderLinesEval({
       for (const key of Object.keys(total) as (keyof typeof total)[]) {
         total[key] += result[key];
       }
-      return format(document.label, result);
+      // Lines are paired by position: one line more or less shifts every line
+      // after it, so the counts of that document are not comparable.
+      const misaligned = lines.length !== document.lines.length;
+      return `${format(document.label, result)}${misaligned ? " (misaligned)" : ""}`;
     });
     report.push(format("total", total));
   } catch (error) {

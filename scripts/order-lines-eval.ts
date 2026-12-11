@@ -9,6 +9,9 @@
 //
 // The formats are those of scripts/order-lines-eval-*.example.json. Keep real
 // files under analysis/data/ (ignored by Git): they quote the client's PDFs.
+// A label is printed in the report and in errors: never a customer name, only
+// a neutral one such as "pedido 01". A document marked "(misaligned)" has a
+// different number of lines than its answer sheet, so its counts are shifted.
 // A paid run that records readings needs Antonio's approval and a cost ceiling.
 import { readFile } from "node:fs/promises";
 
