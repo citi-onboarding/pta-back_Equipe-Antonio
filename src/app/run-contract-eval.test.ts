@@ -7,12 +7,17 @@ import { runContractEval } from "./run-contract-eval.js";
 const example = (name: string) =>
   readFile(`scripts/contract-eval-${name}.example.json`, "utf8");
 
-async function run(answers: string, readings: string) {
+async function run(
+  answers: string | (() => Promise<string>),
+  readings: string | (() => Promise<string>),
+) {
   const output: string[] = [];
   const errors: string[] = [];
+  const source = (file: string | (() => Promise<string>)) =>
+    typeof file === "string" ? () => Promise.resolve(file) : file;
   const code = await runContractEval({
-    answers: () => Promise.resolve(answers),
-    readings: () => Promise.resolve(readings),
+    answers: source(answers),
+    readings: source(readings),
     write: (line) => output.push(line),
     writeError: (line) => errors.push(line),
   });
@@ -53,9 +58,31 @@ describe("contract evaluation", () => {
 
       expect(code).toBe(2);
       expect(output).toEqual([]);
-      expect(errors).toEqual([`The ${broken} file is missing or invalid.`]);
+      expect(errors).toEqual([
+        `CONTRACT_EVAL_${broken.toUpperCase()}: the file does not have the expected format.`,
+      ]);
     },
   );
+
+  it("names the category and the variable, never the file text (88.4)", async () => {
+    const answers = await example("answers");
+
+    const broken = await run(answers, '{"excerpt":"SEGREDO-X');
+    const unreadable = await run(answers, () =>
+      Promise.reject(new Error("ENOENT C:/SEGREDO-Y/readings.json")),
+    );
+
+    expect(broken.code).toBe(2);
+    expect(broken.output).toEqual([]);
+    expect(broken.errors).toEqual([
+      "CONTRACT_EVAL_READINGS: the file is not valid JSON.",
+    ]);
+    expect(unreadable.code).toBe(2);
+    expect(unreadable.errors).toEqual([
+      "CONTRACT_EVAL_READINGS: the file could not be read.",
+    ]);
+    expect(JSON.stringify([broken, unreadable])).not.toMatch(/SEGREDO/);
+  });
 
   it("refuses a contract without a recorded reading", async () => {
     const readings = JSON.parse(await example("readings")) as {

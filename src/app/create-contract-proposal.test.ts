@@ -5,6 +5,7 @@ import { ClaudeAnalysisError } from "../shared/ai/ai-errors.js";
 import { AiRunExecutionError } from "../shared/ai/agent-run-recorder.js";
 import { SpendLimitError } from "../shared/ai/spend-guard.js";
 import { InvalidStructuredOutputError } from "../shared/ai/structured-output.js";
+import { HttpProblem } from "../shared/http/problem.js";
 import { ProposalStorageError } from "../modules/contract-proposals/contract-proposals.repository.js";
 import { createContractProposalService } from "./create-contract-proposal.js";
 
@@ -92,12 +93,26 @@ function fixture() {
       ),
   };
   const logger = { warn: vi.fn() };
-  const service = createContractProposalService(
+  const beforePaidAnalysis = vi.fn().mockResolvedValue(undefined);
+  const proposals = createContractProposalService(
     repository,
     { analyzer, governance, timeoutMs: 1_000, logger },
     () => at,
   );
-  return { repository, analyzer, governance, service, logger };
+  // The route passes the hourly limit as the check before a paid analysis.
+  const service = {
+    ...proposals,
+    create: (documentId: string, user: string) =>
+      proposals.create(documentId, user, { beforePaidAnalysis }),
+  };
+  return {
+    repository,
+    analyzer,
+    governance,
+    service,
+    logger,
+    beforePaidAnalysis,
+  };
 }
 
 describe("contract proposal service", () => {
@@ -229,6 +244,69 @@ describe("contract proposal service", () => {
     await expect(service.create(id, userId)).resolves.toEqual(proposal);
     expect(analyzer.analyze).not.toHaveBeenCalled();
     expect(repository.release).toHaveBeenCalledWith(id, "token-1");
+  });
+
+  it("counts the limit right before the paid analysis only (88.1)", async () => {
+    const { service, repository, analyzer, beforePaidAnalysis } = fixture();
+
+    await service.create(id, userId);
+    expect(beforePaidAnalysis).toHaveBeenCalledOnce();
+    const [counted] = beforePaidAnalysis.mock.invocationCallOrder;
+    const [claimed] = repository.claim.mock.invocationCallOrder;
+    const [analyzed] = analyzer.analyze.mock.invocationCallOrder;
+    expect(counted).toBeGreaterThan(claimed ?? Infinity);
+    expect(counted).toBeLessThan(analyzed ?? -Infinity);
+
+    beforePaidAnalysis.mockClear();
+    // A stored proposal, one found after the claim, or a busy claim pays nothing.
+    repository.findByDocument.mockResolvedValueOnce(proposal);
+    await service.create(id, userId);
+    repository.findByDocument
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(proposal);
+    await service.create(id, userId);
+    repository.claim.mockResolvedValueOnce({ outcome: "busy" });
+    await expect(service.create(id, userId)).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(beforePaidAnalysis).not.toHaveBeenCalled();
+  });
+
+  it("reads nothing and frees the reservation when the limit refuses (88.1)", async () => {
+    const { service, repository, analyzer, governance, beforePaidAnalysis } =
+      fixture();
+    beforePaidAnalysis.mockRejectedValue(
+      new HttpProblem(
+        429,
+        "Too Many Requests",
+        "Limite de envios por hora atingido.",
+      ),
+    );
+
+    await expect(service.create(id, userId)).rejects.toMatchObject({
+      status: 429,
+    });
+    expect(governance.assertCanStart).not.toHaveBeenCalled();
+    expect(analyzer.analyze).not.toHaveBeenCalled();
+    expect(repository.release).toHaveBeenCalledWith(id, "token-1");
+  });
+
+  it("logs a reservation that could not be freed, without the error (88.2)", async () => {
+    const { service, repository, governance, logger } = fixture();
+    governance.execute.mockRejectedValue(new Error("provider down"));
+    repository.release.mockRejectedValue(new Error("RELEASE-SECRET"));
+
+    await expect(service.create(id, userId)).rejects.toMatchObject({
+      status: 503,
+      message: "Contract extraction is not available.",
+    });
+    expect(logger.warn).toHaveBeenCalledWith(
+      { code: "CONTRACT_PROPOSAL_RELEASE_FAILED", documentId: id },
+      "Contract proposal reservation was not released",
+    );
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain(
+      "RELEASE-SECRET",
+    );
   });
 
   it.each(["assertCanStart", "execute"] as const)(

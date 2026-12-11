@@ -1496,6 +1496,50 @@ describe("contract proposal requests through the application", () => {
       expect(read.status).toBe(200);
     });
 
+    it("counts only the requests that may pay a read (88.1)", async () => {
+      const [first, second, refused, reading] = [
+        await contractTriage(),
+        await contractTriage(),
+        await contractTriage(),
+        await contractTriage(),
+      ];
+      const { app, create } = appWith(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { AI_TRIAGE_USER_LIMIT_PER_HOUR: "2" },
+      );
+      // Another instance is reading this one: 409, nothing counted.
+      const now = new Date();
+      await createContractProposalsRepository(database).claim(
+        reading.id,
+        now,
+        new Date(now.getTime() - 3_600_000),
+      );
+      const busy = await propose(app, reading.id);
+      expect(busy.status).toBe(409);
+      expect(busy.body.type).toMatch(/contract-proposal-in-progress$/);
+
+      const paid = await propose(app, first.id);
+      const again = await propose(app, first.id);
+      const other = await propose(app, second.id);
+      const over = await propose(app, refused.id);
+
+      expect(paid.status).toBe(201);
+      expect(again.status).toBe(201);
+      expect(again.body.proposal.id).toBe(paid.body.proposal.id);
+      expect(other.status).toBe(201);
+      expect(over.status).toBe(429);
+      expect(create).toHaveBeenCalledTimes(2);
+      // The refused request freed its reservation.
+      await expect(
+        database.contractProposalClaim.findMany({
+          where: { triageDocumentId: refused.id },
+        }),
+      ).resolves.toEqual([]);
+    });
+
     it("flags a contract that gives instructions and keeps it pending (C-B08)", async () => {
       const source = await contractTriage();
       const { app, create } = appWith();
