@@ -8,6 +8,7 @@ import {
   startMigratedPostgres,
   type TestPostgres,
 } from "../../tests/integration/start-postgres.js";
+import { createTestSession } from "../../tests/support/test-sessions.js";
 import { parseEnvironment } from "../shared/config/env.js";
 import {
   createDatabase,
@@ -110,6 +111,40 @@ describe("mounted user list route", () => {
       sellerCode: "Juliana Freitas",
     });
     expect(response.body.users[0].sellerCode).toBeNull();
+  });
+
+  it("lists normalized e-mails with accents in stable code-point order", async () => {
+    const expected = [
+      "edge.1@example.test",
+      "edge1@example.test",
+      "èdge@example.test",
+      "édge@example.test",
+    ];
+    await expect(
+      db().user.create({
+        data: { email: "EDGE.1@EXAMPLE.TEST", passwordHash, role: "ADMIN" },
+      }),
+    ).rejects.toThrow("users_email_normalized_check");
+
+    const accounts = [];
+    try {
+      for (const email of [...expected].reverse()) {
+        accounts.push(await createTestSession(db(), { role: "ADMIN", email }));
+      }
+      const first = await list(tokens.ADMIN).expect(200);
+      const second = await list(tokens.ADMIN).expect(200);
+      expect(second.body).toEqual(first.body);
+      const ids = new Set(accounts.map(({ userId }) => userId));
+      expect(
+        first.body.users
+          .filter(({ id }: { id: string }) => ids.has(id))
+          .map(({ email }: { email: string }) => email),
+      ).toEqual(expected);
+    } finally {
+      const ids = accounts.map(({ userId }) => userId);
+      await db().session.deleteMany({ where: { userId: { in: ids } } });
+      await db().user.deleteMany({ where: { id: { in: ids } } });
+    }
   });
 
   it("carries no password hash, token digest or extra field", async () => {
