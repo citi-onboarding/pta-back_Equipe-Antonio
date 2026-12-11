@@ -508,18 +508,20 @@ describe("S3-38 order lifecycle through the application", () => {
     },
   );
 
-  it.fails(
-    "S3-38-A2 refuses an own-order rejection after the creator gains FINANCE",
-    async () => {
+  it.each(["FINANCE", "MANAGER"] as const)(
+    "S3-38-A2 refuses an own-order rejection after the creator gains %s",
+    async (role) => {
       const id = await forwarded();
+      const nonWaitingId = await draft();
       const before = await database.order.findUniqueOrThrow({
         where: { id },
         include: { statusChanges: true },
       });
       await database.user.update({
         where: { id: sellerId },
-        data: { role: "FINANCE" },
+        data: { role },
       });
+      const erpCallsBefore = erp.calls.length;
 
       const response = await request(app)
         .post(path(id, "reject"))
@@ -533,6 +535,12 @@ describe("S3-38 order lifecycle through the application", () => {
           include: { statusChanges: true },
         }),
       ).toEqual(before);
+      const nonWaiting = await request(app)
+        .post(path(nonWaitingId, "reject"))
+        .set(auth(sellerToken))
+        .send({ reason: "Synthetic reason for rejection." });
+      expect(nonWaiting.status).toBe(409);
+      expect(erp.calls).toHaveLength(erpCallsBefore);
       expect(erp.postCount()).toBe(0);
     },
   );
