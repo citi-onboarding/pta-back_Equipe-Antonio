@@ -611,33 +611,30 @@ describe("S3-35 roles are enforced on the server", () => {
   });
 });
 
-describe("S3-35 A3: generating a contract proposal has no hourly limit", () => {
-  it.fails(
-    "S3-35-A3 refuses the second proposal of the hour with 429 and does not call the AI again",
-    async () => {
-      const create = fakeClient({
-        contract: () => answer("end_turn", [text(extraction)]),
-      });
-      const app = appWith(create, { AI_TRIAGE_USER_LIMIT_PER_HOUR: "1" });
-      // Written straight to the database, so the upload counter is untouched.
-      const first = await contractDocument();
-      const second = await contractDocument();
+describe("S3-35 A3: generating a contract proposal counts in the hourly limit", () => {
+  it("S3-35-A3 refuses the second proposal of the hour with 429 and does not call the AI again", async () => {
+    const create = fakeClient({
+      contract: () => answer("end_turn", [text(extraction)]),
+    });
+    const app = appWith(create, { AI_TRIAGE_USER_LIMIT_PER_HOUR: "1" });
+    // Written straight to the database, so the upload counter is untouched.
+    const first = await contractDocument();
+    const second = await contractDocument();
 
-      const one = await post(
-        app,
-        `/api/v1/document-triage/${first}/contract-proposal`,
-        "manager",
-      );
-      const two = await post(
-        app,
-        `/api/v1/document-triage/${second}/contract-proposal`,
-        "manager",
-      );
+    const one = await post(
+      app,
+      `/api/v1/document-triage/${first}/contract-proposal`,
+      "manager",
+    );
+    const two = await post(
+      app,
+      `/api/v1/document-triage/${second}/contract-proposal`,
+      "manager",
+    );
 
-      expect(one.status).toBe(201);
-      expect(two.status).toBe(429);
-      expect(two.type).toBe("application/problem+json");
-      expect(create).toHaveBeenCalledTimes(1);
-    },
-  );
+    expect(one.status).toBe(201);
+    expect(two.status).toBe(429);
+    expect(two.type).toBe("application/problem+json");
+    expect(create).toHaveBeenCalledTimes(1);
+  });
 });
