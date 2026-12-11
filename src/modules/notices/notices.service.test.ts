@@ -33,6 +33,27 @@ it("uses the customer list when a code cannot open its own detail", async () => 
   expect(finance).not.toHaveBeenCalled();
 });
 
+it.fails(
+  "S3-45-A1 uses the customer list for either case of an encoded slash",
+  async () => {
+    const contracts = [row("1", "AC%2F10"), row("2", "AC%2f10")];
+    const service = createNoticesService(
+      {
+        contracts: () => Promise.resolve(contracts),
+        finance: () => Promise.resolve([]),
+      },
+      () => asOf,
+    );
+
+    const { notices } = await service.list({
+      role: "SELLER",
+      userId: "seller-a",
+    });
+
+    expect(notices.map(({ link }) => link)).toEqual(["/clientes", "/clientes"]);
+  },
+);
+
 it("sorts ties by kind and source ID regardless of source order", async () => {
   const contracts = [
     row("B", "B"),
