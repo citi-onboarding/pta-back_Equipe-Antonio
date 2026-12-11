@@ -962,8 +962,9 @@ describe("beside the synchronization", () => {
       expect((await held.answer).status).toBe(200);
     }
 
-    nowMs = start + 119_000;
     await refresh(app, firstRefused).expect(200);
+    await refresh(app, secondRefused).expect(200);
+    nowMs = start + 119_000;
     const tooSoon = await refresh(app, winner).expect(429);
     expect(tooSoon.body).toMatchObject({ type: tooSoonType, retryAfter: 1 });
     nowMs = start + 120_000;
