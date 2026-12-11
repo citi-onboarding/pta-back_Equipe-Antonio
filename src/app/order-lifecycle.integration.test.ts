@@ -305,6 +305,42 @@ describe("S3-38 order lifecycle through the application", () => {
     expect(erp.postCount()).toBe(1);
   });
 
+  it("refuses a finance approval above the 20% ceiling without sending", async () => {
+    const id = await draft(2);
+    await request(app)
+      .post(path(id, "submit"))
+      .set(auth(sellerToken))
+      .expect(409);
+    await request(app)
+      .post(path(id, "forward"))
+      .set(auth(sellerToken))
+      .send({ justification: "Large order requests finance approval." })
+      .expect(200);
+    const before = await database.order.findUniqueOrThrow({
+      where: { id },
+      include: { statusChanges: true },
+    });
+
+    const response = await request(app)
+      .post(path(id, "approve"))
+      .set(auth(financeToken));
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      type: problemType("order-over-approval-ceiling"),
+      creditLimitCents: 1_000,
+      totalCents: 2_300,
+      exceedsCents: 1_300,
+    });
+    const after = await database.order.findUniqueOrThrow({
+      where: { id },
+      include: { statusChanges: true },
+    });
+    expect(after.status).toBe("AWAITING_FINANCE");
+    expect(after).toEqual(before);
+    expect(erp.postCount()).toBe(0);
+  });
+
   it("adopts a stale SENDING order already in the ERP without a new POST", async () => {
     const id = await draft();
     const old = new Date(Date.now() - 180_000);
