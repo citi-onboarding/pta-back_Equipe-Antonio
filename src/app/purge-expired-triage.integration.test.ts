@@ -280,6 +280,7 @@ it("runs all four retention stages at 90 days and counts PDFs only", async () =>
       result: {
         ...(document.result as object),
         fileName: "apagado",
+        reason: "Motivo apagado",
         ...(document.id === due.id
           ? {
               forwarding: { summary: null, suggestedDestination: "MANAGER" },
