@@ -1,5 +1,5 @@
 import { Router } from "express";
-import type { Response } from "express";
+import type { RequestHandler, Response } from "express";
 import type { z } from "zod";
 
 import { requireRole } from "../../shared/http/require-role.js";
@@ -33,13 +33,16 @@ function managerId(response: Response): string {
   return user.id;
 }
 
+/** `limiter` counts the request that may pay a read of the PDF. */
 export function createProposalFromTriageRouter(
   service: ProposalRouteService,
+  limiter: RequestHandler,
 ): Router {
   const router = Router();
   router.post(
     "/:id/contract-proposal",
     requireRole("MANAGER"),
+    limiter,
     async (request, response) => {
       const { id } = proposalIdParamSchema.parse(request.params);
       const proposal = await service.create(id, managerId(response));

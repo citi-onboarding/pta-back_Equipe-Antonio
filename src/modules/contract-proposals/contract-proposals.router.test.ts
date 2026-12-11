@@ -64,6 +64,11 @@ const service = () => ({
 
 function appFor(role?: "MANAGER" | "SELLER" | "FINANCE" | "ADMIN") {
   const app = express();
+  const limiter = vi.fn(
+    (_request: unknown, _response: unknown, next: () => void) => {
+      next();
+    },
+  );
   const calls = service();
   app.use(express.json());
   app.use((req, res, next) => {
@@ -76,14 +81,14 @@ function appFor(role?: "MANAGER" | "SELLER" | "FINANCE" | "ADMIN") {
   });
   app.use(
     "/api/v1/document-triage",
-    createProposalFromTriageRouter(calls as never),
+    createProposalFromTriageRouter(calls as never, limiter as never),
   );
   app.use(
     "/api/v1/contract-proposals",
     createContractProposalsRouter(calls as never),
   );
   app.use(problemHandler);
-  return { app, calls };
+  return { app, calls, limiter };
 }
 
 describe("contract proposal role boundary", () => {
@@ -107,6 +112,17 @@ describe("contract proposal role boundary", () => {
       for (const fn of Object.values(calls)) expect(fn).not.toHaveBeenCalled();
     },
   );
+
+  it("counts only a manager's proposal request against the limit", async () => {
+    for (const role of ["SELLER", "FINANCE", "ADMIN", undefined] as const) {
+      const { app, limiter } = appFor(role);
+      for (const [method, path] of paths) await request(app)[method](path);
+      expect(limiter).not.toHaveBeenCalled();
+    }
+    const { app, limiter } = appFor("MANAGER");
+    for (const [method, path] of paths) await request(app)[method](path);
+    expect(limiter).toHaveBeenCalledOnce();
+  });
 
   it("answers 401 without a session on every route", async () => {
     const { app, calls } = appFor();

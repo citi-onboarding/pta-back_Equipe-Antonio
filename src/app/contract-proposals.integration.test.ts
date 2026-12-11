@@ -860,6 +860,7 @@ describe("contract proposal requests through the application", () => {
     reserveMicros = 1_000_000,
     now?: () => Date,
     logger?: ReturnType<typeof createLogger>,
+    variables: Record<string, string> = {},
   ) {
     const create = vi.fn().mockImplementation(() =>
       Promise.resolve({
@@ -880,6 +881,7 @@ describe("contract proposal requests through the application", () => {
         AI_SPEND_LIMIT_MICROS: String(spendLimitMicros),
         AI_RUN_RESERVE_MICROS: String(reserveMicros),
         SYNC_CRON_SECRET: schedulerSecret,
+        ...variables,
       }),
       documentTriage: { client: { messages: { create } } as never },
       ...(now ? { contractProposal: { now } } : {}),
@@ -1424,6 +1426,52 @@ describe("contract proposal requests through the application", () => {
       expect(output).toContain('"code":"CONTRACT_EXTRACTION_FAILED"');
       expect(output).toContain('"category":"unexpected"');
       expect(output).not.toContain("TRECHO-DO-CONTRATO");
+    });
+
+    it("shares the hourly limit of paid analyses (C-B05)", async () => {
+      const [uploaded, refused] = [
+        await contractTriage(),
+        await contractTriage(),
+      ];
+      const { app, create } = appWith(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { AI_TRIAGE_USER_LIMIT_PER_HOUR: "2" },
+      );
+      const upload = await request(app)
+        .post("/api/v1/document-triage")
+        .set("Authorization", `Bearer ${token}`)
+        .attach("file", Buffer.from("%PDF-1.4 broken"), {
+          filename: "broken.pdf",
+          contentType: "application/pdf",
+        });
+      expect(upload.status).toBe(201);
+      expect((await propose(app, uploaded.id)).status).toBe(201);
+
+      const third = await propose(app, refused.id);
+
+      expect(third.status).toBe(429);
+      expect(third.body.detail).toBe("Limite de envios por hora atingido.");
+      expect(create).toHaveBeenCalledOnce();
+      const other = await manager();
+      const otherToken = randomBytes(32).toString("base64url");
+      await database.session.create({
+        data: {
+          userId: other.id,
+          tokenDigest: createHash("sha256").update(otherToken).digest("hex"),
+          expiresAt: new Date(Date.now() + 600_000),
+        },
+      });
+      const allowed = await request(app)
+        .post(`/api/v1/document-triage/${refused.id}/contract-proposal`)
+        .set("Authorization", `Bearer ${otherToken}`);
+      expect(allowed.status).toBe(201);
+      const read = await request(app)
+        .get(`/api/v1/contract-proposals/${String(allowed.body.proposal.id)}`)
+        .set("Authorization", `Bearer ${token}`);
+      expect(read.status).toBe(200);
     });
 
     it("flags a contract that gives instructions and keeps it pending (C-B08)", async () => {

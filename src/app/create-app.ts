@@ -419,19 +419,6 @@ export function createApp({
           logger: logger.child({ module: "contract-proposals" }),
         }
       : undefined;
-  const proposalService = createContractProposalService(
-    contractProposalsRepository,
-    proposalExecution,
-    contractProposal?.now ?? (() => new Date()),
-  );
-  app.use(
-    "/api/v1/contract-proposals",
-    createContractProposalsRouter(proposalService),
-  );
-  app.use(
-    "/api/v1/document-triage",
-    createProposalFromTriageRouter(proposalService),
-  );
   // Unlike the general limiter, it is also on in tests. The count lives in the
   // process memory and includes the attempts refused afterwards.
   const uploadLimiter = rateLimit({
@@ -454,6 +441,20 @@ export function createApp({
       );
     },
   });
+  const proposalService = createContractProposalService(
+    contractProposalsRepository,
+    proposalExecution,
+    contractProposal?.now ?? (() => new Date()),
+  );
+  app.use(
+    "/api/v1/contract-proposals",
+    createContractProposalsRouter(proposalService),
+  );
+  app.use(
+    "/api/v1/document-triage",
+    // The same limit as the upload and the order draft: all are paid analyses.
+    createProposalFromTriageRouter(proposalService, uploadLimiter),
+  );
   app.use(
     "/api/v1/products",
     createProductsRouter(
