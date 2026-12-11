@@ -11,6 +11,7 @@ import type {
   ErpProduct,
   ErpReceivable,
 } from "../../shared/erp/erp-client.js";
+import { ERP_RECEIVABLES_START } from "../../shared/erp/erp-receivables-start.js";
 
 const MAX_DATABASE_OPERATION_MS = 5_000;
 const MAX_LOCK_WAIT_MS = 1_000;
@@ -618,6 +619,14 @@ export function createErpSyncRepository(
         await assertLease(client, lease);
         await upsertCustomers(client, [customer]);
         await upsertReceivables(client, titles);
+        // The ERP snapshot covers this customer from the same date used in its query.
+        await client.receivable.deleteMany({
+          where: {
+            customerCode: customer.codigo,
+            issuedOn: { gte: new Date(`${ERP_RECEIVABLES_START}T00:00:00Z`) },
+            erpNumber: { notIn: titles.map(({ numero }) => numero) },
+          },
+        });
         await client.customerRefresh.update({
           where: { customerCode: customer.codigo },
           data: { refreshedAt: attemptedAt },

@@ -352,35 +352,60 @@ async function storeTitle(title: ErpTitle) {
 }
 
 describe("what a refresh stores", () => {
-  it.fails(
-    "S3-40-A3 removes a title omitted by the next complete ERP snapshot",
-    async () => {
-      const code = await insertCustomer();
-      const erp = fakeCustomerErp(seller);
-      const app = startInstance(erp);
-      const removed = erpTitle(code, 95_001);
-      const retained = erpTitle(code, 95_002);
-      erp.setTitles([removed, retained]);
-      const original = await refresh(app, code).expect(200);
-      expect(original.body).toHaveProperty("titles", [
-        expect.objectContaining({ number: retained.numero }),
-        expect.objectContaining({ number: removed.numero }),
-      ]);
+  it("S3-40-A3 removes a title omitted by the next complete ERP snapshot", async () => {
+    const code = await insertCustomer();
+    const erp = fakeCustomerErp(seller);
+    const app = startInstance(erp);
+    const removed = erpTitle(code, 95_001);
+    const retained = erpTitle(code, 95_002);
+    const otherCustomer = await insertCustomer();
+    const otherTitle = erpTitle(otherCustomer, 95_003);
+    const outsideCoverage = erpTitle(code, 95_004, { emissao: "2026-09-30" });
+    await storeTitle(otherTitle);
+    erp.setTitles([removed, retained]);
+    const original = await refresh(app, code).expect(200);
+    expect(original.body).toHaveProperty("titles", [
+      expect.objectContaining({ number: retained.numero }),
+      expect.objectContaining({ number: removed.numero }),
+    ]);
 
-      nowMs += 120_000;
-      erp.setTitles([retained]);
-      const updated = await refresh(app, code).expect(200);
-      expect(updated.body).toMatchObject({
-        dataAsOf: new Date(nowMs).toISOString(),
-      });
-      expect(await readRecord(app, code)).toHaveProperty("titles", [
-        expect.objectContaining({
-          number: retained.numero,
-          amountCents: retained.valorCentavos,
-        }),
-      ]);
-    },
-  );
+    nowMs += 120_000;
+    erp.setTitles([retained]);
+    const updated = await refresh(app, code).expect(200);
+    expect(updated.body).toMatchObject({
+      dataAsOf: new Date(nowMs).toISOString(),
+    });
+    expect(await readRecord(app, code)).toHaveProperty("titles", [
+      expect.objectContaining({
+        number: retained.numero,
+        amountCents: retained.valorCentavos,
+      }),
+    ]);
+
+    nowMs += 120_000;
+    await storeTitle(outsideCoverage);
+    erp.setTitles([]);
+    await refresh(app, code).expect(200);
+    expect(
+      await db().receivable.findMany({
+        where: {
+          erpNumber: {
+            in: [
+              removed.numero,
+              retained.numero,
+              otherTitle.numero,
+              outsideCoverage.numero,
+            ],
+          },
+        },
+        orderBy: { erpNumber: "asc" },
+        select: { erpNumber: true },
+      }),
+    ).toEqual([
+      { erpNumber: otherTitle.numero },
+      { erpNumber: outsideCoverage.numero },
+    ]);
+  });
 
   it("raises the available credit when the ERP shows a title as paid", async () => {
     const erp = fakeCustomerErp(seller);
