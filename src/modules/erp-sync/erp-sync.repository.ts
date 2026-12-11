@@ -285,6 +285,65 @@ export function createErpSyncRepository(
     });
   }
 
+  async function upsertCustomers(
+    client: Prisma.TransactionClient,
+    customers: readonly ErpCustomer[],
+  ) {
+    const stored = await client.customer.findMany({
+      where: { erpCode: { in: customers.map(({ codigo }) => codigo) } },
+      select: { erpCode: true, sellerCode: true },
+    });
+    const sellerByCode = new Map(
+      stored.map(({ erpCode, sellerCode }) => [erpCode, sellerCode]),
+    );
+    const detectedAt = new Date(now());
+    const sellerChanges = [];
+    for (const customer of customers) {
+      const previousSeller = sellerByCode.get(customer.codigo);
+      if (
+        previousSeller !== undefined &&
+        previousSeller !== customer.vendedor
+      ) {
+        sellerChanges.push({
+          customerCode: customer.codigo,
+          previousSellerCode: previousSeller,
+          newSellerCode: customer.vendedor,
+          erpChangedAt: new Date(customer.atualizadoEm),
+          detectedAt,
+        });
+      }
+      const data = customerData(customer);
+      await client.customer.upsert({
+        where: { erpCode: customer.codigo },
+        create: { erpCode: customer.codigo, ...data },
+        update: data,
+      });
+      sellerByCode.set(customer.codigo, customer.vendedor);
+    }
+    if (sellerChanges.length > 0) {
+      // No unique key: replays stay idempotent because a change is only
+      // detected against the stored seller, inside this page transaction
+      // and under the lease, so A -> B -> A keeps both rows (ADR-0004).
+      await client.customerSellerChange.createMany({
+        data: sellerChanges,
+      });
+    }
+  }
+
+  async function upsertReceivables(
+    client: Prisma.TransactionClient,
+    receivables: readonly ErpReceivable[],
+  ) {
+    for (const receivable of receivables) {
+      const data = receivableData(receivable);
+      await client.receivable.upsert({
+        where: { erpNumber: receivable.numero },
+        create: { erpNumber: receivable.numero, ...data },
+        update: data,
+      });
+    }
+  }
+
   return {
     async acquireLease(
       owner: string,
@@ -539,47 +598,7 @@ export function createErpSyncRepository(
     ): Promise<void> {
       await savePage(
         "customers",
-        async (client) => {
-          const stored = await client.customer.findMany({
-            where: { erpCode: { in: customers.map(({ codigo }) => codigo) } },
-            select: { erpCode: true, sellerCode: true },
-          });
-          const sellerByCode = new Map(
-            stored.map(({ erpCode, sellerCode }) => [erpCode, sellerCode]),
-          );
-          const detectedAt = new Date(now());
-          const sellerChanges = [];
-          for (const customer of customers) {
-            const previousSeller = sellerByCode.get(customer.codigo);
-            if (
-              previousSeller !== undefined &&
-              previousSeller !== customer.vendedor
-            ) {
-              sellerChanges.push({
-                customerCode: customer.codigo,
-                previousSellerCode: previousSeller,
-                newSellerCode: customer.vendedor,
-                erpChangedAt: new Date(customer.atualizadoEm),
-                detectedAt,
-              });
-            }
-            const data = customerData(customer);
-            await client.customer.upsert({
-              where: { erpCode: customer.codigo },
-              create: { erpCode: customer.codigo, ...data },
-              update: data,
-            });
-            sellerByCode.set(customer.codigo, customer.vendedor);
-          }
-          if (sellerChanges.length > 0) {
-            // No unique key: replays stay idempotent because a change is only
-            // detected against the stored seller, inside this page transaction
-            // and under the lease, so A -> B -> A keeps both rows (ADR-0004).
-            await client.customerSellerChange.createMany({
-              data: sellerChanges,
-            });
-          }
-        },
+        (client) => upsertCustomers(client, customers),
         checkpoint,
         lease,
         deadlineMs,
@@ -587,6 +606,23 @@ export function createErpSyncRepository(
           ? undefined
           : { id: runId, saved: customers.length },
       );
+    },
+    async saveCustomerRefresh(
+      customer: ErpCustomer,
+      titles: readonly ErpReceivable[],
+      attemptedAt: Date,
+      lease: Lease,
+      deadlineMs: number,
+    ): Promise<void> {
+      await bounded(deadlineMs, async (client) => {
+        await assertLease(client, lease);
+        await upsertCustomers(client, [customer]);
+        await upsertReceivables(client, titles);
+        await client.customerRefresh.update({
+          where: { customerCode: customer.codigo },
+          data: { refreshedAt: attemptedAt },
+        });
+      });
     },
     async findSellerChanges(
       customerCode: string,
@@ -649,16 +685,7 @@ export function createErpSyncRepository(
     ): Promise<void> {
       await savePage(
         "receivables",
-        async (client) => {
-          for (const receivable of receivables) {
-            const data = receivableData(receivable);
-            await client.receivable.upsert({
-              where: { erpNumber: receivable.numero },
-              create: { erpNumber: receivable.numero, ...data },
-              update: data,
-            });
-          }
-        },
+        (client) => upsertReceivables(client, receivables),
         checkpoint,
         lease,
         deadlineMs,

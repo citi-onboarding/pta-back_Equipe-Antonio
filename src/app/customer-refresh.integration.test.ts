@@ -727,41 +727,39 @@ describe("reads per refresh", () => {
 });
 
 describe("when the database fails", () => {
-  it.fails(
-    "S3-40-A2 preserves the entire stored record when the second title batch fails",
-    async () => {
-      const code = await insertCustomer();
-      const erp = fakeCustomerErp(seller);
-      const app = startInstance(erp);
-      const existing = erpTitle(code, 96_000);
-      erp.setTitles([existing]);
-      await refresh(app, code).expect(200);
-      const before = await readRecord(app, code, sessions.manager);
-      expect(before).toMatchObject({
-        dataAsOf: new Date(start).toISOString(),
-        seller,
-        creditLimitCents: 5_000_000,
-      });
-      const originalCustomer = await storedCustomer(code);
-      const originalTitles = await db().receivable.findMany({
-        where: { customerCode: code },
-      });
-      nowMs += 120_000;
-      erp.changeCustomer({
-        limiteCreditoCentavos: 7_000_000,
-        vendedor: "Carla Menezes",
-        atualizadoEm: "2026-12-07T10:06:00-03:00",
-      });
-      erp.setTitles(
-        Array.from({ length: 120 }, (_, index) =>
-          erpTitle(code, 96_000 + index, {
-            valorCentavos: 110_000,
-          }),
-        ),
-      );
-      await db().$executeRawUnsafe("CREATE SEQUENCE refresh_second_batch");
-      try {
-        await db().$executeRawUnsafe(`
+  it("S3-40-A2 preserves the entire stored record when the second title batch fails", async () => {
+    const code = await insertCustomer();
+    const erp = fakeCustomerErp(seller);
+    const app = startInstance(erp);
+    const existing = erpTitle(code, 96_000);
+    erp.setTitles([existing]);
+    await refresh(app, code).expect(200);
+    const before = await readRecord(app, code, sessions.manager);
+    expect(before).toMatchObject({
+      dataAsOf: new Date(start).toISOString(),
+      seller,
+      creditLimitCents: 5_000_000,
+    });
+    const originalCustomer = await storedCustomer(code);
+    const originalTitles = await db().receivable.findMany({
+      where: { customerCode: code },
+    });
+    nowMs += 120_000;
+    erp.changeCustomer({
+      limiteCreditoCentavos: 7_000_000,
+      vendedor: "Carla Menezes",
+      atualizadoEm: "2026-12-07T10:06:00-03:00",
+    });
+    erp.setTitles(
+      Array.from({ length: 120 }, (_, index) =>
+        erpTitle(code, 96_000 + index, {
+          valorCentavos: 110_000,
+        }),
+      ),
+    );
+    await db().$executeRawUnsafe("CREATE SEQUENCE refresh_second_batch");
+    try {
+      await db().$executeRawUnsafe(`
         CREATE FUNCTION fail_second_title_batch() RETURNS trigger AS $$
         BEGIN
           IF NEW.erp_number = 96050 AND EXISTS (
@@ -774,48 +772,45 @@ describe("when the database fails", () => {
           RETURN NEW;
         END;
         $$ LANGUAGE plpgsql`);
-        try {
-          await db().$executeRawUnsafe(`
+      try {
+        await db().$executeRawUnsafe(`
           CREATE TRIGGER fail_second_title_batch BEFORE INSERT ON receivables
           FOR EACH ROW EXECUTE FUNCTION fail_second_title_batch()`);
-          try {
-            await refresh(app, code, sessions.manager).expect(500);
-            const [failure] = await db().$queryRaw<{ is_called: boolean }[]>`
+        try {
+          await refresh(app, code, sessions.manager).expect(500);
+          const [failure] = await db().$queryRaw<{ is_called: boolean }[]>`
             SELECT is_called FROM refresh_second_batch`;
-            expect(
-              failure?.is_called,
-              "the second batch failed after the first was written",
-            ).toBe(true);
-          } finally {
-            await db().$executeRawUnsafe(
-              "DROP TRIGGER fail_second_title_batch ON receivables",
-            );
-          }
+          expect(
+            failure?.is_called,
+            "the second batch failed after the first was written",
+          ).toBe(true);
         } finally {
           await db().$executeRawUnsafe(
-            "DROP FUNCTION fail_second_title_batch()",
+            "DROP TRIGGER fail_second_title_batch ON receivables",
           );
         }
       } finally {
-        await db().$executeRawUnsafe("DROP SEQUENCE refresh_second_batch");
+        await db().$executeRawUnsafe("DROP FUNCTION fail_second_title_batch()");
       }
-      expect(
-        await db().customerRefresh.findUnique({
-          where: { customerCode: code },
-        }),
-      ).toMatchObject({ refreshedAt: new Date(start) });
-      expect(await readRecord(app, code, sessions.manager)).toEqual(before);
-      expect(await storedCustomer(code)).toEqual(originalCustomer);
-      expect(
-        await db().receivable.findMany({ where: { customerCode: code } }),
-      ).toEqual(originalTitles);
-      expect(
-        await db().customerSellerChange.count({
-          where: { customerCode: code },
-        }),
-      ).toBe(0);
-    },
-  );
+    } finally {
+      await db().$executeRawUnsafe("DROP SEQUENCE refresh_second_batch");
+    }
+    expect(
+      await db().customerRefresh.findUnique({
+        where: { customerCode: code },
+      }),
+    ).toMatchObject({ refreshedAt: new Date(start) });
+    expect(await readRecord(app, code, sessions.manager)).toEqual(before);
+    expect(await storedCustomer(code)).toEqual(originalCustomer);
+    expect(
+      await db().receivable.findMany({ where: { customerCode: code } }),
+    ).toEqual(originalTitles);
+    expect(
+      await db().customerSellerChange.count({
+        where: { customerCode: code },
+      }),
+    ).toBe(0);
+  });
 
   /** Makes a write fail with a message that quotes the customer. */
   async function failing(
