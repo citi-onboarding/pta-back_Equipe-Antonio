@@ -704,15 +704,16 @@ describe("repeating a delivery", () => {
   // S3-38-A3: a 429 on the POST holds a manual retry for the ERP's whole
   // advertised wait, beyond the 30 seconds and the five-minute read cap.
   it.each([
-    { name: "seconds", header: "3600", waitMs: 3_600_000 },
+    { name: "seconds", header: "3600", waitMs: 3_600_000, minutes: 60 },
     {
       name: "an HTTP date",
       header: new Date(start.getTime() + 600_000).toUTCString(),
       waitMs: 600_000,
+      minutes: 10,
     },
   ])(
     "holds a retry until the ERP Retry-After in $name has passed",
-    async ({ header, waitMs }) => {
+    async ({ header, waitMs, minutes }) => {
       const id = await insertOrder();
       erp.posts.push(() => upstreamProblem(429, {}, { "Retry-After": header }));
       expect((await submit(id)).status).toBe(503);
@@ -723,9 +724,10 @@ describe("repeating a delivery", () => {
       advance(31_000);
       const early = await retry(id);
       expect(early.status).toBe(409);
+      // 84.2: a long wait says roughly how many minutes are left.
       expect(early.body).toMatchObject({
         type: problemType("order-being-sent"),
-        detail: "Aguarde alguns segundos para tentar de novo.",
+        detail: `Aguarde cerca de ${String(minutes)} minutos para tentar de novo.`,
       });
       expect(early.headers["retry-after"]).toBe(
         String((waitMs - 31_000) / 1000),
@@ -749,6 +751,38 @@ describe("repeating a delivery", () => {
     },
   );
 
+  // 84.1 (D1 of Antonio, 2026-12-11): a valid Retry-After longer than 24
+  // hours holds the order for 24 hours only.
+  it("caps the wait of a 429 POST at 24 hours", async () => {
+    const id = await insertOrder();
+    const tenYears = String(10 * 365 * 24 * 60 * 60);
+    erp.posts.push(() => upstreamProblem(429, {}, { "Retry-After": tenYears }));
+    expect((await submit(id)).status).toBe(503);
+    const failed = await read(id);
+    const calls = erp.calls.length;
+    const dayMs = 24 * 60 * 60 * 1000;
+
+    advance(31_000);
+    const early = await retry(id);
+    expect(early.status).toBe(409);
+    expect(early.headers["retry-after"]).toBe(String((dayMs - 31_000) / 1000));
+
+    advance(dayMs - 31_000 - 1);
+    const last = await retry(id);
+    expect(last.status).toBe(409);
+    expect(last.headers["retry-after"]).toBe("1");
+    expect(erp.calls).toHaveLength(calls);
+    expect(await read(id)).toEqual(failed);
+
+    advance(1);
+    expect((await retry(id)).status).toBe(200);
+    const after = erp.calls.slice(calls);
+    expect(after[0]).toMatchObject({ method: "GET", path: "/v1/pedidos" });
+    expect(after.filter((call) => call.method === "POST")).toHaveLength(1);
+  });
+
+  // 84.1: a date past year 9999 is still invalid (checked before the cap)
+  // and keeps only the 30-second wait.
   it.each([
     ["no header", undefined],
     ["an empty header", ""],

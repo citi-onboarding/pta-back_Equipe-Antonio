@@ -515,6 +515,7 @@ describe("S3-38 order lifecycle through the application", () => {
       expect(retry.status).toBe(409);
       expect(retry.body).toMatchObject({
         type: problemType("order-being-sent"),
+        detail: "Aguarde cerca de 60 minutos para tentar de novo.",
       });
       const seconds = Number(retry.headers["retry-after"]);
       expect(seconds).toBeGreaterThan(3_500);
