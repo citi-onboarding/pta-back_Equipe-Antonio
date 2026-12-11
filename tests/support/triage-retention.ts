@@ -64,9 +64,11 @@ export function retentionDocument(
   };
 }
 
-type BarrierPoint = "forward-insert" | "result-update" | "pdf-update";
+type BarrierPoint =
+  "forward-insert" | "forward-summary-update" | "result-update" | "pdf-update";
 const events: Record<BarrierPoint, string> = {
   "forward-insert": "INSERT ON document_forwards",
+  "forward-summary-update": "UPDATE OF summary ON document_forwards",
   "result-update": "UPDATE OF result ON triage_documents",
   "pdf-update": "UPDATE OF content ON triage_documents",
 };
@@ -85,8 +87,9 @@ export async function withRetentionBarrier(
   const client = new Client({ connectionString: postgresUrl });
   await client.connect();
   const pending: Promise<unknown>[] = [];
-  const table =
-    point === "forward-insert" ? "document_forwards" : "triage_documents";
+  const table = point.startsWith("forward-")
+    ? "document_forwards"
+    : "triage_documents";
   let functionCreated = false;
   let triggerCreated = false;
   try {

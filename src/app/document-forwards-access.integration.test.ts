@@ -694,7 +694,58 @@ describe("forward and purge races (T06, T10)", () => {
     });
   });
 
-  it("rejects forwarding exactly at expiry while purge is in progress", async () => {
+  it("copies the cleared summary when a forward waits for an open purge", async () => {
+    const deadline = new Date(at.getTime() + 1);
+    const documentId = await triage("patricia", { deleteAfter: deadline });
+    await withRetentionBarrier(
+      database,
+      postgresUrl(),
+      "forward-summary-update",
+      async (barrier) => {
+        at = deadline;
+        vi.setSystemTime(at);
+        // The purge has cleared the summary in the result, row still locked.
+        const purging = barrier.start(purge());
+        await barrier.waitForBlocked(1);
+
+        at = new Date(deadline.getTime() - 1);
+        const confirming = barrier.start(
+          forward("patricia", { documentId, destination: "MANAGER" }).timeout(
+            20_000,
+          ),
+        );
+        // FOR SHARE waits for the purge, then reads the cleared summary.
+        await vi.waitFor(
+          async () => {
+            const [blocked] = await database.$queryRaw<{ count: number }[]>`
+          SELECT count(*)::int AS count FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+            AND query LIKE '%FOR SHARE%'`;
+            expect(blocked?.count).toBe(1);
+          },
+          { timeout: 8_000 },
+        );
+        await barrier.release();
+        const [created, purged] = await Promise.all([confirming, purging]);
+        expect(created.status).toBe(201);
+        expect(created.body.summary).toBeNull();
+        expect(purged.status).toBe(200);
+        expect(purged.body).toEqual({ purged: 1 });
+      },
+    );
+
+    const document = await database.triageDocument.findUniqueOrThrow({
+      where: { id: documentId },
+      include: { forward: true },
+    });
+    expect(document.content).toHaveLength(0);
+    expect(document.forward).toMatchObject({
+      destination: "MANAGER",
+      summary: null,
+    });
+  });
+
+  it("rejects forwarding at the exact deadline without waiting for an open purge", async () => {
     const documentId = await triage("patricia", { deleteAfter: at });
     vi.setSystemTime(at);
     await withRetentionBarrier(
