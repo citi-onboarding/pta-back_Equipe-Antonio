@@ -292,19 +292,19 @@ enum Role {
 }
 
 model User {
-  id               String              @id @default(uuid()) @db.Uuid
-  email            String              @unique
-  passwordHash     String              @map("password_hash")
+  id               String                    @id @default(uuid()) @db.Uuid
+  email            String                    @unique
+  passwordHash     String                    @map("password_hash")
   role             Role
-  sellerCode       String?             @map("seller_code")
+  sellerCode       String?                   @map("seller_code")
   sessions         Session[]
   triageDocuments  TriageDocument[]
   orders           Order[]
   statusChanges    OrderStatusChange[]
   importReviews    OrderImportReview[]
   agentRuns        AgentRun[]
-  proposalsCreated ContractProposal[]  @relation("ProposalCreator")
-  proposalsDecided ContractProposal[]  @relation("ProposalDecider")
+  proposalsCreated ContractProposal[]        @relation("ProposalCreator")
+  proposalsDecided ContractProposal[]        @relation("ProposalDecider")
   documentForwards DocumentForward[]
   refreshLimit     CustomerRefreshUserLimit?
 
@@ -381,7 +381,7 @@ model ContractProposal {
   @@map("contract_proposals")
 }
 
-/// The one paid read of a contract in progress (ADR-0039).
+/// The one paid read of a contract in progress (ADR-0043).
 model ContractProposalClaim {
   triageDocumentId String         @id @map("triage_document_id") @db.Uuid
   triageDocument   TriageDocument @relation(fields: [triageDocumentId], references: [id], onDelete: Cascade)
@@ -460,24 +460,24 @@ enum OrderStatus {
 }
 
 model Order {
-  id              String              @id @default(uuid()) @db.Uuid
-  customerCode    String              @map("customer_code")
-  createdByUserId String              @map("created_by_user_id") @db.Uuid
-  sellerCode      String              @map("seller_code")
-  status          OrderStatus         @default(DRAFT)
-  totalCents      Int                 @default(0) @map("total_cents")
-  erpOrderNumber  Int?                @map("erp_order_number")
+  id                String              @id @default(uuid()) @db.Uuid
+  customerCode      String              @map("customer_code")
+  createdByUserId   String              @map("created_by_user_id") @db.Uuid
+  sellerCode        String              @map("seller_code")
+  status            OrderStatus         @default(DRAFT)
+  totalCents        Int                 @default(0) @map("total_cents")
+  erpOrderNumber    Int?                @map("erp_order_number")
   /// S3-38-A3: no retry or return before this instant (ERP 429 Retry-After).
-  erpRetryNotBefore DateTime?         @map("erp_retry_not_before") @db.Timestamptz(3)
-  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
-  customer        Customer            @relation(fields: [customerCode], references: [erpCode])
-  createdBy       User                @relation(fields: [createdByUserId], references: [id])
-  items           OrderItem[]
-  statusChanges   OrderStatusChange[]
-  pdfImport       OrderImport?
-  importLines     OrderImportLine[]
-  importReview    OrderImportReview?
+  erpRetryNotBefore DateTime?           @map("erp_retry_not_before") @db.Timestamptz(3)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  customer          Customer            @relation(fields: [customerCode], references: [erpCode])
+  createdBy         User                @relation(fields: [createdByUserId], references: [id])
+  items             OrderItem[]
+  statusChanges     OrderStatusChange[]
+  pdfImport         OrderImport?
+  importLines       OrderImportLine[]
+  importReview      OrderImportReview?
 
   @@index([createdByUserId, createdAt(sort: Desc)])
   @@index([customerCode])

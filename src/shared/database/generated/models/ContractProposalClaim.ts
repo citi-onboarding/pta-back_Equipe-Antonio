@@ -14,7 +14,7 @@ import type * as Prisma from "../internal/prismaNamespace.js"
 
 /**
  * Model ContractProposalClaim
- * The one paid read of a contract in progress (ADR-0039).
+ * The one paid read of a contract in progress (ADR-0043).
  */
 export type ContractProposalClaimModel = runtime.Types.Result.DefaultSelection<Prisma.$ContractProposalClaimPayload>
 
