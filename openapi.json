@@ -2778,6 +2778,51 @@
         ],
         "additionalProperties": {}
       },
+      "OrderImportReviewRequiredProblem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "https://node-boilerplate.dev/problems/import-review-required"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "missing",
+              "stale"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "instance",
+          "reason"
+        ],
+        "additionalProperties": {}
+      },
       "OrderBeingSentProblem": {
         "type": "object",
         "properties": {
@@ -2905,7 +2950,7 @@
           },
           "reviewConfirmed": {
             "type": "boolean",
-            "description": "The seller reviewed the lines marked for review. Required for an order with a metre item, an item marked for review or a PDF line that did not match; not stored."
+            "description": "The seller reviewed the lines marked for review. Required for an order not made from a PDF that has a metre item or an item marked for review; not stored. PDF orders use the stored line review instead."
           }
         },
         "additionalProperties": false
@@ -14281,6 +14326,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/OrderSubmissionStaleProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrderImportReviewRequiredProblem"
                     },
                     {
                       "$ref": "#/components/schemas/OrderBeingSentProblem"

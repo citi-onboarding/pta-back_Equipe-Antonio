@@ -1587,21 +1587,6 @@ describe("S3-39 a person decides what the PDF draft becomes", () => {
     expect(model).toHaveBeenCalledTimes(modelCalls);
   });
 
-  it("S3-39-A2 does not send a PDF draft whose lines were not reviewed (T11)", async () => {
-    const { app, erp, documentId } = await sendableDraftSetup();
-    const { orderId } = (await createDraft(app, documentId)).body;
-
-    const response = await submit(app, orderId);
-
-    expect(response.status).toBe(422);
-    expect(response.body).toMatchObject({
-      type: problem("order-review-required"),
-      detail: "Confira as linhas marcadas para revisão antes de enviar.",
-    });
-    expect(erp.postCount()).toBe(0);
-    expect((await orderOf(orderId)).status).toBe("DRAFT");
-  });
-
   const reviewRequired = {
     type: problem("order-review-required"),
     detail: "Confira as linhas marcadas para revisão antes de enviar.",
@@ -1639,14 +1624,104 @@ describe("S3-39 a person decides what the PDF draft becomes", () => {
     return { ...setup, orderId: String(created.body.orderId) };
   }
 
-  it("sends the reviewed PDF draft once, and not with a false confirmation (T12)", async () => {
-    const { app, erp, orderId } = await draftedFrom();
-
-    await expectReviewRequired(app, erp, orderId, { reviewConfirmed: false });
-    await expectSentOnce(app, erp, orderId, { reviewConfirmed: true });
+  const importReviewRequired = (reason: "missing" | "stale") => ({
+    type: problem("import-review-required"),
+    reason,
   });
 
-  it("requires the review for a metre item typed by hand (T13)", async () => {
+  async function expectImportReviewRequired(
+    app: App,
+    erp: ReturnType<typeof fakeErp>,
+    orderId: string,
+    reason: "missing" | "stale",
+    body?: object,
+  ) {
+    // The refused submission adds no ERP call of its own.
+    const callsBefore = erp.calls.length;
+    const response = await submit(app, orderId, body);
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject(importReviewRequired(reason));
+    expect(erp.calls).toHaveLength(callsBefore);
+    expect((await orderOf(orderId)).status).toBe("DRAFT");
+    expect(
+      await database.orderStatusChange.count({
+        where: { orderId, toStatus: { not: "DRAFT" } },
+      }),
+    ).toBe(0);
+  }
+
+  /** Reviews every imported line as the screen would: current items. */
+  async function confirmLines(app: App, orderId: string) {
+    const current = await items(orderId);
+    const codes = new Set(current.map((item) => item.productCode));
+    const lines = await database.orderImportLine.findMany({
+      where: { orderId },
+      orderBy: { lineNumber: "asc" },
+    });
+    const response = await request(app)
+      .put(`/api/v1/orders/${orderId}/import-review`)
+      .set("Authorization", `Bearer ${tokens.seller}`)
+      .send({
+        items: current.map(({ productCode, quantity }) => ({
+          productCode,
+          quantity,
+        })),
+        lines: lines.map(({ lineNumber, productCode }) =>
+          productCode !== null && codes.has(productCode)
+            ? { lineNumber, decision: "included", productCode }
+            : { lineNumber, decision: "excluded" },
+        ),
+      });
+    expect(response.status).toBe(200);
+  }
+
+  it("does not send a PDF draft without a review, whatever the body says", async () => {
+    const { app, erp, orderId } = await draftedFrom();
+
+    await expectImportReviewRequired(app, erp, orderId, "missing");
+    await expectImportReviewRequired(app, erp, orderId, "missing", {
+      reviewConfirmed: true,
+    });
+  });
+
+  it("asks for a review even of a draft whose lines all matched", async () => {
+    const { app, erp, orderId } = await draftedFrom([line("P00001")]);
+
+    await expectImportReviewRequired(app, erp, orderId, "missing");
+    await confirmLines(app, orderId);
+    await expectSentOnce(app, erp, orderId);
+  });
+
+  it("asks for a new review when the quantity changes", async () => {
+    const { app, erp, orderId } = await draftedFrom([line("P00001")]);
+    await confirmLines(app, orderId);
+    const changed = await request(app)
+      .put(`/api/v1/orders/${orderId}/items`)
+      .set("Authorization", `Bearer ${tokens.seller}`)
+      .send({ items: [{ productCode: "P00001", quantity: 7 }] });
+    expect(changed.status).toBe(200);
+
+    await expectImportReviewRequired(app, erp, orderId, "stale");
+    await confirmLines(app, orderId);
+    await expectSentOnce(app, erp, orderId);
+  });
+
+  it("keeps the review when the order returns to draft unchanged", async () => {
+    const { app, erp, orderId } = await draftedFrom([line("P00001")]);
+    await confirmLines(app, orderId);
+    await database.order.update({
+      where: { id: orderId },
+      data: { status: "REJECTED" },
+    });
+    const returned = await request(app)
+      .post(`/api/v1/orders/${orderId}/back-to-draft`)
+      .set("Authorization", `Bearer ${tokens.seller}`);
+    expect(returned.status).toBe(200);
+
+    await expectSentOnce(app, erp, orderId);
+  });
+
+  it("requires the confirmation for a metre item typed by hand (T13)", async () => {
     const { app, erp } = await sendableDraftSetup();
     const created = await request(app)
       .post("/api/v1/orders")
@@ -1660,60 +1735,26 @@ describe("S3-39 a person decides what the PDF draft becomes", () => {
     expect(filled.status).toBe(200);
 
     await expectReviewRequired(app, erp, orderId);
-  });
-
-  it.each([
-    ["only a line not found", [line("P00001"), line(null)]],
-    ["a repeated product", [line("P00001"), line("P00001")]],
-  ])("requires the review for %s (T13)", async (_name, lines) => {
-    const { app, erp, orderId } = await draftedFrom(lines);
-    expect((await items(orderId)).map((item) => item.needsReview)).toEqual([
-      false,
-    ]);
-
-    await expectReviewRequired(app, erp, orderId);
     await expectSentOnce(app, erp, orderId, { reviewConfirmed: true });
   });
 
-  it("requires the review when the product became sold by the metre (T13)", async () => {
-    const { app, erp, orderId } = await draftedFrom([line("P00001")]);
-    await database.product.update({
-      where: { erpCode: "P00001" },
-      data: { unit: "M" },
-    });
-
-    await expectReviewRequired(app, erp, orderId);
-    await expectSentOnce(app, erp, orderId, { reviewConfirmed: true });
-  });
-
-  it("sends an order with nothing to review with no body (T13)", async () => {
-    const { app, erp, orderId } = await draftedFrom([line("P00001")]);
-
-    await expectSentOnce(app, erp, orderId);
-  });
-
-  it("asks for both confirmations when the prices changed (T14)", async () => {
+  it("asks for the price confirmation after the review when prices changed (T14)", async () => {
     const { app, erp, orderId } = await draftedFrom();
     await database.product.update({
       where: { erpCode: "P00010" },
       data: { listPriceCents: 2_000 },
     });
+    await expectImportReviewRequired(app, erp, orderId, "missing");
+    await confirmLines(app, orderId);
 
-    await expectReviewRequired(app, erp, orderId);
-    const preview = await submit(app, orderId, { reviewConfirmed: true });
+    const preview = await submit(app, orderId);
     expect(preview.status).toBe(409);
     expect(preview.body.type).toBe(problem("order-prices-changed"));
     const quote = String(preview.headers["order-price-quote"]);
-    const priceOnly = await submit(app, orderId, {
-      confirmPrices: true,
-    }).set("Order-Price-Quote", quote);
-    expect(priceOnly.body).toMatchObject(reviewRequired);
-    expect(erp.postCount()).toBe(0);
-
-    const sent = await submit(app, orderId, {
-      confirmPrices: true,
-      reviewConfirmed: true,
-    }).set("Order-Price-Quote", quote);
+    const sent = await submit(app, orderId, { confirmPrices: true }).set(
+      "Order-Price-Quote",
+      quote,
+    );
 
     expect(sent.status).toBe(200);
     expect(erp.postCount()).toBe(1);

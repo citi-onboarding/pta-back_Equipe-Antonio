@@ -83,6 +83,8 @@ export interface OrderImportRepository {
   review(
     orderId: string,
   ): Promise<{ reviewedAt: Date; itemsDigest: string } | null>;
+  /** Null for an order without imported lines. */
+  reviewState(orderId: string): Promise<{ itemsDigest: string | null } | null>;
   /**
    * Clears stored `printed_text` to NULL for lines whose source triage PDF has
    * expired (`delete_after <= now`) or no longer exists, returning the count of
@@ -252,6 +254,19 @@ export function createOrderImportRepository(
         update: data,
       });
     },
+
+    reviewState: (orderId) =>
+      storageCall(async () => {
+        const lines = await database.orderImportLine.count({
+          where: { orderId },
+        });
+        if (lines === 0) return null;
+        const review = await database.orderImportReview.findUnique({
+          where: { orderId },
+          select: { itemsDigest: true },
+        });
+        return { itemsDigest: review?.itemsDigest ?? null };
+      }),
 
     review: (orderId) =>
       storageCall(() =>

@@ -40,6 +40,7 @@ import type { OrderApprovalRepository } from "./orders-approval.js";
 import type { ErpSearch, OrderDeliveryRepository } from "./orders-delivery.js";
 import {
   customerNotEligibleType,
+  importReviewRequiredType,
   orderNotDraftType,
   orderReviewRequiredType,
   orderSubmissionStaleType,
@@ -391,8 +392,11 @@ const quantityTooLargeType =
  * application (ADR-0026). Required, so the check cannot be left out silently.
  */
 export interface OrderReviewSource {
-  /** A line read from a document did not match what the order holds. */
-  hasUnmatchedImportLines(orderId: string): Promise<boolean>;
+  /**
+   * Null for an order without PDF lines; otherwise the digest of the items of
+   * its stored review, itself null before any review.
+   */
+  importReview(orderId: string): Promise<{ itemsDigest: string | null } | null>;
 }
 
 export function createOrdersService(
@@ -607,12 +611,24 @@ export function createOrdersService(
     };
   }
 
-  // RN-10: lines to review reach the ERP only with the seller's confirmation.
-  // The items priced now count too: a product may have become sold by metre.
-  async function needsReview(order: StoredOrder, priced: OrderItemToView[]) {
-    return (
-      [...order.items, ...priced].some((item) => item.needsReview) ||
-      (await reviews.hasUnmatchedImportLines(order.id))
+  // RN-10: a manual order with items to review reaches the ERP only with the
+  // seller's confirmation. The items priced now count too: a product may have
+  // become sold by metre.
+  function needsReview(order: StoredOrder, priced: OrderItemToView[]) {
+    return [...order.items, ...priced].some((item) => item.needsReview);
+  }
+
+  function assertReviewed(reviewed: string | null, order: StoredOrder) {
+    if (reviewed === orderItemsDigest(order.items)) return;
+    const reason = reviewed === null ? "missing" : "stale";
+    throw new HttpProblem(
+      409,
+      "Conflict",
+      reason === "missing"
+        ? "Revise as linhas do PDF antes de enviar."
+        : "Os itens mudaram depois da revisão. Revise de novo.",
+      importReviewRequiredType,
+      { reason },
     );
   }
 
@@ -728,13 +744,21 @@ export function createOrdersService(
         );
       }
 
+      // RN-10: an order read from a PDF needs the stored review of its current
+      // items, before anything else is read.
+      const imported = await reviews.importReview(order.id);
+      if (imported !== null) {
+        assertReviewed(imported.itemsDigest, order);
+      }
+
       const quantities = sumQuantities(order.items);
       const codes = [...quantities.keys()].sort(compareText);
       const products = await repository.findProducts(codes);
       const priced = priceItems(codes, quantities, products);
       if (
+        imported === null &&
         options.reviewConfirmed !== true &&
-        (await needsReview(order, priced.items))
+        needsReview(order, priced.items)
       ) {
         throw new HttpProblem(
           422,

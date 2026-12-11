@@ -81,6 +81,7 @@ function claimBringing(order: {
       lineNumbers: vi.fn(),
       saveReview: vi.fn(),
       review: vi.fn(() => Promise.resolve(null)),
+      reviewState: vi.fn(),
       purgeExpiredPrintedText: vi.fn(),
     },
     orders,
@@ -227,6 +228,7 @@ describe("reading imported lines when printed text has expired", () => {
         lineNumbers: vi.fn(),
         saveReview: vi.fn(),
         review: vi.fn(() => Promise.resolve(null)),
+        reviewState: vi.fn(),
         purgeExpiredPrintedText: vi.fn(),
       },
       orders: {
@@ -314,6 +316,7 @@ describe("logging a stored review", () => {
         saveReview: vi.fn(() => Promise.resolve()),
         lines: vi.fn(() => Promise.resolve([])),
         review: vi.fn(() => Promise.resolve(null)),
+        reviewState: vi.fn(),
       } as never,
       orders: {
         reviewImportedDraft: (

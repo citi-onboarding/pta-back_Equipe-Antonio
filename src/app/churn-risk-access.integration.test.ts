@@ -169,7 +169,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await connected()
-    .$executeRaw`TRUNCATE churn_scores, churn_contacts, contracts, order_status_changes, order_items, order_imports, order_import_lines, orders, receivables, history_receivables, customers`;
+    .$executeRaw`TRUNCATE churn_scores, churn_contacts, contracts, order_status_changes, order_items, order_imports, order_import_lines, order_import_reviews, orders, receivables, history_receivables, customers`;
 });
 
 function get(user: string, query = "") {

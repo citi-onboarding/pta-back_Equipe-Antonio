@@ -7,7 +7,7 @@ import type {
   ErpReceivable,
 } from "../../shared/erp/erp-client.js";
 import { noOrderImports } from "../../../tests/support/no-order-imports.js";
-import { createOrdersService } from "./orders.service.js";
+import { createOrdersService, orderItemsDigest } from "./orders.service.js";
 import type {
   OrderCustomer,
   OrderSubmissionDependencies,
@@ -186,7 +186,10 @@ describe("orders service submitOrder", () => {
   // returned.
   const decisions: SubmissionDecision[] = [];
   let inTransitCents = 0;
-  function setup(at = now) {
+  function setup(
+    at = now,
+    reviews: Parameters<typeof createOrdersService>[2] = noOrderImports,
+  ) {
     decisions.length = 0;
     inTransitCents = 0;
     const findOrder = vi
@@ -236,16 +239,74 @@ describe("orders service submitOrder", () => {
       quoteSecret: "synthetic-test-secret-for-order-quotes",
       logger,
     };
-    const service = createOrdersService(
-      repository,
-      at,
-      noOrderImports,
-      dependencies,
-    );
+    const service = createOrdersService(repository, at, reviews, dependencies);
     const submit = (options: SubmitOrderOptions = {}) =>
       service.submitOrder(orderId, seller, options);
     return { repository, erp, sender, submit, logger };
   }
+
+  describe("the stored review of a PDF order", () => {
+    const currentDigest = orderItemsDigest(draft.items);
+    const reviewed = (itemsDigest: string | null) => ({
+      importReview: vi.fn(() => Promise.resolve({ itemsDigest })),
+    });
+
+    it.each([
+      [
+        "no review",
+        null,
+        "missing",
+        "Revise as linhas do PDF antes de enviar.",
+      ],
+      [
+        "a review of other items",
+        orderItemsDigest([{ productCode, quantity: 9 }]),
+        "stale",
+        "Os itens mudaram depois da revisão. Revise de novo.",
+      ],
+    ])(
+      "refuses %s before any ERP read, even when confirmed",
+      async (_name, digest, reason, detail) => {
+        const { submit, erp, repository } = setup(now, reviewed(digest));
+
+        await expect(submit({ reviewConfirmed: true })).rejects.toMatchObject({
+          status: 409,
+          type: problemType("import-review-required"),
+          message: detail,
+          extensions: { reason },
+        });
+        expect(erp.getCustomer).not.toHaveBeenCalled();
+        expect(repository.findProducts).not.toHaveBeenCalled();
+        expect(repository.commitSubmission).not.toHaveBeenCalled();
+      },
+    );
+
+    it("sends a current review without asking for a confirmation", async () => {
+      const { submit, repository, sender } = setup(
+        now,
+        reviewed(currentDigest),
+      );
+      repository.findOrder.mockResolvedValue({
+        ...draft,
+        items: draft.items.map((item) => ({ ...item, needsReview: true })),
+      });
+
+      await expect(submit()).resolves.toEqual(sent);
+      expect(sender.send).toHaveBeenCalledOnce();
+    });
+
+    it("checks the draft state before the review", async () => {
+      const reviews = reviewed(null);
+      const { submit, repository } = setup(now, reviews);
+      repository.findOrder.mockResolvedValue({ ...draft, status: "SENT" });
+
+      await expect(submit()).rejects.toMatchObject({
+        status: 409,
+        type: problemType("order-not-draft"),
+      });
+      expect(reviews.importReview).not.toHaveBeenCalled();
+    });
+  });
 
   it("uses current ERP credit at equality and awaits handoff after the committed transition", async () => {
     const { repository, erp, sender, submit } = setup();
