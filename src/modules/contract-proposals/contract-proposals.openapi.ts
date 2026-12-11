@@ -43,7 +43,12 @@ export function registerContractProposalsOpenApi(
         content: { "application/json": { schema: proposalResponseSchema } },
       },
       ...common,
-      409: problem("This document already has a decided proposal."),
+      409: problem(
+        "This document already has a decided proposal, or type contract-proposal-in-progress: another server instance is reading it.",
+      ),
+      429: problem(
+        "The hourly limit of paid analyses, shared with uploads and order drafts.",
+      ),
       503: problem("Contract extraction or its budget is unavailable."),
     },
   });
@@ -67,7 +72,7 @@ export function registerContractProposalsOpenApi(
     summary: "Confirm corrected contract fields",
     security,
     description:
-      "The only proposal operation that creates a contract. When noticeDays is omitted, the notice extracted into the proposal applies; without an extracted notice, 30 days apply. An explicit noticeDays takes precedence. The contract write and proposal decision are atomic.",
+      "The only proposal operation that creates a contract. When the proposal has noticeDays, the body must send noticeDays (422 otherwise); without one, 30 days apply when it is omitted. The contract write and proposal decision are atomic.",
     request: {
       params: proposalIdParamSchema,
       body: {

@@ -7293,7 +7293,45 @@
             }
           },
           "409": {
-            "description": "This document already has a decided proposal.",
+            "description": "This document already has a decided proposal, or type contract-proposal-in-progress: another server instance is reading it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The hourly limit of paid analyses, shared with uploads and order drafts.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7640,7 +7678,7 @@
             "bearerAuth": []
           }
         ],
-        "description": "The only proposal operation that creates a contract. When noticeDays is omitted, the notice extracted into the proposal applies; without an extracted notice, 30 days apply. An explicit noticeDays takes precedence. The contract write and proposal decision are atomic.",
+        "description": "The only proposal operation that creates a contract. When the proposal has noticeDays, the body must send noticeDays (422 otherwise); without one, 30 days apply when it is omitted. The contract write and proposal decision are atomic.",
         "parameters": [
           {
             "schema": {
