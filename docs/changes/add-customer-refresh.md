@@ -31,6 +31,7 @@ Let a seller, manager or finance user bring one customer's registration and titl
 - If the ERP moved the customer to another seller, the change is recorded and the former seller receives the record without credit figures.
 - The record tells the time of its data (`dataAsOf`): the later of the last completed synchronization and the last successful refresh, or `null`.
 - A synchronization triggered during a refresh answers `409 already_running`.
+- The atomic write has a 10-second budget that includes the wait for a database connection (S3-50): statement limits come from the time left once the connection is obtained, a statement cut at the deadline rolls back as a generic 500, and the previous record, titles and data time are kept.
 
 ## Impact
 
@@ -54,6 +55,18 @@ Node 24.12.0, pnpm 12.5.1, on 2026-12-09, on `26a2993` (after the review fixes a
 
 `pnpm openapi:check` and `pnpm typecheck` run inside `pnpm verify`.
 
+Addendum, 2026-12-11 (S3-50, branch `fix/s3-40-write-deadline-after-connect`), Node 24, pnpm 12.5.1:
+
+| Command                 | Result                                                           |
+| ----------------------- | ---------------------------------------------------------------- |
+| `pnpm format:check`     | `All matched files use Prettier code style!`                     |
+| `pnpm verify`           | clean; `openspec validate --all --strict`: `44 passed, 0 failed` |
+| `pnpm test:coverage`    | `Test Files 105 passed (105)`, `Tests 2125 passed`               |
+| `pnpm build`            | exit 0                                                           |
+| `pnpm test:integration` | `Test Files 54 passed (54)`, `Tests 1646 passed`                 |
+
+`pnpm test:container` was not run: no migration, health check or Docker behavior changed.
+
 ## Related artifacts
 
 - [Proposal](../../openspec/changes/add-customer-refresh/proposal.md), [design](../../openspec/changes/add-customer-refresh/design.md), [tasks](../../openspec/changes/add-customer-refresh/tasks.md)
@@ -68,3 +81,4 @@ Node 24.12.0, pnpm 12.5.1, on 2026-12-09, on `26a2993` (after the review fixes a
 
 - `preserve-former-seller-history` is implemented but not archived, and modifies three of the same `customer-lookup` requirements. The deltas here are based on its text: it must be archived before this change, or its archive would drop `dataAsOf`.
 - Open pull requests that change `create-app.ts`, the Prisma schema, the generated client or `openapi.json` will conflict; regenerate the last two after merging.
+- The write deadline check runs a statement-cancel tolerance of 50 ms (`DEADLINE_CANCEL_TOLERANCE_MS`): a storage error in the last 50 ms of the budget is reported as the deadline. Both end as the same generic 500.

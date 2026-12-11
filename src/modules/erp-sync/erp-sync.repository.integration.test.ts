@@ -1205,4 +1205,29 @@ describe("a customer refresh write that passes its deadline (S3-40)", () => {
       expect(before.refresh).toMatchObject({ refreshedAt });
     },
   );
+
+  it("stops a statement at the deadline when the connection came late (S3-50)", async () => {
+    const before = await storedRecord();
+    const lease = await holdLease("a-refresh");
+    // The connection arrives with about 1.2 s of the budget left, and the
+    // new title takes 1.5 s: the write must be cut at the deadline.
+    const clock = lateClock(2_800);
+    const repository = createErpSyncRepository(connectedDatabase(), clock.now);
+    await onTitleWrite("slow");
+
+    const startedAt = Date.now();
+    await expect(
+      repository.saveCustomerRefresh(
+        refreshed,
+        [added],
+        new Date(leaseStart.getTime() + 1_000),
+        lease,
+        clock.deadlineMs,
+      ),
+    ).rejects.toBeInstanceOf(SyncDeadlineError);
+    const elapsedMs = Date.now() - startedAt;
+
+    expect(elapsedMs).toBeLessThan(1_450);
+    expect(await storedRecord()).toEqual(before);
+  });
 });
