@@ -11,7 +11,7 @@ An eligible submission SHALL use the current ERP customer and its titles issued 
 - **AND** an empty complete titles page leaves the full limit available
 - **AND** a covered title due today in Recife is open, a covered unpaid title due yesterday is overdue, and paid or pre-window titles contribute neither balance nor delinquency
 
-#### Scenario: Read two title pages
+#### Scenario: Read up to three title pages
 
 - **WHEN** the customer has 53 titles in coverage
 - **THEN** the client reads page 1 with 50 titles and page 2 with 3 titles, both with `tamanho=50`, and decides with all 53
