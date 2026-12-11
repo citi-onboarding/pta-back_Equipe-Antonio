@@ -88,6 +88,8 @@ export interface StoredOrder {
   totalCents: number;
   items: OrderItemToView[];
   updatedAt?: Date;
+  /** S3-38-A3: no retry or return before this instant. */
+  erpRetryNotBefore?: Date | null;
   financeRevision?: number | null;
 }
 
@@ -339,7 +341,7 @@ export interface OrdersRepository
   >;
 }
 
-// D34 and ADR-0019: every submission read (customer and up to 3 title pages)
+// ADR-0039: every submission read (customer and all valid title pages)
 // shares this deadline; a Retry-After that does not fit fails at once.
 const submitErpBudgetMs = 15_000;
 export const maxQuantity = 9999;

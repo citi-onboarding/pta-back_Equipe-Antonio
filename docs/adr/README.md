@@ -23,6 +23,8 @@ Skip it for routine implementation details, formatting choices, or a local and r
 
 | Number | Title                                                                                                                                                           | Status   | Superseded by  |
 | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------------- |
+| 0040   | [Store the ERP's 429 wait on the order and enforce it on retry and return](0040-honor-erp-post-retry-after.md)                                                  | Proposed | —              |
+| 0039   | [Read every valid receivables page within the ERP deadline](0039-read-all-receivables-within-deadline.md)                                                       | Proposed | —              |
 | 0036   | [Answer 404 to what a seller cannot read, and 403 only to what the seller reads](0036-hide-foreign-portfolio-existence.md)                                      | Accepted | —              |
 | 0035   | [Forbid caching of every API response](0035-forbid-caching-of-api-responses.md)                                                                                 | Proposed | —              |
 | 0034   | [Forward other documents to a role after a person confirms](0034-forward-other-documents-by-role.md)                                                            | Proposed | —              |
@@ -30,7 +32,7 @@ Skip it for routine implementation details, formatting choices, or a local and r
 | 0032   | [Count ERP orders forward in the synchronization round](0032-count-erp-orders-forward-in-the-sync.md)                                                           | Proposed | —              |
 | 0031   | [Scope operational notices by role and current portfolio](0031-scope-operational-notices.md)                                                                    | Accepted | —              |
 | 0030   | [Retain triage and AI costs after the PDF is purged](0030-retain-triage-history-after-pdf-purge.md)                                                             | Proposed | —              |
-| 0029   | [A manual customer refresh shares the synchronization turn, with a durable per-customer limit](0029-manual-customer-refresh-shares-the-synchronization-turn.md) | Accepted | —              |
+| 0029   | [A manual customer refresh shares the synchronization turn, with a durable per-customer limit](0029-manual-customer-refresh-shares-the-synchronization-turn.md) | Accepted | 0039 (in part) |
 | 0028   | [Scope recent customer activity and overdue disclosure to current portfolios](0028-scope-recent-customer-activity-and-overdue-disclosure.md)                    | Proposed | —              |
 | 0027   | [Extract contract terms provisionally and require manager confirmation](0027-contract-extraction-and-human-confirmation.md)                                     | Accepted | —              |
 | 0026   | [Draft orders from PDF lines decided by the server](0026-draft-orders-from-pdf-lines.md)                                                                        | Accepted | —              |
@@ -40,7 +42,7 @@ Skip it for routine implementation details, formatting choices, or a local and r
 | 0022   | [Only FINANCE or MANAGER sends an order above the limit, in one recorded step](0022-financial-approval-of-credit-blocked-orders.md)                             | Accepted | —              |
 | 0021   | [One portal order creates at most one ERP order](0021-erp-order-write-boundary.md)                                                                              | Accepted | —              |
 | 0020   | [Private churn scores handoff to F27](0020-private-churn-scores-handoff-to-f27.md)                                                                              | Proposed | —              |
-| 0019   | [Confirm prices before order handoff](0019-confirm-prices-before-order-handoff.md)                                                                              | Proposed | —              |
+| 0019   | [Confirm prices before order handoff](0019-confirm-prices-before-order-handoff.md)                                                                              | Proposed | 0039 (in part) |
 | 0018   | [Version historical decisions by generation and commit each load atomically](0018-legacy-history-generation-and-transaction.md)                                 | Accepted | —              |
 | 0017   | [Orders are readable by the creator or the current portfolio, and hidden as unknown](0017-order-read-visibility.md)                                             | Accepted | —              |
 | 0016   | [Audited AI runs gate model calls and tools](0016-ai-run-governance-boundary.md)                                                                                | Accepted | —              |

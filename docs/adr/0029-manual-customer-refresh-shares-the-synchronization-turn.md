@@ -5,7 +5,7 @@ date: 2026-12-09
 owners: [Bruno Rodrigues]
 tags: [erp, credit, security, rate-limit]
 supersedes: null
-superseded_by: null
+superseded_by: ADR-0039 (three-page read limit only)
 ---
 
 # 0029: A manual customer refresh shares the synchronization turn, with a durable per-customer limit
@@ -18,7 +18,7 @@ The synchronization runs every 30 minutes (the `erp-sync` scheduler job, since 2
 
 - A refresh writes through the synchronization's own writers, **holding the same lease as a round** (ADR-0003), for at most 60 seconds. It reads the cooldown under that lease. It changes no checkpoint or run record, and of the status only the cooldown (below).
 - The limit of **one refresh per customer every 120 seconds is a database row** (`customer_refreshes`), claimed in one statement. `attempted_at` drives the limit and `refreshed_at` dates the data, so a failed attempt never claims fresh data. A refresh that made no ERP read (not configured, cooldown, lease taken) does not spend the window.
-- "At most 4 reads" means **4 logical reads** (the customer and up to 3 pages of titles), each repeated at most once as in order submission (ADR-0019): up to 8 requests.
+- "At most 4 reads" means **4 logical reads** (the customer and up to 3 pages of titles), each repeated at most once as in order submission (ADR-0019): up to 8 requests. _Replaced on 2026-12-11 by ADR-0039: the refresh reads every valid page of titles within the same 15-second deadline._
 - A seller who asks to refresh a customer outside the current portfolio gets **`404`**, as for an unknown code. The record read keeps its former-seller view; since ADR-0036 (2026-12-10) it also answers `404` outside the portfolio.
 - Errors from the writers are replaced by fixed messages, because database messages can quote record values.
 - A `429` with `Retry-After` received by a refresh **records that wait as the synchronization cooldown**, under the same lease: `cooldown_until` is extended, never shortened, capped at 5 minutes (the longest wait the ERP client repeats after). The last attempt, outcome and success of the rounds are not touched. A longer wait is left for the next round, which meets the `429` itself and records it with its own cap.
