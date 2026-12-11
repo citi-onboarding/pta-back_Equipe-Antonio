@@ -259,9 +259,9 @@ it("shows the same qualifying contract only to the seller of its portfolio", asy
   }
 });
 
-it.fails(
-  "S3-45-A3 opens the notice window of a stored 30-day contract with 60 notice days on its first day",
-  async () => {
+it.each(["MANAGER", "SELLER"] as const)(
+  "S3-45-A3 opens the notice window of a stored 30-day contract with 60 notice days on its first day for %s",
+  async (role) => {
     const code = "SHORT-TERM";
     const number = "TEST-SHORT-TERM";
     const startsOn = "2026-11-01";
@@ -276,7 +276,7 @@ it.fails(
     });
 
     const noticeOn = async (day: string) => {
-      const notices = await readNoticesAt(app, day, "SELLER");
+      const notices = await readNoticesAt(app, day, role);
       return notices.find((notice) => notice.detail.includes(number));
     };
 
@@ -285,6 +285,34 @@ it.fails(
         kind: "contract_notice_overdue",
       });
       expect(await noticeOn("2026-10-31")).toBeUndefined();
+    } finally {
+      vi.setSystemTime(decemberMonday);
+      await db.contract.delete({ where: { number } });
+      await db.customer.delete({ where: { erpCode: code } });
+    }
+  },
+);
+
+it.each(["MANAGER", "SELLER"] as const)(
+  "S3-45-A3 keeps the open notice window of a normal contract that starts later for %s",
+  async (role) => {
+    const code = "FUTURE-START";
+    const number = "TEST-FUTURE-START";
+    await addContract(code, number, "A");
+    await db.contract.update({
+      where: { number },
+      data: {
+        startsOn: date("2027-01-01"),
+        endsOn: date("2027-04-01"),
+        noticeDays: 60,
+      },
+    });
+
+    try {
+      const notices = await readNoticesAt(app, "2026-12-11", role);
+      expect(
+        notices.find((notice) => notice.detail.includes(number)),
+      ).toMatchObject({ kind: "contract_notice", referenceDate: "2027-01-31" });
     } finally {
       vi.setSystemTime(decemberMonday);
       await db.contract.delete({ where: { number } });
