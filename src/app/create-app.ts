@@ -415,6 +415,7 @@ export function createApp({
           analyzer:
             contractProposal?.analyzer ??
             createClaudeContractAnalyzer(ai.client, ai.model),
+          timeoutMs: ai.model.timeoutMs,
         }
       : undefined;
   const proposalService = createContractProposalService(

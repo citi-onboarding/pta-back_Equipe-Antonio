@@ -1,5 +1,10 @@
 import { z } from "../../shared/http/openapi-zod.js";
 
+export const proposalProblemTypes = {
+  inProgress:
+    "https://node-boilerplate.dev/problems/contract-proposal-in-progress",
+} as const;
+
 const date = z.iso.date();
 const optionalDate = date.nullable();
 const optionalInt = z.number().int().min(0).nullable();

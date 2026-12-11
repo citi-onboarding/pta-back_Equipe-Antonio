@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { Prisma } from "../../shared/database/generated/client.js";
 
 import type { Database } from "../../shared/database/create-database.js";
@@ -214,7 +216,59 @@ export function createContractProposalsRepository(database: Database) {
         throw new ProposalStorageError();
       }
     },
+    /**
+     * Reserves the one paid read of a document. A reservation made before
+     * `staleBefore` is abandoned: it is taken over and its token can no longer
+     * create.
+     */
+    async claim(
+      documentId: string,
+      at: Date,
+      staleBefore: Date,
+    ): Promise<{ outcome: "claimed"; token: string } | { outcome: "busy" }> {
+      const token = randomUUID();
+      const claimed = { outcome: "claimed", token } as const;
+      try {
+        await database.contractProposalClaim.create({
+          data: {
+            triageDocumentId: documentId,
+            claimToken: token,
+            claimedAt: at,
+          },
+        });
+        return claimed;
+      } catch (error) {
+        if (!(
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === "P2002"
+        ))
+          throw new ProposalStorageError();
+      }
+      try {
+        const taken = await database.contractProposalClaim.updateMany({
+          where: {
+            triageDocumentId: documentId,
+            claimedAt: { lt: staleBefore },
+          },
+          data: { claimToken: token, claimedAt: at },
+        });
+        return taken.count === 1 ? claimed : { outcome: "busy" };
+      } catch {
+        throw new ProposalStorageError();
+      }
+    },
+    async release(documentId: string, token: string) {
+      try {
+        await database.contractProposalClaim.deleteMany({
+          where: { triageDocumentId: documentId, claimToken: token },
+        });
+      } catch {
+        throw new ProposalStorageError();
+      }
+    },
+    /** Null when the token lost the reservation and no proposal exists. */
     async create(input: {
+      token: string;
       documentId: string;
       customerCode: string;
       userId: string;
@@ -255,26 +309,42 @@ export function createContractProposalsRepository(database: Database) {
           minimumMonthlyCents: extraction.minimumMonthlyCents.excerpt,
           hasAmendment: extraction.hasAmendment.excerpt,
         };
-        const row = await database.contractProposal.create({
-          data: {
-            triageDocumentId: input.documentId,
-            customerCode: input.customerCode,
-            number: extraction.number.value,
-            signedOn: asDate(signedOn),
-            startsOn: asDate(start.value),
-            endsOn: asDate(endsOn),
-            endsOnCalculated: calculated,
-            noticeDays: extraction.noticeDays.value,
-            autoRenewal: extraction.autoRenewal.value,
-            paymentTermsDays: extraction.paymentTermsDays.value,
-            minimumMonthlyCents: extraction.minimumMonthlyCents.value,
-            hasAmendment: extraction.hasAmendment.value,
-            maliciousInstruction: extraction.maliciousInstruction,
-            evidence,
-            status: "pending",
-            createdByUserId: input.userId,
-          },
+        // The reservation ends in the transaction that stores the proposal.
+        const row = await database.$transaction(async (transaction) => {
+          const owned = await transaction.contractProposalClaim.deleteMany({
+            where: {
+              triageDocumentId: input.documentId,
+              claimToken: input.token,
+            },
+          });
+          if (owned.count !== 1) return null;
+          return transaction.contractProposal.create({
+            data: {
+              triageDocumentId: input.documentId,
+              customerCode: input.customerCode,
+              number: extraction.number.value,
+              signedOn: asDate(signedOn),
+              startsOn: asDate(start.value),
+              endsOn: asDate(endsOn),
+              endsOnCalculated: calculated,
+              noticeDays: extraction.noticeDays.value,
+              autoRenewal: extraction.autoRenewal.value,
+              paymentTermsDays: extraction.paymentTermsDays.value,
+              minimumMonthlyCents: extraction.minimumMonthlyCents.value,
+              hasAmendment: extraction.hasAmendment.value,
+              maliciousInstruction: extraction.maliciousInstruction,
+              evidence,
+              status: "pending",
+              createdByUserId: input.userId,
+            },
+          });
         });
+        if (row === null) {
+          return await this.findByDocument(
+            input.documentId,
+            input.at ?? new Date(),
+          );
+        }
         return view(row);
       } catch (error) {
         if (

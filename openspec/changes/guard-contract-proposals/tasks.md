@@ -8,7 +8,7 @@
 
 ## 3. Reservation
 
-- [ ] 3.1 Claim table, repository and use case
+- [x] 3.1 Claim table, repository and use case
 
 ## 4. Failures and limit
 

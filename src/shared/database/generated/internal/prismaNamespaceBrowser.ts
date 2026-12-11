@@ -72,6 +72,7 @@ export const ModelName = {
   LoginAttempt: 'LoginAttempt',
   Contract: 'Contract',
   ContractProposal: 'ContractProposal',
+  ContractProposalClaim: 'ContractProposalClaim',
   TriageDocument: 'TriageDocument',
   DocumentForward: 'DocumentForward',
   Order: 'Order',
@@ -397,6 +398,15 @@ export const ContractProposalScalarFieldEnum = {
 } as const
 
 export type ContractProposalScalarFieldEnum = (typeof ContractProposalScalarFieldEnum)[keyof typeof ContractProposalScalarFieldEnum]
+
+
+export const ContractProposalClaimScalarFieldEnum = {
+  triageDocumentId: 'triageDocumentId',
+  claimToken: 'claimToken',
+  claimedAt: 'claimedAt'
+} as const
+
+export type ContractProposalClaimScalarFieldEnum = (typeof ContractProposalClaimScalarFieldEnum)[keyof typeof ContractProposalClaimScalarFieldEnum]
 
 
 export const TriageDocumentScalarFieldEnum = {

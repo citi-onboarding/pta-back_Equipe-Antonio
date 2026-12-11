@@ -371,6 +371,16 @@ model ContractProposal {
   @@map("contract_proposals")
 }
 
+/// The one paid read of a contract in progress (ADR-0039).
+model ContractProposalClaim {
+  triageDocumentId String         @id @map("triage_document_id") @db.Uuid
+  triageDocument   TriageDocument @relation(fields: [triageDocumentId], references: [id], onDelete: Cascade)
+  claimToken       String         @map("claim_token") @db.Uuid
+  claimedAt        DateTime       @map("claimed_at") @db.Timestamptz(3)
+
+  @@map("contract_proposal_claims")
+}
+
 enum TriageDocumentStatus {
   processing
   classified
@@ -400,6 +410,7 @@ model TriageDocument {
   createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   deleteAfter      DateTime             @map("delete_after") @db.Timestamptz(3)
   forward          DocumentForward?
+  proposalClaim    ContractProposalClaim?
 
   @@index([uploadedByUserId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([createdAt(sort: Desc), id(sort: Desc)])

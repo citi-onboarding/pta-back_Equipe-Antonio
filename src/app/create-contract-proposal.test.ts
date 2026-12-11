@@ -66,6 +66,8 @@ function fixture() {
       content: new Uint8Array([37, 80, 68, 70]),
     }),
     sourceIsEligible: vi.fn().mockResolvedValue(true),
+    claim: vi.fn().mockResolvedValue({ outcome: "claimed", token: "token-1" }),
+    release: vi.fn().mockResolvedValue(undefined),
     create: vi.fn().mockResolvedValue(proposal),
     find: vi.fn().mockResolvedValue(proposal),
     decide: vi.fn().mockResolvedValue({ kind: "confirmed", fields: final }),
@@ -87,7 +89,7 @@ function fixture() {
   };
   const service = createContractProposalService(
     repository,
-    { analyzer, governance },
+    { analyzer, governance, timeoutMs: 1_000 },
     () => at,
   );
   return { repository, analyzer, governance, service };
@@ -101,6 +103,7 @@ describe("contract proposal service", () => {
     expect(analyzer.analyze).toHaveBeenCalledOnce();
     expect(repository.findByDocument).toHaveBeenCalledWith(id, at);
     expect(repository.create).toHaveBeenCalledWith({
+      token: "token-1",
       documentId: id,
       customerCode: "C001",
       userId,
@@ -199,6 +202,28 @@ describe("contract proposal service", () => {
       status: 503,
     });
     expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it("answers in progress and reads nothing while another instance reads", async () => {
+    const { service, repository, analyzer } = fixture();
+    repository.claim.mockResolvedValue({ outcome: "busy" });
+
+    await expect(service.create(id, userId)).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(analyzer.analyze).not.toHaveBeenCalled();
+    expect(repository.release).not.toHaveBeenCalled();
+  });
+
+  it("looks again after reserving, so a finished read is not paid twice", async () => {
+    const { service, repository, analyzer } = fixture();
+    repository.findByDocument
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(proposal);
+
+    await expect(service.create(id, userId)).resolves.toEqual(proposal);
+    expect(analyzer.analyze).not.toHaveBeenCalled();
+    expect(repository.release).toHaveBeenCalledWith(id, "token-1");
   });
 
   it("returns 503 without a provider call when the shared AI budget refuses", async () => {

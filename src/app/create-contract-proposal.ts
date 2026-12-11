@@ -9,11 +9,16 @@ import {
 } from "../shared/time/business-date.js";
 import { HttpProblem } from "../shared/http/problem.js";
 import type { createContractProposalsRepository } from "../modules/contract-proposals/contract-proposals.repository.js";
-import { confirmBodySchema } from "../modules/contract-proposals/contract-proposals.schemas.js";
+import {
+  confirmBodySchema,
+  proposalProblemTypes,
+} from "../modules/contract-proposals/contract-proposals.schemas.js";
 
 type Repository = ReturnType<typeof createContractProposalsRepository>;
 
 interface Execution {
+  /** The model call limit; a reservation older than several of them is dead. */
+  timeoutMs: number;
   analyzer: {
     analyze(input: { content: Buffer; events: AiRunEvents }): Promise<unknown>;
   };
@@ -29,6 +34,13 @@ interface Execution {
 
 const conflict = () =>
   new HttpProblem(409, "Conflict", "The proposal has already been decided.");
+const inProgress = () =>
+  new HttpProblem(
+    409,
+    "Conflict",
+    "This contract is already being read.",
+    proposalProblemTypes.inProgress,
+  );
 const missing = () =>
   new HttpProblem(404, "Not Found", "Contract proposal was not found.");
 const invalid = (detail: string) =>
@@ -60,20 +72,53 @@ export function createContractProposalService(
     }
   }
 
+  async function stored(documentId: string, checkedAt: Date) {
+    const existing = await repository.findByDocument(documentId, checkedAt);
+    if (!existing) return null;
+    if (existing.status !== "pending") throw conflict();
+    // The route only proposes from an eligible source. A repeated request
+    // checks it again from metadata, without reading the PDF bytes.
+    if (!(await repository.sourceIsEligible(documentId, checkedAt)))
+      throw missing();
+    return existing;
+  }
+
   async function propose(documentId: string, userId: string) {
     const checkedAt = now();
-    const existing = await repository.findByDocument(documentId, checkedAt);
-    if (existing) {
-      if (existing.status !== "pending") throw conflict();
-      // The route only proposes from an eligible source. A repeated request
-      // checks it again from metadata, without reading the PDF bytes.
-      if (!(await repository.sourceIsEligible(documentId, checkedAt)))
-        throw missing();
-      return existing;
-    }
+    const existing = await stored(documentId, checkedAt);
+    if (existing) return existing;
     const source = await repository.source(documentId, checkedAt);
     if (!source?.customerCode) throw missing();
     if (!execution) throw unavailable();
+    const takeoverAfterMs = 8 * execution.timeoutMs + 5 * 60_000;
+    const claim = await repository.claim(
+      documentId,
+      checkedAt,
+      new Date(checkedAt.getTime() - takeoverAfterMs),
+    );
+    if (claim.outcome === "busy") throw inProgress();
+    try {
+      // Another instance may have finished between the lookup and the claim.
+      return (
+        (await stored(documentId, checkedAt)) ??
+        (await read(execution, claim.token, documentId, userId, {
+          customerCode: source.customerCode,
+          content: source.content,
+        }))
+      );
+    } finally {
+      // A stored proposal already ended the reservation; this frees a failure.
+      await repository.release(documentId, claim.token).catch(() => undefined);
+    }
+  }
+
+  async function read(
+    execution: Execution,
+    token: string,
+    documentId: string,
+    userId: string,
+    source: { customerCode: string; content: Uint8Array },
+  ) {
     let raw: unknown;
     try {
       await execution.governance.assertCanStart({ userId });
@@ -101,12 +146,14 @@ export function createContractProposalService(
     const parsed = contractExtractionSchema.safeParse(raw);
     if (!parsed.success) throw unavailable();
     const proposal = await repository.create({
+      token,
       documentId,
       customerCode: source.customerCode,
       userId,
       extraction: parsed.data,
       at: now(),
     });
+    if (!proposal) throw inProgress();
     if (proposal.status !== "pending") throw conflict();
     return proposal;
   }

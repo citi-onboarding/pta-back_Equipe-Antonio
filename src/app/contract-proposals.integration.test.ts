@@ -1329,6 +1329,75 @@ describe("contract proposal requests through the application", () => {
       expect(withNotice.status).toBe(201);
     });
 
+    it("refuses a second instance while the document is being read (C-B01)", async () => {
+      const source = await contractTriage();
+      const reading = appWith();
+      const other = appWith();
+      const answerNow = reading.create.getMockImplementation() as () => unknown;
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let started: () => void = () => undefined;
+      const isReading = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      reading.create.mockImplementation(async () => {
+        started();
+        await held;
+        return answerNow();
+      });
+      const first = propose(reading.app, source.id).then((result) => result);
+      await isReading;
+
+      const second = await propose(other.app, source.id);
+      release();
+      const done = await first;
+
+      expect(second.status).toBe(409);
+      expect(second.body.type).toMatch(/contract-proposal-in-progress$/);
+      expect(other.create).not.toHaveBeenCalled();
+      expect(done.status).toBe(201);
+      const again = await propose(other.app, source.id);
+      expect(again.body.proposal.id).toBe(done.body.proposal.id);
+      expect(await database.agentRun.count()).toBe(1);
+    });
+
+    it("reads again after a failed reading (C-B03)", async () => {
+      const source = await contractTriage();
+      const { app, create } = appWith();
+      create.mockRejectedValueOnce(new Error("provider down"));
+
+      expect((await propose(app, source.id)).status).toBe(503);
+      expect((await propose(app, source.id)).status).toBe(201);
+    });
+
+    it("takes over an abandoned reservation and refuses its old token (C-B04)", async () => {
+      const source = await contractTriage();
+      const { app } = appWith();
+      const repository = createContractProposalsRepository(database);
+      const anHourAgo = new Date(Date.now() - 3_600_000);
+      const old = await repository.claim(source.id, anHourAgo, anHourAgo);
+      if (old.outcome !== "claimed") throw new Error("Expected the claim.");
+      await expect(
+        repository.claim(source.id, new Date(), anHourAgo),
+      ).resolves.toEqual({ outcome: "busy" });
+
+      expect((await propose(app, source.id)).status).toBe(201);
+      await database.contractProposal.deleteMany();
+
+      await expect(
+        repository.create({
+          token: old.token,
+          documentId: source.id,
+          customerCode: "C-S3-04",
+          userId: managerId,
+          extraction: extraction as never,
+        }),
+      ).resolves.toBeNull();
+      expect(await database.contractProposal.count()).toBe(0);
+    });
+
     it("flags a contract that gives instructions and keeps it pending (C-B08)", async () => {
       const source = await contractTriage();
       const { app, create } = appWith();
