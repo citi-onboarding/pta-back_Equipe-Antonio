@@ -150,6 +150,13 @@ The refresh SHALL NOT write an ERP response body, the team key, a company name o
 - **THEN** the updated record, titles and data time are committed together
 - **AND** exceeding the write budget returns a generic 500 and keeps the previous record, titles and data time
 
+#### Scenario: Waiting for a connection counts against the write budget
+
+- **WHEN** the write obtains its database connection after part of the ten-second budget has already passed
+- **THEN** the remaining budget, measured after the connection is obtained, bounds the rest of the write
+- **AND** the write is abandoned and rolled back when the deadline passes, even when no single statement reaches its own limit, instead of running its remaining statements to the end
+- **AND** the response is the same generic 500 and the previous record, titles and data time are kept
+
 #### Scenario: Storage failure while saving titles (T11)
 
 - **WHEN** saving receivables fails with a storage error quoting the company name and CNPJ

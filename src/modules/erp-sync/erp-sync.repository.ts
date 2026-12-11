@@ -15,6 +15,8 @@ import { ERP_RECEIVABLES_START } from "../../shared/erp/erp-receivables-start.js
 
 const MAX_DATABASE_OPERATION_MS = 5_000;
 const MAX_LOCK_WAIT_MS = 1_000;
+// Postgres cancels a statement a few milliseconds before the clock reads the deadline.
+const DEADLINE_CANCEL_TOLERANCE_MS = 50;
 
 export interface PageCheckpoint {
   updatedSince: Date | null;
@@ -231,28 +233,61 @@ export function createErpSyncRepository(
     if (remainingMs <= 0) {
       throw new SyncDeadlineError();
     }
-    const operationMs = Math.min(MAX_DATABASE_OPERATION_MS, remainingMs);
     const useFullBudget = transactionLimit === "deadline";
-    const timeout = useFullBudget ? remainingMs : operationMs;
-    const lockWaitMs = Math.max(
-      1,
-      Math.min(MAX_LOCK_WAIT_MS, Math.floor(operationMs / 2)),
-    );
+    const limitsFor = (leftMs: number) => {
+      const operationMs = Math.min(MAX_DATABASE_OPERATION_MS, leftMs);
+      const lockWaitMs = Math.max(
+        1,
+        Math.min(MAX_LOCK_WAIT_MS, Math.floor(operationMs / 2)),
+      );
+      return { operationMs, lockWaitMs };
+    };
+    const beforeConnection = limitsFor(remainingMs);
     return database.$transaction(
       async (client) => {
-        if (useFullBudget && now() >= deadlineMs) throw new SyncDeadlineError();
+        // The write budget includes any wait to obtain a connection, so its
+        // statement limits come from what is left now, not before the wait.
+        const leftMs = useFullBudget
+          ? Math.floor(deadlineMs - now())
+          : remainingMs;
+        if (leftMs <= 0) throw new SyncDeadlineError();
+        const { operationMs, lockWaitMs } = limitsFor(leftMs);
         await client.$queryRaw`
           SELECT
             set_config('statement_timeout', ${String(operationMs)}, true),
             set_config('lock_timeout', ${String(lockWaitMs)}, true)
         `;
         if (!useFullBudget) return work(client);
-        const result = await work(client);
-        // The write budget includes any wait to obtain a connection.
-        if (now() >= deadlineMs) throw new SyncDeadlineError();
-        return result;
+        // Each statement has its own limit, so a write of many statements
+        // could still pass the deadline. Abandon it at the deadline instead
+        // of letting the remaining statements run; the rollback follows.
+        let timer: NodeJS.Timeout | undefined;
+        const expired = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            reject(new SyncDeadlineError());
+          }, leftMs);
+        });
+        const running = work(client);
+        // If the deadline wins the race, the abandoned write fails later
+        // ("transaction already closed"); that failure is expected.
+        running.catch(() => undefined);
+        try {
+          const result = await Promise.race([running, expired]);
+          if (now() >= deadlineMs) throw new SyncDeadlineError();
+          return result;
+        } catch (error: unknown) {
+          // A statement cut at the deadline is the deadline, not a storage fault.
+          throw now() >= deadlineMs - DEADLINE_CANCEL_TOLERANCE_MS
+            ? new SyncDeadlineError()
+            : error;
+        } finally {
+          clearTimeout(timer);
+        }
       },
-      { maxWait: operationMs, timeout },
+      {
+        maxWait: beforeConnection.operationMs,
+        timeout: useFullBudget ? remainingMs : beforeConnection.operationMs,
+      },
     );
   }
 
