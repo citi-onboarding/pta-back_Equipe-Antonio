@@ -42,6 +42,12 @@ The feed SHALL include contracts in the `notify_by` and `notice_overdue` situati
 - **AND** the second contract appears 60 calendar days before the deadline under either configuration
 - **AND** each contract is absent one calendar day before its window opens
 
+#### Scenario: The qualifying warning window predates validity
+
+- **WHEN** the warning window of a stored contract opens before the first day of validity
+- **THEN** the feed omits the notice before the first day and includes it from that day while its situation qualifies
+- **AND** its reference date still uses the recorded renewal notice deadline
+
 #### Scenario: Amendment deadline and expiry
 
 - **WHEN** a contract ends on its amended date of 2027-02-15 with 60 notice days

@@ -259,9 +259,9 @@ it("shows the same qualifying contract only to the seller of its portfolio", asy
   }
 });
 
-it.fails(
-  "S3-45-A3 opens the notice window of a stored 30-day contract with 60 notice days on its first day",
-  async () => {
+it.each(["MANAGER", "SELLER"] as const)(
+  "S3-45-A3 opens the notice window of a stored 30-day contract with 60 notice days on its first day for %s",
+  async (role) => {
     const code = "SHORT-TERM";
     const number = "TEST-SHORT-TERM";
     const startsOn = "2026-11-01";
@@ -276,7 +276,7 @@ it.fails(
     });
 
     const noticeOn = async (day: string) => {
-      const notices = await readNoticesAt(app, day, "SELLER");
+      const notices = await readNoticesAt(app, day, role);
       return notices.find((notice) => notice.detail.includes(number));
     };
 

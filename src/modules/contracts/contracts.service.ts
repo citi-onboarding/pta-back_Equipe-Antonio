@@ -85,7 +85,7 @@ export interface ContractRow extends ContractTerms {
 }
 
 export interface ContractsRepository {
-  listContracts(): Promise<ContractRow[]>;
+  listContracts(activeFromOrBefore?: CivilDate): Promise<ContractRow[]>;
 }
 
 export interface ContractListItem extends ContractDescription {

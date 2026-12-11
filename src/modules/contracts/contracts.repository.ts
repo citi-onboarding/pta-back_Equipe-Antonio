@@ -1,5 +1,8 @@
 import type { Database } from "../../shared/database/create-database.js";
-import { databaseDateToIsoDay } from "../../shared/time/business-date.js";
+import {
+  databaseDateToIsoDay,
+  type CivilDate,
+} from "../../shared/time/business-date.js";
 import type {
   ContractImportRow,
   ContractsImportRepository,
@@ -37,9 +40,14 @@ export function createContractsRepository(
   database: Database,
 ): ContractsRepository {
   return {
-    listContracts: () =>
+    listContracts: (activeFromOrBefore) =>
       readOrFail(async () => {
         const contracts = await database.contract.findMany({
+          ...(activeFromOrBefore && {
+            where: {
+              startsOn: { lte: new Date(`${activeFromOrBefore}T00:00:00Z`) },
+            },
+          }),
           select: {
             number: true,
             endsOn: true,
@@ -66,7 +74,11 @@ export function createContractsRepository(
   };
 }
 
-export function listSellerContracts(database: Database, sellerUserId: string) {
+export function listSellerContracts(
+  database: Database,
+  sellerUserId: string,
+  activeFromOrBefore: CivilDate,
+) {
   return readOrFail(async () => {
     const rows = await database.$queryRaw<
       {
@@ -88,6 +100,7 @@ export function listSellerContracts(database: Database, sellerUserId: string) {
       JOIN customers c ON c.erp_code = ct.customer_code
       JOIN users u ON u.id = ${sellerUserId}::uuid AND u.seller_code = c.seller_code
       WHERE u.role = 'SELLER' AND u.seller_code !~ '^[[:space:]]*$'
+        AND ct.starts_on <= ${activeFromOrBefore}::date
     `;
     return rows.map(({ code, companyName, endsOn, ...row }) => ({
       ...row,

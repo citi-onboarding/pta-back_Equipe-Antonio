@@ -23,8 +23,8 @@ export function createNoticesHttp(
         async contracts(viewer, asOf) {
           const rows =
             viewer.role === "SELLER"
-              ? await listSellerContracts(database, viewer.userId)
-              : await contracts.listContracts();
+              ? await listSellerContracts(database, viewer.userId, asOf)
+              : await contracts.listContracts(asOf);
           return rows.flatMap((row): ContractNoticeSource[] => {
             const { noticeDeadline, situation } = describeContract(
               row,
