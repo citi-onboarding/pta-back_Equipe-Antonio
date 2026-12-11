@@ -293,6 +293,34 @@ it.each(["MANAGER", "SELLER"] as const)(
   },
 );
 
+it.each(["MANAGER", "SELLER"] as const)(
+  "S3-45-A3 keeps the open notice window of a normal contract that starts later for %s",
+  async (role) => {
+    const code = "FUTURE-START";
+    const number = "TEST-FUTURE-START";
+    await addContract(code, number, "A");
+    await db.contract.update({
+      where: { number },
+      data: {
+        startsOn: date("2027-01-01"),
+        endsOn: date("2027-04-01"),
+        noticeDays: 60,
+      },
+    });
+
+    try {
+      const notices = await readNoticesAt(app, "2026-12-11", role);
+      expect(
+        notices.find((notice) => notice.detail.includes(number)),
+      ).toMatchObject({ kind: "contract_notice", referenceDate: "2027-01-31" });
+    } finally {
+      vi.setSystemTime(decemberMonday);
+      await db.contract.delete({ where: { number } });
+      await db.customer.delete({ where: { erpCode: code } });
+    }
+  },
+);
+
 it.each([
   { days: "1", before: "2026-12-05", opens: "2026-12-06" },
   { days: "365", before: "2025-12-06", opens: "2025-12-07" },
