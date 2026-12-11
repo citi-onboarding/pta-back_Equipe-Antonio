@@ -34,7 +34,7 @@ export type CustomerSellerChange = Prisma.CustomerSellerChangeModel
 export type CustomerRefresh = Prisma.CustomerRefreshModel
 /**
  * Model CustomerRefreshUserLimit
- *
+ * 
  */
 export type CustomerRefreshUserLimit = Prisma.CustomerRefreshUserLimitModel
 /**

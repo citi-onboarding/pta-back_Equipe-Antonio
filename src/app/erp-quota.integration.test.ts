@@ -18,6 +18,7 @@ import {
 import { fakeCustomerErp } from "../../tests/support/fake-customer-erp.js";
 import { fakeErp, gate } from "../../tests/support/fake-orders-erp.js";
 import { createTestSession } from "../../tests/support/test-sessions.js";
+import { customerRefreshUserRateLimitType } from "../modules/customers/customers.schemas.js";
 import { parseEnvironment } from "../shared/config/env.js";
 import {
   createDatabase,
@@ -27,6 +28,14 @@ import { createApp } from "./create-app.js";
 import { createErpSyncRound } from "./create-erp-sync-round.js";
 
 const minuteMs = 60_000;
+// Card S3-42: the ERP allows about 20 calls per minute for the whole company.
+const erpQuotaPerMinute = 20;
+// A customer refresh reads the customer and one page of titles (the fake
+// measures it below); paged titles or retries cost more, until the ERP's 429.
+const callsPerRefresh = 2;
+// S3-42 D2 (Antonio, 2026-12-11): five refreshes per user per minute, so one
+// user's typical burst stays under the shared quota.
+const userRefreshLimit = 5;
 const start = Date.parse("2026-12-07T13:05:00Z");
 const sellerCode = "Synthetic quota seller";
 const cronSecret = randomBytes(32).toString("hex");
@@ -337,6 +346,10 @@ it("measures the three ERP flows and the reach of a persisted upstream wait", as
     role: "SELLER",
     sellerCode,
   });
+  const secondSeller = await createTestSession(database, {
+    role: "SELLER",
+    sellerCode,
+  });
   const cooldownUser = await createTestSession(database, {
     role: "SELLER",
     sellerCode,
@@ -379,8 +392,11 @@ it("measures the three ERP flows and the reach of a persisted upstream wait", as
   const recoveryOrder = await draft();
 
   await run(headers).expect(200);
-  for (const code of codes.slice(0, 10))
-    await refresh(code, seller.token).expect(200);
+  // Ten refreshes in the minute, from two users within their own limit.
+  for (const [index, code] of codes.slice(0, 10).entries()) {
+    const user = index < userRefreshLimit ? seller : secondSeller;
+    await refresh(code, user.token).expect(200);
+  }
   await submit(firstOrder.id, seller.token).expect(200);
 
   customerErp.answerWith(
@@ -480,7 +496,7 @@ it("S3-42-A1 enforces five minutes between session starts", async () => {
   expect(available.body).toEqual({ status: "completed" });
 });
 
-it("S3-42-A2 rejects the eleventh refresh without spending another user's quota", async () => {
+it("S3-42-A2 keeps one user's refreshes under the ERP quota without spending another user's", async () => {
   const { customerCalls, refresh, run } = setup();
   const seller = await createTestSession(database, {
     role: "SELLER",
@@ -490,14 +506,16 @@ it("S3-42-A2 rejects the eleventh refresh without spending another user's quota"
     role: "SELLER",
     sellerCode,
   });
-  const codes = await quotaCustomers("QUSER", 12);
-  for (const code of codes.slice(0, 10))
+  const codes = await quotaCustomers("QUSER", userRefreshLimit + 2);
+  const over = codes[userRefreshLimit] ?? "";
+  for (const code of codes.slice(0, userRefreshLimit))
     await refresh(code, seller.token).expect(200);
-  expect(customerCalls).toHaveLength(20);
+  expect(customerCalls).toHaveLength(userRefreshLimit * callsPerRefresh);
+  expect(customerCalls.length).toBeLessThan(erpQuotaPerMinute);
   const otherInstance = setup();
-  const response = await otherInstance.refresh("QUSER11", seller.token);
+  const response = await otherInstance.refresh(over, seller.token);
   const chargedCalls = otherInstance.customerCalls.length;
-  await refresh("QUSER12", otherUser.token).expect(200);
+  await refresh(codes[userRefreshLimit + 1] ?? "", otherUser.token).expect(200);
   const scheduled = await run({ "X-Sync-Secret": cronSecret }).expect(200);
   expect(scheduled.body).toEqual({ status: "completed" });
   expect({
@@ -507,11 +525,48 @@ it("S3-42-A2 rejects the eleventh refresh without spending another user's quota"
   }).toEqual({ status: 429, retryAfter: "60", chargedCalls: 0 });
   nowMs += minuteMs - 1;
   const stillBlocked = await otherInstance
-    .refresh("QUSER11", seller.token)
+    .refresh(over, seller.token)
     .expect(429);
   expect(stillBlocked.headers["retry-after"]).toBe("1");
   expect(otherInstance.customerCalls).toHaveLength(0);
   nowMs += 1;
-  await otherInstance.refresh("QUSER11", seller.token).expect(200);
+  await otherInstance.refresh(over, seller.token).expect(200);
   expect(otherInstance.customerCalls).toHaveLength(2);
+});
+
+it("S3-42-A2 refuses a user over the limit before taking the synchronization turn", async () => {
+  const { customerCalls, refresh } = setup();
+  const seller = await createTestSession(database, {
+    role: "SELLER",
+    sellerCode,
+  });
+  const codes = await quotaCustomers("QTURN", userRefreshLimit + 1);
+  const over = codes[userRefreshLimit] ?? "";
+  for (const code of codes.slice(0, userRefreshLimit))
+    await refresh(code, seller.token).expect(200);
+  const callsBefore = customerCalls.length;
+  // A round holds the turn: a refused click must not take it from the round.
+  const turn = {
+    id: 1,
+    owner: "a-round",
+    expiresAt: new Date(nowMs + minuteMs),
+  };
+  await database.erpSyncLease.create({ data: turn });
+
+  const response = await refresh(over, seller.token);
+
+  expect({
+    status: response.status,
+    type: (response.body as { type?: string }).type,
+    retryAfter: response.headers["retry-after"],
+  }).toEqual({
+    status: 429,
+    type: customerRefreshUserRateLimitType,
+    retryAfter: "60",
+  });
+  expect(await database.erpSyncLease.findMany()).toEqual([turn]);
+  expect(
+    await database.customerRefresh.count({ where: { customerCode: over } }),
+  ).toBe(0);
+  expect(customerCalls).toHaveLength(callsBefore);
 });
