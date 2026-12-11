@@ -2,7 +2,7 @@
 
 ### Requirement: Customer refresh on demand
 
-A signed-in SELLER, MANAGER or FINANCE user SHALL be able to refresh one customer with `POST /api/v1/customers/{code}/refresh`, without a body (US-003). The system SHALL read that customer and its receivables from the ERP, store them with the same rules as the synchronization (including the seller history) and answer 200 with the record, as the record read would give it to that caller, plus `refreshedAt`, the time of the refresh. All ERP reads SHALL finish before anything is stored. The refresh SHALL NOT change synchronization checkpoints, run records or status.
+A signed-in SELLER, MANAGER or FINANCE user SHALL be able to refresh one customer with `POST /api/v1/customers/{code}/refresh`, without a body (US-003). The system SHALL read that customer and its receivables from the ERP, store them with the same rules as the synchronization (including the seller history) and answer 200 with the record, as the record read would give it to that caller, plus `refreshedAt`, the time of the refresh. All ERP reads SHALL finish before anything is stored. A failed write SHALL leave the previous stored customer record, seller history, receivables and freshness intact. The refresh SHALL NOT change synchronization checkpoints, run records or status.
 
 #### Scenario: A paid title raises the available credit (T01)
 
@@ -141,6 +141,12 @@ The refresh SHALL NOT write an ERP response body, the team key, a company name o
 
 - **WHEN** saving receivables fails with a storage error quoting the company name and CNPJ
 - **THEN** the answer is 500, the data time is unchanged, the turn is released and the log holds neither value
+
+#### Scenario: A later title write fails
+
+- **GIVEN** a previously refreshed customer and a new ERP snapshot with 120 titles, a different limit and a different seller
+- **WHEN** saving the new snapshot fails after the first 50 title writes
+- **THEN** the refresh returns 500 and a subsequent read gives the entire previous record, with the original titles, seller, credit limit and data time
 
 #### Scenario: Stored record breaks its schema (T19)
 
