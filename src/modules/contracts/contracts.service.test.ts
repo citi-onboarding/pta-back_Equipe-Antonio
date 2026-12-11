@@ -158,6 +158,7 @@ function row(number: string, endsOn: string, noticeDays: number): ContractRow {
   return {
     number,
     customer: { code: "C0001", companyName: "Fictional Company" },
+    startsOn: "2026-01-01",
     endsOn,
     noticeDays,
     minimumMonthlyCents: 0,

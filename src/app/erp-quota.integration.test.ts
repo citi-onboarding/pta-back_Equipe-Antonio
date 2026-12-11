@@ -73,9 +73,9 @@ function setup(
   const orderCalls: typeof calls = [];
   function record(fetcher: typeof fetch, ledger: typeof calls): typeof fetch {
     return (input, init) => {
-      const request = new Request(input, init);
+      const outgoing = new Request(input, init);
       ledger.push({
-        operation: `${request.method} ${new URL(request.url).pathname}`,
+        operation: `${outgoing.method} ${new URL(outgoing.url).pathname}`,
         minute: Math.floor(nowMs / minuteMs),
       });
       return fetcher(input, init);
@@ -230,10 +230,10 @@ it.each(["admin", "scheduler"] as const)(
   },
 );
 
-it("lets the scheduler recover after a burst during a customer refresh", async () => {
+it("lets the next scheduler beat run after a burst during a customer refresh", async () => {
   const entered = gate();
   const resume = gate();
-  const { calls, customerErp, refresh, run } = setup();
+  const { calls, customerCalls, customerErp, refresh, run } = setup();
   const seller = await createTestSession(database, {
     role: "SELLER",
     sellerCode,
@@ -261,7 +261,12 @@ it("lets the scheduler recover after a burst during a customer refresh", async (
     expect(round.body).toEqual({ status: "already_running" });
     expect(await database.erpSyncLease.count()).toBe(1);
     expect(calls).toEqual([]);
-    expect(customerErp.calls).toEqual([]);
+    expect(customerCalls).toEqual([
+      {
+        operation: "GET /v1/clientes/QBURST1",
+        minute: Math.floor(start / minuteMs),
+      },
+    ]);
   } finally {
     resume.open();
     await active;
@@ -280,6 +285,32 @@ it("lets the scheduler recover after a burst during a customer refresh", async (
   expect([...new Set(calls.map(({ minute }) => minute))]).toEqual([
     Math.floor(nowMs / minuteMs),
   ]);
+  expect(await database.erpSyncLease.count()).toBe(0);
+});
+
+it("lets the scheduler run once a turn that was never released expires", async () => {
+  const { calls, run } = setup();
+  const headers = { "X-Sync-Secret": cronSecret };
+  // A refresh whose instance died while holding the turn (leaseMs = 60 s).
+  const stale = {
+    id: 1,
+    owner: "a-vanished-refresh",
+    expiresAt: new Date(nowMs + minuteMs),
+  };
+  await database.erpSyncLease.create({ data: stale });
+
+  nowMs += minuteMs - 1;
+  const blocked = await run(headers).expect(409);
+  expect(blocked.body).toEqual({ status: "already_running" });
+  expect(calls).toEqual([]);
+  expect(await database.erpSyncLease.findMany()).toEqual([stale]);
+
+  nowMs += 1;
+  const recovered = await run(headers).expect(200);
+  expect(recovered.body).toEqual({ status: "completed" });
+  expect(calls.map(({ operation }) => operation).sort()).toEqual(
+    [...roundOperations].sort(),
+  );
   expect(await database.erpSyncLease.count()).toBe(0);
 });
 
@@ -387,7 +418,8 @@ it("measures the three ERP flows and the reach of a persisted upstream wait", as
     submissionOperations,
   );
 
-  // Characterize the base while the shared-wait behavior is investigated.
+  // S3-42 D1 (Antonio, 2026-12-11): an order submission does not wait for the
+  // recorded ERP wait; the A1 and A2 limits keep quota for it (ADR-0019).
   await submit(secondOrder.id, seller.token).expect(200);
   expect(orderCalls.map(({ operation }) => operation)).toEqual([
     ...submissionOperations,
