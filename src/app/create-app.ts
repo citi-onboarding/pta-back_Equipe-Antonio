@@ -504,6 +504,12 @@ export function createApp({
   const ordersService = createOrdersService(
     ordersRepository,
     ordersNow,
+    {
+      hasUnmatchedImportLines: async (orderId) =>
+        (await orderImportRepository.lines(orderId, ordersNow())).some(
+          (line) => line.status !== "matched",
+        ),
+    },
     orderDependencies,
   );
   const triageLogger = logger.child({ module: "document-triage" });

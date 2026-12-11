@@ -179,7 +179,7 @@ export function createOrdersRouter(
     async (request, response) => {
       const { id } = orderIdParamSchema.parse(request.params);
       assertJsonIfPresent(request);
-      const { confirmPrices } = submitOrderBodySchema.parse(
+      const { confirmPrices, reviewConfirmed } = submitOrderBodySchema.parse(
         request.body === undefined ? {} : request.body,
       );
       const user = sessionOf(response);
@@ -189,6 +189,7 @@ export function createOrdersRouter(
       const result = submitOrderResultSchema.safeParse(
         await service.submitOrder(id, user, {
           ...(confirmPrices === undefined ? {} : { confirmPrices }),
+          ...(reviewConfirmed === undefined ? {} : { reviewConfirmed }),
           ...(priceQuote === undefined ? {} : { priceQuote }),
         }),
       );

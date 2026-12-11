@@ -390,6 +390,7 @@ describe("registerOrdersOpenApi order submission", () => {
     expect(schemas?.SubmitOrderRequest?.required ?? []).toEqual([]);
     expect(schemas?.SubmitOrderRequest?.properties).toEqual({
       confirmPrices: expect.objectContaining({ type: "boolean" }),
+      reviewConfirmed: expect.objectContaining({ type: "boolean" }),
     });
   });
 
@@ -432,6 +433,11 @@ describe("registerOrdersOpenApi order submission", () => {
         submit?.responses["422"]?.content?.["application/problem+json"],
       ),
     ).toMatch(/Refused/);
+    expect(
+      JSON.stringify(
+        submit?.responses["422"]?.content?.["application/problem+json"],
+      ),
+    ).toMatch(/OrderReviewRequiredProblem/);
     const conflict = submit?.responses["409"];
     expect(conflict?.headers).toHaveProperty("Order-Price-Quote");
     const problem = conflict?.content?.["application/problem+json"]?.schema;

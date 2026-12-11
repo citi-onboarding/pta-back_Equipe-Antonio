@@ -23,6 +23,7 @@ Skip it for routine implementation details, formatting choices, or a local and r
 
 | Number | Title                                                                                                                                                           | Status   | Superseded by  |
 | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------------- |
+| 0041   | [The seller confirms the line review at submission, and it is not stored](0041-confirm-the-line-review-at-submission.md)                                        | Proposed | —              |
 | 0040   | [Store the ERP's 429 wait on the order and enforce it on retry and return](0040-honor-erp-post-retry-after.md)                                                  | Proposed | —              |
 | 0039   | [Read every valid receivables page within the ERP deadline](0039-read-all-receivables-within-deadline.md)                                                       | Proposed | —              |
 | 0036   | [Answer 404 to what a seller cannot read, and 403 only to what the seller reads](0036-hide-foreign-portfolio-existence.md)                                      | Accepted | —              |
