@@ -16,7 +16,7 @@ See proposal.md. The record read and the credit calculation already exist; the s
 - **Two columns:** `attempted_at` drives the limit, `refreshed_at` the data time; one column would let a failed attempt claim fresh data.
 - **Order:** authorize on stored data → configuration → claim → lease → cooldown → all ERP reads (15 s) → writes (own 10 s deadline, slices of 50) → mark refreshed → read record → release. Cooldown or a busy lease gives the claim back.
 - **404 instead of 403 for sellers** on the refresh, on purpose (task security test); the record read is unchanged.
-- **"At most 4 reads" means 4 logical reads**, each retried at most once (up to 8 HTTP requests), as in order submission (ADR-0019).
+- **Read all complete receivables pages within 15 seconds**, each logical read retried at most once, as in order submission (ADR-0037). The former fixed four-read limit was removed by S3-38-A1.
 - **Errors from the writers are rethrown with a fixed message and no cause**, because database messages can quote record values.
 - **An ERP `429` with `Retry-After` on a refresh records the sync cooldown** (`extendCooldown`: extends `cooldown_until`, never shortens it, capped at 5 minutes, under the lease; no other status field changes). If the cooldown cannot be recorded, the answer stays 503 and `CUSTOMER_REFRESH_COOLDOWN_NOT_RECORDED` is logged. Rejected: leaving the wait unrecorded, which let other refreshes and the next round call the ERP within it.
 - An ADR records the shared lease, the slot table, 404 vs 403 and the two RN-15 limits below.

@@ -155,7 +155,7 @@ export function submitUnavailable(): HttpProblem {
   return new HttpProblem(
     503,
     "Service Unavailable",
-    "Order submission is temporarily unavailable.",
+    "O envio do pedido está temporariamente indisponível.",
   );
 }
 

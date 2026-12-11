@@ -418,28 +418,74 @@ describe("S3-38 order lifecycle through the application", () => {
     30_000,
   );
 
-  it.fails(
-    "S3-38-A1 reads all 160 covered titles within the deadline",
-    async () => {
-      erp.setCreditLimit(5_000);
-      await database.customer.update({
-        where: { erpCode: customerCode },
-        data: { creditLimitCents: 5_000 },
-      });
-      for (let index = 0; index < 160; index += 1) {
-        erp.addUnpaidTitle(1, "2027-01-01");
-      }
-      const id = await draft();
-      const response = await request(app)
-        .post(path(id, "submit"))
-        .set(auth(sellerToken));
-      expect(
-        erp.calls.filter((call) => call.path === "/v1/titulos"),
-      ).toHaveLength(4);
-      expect(response.status).toBe(200);
-      expect(erp.postCount()).toBe(1);
-    },
-  );
+  it("S3-38-A1 reads all 160 covered titles within the deadline", async () => {
+    erp.setCreditLimit(5_000);
+    await database.customer.update({
+      where: { erpCode: customerCode },
+      data: { creditLimitCents: 5_000 },
+    });
+    for (let index = 0; index < 160; index += 1) {
+      erp.addUnpaidTitle(1, "2027-01-01");
+    }
+    const id = await draft();
+    const response = await request(app)
+      .post(path(id, "submit"))
+      .set(auth(sellerToken));
+    expect(
+      erp.calls.filter((call) => call.path === "/v1/titulos"),
+    ).toHaveLength(4);
+    expect(response.status).toBe(200);
+    expect(erp.postCount()).toBe(1);
+  });
+
+  it("S3-38-A1 counts the fourth page in the credit decision", async () => {
+    erp.setCreditLimit(1_300);
+    await database.customer.update({
+      where: { erpCode: customerCode },
+      data: { creditLimitCents: 1_300 },
+    });
+    for (let index = 0; index < 160; index += 1) {
+      erp.addUnpaidTitle(1, "2027-01-01");
+    }
+    const id = await draft();
+
+    const response = await request(app)
+      .post(path(id, "submit"))
+      .set(auth(sellerToken))
+      .expect(409);
+
+    expect(response.body).toMatchObject({
+      type: problemType("order-submit-blocked"),
+      reasons: ["CREDIT_LIMIT"],
+      credit: {
+        availableCents: 1_140,
+        totalCents: 1_150,
+        exceedsCents: 10,
+      },
+    });
+    expect(
+      erp.calls.filter((call) => call.path === "/v1/titulos"),
+    ).toHaveLength(4);
+    expect(erp.postCount()).toBe(0);
+  });
+
+  it("S3-38-A1 returns a clear Portuguese 503 after the ERP read deadline", async () => {
+    const id = await draft();
+    erp.hangCustomerReads();
+
+    const response = await request(app)
+      .post(path(id, "submit"))
+      .set(auth(sellerToken))
+      .expect(503);
+
+    expect(response.body).toMatchObject({
+      detail: "O envio do pedido está temporariamente indisponível.",
+    });
+    expect(erp.postCount()).toBe(0);
+    expect(
+      (await database.order.findUniqueOrThrow({ where: { id } })).status,
+    ).toBe("DRAFT");
+  }, 30_000);
 
   it.fails(
     "S3-38-A3 waits for the ERP Retry-After before a manual retry",

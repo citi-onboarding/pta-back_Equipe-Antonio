@@ -23,7 +23,7 @@ Let a seller, manager or finance user bring one customer's registration and titl
 
 ## Resulting behavior
 
-- A refresh reads the customer and up to 3 pages of titles, stores them and answers the recalculated record with `refreshedAt`.
+- A refresh reads the customer and every complete page of titles within the shared 15-second deadline, stores them and answers the recalculated record with `refreshedAt` (updated by S3-38-A1; ADR-0037).
 - A second refresh of the same customer within 120 seconds answers `429` with `retryAfter` and `Retry-After`, on any instance.
 - A seller gets `404` outside the current portfolio; `ADMIN` gets `403`.
 - With the ERP not configured or failing, a cooldown, a round holding the turn or a lost turn, the answer is `503` with the stored record, and no customer or title is written. Without an ERP read, the window is not spent.
