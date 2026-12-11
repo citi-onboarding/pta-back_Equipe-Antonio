@@ -304,6 +304,7 @@ export function createDocumentOrderDrafts({
       ...reading,
       products:
         codes.length === 0 ? [] : await findProducts([...new Set(codes)]),
+      catalog: await readCatalog(),
       limits: { maxQuantity, maxLines, maxTotalCents },
     });
 

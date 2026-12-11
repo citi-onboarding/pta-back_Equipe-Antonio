@@ -18,6 +18,7 @@ function product(
 ): OrderLineProduct {
   return {
     code,
+    description: `Widget ${code}`,
     unit: "UN",
     listPriceCents: 1000,
     active: true,
@@ -30,7 +31,7 @@ function line(
   overrides: Partial<ExtractedOrderLine> = {},
 ): ExtractedOrderLine {
   return {
-    printedText: "printed line",
+    printedText: `widget ${candidateCodes[0] ?? ""}`,
     printedCode: null,
     quantity: 1,
     printedUnit: "un",
@@ -49,6 +50,7 @@ function classify(
     lines,
     products,
     searchedCodes: new Set(searchedCodes),
+    catalog: products,
     limits,
   });
 }
@@ -57,9 +59,9 @@ describe("product matching", () => {
   it("matches the single searched candidate and numbers lines in document order", () => {
     const result = classify(
       [
-        line(["P2"], { printedText: "second product", quantity: 3 }),
+        line(["P2"], { printedText: "widget P2", quantity: 3 }),
         line(["P1", "P1"], {
-          printedText: "first product",
+          printedText: "widget P1",
           printedUnitPriceCents: 4100,
         }),
       ],
@@ -69,7 +71,7 @@ describe("product matching", () => {
     expect(result.lines).toEqual([
       {
         lineNumber: 1,
-        printedText: "second product",
+        printedText: "widget P2",
         productCode: "P2",
         quantity: 3,
         unit: "un",
@@ -78,7 +80,7 @@ describe("product matching", () => {
       },
       {
         lineNumber: 2,
-        printedText: "first product",
+        printedText: "widget P1",
         productCode: "P1",
         quantity: 1,
         unit: "un",
@@ -94,7 +96,7 @@ describe("product matching", () => {
 
   it("lets a printed catalog code win over the proposed candidates", () => {
     const result = classify(
-      [line(["P2"], { printedCode: " p1 " })],
+      [line(["P2"], { printedCode: " p1 ", printedText: "widget" })],
       [product("P1"), product("P2")],
       ["P2"],
     );
@@ -135,7 +137,10 @@ describe("product matching", () => {
   });
 
   it.each([
-    ["an inactive printed code", line([], { printedCode: "P1" })],
+    [
+      "an inactive printed code",
+      line([], { printedCode: "P1", printedText: "widget" }),
+    ],
     ["an inactive candidate", line(["P1"])],
   ])("keeps %s out of the draft", (_name, extracted) => {
     const result = classify([extracted], [product("P1", { active: false })]);
@@ -155,6 +160,110 @@ describe("product matching", () => {
 
     expect(result.lines[0]).toMatchObject({
       productCode: "P1",
+      status: "needs_review",
+    });
+    expect(result.items).toEqual([]);
+  });
+});
+
+describe("evidence of the printed text", () => {
+  const cable = product("P00009", { description: "Cabo de cobre 2,5 mm" });
+
+  it("reviews a printed code that the description contradicts", () => {
+    const result = classify(
+      [
+        line([], {
+          printedCode: "P00009",
+          printedText: "Disjuntor bipolar 20A P00009",
+        }),
+      ],
+      [cable],
+    );
+
+    expect(result.lines[0]).toMatchObject({
+      productCode: null,
+      status: "needs_review",
+    });
+    expect(result.items).toEqual([]);
+  });
+
+  it("accepts a printed code that the description supports", () => {
+    const result = classify(
+      [
+        line([], {
+          printedCode: "P00009",
+          printedText: "Disjuntor bipolar 20A P00009",
+        }),
+      ],
+      [product("P00009", { description: "Disjuntor DIN 20A" })],
+    );
+
+    expect(result.lines[0]).toMatchObject({
+      productCode: "P00009",
+      status: "matched",
+    });
+    expect(result.items).toEqual([{ productCode: "P00009", quantity: 1 }]);
+  });
+
+  it.each([
+    ["only the code", "P00009", "Cabo de cobre"],
+    ["only a connector", "Disjuntor de P00009", "Cabo de cobre"],
+    ["only measures", "Disjuntor 20A 2,5", "Cabo 20A 2,5mm"],
+    ["only a loose number", "Disjuntor 2 polos", "Cabo 2,5 mm"],
+    ["only stop words", "Caixa com tampa para uso", "Luva com rosca para tubo"],
+  ])("reviews a printed code with %s in common", (_name, text, description) => {
+    const result = classify(
+      [line([], { printedCode: "P00009", printedText: text })],
+      [product("P00009", { description })],
+    );
+
+    expect(result.lines[0]).toMatchObject({
+      productCode: null,
+      status: "needs_review",
+    });
+    expect(result.items).toEqual([]);
+  });
+
+  it("matches a candidate that is the best result of its own text", () => {
+    const result = classify(
+      [line(["P1"], { printedText: "Disjuntor bipolar 20A" })],
+      [
+        product("P1", { description: "Disjuntor bipolar 20A" }),
+        product("P2", { description: "Cabo flexível 2,5 mm" }),
+      ],
+    );
+
+    expect(result.lines[0]?.status).toBe("matched");
+    expect(result.items).toEqual([{ productCode: "P1", quantity: 1 }]);
+  });
+
+  it("only suggests a candidate that came from another line's search", () => {
+    const result = classify(
+      [line(["P2"], { printedText: "Cabo flexível 2,5 mm" })],
+      [
+        product("P1", { description: "Cabo flexível 2,5 mm" }),
+        product("P2", { description: "Disjuntor bipolar 20A" }),
+      ],
+    );
+
+    expect(result.lines[0]).toMatchObject({
+      productCode: "P2",
+      status: "needs_review",
+    });
+    expect(result.items).toEqual([]);
+  });
+
+  it("only suggests a candidate that ties with another product", () => {
+    const result = classify(
+      [line(["P2"], { printedText: "Cabo flexível" })],
+      [
+        product("P1", { description: "Cabo flexível preto" }),
+        product("P2", { description: "Cabo flexível azul" }),
+      ],
+    );
+
+    expect(result.lines[0]).toMatchObject({
+      productCode: "P2",
       status: "needs_review",
     });
     expect(result.items).toEqual([]);
@@ -237,7 +346,7 @@ describe("units and quantities", () => {
     const result = classify(
       [
         line(["P1"], {
-          printedText: "disjuntor\u0000 10A\u0007\u009f",
+          printedText: "widget\u0000 P1\u0007\u009f",
           printedUnit: " un\u0001 ",
         }),
       ],
@@ -245,7 +354,7 @@ describe("units and quantities", () => {
     );
 
     expect(result.lines[0]).toMatchObject({
-      printedText: "disjuntor 10A",
+      printedText: "widget P1",
       unit: "un",
       status: "matched",
     });

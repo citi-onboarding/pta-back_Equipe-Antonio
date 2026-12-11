@@ -1,3 +1,9 @@
+import {
+  bestCatalogMatch,
+  describesProduct,
+  type SearchableProduct,
+} from "./document-triage.catalog-search.js";
+
 export interface ExtractedOrderLine {
   printedText: string;
   printedCode: string | null;
@@ -9,6 +15,7 @@ export interface ExtractedOrderLine {
 
 export interface OrderLineProduct {
   code: string;
+  description: string;
   unit: string;
   listPriceCents: number;
   active: boolean;
@@ -39,6 +46,8 @@ export interface ClassifyOrderLinesInput {
   lines: ExtractedOrderLine[];
   products: OrderLineProduct[];
   searchedCodes: ReadonlySet<string>;
+  /** The catalog the printed text of each line is searched in. */
+  catalog: SearchableProduct[];
   limits: OrderLineLimits;
 }
 
@@ -65,6 +74,7 @@ export function classifyOrderLines({
   lines,
   products,
   searchedCodes,
+  catalog: searchable,
   limits,
 }: ClassifyOrderLinesInput): ClassifiedOrderLines {
   const catalog = new Map(products.map((product) => [product.code, product]));
@@ -72,17 +82,15 @@ export function classifyOrderLines({
 
   const classified = lines.map((extracted, index) => {
     const printedCode = extracted.printedCode?.trim().toUpperCase() ?? "";
-    const candidates = findCandidates(
-      printedCode,
-      extracted.candidateCodes,
-      catalog,
-      searchedCodes,
+    const { candidates, product, suggestion } = chooseProduct(
+      extracted,
+      catalog.get(printedCode),
+      { catalog, searchedCodes, searchable },
     );
-    const product = candidates.length === 1 ? candidates[0] : undefined;
     const line: ImportedOrderLine = {
       lineNumber: index + 1,
       printedText: clean(extracted.printedText),
-      productCode: product?.code ?? null,
+      productCode: suggestion?.code ?? null,
       quantity: positiveInteger(extracted.quantity),
       unit: clean(extracted.printedUnit ?? "").trim() || null,
       printedUnitPriceCents: extracted.printedUnitPriceCents,
@@ -108,18 +116,48 @@ export function classifyOrderLines({
   return { lines: classified, items: selectItems(matches.values(), limits) };
 }
 
-// A printed code of the catalog wins; otherwise only searched codes count.
-function findCandidates(
-  printedCode: string,
-  candidateCodes: string[],
-  catalog: ReadonlyMap<string, OrderLineProduct>,
-  searchedCodes: ReadonlySet<string>,
-): OrderLineProduct[] {
-  const printed = catalog.get(printedCode);
-  if (printed) return [printed];
-  return [...new Set(candidateCodes)]
+// A printed code of the catalog wins over the proposed ones, but only a code
+// supported by the line's own text chooses a product (RN-10). Any other single
+// candidate stays on the line as a suggestion.
+function chooseProduct(
+  line: ExtractedOrderLine,
+  printed: OrderLineProduct | undefined,
+  {
+    catalog,
+    searchedCodes,
+    searchable,
+  }: {
+    catalog: ReadonlyMap<string, OrderLineProduct>;
+    searchedCodes: ReadonlySet<string>;
+    searchable: SearchableProduct[];
+  },
+): {
+  candidates: OrderLineProduct[];
+  /** Undefined unless the line may add this product to the draft. */
+  product: OrderLineProduct | undefined;
+  suggestion: OrderLineProduct | undefined;
+} {
+  if (printed) {
+    const supported = describesProduct(line.printedText, printed);
+    return {
+      candidates: [printed],
+      product: supported ? printed : undefined,
+      suggestion: supported ? printed : undefined,
+    };
+  }
+  // Only codes the search returned count.
+  const candidates = [...new Set(line.candidateCodes)]
     .filter((code) => searchedCodes.has(code))
     .flatMap((code) => catalog.get(code) ?? []);
+  const only = candidates.length === 1 ? candidates[0] : undefined;
+  const supported =
+    only !== undefined &&
+    bestCatalogMatch(line.printedText, searchable) === only.code;
+  return {
+    candidates,
+    product: supported ? only : undefined,
+    suggestion: only,
+  };
 }
 
 function isEligible(
