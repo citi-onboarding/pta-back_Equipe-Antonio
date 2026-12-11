@@ -421,6 +421,33 @@ describe("the queues and the sender's list", () => {
       { triageDocumentId: documentId, destination: "MANAGER" },
     ]);
   });
+
+  it("keeps a manager's forward to finance out of the manager's received box (T09)", async () => {
+    const toFinance = await triage("manager");
+    expect(
+      (
+        await forward("manager", {
+          documentId: toFinance,
+          destination: "FINANCE",
+        })
+      ).status,
+    ).toBe(201);
+
+    const sent = await list("manager", "box=sent");
+    expect(sent.body.items).toEqual([
+      expect.objectContaining({
+        documentId: toFinance,
+        destination: "FINANCE",
+        forwardedBy: { role: "MANAGER" },
+      }),
+    ]);
+    expect((await list("manager", "box=received")).body.items).toEqual([]);
+    expect(
+      (await list("finance", "box=received")).body.items.map(
+        (item: { documentId: string }) => item.documentId,
+      ),
+    ).toEqual([toFinance]);
+  });
 });
 
 describe("the forwarded PDF", () => {
@@ -559,7 +586,7 @@ describe("the forward state of an own triage", () => {
     const documentId = await triage("patricia");
     await forward("patricia", { documentId, destination: "MANAGER" });
     await database.$executeRaw`
-      UPDATE triage_documents SET delete_after = now() - interval '1 second'
+      UPDATE triage_documents SET delete_after = ${at}
       WHERE id = ${documentId}::uuid`;
 
     const response = await state("patricia", documentId);
@@ -698,53 +725,61 @@ describe("forward and purge races (T06, T10)", () => {
   });
 });
 
-describe("S3-43-A1 pagination boundary", () => {
-  it("validates both schemas at the safe-integer ceiling and immediately above it", () => {
-    const highestSafePage = Number.MAX_SAFE_INTEGER;
-    const nextPage = highestSafePage + 1;
-    for (const [schema, query] of [
-      [forwardListQuerySchema, { box: "sent" }],
-      [triagePageQuerySchema, {}],
-    ] as const) {
-      expect(
-        schema.parse({ ...query, page: String(highestSafePage) }).page,
-      ).toBe(highestSafePage);
-      expect(
-        schema.safeParse({ ...query, page: String(nextPage) }).success,
-      ).toBe(false);
-    }
-  });
+describe("S3-43-A1 pagination ceiling", () => {
+  const highestSafePage = Number.MAX_SAFE_INTEGER;
+  const paths = ["document-forwards?box=sent&", "document-triage?"];
+  const schemas = [
+    [forwardListQuerySchema, { box: "sent" }],
+    [triagePageQuerySchema, {}],
+  ] as const;
 
-  it("accepts the ceiling and returns 400 above it before issuing either paginated query", async () => {
+  async function expectRejectedBeforeQuery(page: number) {
     const documentId = await triage("patricia");
     await forward("patricia", { documentId, destination: "MANAGER" }).expect(
       201,
     );
     const forwardsQuery = vi.spyOn(database, "$queryRaw");
     const triageQuery = vi.spyOn(database.triageDocument, "findMany");
-    const highestSafePage = Number.MAX_SAFE_INTEGER;
-    const paths = ["document-forwards?box=sent&", "document-triage?"];
-    for (const path of paths) {
-      await request(app)
-        .get(`/api/v1/${path}page=${highestSafePage}`)
-        .set(as("patricia"))
-        .expect(200, { items: [], page: highestSafePage, totalPages: 1 });
-    }
-    expect(forwardsQuery).toHaveBeenCalled();
-    expect(triageQuery).toHaveBeenCalled();
-    forwardsQuery.mockClear();
-    triageQuery.mockClear();
-
     for (const path of paths) {
       const response = await request(app)
-        .get(`/api/v1/${path}page=${highestSafePage + 1}`)
+        .get(`/api/v1/${path}page=${page}`)
         .set(as("patricia"));
-      expect(response.status).toBe(400);
-      expect(response.headers["content-type"]).toMatch(
-        /^application\/problem\+json/,
-      );
+      expect.soft(response.status, path).toBe(400);
+      expect
+        .soft(response.headers["content-type"], path)
+        .toMatch(/^application\/problem\+json/);
     }
-    expect(forwardsQuery).not.toHaveBeenCalled();
-    expect(triageQuery).not.toHaveBeenCalled();
+    expect.soft(forwardsQuery).not.toHaveBeenCalled();
+    expect.soft(triageQuery).not.toHaveBeenCalled();
+  }
+
+  it("rejects a page above the safe-integer range with 400 before either paginated query", async () => {
+    for (const [schema, query] of schemas) {
+      expect(
+        schema.safeParse({ ...query, page: String(highestSafePage + 1) })
+          .success,
+      ).toBe(false);
+    }
+    await expectRejectedBeforeQuery(highestSafePage + 1);
   });
+
+  // Expected failure until fix/s3-43-a1: both schemas accept any safe integer,
+  // so page=9007199254740991 answers 200 and runs a query with an OFFSET of
+  // about 1.8e17. The fix chooses the ceiling; this page must be above it.
+  it.fails("S3-43-A1 rejects page=9007199254740991 in both schemas", () => {
+    for (const [schema, query] of schemas) {
+      expect
+        .soft(
+          schema.safeParse({ ...query, page: String(highestSafePage) }).success,
+        )
+        .toBe(false);
+    }
+  });
+
+  it.fails(
+    "S3-43-A1 answers 400 to page=9007199254740991 before either paginated query",
+    async () => {
+      await expectRejectedBeforeQuery(highestSafePage);
+    },
+  );
 });
