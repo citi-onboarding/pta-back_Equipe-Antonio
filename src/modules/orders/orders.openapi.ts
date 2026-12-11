@@ -353,11 +353,11 @@ export function registerOrdersOpenApi(
       ),
       409: {
         description:
-          "The order is already being sent, or failed less than 30 seconds ago or before the ERP's advertised Retry-After of a 429 (type order-being-sent, with the detail `Aguarde alguns segundos para tentar de novo.` and Retry-After); it is in a state that cannot be sent again (type order-not-retryable); or the ERP now has the customer blocked, inactive, overdue or missing (type customer-not-eligible, with reasons). The order keeps its status.",
+          "The order is already being sent, or failed less than 30 seconds ago or before the ERP's advertised Retry-After of a 429 (type order-being-sent, with the detail `Aguarde alguns segundos para tentar de novo.`, or `Aguarde cerca de N minutos para tentar de novo.` when more than a minute is left, and Retry-After; the ERP's wait counts for at most 24 hours); it is in a state that cannot be sent again (type order-not-retryable); or the ERP now has the customer blocked, inactive, overdue or missing (type customer-not-eligible, with reasons). The order keeps its status.",
         headers: {
           "Retry-After": {
             description:
-              "Only after a recent failure: whole seconds, rounded up, until the retry is accepted, the later of 30 seconds after the failure and the ERP's advertised wait.",
+              "Only after a recent failure: whole seconds, rounded up, until the retry is accepted, the later of 30 seconds after the failure and the ERP's advertised wait, counted for at most 24 hours.",
             schema: { type: "integer", minimum: 1 },
           },
         },
@@ -498,7 +498,7 @@ export function registerOrdersOpenApi(
         headers: {
           "Retry-After": {
             description:
-              "After a recent failure, the remaining whole seconds rounded up, until the later of 30 seconds after the failure and the ERP's advertised wait.",
+              "After a recent failure, the remaining whole seconds rounded up, until the later of 30 seconds after the failure and the ERP's advertised wait, counted for at most 24 hours.",
             schema: { type: "integer", minimum: 1 },
           },
         },

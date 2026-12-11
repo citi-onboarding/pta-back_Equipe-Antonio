@@ -28,16 +28,24 @@ export function retryableFailureBefore(at: Date): Date {
 const latestStorableMs = Date.parse("9999-12-31T23:59:59.999Z");
 
 /**
- * S3-38-A3: the instant a 429 order POST asked the portal to wait for, or
- * undefined when the ERP gave no usable wait.
+ * D1 of Antonio (2026-12-11): the longest wait a 429 on the order POST may
+ * hold an order for, so an absurd Retry-After cannot keep it in SEND_ERROR,
+ * with no retry and no return to draft, for longer than a day.
+ */
+export const maxErpPostWaitMs = 24 * 60 * 60 * 1000;
+
+/**
+ * S3-38-A3: the instant a 429 order POST asked the portal to wait for, at
+ * most 24 hours ahead, or undefined when the ERP gave no usable wait. A wait
+ * past year 9999 is invalid, checked before the cap.
  */
 export function erpRetryNotBefore(
   at: Date,
   retryAfterMs: number | undefined,
 ): Date | undefined {
   if (retryAfterMs === undefined) return undefined;
-  const deadlineMs = at.getTime() + retryAfterMs;
-  return deadlineMs <= latestStorableMs ? new Date(deadlineMs) : undefined;
+  if (at.getTime() + retryAfterMs > latestStorableMs) return undefined;
+  return new Date(at.getTime() + Math.min(retryAfterMs, maxErpPostWaitMs));
 }
 
 /**

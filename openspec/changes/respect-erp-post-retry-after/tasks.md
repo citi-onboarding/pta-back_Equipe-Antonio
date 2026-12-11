@@ -17,8 +17,13 @@
 
 - [x] 4.1 Keep retry-window calculation shared and remove obsolete comments; rerun narrow tests.
 
-## 5. Consolidation
+## 5. Review corrections (plan 07, 2026-12-11)
 
-- [x] 5.1 Update OpenAPI descriptions, ADR, API contract and change summary.
-- [x] 5.2 Run affected integration, migration, format, verify, coverage, build and strict OpenSpec gates.
-- [x] 5.3 Obtain independent Portão 2, prepare a local PR body and commit A3 separately.
+- [x] 5.0.1 Cap the stored wait at 24 hours (D1 of Antonio), after the year-9999 check; unit and integration tests at the cap.
+- [x] 5.0.2 Say the minutes left in the 409 detail when more than one minute remains; regenerate OpenAPI.
+
+## 6. Consolidation
+
+- [x] 6.1 Update OpenAPI descriptions, ADR, API contract and change summary.
+- [x] 6.2 Run affected integration, migration, format, verify, coverage, build and strict OpenSpec gates.
+- [x] 6.3 Obtain independent Portão 2, prepare a local PR body and commit A3 separately.

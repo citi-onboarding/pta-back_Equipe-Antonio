@@ -14239,10 +14239,10 @@
             }
           },
           "409": {
-            "description": "The order is already being sent, or failed less than 30 seconds ago or before the ERP's advertised Retry-After of a 429 (type order-being-sent, with the detail `Aguarde alguns segundos para tentar de novo.` and Retry-After); it is in a state that cannot be sent again (type order-not-retryable); or the ERP now has the customer blocked, inactive, overdue or missing (type customer-not-eligible, with reasons). The order keeps its status.",
+            "description": "The order is already being sent, or failed less than 30 seconds ago or before the ERP's advertised Retry-After of a 429 (type order-being-sent, with the detail `Aguarde alguns segundos para tentar de novo.`, or `Aguarde cerca de N minutos para tentar de novo.` when more than a minute is left, and Retry-After; the ERP's wait counts for at most 24 hours); it is in a state that cannot be sent again (type order-not-retryable); or the ERP now has the customer blocked, inactive, overdue or missing (type customer-not-eligible, with reasons). The order keeps its status.",
             "headers": {
               "Retry-After": {
-                "description": "Only after a recent failure: whole seconds, rounded up, until the retry is accepted, the later of 30 seconds after the failure and the ERP's advertised wait.",
+                "description": "Only after a recent failure: whole seconds, rounded up, until the retry is accepted, the later of 30 seconds after the failure and the ERP's advertised wait, counted for at most 24 hours.",
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -15236,7 +15236,7 @@
             "description": "The order cannot return (order-not-returnable), is being sent or failed too recently (order-being-sent), is already held by the ERP (order-in-erp), or its presence in the ERP could not be established (order-erp-presence-unknown).",
             "headers": {
               "Retry-After": {
-                "description": "After a recent failure, the remaining whole seconds rounded up, until the later of 30 seconds after the failure and the ERP's advertised wait.",
+                "description": "After a recent failure, the remaining whole seconds rounded up, until the later of 30 seconds after the failure and the ERP's advertised wait, counted for at most 24 hours.",
                 "schema": {
                   "type": "integer",
                   "minimum": 1

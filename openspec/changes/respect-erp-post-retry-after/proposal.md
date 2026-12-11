@@ -4,8 +4,8 @@ An ERP order POST that answers 429 with a long `Retry-After` becomes SEND_ERROR,
 
 ## What Changes
 
-- Preserve a valid ERP POST `Retry-After` on the order when a 429 closes a delivery attempt; require the later of that deadline and the existing 30-second safety wait before another manual retry.
-- Return 409 `order-being-sent` with the remaining `Retry-After` and no ERP call during the wait, including across instances and process restarts.
+- Preserve a valid ERP POST `Retry-After` on the order when a 429 closes a delivery attempt, for at most 24 hours (D1 of Antonio, 2026-12-11); require the later of that deadline and the existing 30-second safety wait before another manual retry.
+- Return 409 `order-being-sent` with the remaining `Retry-After` (and, past one minute, the minutes left in the detail) and no ERP call during the wait, including across instances and process restarts.
 - Apply the same wait to returning SEND_ERROR to DRAFT, which would otherwise permit a fresh submit before the ERP deadline.
 - Keep at most one POST per attempt, the stable idempotency key, and reconciliation before any repeated POST.
 

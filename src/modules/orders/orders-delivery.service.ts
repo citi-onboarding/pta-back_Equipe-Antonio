@@ -174,15 +174,19 @@ export function beingSent(): HttpProblem {
 /**
  * 35.3: the type of a delivery in progress, so the S2-06 contract holds, with
  * a detail of its own and the whole seconds left until the retry is accepted.
+ * 84.2: past one minute the detail says roughly how many minutes are left.
  */
 export function retryTooEarly(waitMs: number): HttpProblem {
+  const seconds = Math.ceil(waitMs / 1000);
   return new HttpProblem(
     409,
     "Conflict",
-    "Aguarde alguns segundos para tentar de novo.",
+    seconds > 60
+      ? `Aguarde cerca de ${String(Math.ceil(seconds / 60))} minutos para tentar de novo.`
+      : "Aguarde alguns segundos para tentar de novo.",
     orderBeingSentType,
     {},
-    { "Retry-After": String(Math.ceil(waitMs / 1000)) },
+    { "Retry-After": String(seconds) },
   );
 }
 
