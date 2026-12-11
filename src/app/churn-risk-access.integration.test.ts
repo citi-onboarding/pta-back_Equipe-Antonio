@@ -21,6 +21,8 @@ import { createApp } from "./create-app.js";
 
 // 2026-12-07 in Recife.
 const NOW = new Date("2026-12-07T15:00:00Z");
+// The clock the app reads; a case may move it forward. Reset before each case.
+let clock = NOW;
 
 let postgres: TestPostgres | undefined;
 let database: Database | undefined;
@@ -158,7 +160,7 @@ beforeAll(async () => {
       DATABASE_URL: postgres.url,
       LOG_LEVEL: "silent",
     }),
-    churnRisk: { now: () => NOW },
+    churnRisk: { now: () => clock },
   });
 }, 120_000);
 
@@ -168,6 +170,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  clock = NOW;
   await connected()
     .$executeRaw`TRUNCATE churn_scores, churn_contacts, contracts, order_status_changes, order_items, order_imports, order_import_lines, orders, receivables, history_receivables, customers`;
 });
@@ -629,6 +632,20 @@ describe("contact unmarked (T18)", () => {
     expect(second.status).toBe(200);
     expect(second.body).toEqual(first.body);
     expect(await storedContacts()).toEqual([]);
+  });
+
+  it("keeps who cleared a mark and when on a second unmark", async () => {
+    expect((await post("SELLER_A", "A1")).status).toBe(201);
+    expect((await unmark("SELLER_A", "A1")).status).toBe(200);
+
+    // A later unmark by someone else must not rewrite the first clear.
+    clock = new Date(NOW.getTime() + 3_600_000);
+    expect((await unmark("MANAGER", "A1")).status).toBe(200);
+
+    const rows = await connected().churnContact.findMany({
+      select: { clearedAt: true, clearedBy: true },
+    });
+    expect(rows).toEqual([{ clearedAt: NOW, clearedBy: userIds.SELLER_A }]);
   });
 });
 
