@@ -51,6 +51,14 @@ model CustomerRefresh {
   @@map("customer_refreshes")
 }
 
+model CustomerRefreshUserLimit {
+  userId    String     @id @map("user_id") @db.Uuid
+  startedAt DateTime[] @map("started_at") @db.Timestamptz(3)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("customer_refresh_user_limits")
+}
+
 model Product {
   erpCode        String      @id @map("erp_code")
   description    String
@@ -136,6 +144,7 @@ model SyncRun {
   id                Int                @id @default(autoincrement())
   kind              SyncRunKind
   startedAt         DateTime           @map("started_at") @db.Timestamptz(3)
+  startedBySession  Boolean            @default(false) @map("started_by_session")
   endedAt           DateTime?          @map("ended_at") @db.Timestamptz(3)
   result            SyncRunResult
   failureKind       String?            @map("failure_kind")
@@ -296,6 +305,7 @@ model User {
   proposalsCreated ContractProposal[] @relation("ProposalCreator")
   proposalsDecided ContractProposal[] @relation("ProposalDecider")
   documentForwards DocumentForward[]
+  refreshLimit     CustomerRefreshUserLimit?
 
   @@map("users")
 }
