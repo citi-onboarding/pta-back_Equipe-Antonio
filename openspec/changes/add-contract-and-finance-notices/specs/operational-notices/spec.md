@@ -42,6 +42,17 @@ The feed SHALL include contracts in the `notify_by` and `notice_overdue` situati
 - **AND** the second contract appears 60 calendar days before the deadline under either configuration
 - **AND** each contract is absent one calendar day before its window opens
 
+#### Scenario: The recorded notice deadline predates validity
+
+- **WHEN** the recorded renewal notice deadline of a stored contract falls before its first day of validity
+- **THEN** the feed omits the notice before the first day and includes it from that day while its situation qualifies
+- **AND** its reference date still uses the recorded renewal notice deadline
+
+#### Scenario: A normal contract that starts later
+
+- **WHEN** a stored contract starts after the Recife day but its renewal notice deadline is on or after its first day
+- **THEN** the feed includes the notice as soon as its warning window opens, before the first day of validity
+
 #### Scenario: Amendment deadline and expiry
 
 - **WHEN** a contract ends on its amended date of 2027-02-15 with 60 notice days
@@ -85,7 +96,7 @@ The successful response SHALL have exactly `asOf` and `notices`. Each notice SHA
 - **WHEN** the feed contains contract and order notices
 - **THEN** MANAGER contract links use `/contratos`, SELLER contract links use `/clientes/<encoded customer code>`, and order links use `/pedidos/<encoded order ID>`
 - **AND** reserved characters in a routable customer code such as `AC/10 #` are percent-encoded in the path segment
-- **AND** SELLER contract links use `/clientes` for codes `.`, `..`, and codes outside the detail API's 1–64-character limit, and codes containing a literal `%2F` sequence that the portal would decode as a slash
+- **AND** SELLER contract links use `/clientes` for codes `.`, `..`, and codes outside the detail API's 1–64-character limit, and codes containing a literal `%2F` or `%2f` sequence that the portal may decode as a slash
 
 #### Scenario: Stable and empty results
 
