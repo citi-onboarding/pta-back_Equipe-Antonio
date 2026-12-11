@@ -184,12 +184,10 @@ describe("S3-38 order lifecycle through the application", () => {
     erp.holdTitles(() => Promise.resolve());
 
     expect(blockedResponses.map((r) => r.status)).toEqual([409, 409]);
-    expect(
-      blockedResponses.some(
-        (response) =>
-          response.body.type === problemType("order-submit-blocked"),
-      ),
-    ).toBe(true);
+    expect(blockedResponses.map((r) => r.body.type)).toEqual([
+      problemType("order-submit-blocked"),
+      problemType("order-submit-blocked"),
+    ]);
     expect(erp.postCount()).toBe(0);
     await request(app)
       .post(path(id, "forward"))
@@ -416,43 +414,44 @@ describe("S3-38 order lifecycle through the application", () => {
     ).toBe("SEND_ERROR");
   });
 
-  it.fails(
-    "S3-38-A4 gives both concurrent credit blocks the same decision",
-    async () => {
-      const id = await draft();
-      const bothReadTitles = gate();
-      let reads = 0;
-      erp.holdTitles(async () => {
-        reads += 1;
-        if (reads === 2) bothReadTitles.open();
-        await bothReadTitles.opened;
+  it("S3-38-A4 gives both concurrent credit blocks the same decision", async () => {
+    const id = await draft();
+    const bothReadTitles = gate();
+    let reads = 0;
+    erp.holdTitles(async () => {
+      reads += 1;
+      if (reads === 2) bothReadTitles.open();
+      await bothReadTitles.opened;
+    });
+    const responses = await Promise.all([
+      request(app)
+        .post(path(id, "submit"))
+        .set(auth(sellerToken))
+        .then((r) => r),
+      request(app)
+        .post(path(id, "submit"))
+        .set(auth(sellerToken))
+        .then((r) => r),
+    ]);
+    expect(responses.map((response) => response.status)).toEqual([409, 409]);
+    for (const response of responses) {
+      expect(response.body).toMatchObject({
+        type: problemType("order-submit-blocked"),
+        reasons: ["CREDIT_LIMIT"],
+        credit: {
+          availableCents: 1_000,
+          totalCents: 1_150,
+          exceedsCents: 150,
+        },
       });
-      const responses = await Promise.all([
-        request(app)
-          .post(path(id, "submit"))
-          .set(auth(sellerToken))
-          .then((r) => r),
-        request(app)
-          .post(path(id, "submit"))
-          .set(auth(sellerToken))
-          .then((r) => r),
-      ]);
-      expect(responses.map((response) => response.status)).toEqual([409, 409]);
-      for (const response of responses) {
-        expect(response.body).toMatchObject({
-          type: problemType("order-submit-blocked"),
-          reasons: ["CREDIT_LIMIT"],
-          credit: {
-            availableCents: 1_000,
-            totalCents: 1_150,
-            exceedsCents: 150,
-          },
-        });
-      }
-      expect(erp.postCount()).toBe(0);
-    },
-    30_000,
-  );
+    }
+    expect(erp.postCount()).toBe(0);
+    await expect(
+      database.orderStatusChange.count({
+        where: { orderId: id, toStatus: "CREDIT_BLOCKED" },
+      }),
+    ).resolves.toBe(1);
+  }, 30_000);
 
   it.fails(
     "S3-38-A1 reads all 160 covered titles within the deadline",
