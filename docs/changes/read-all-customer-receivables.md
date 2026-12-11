@@ -4,7 +4,7 @@ date: 2026-12-10
 status: in-progress
 owners: [Kaio Ruan da Silva Barros]
 tags: [orders, customers, erp, credit]
-related_adrs: [ADR-0037]
+related_adrs: [ADR-0039]
 openspec_change: openspec/changes/read-all-customer-receivables/
 ---
 
@@ -48,7 +48,7 @@ After the Portão 2 coverage review, a five-page ERP client test and a fourth-pa
 
 - [Proposal](../../openspec/changes/read-all-customer-receivables/proposal.md), [order-submission delta](../../openspec/changes/read-all-customer-receivables/specs/order-submission/spec.md), [design](../../openspec/changes/read-all-customer-receivables/design.md), [tasks](../../openspec/changes/read-all-customer-receivables/tasks.md)
 - [Customer-refresh delta](../../openspec/changes/add-customer-refresh/specs/customer-lookup/spec.md)
-- [ADR-0037](../adr/0037-read-all-receivables-within-deadline.md)
+- [ADR-0039](../adr/0039-read-all-receivables-within-deadline.md)
 
 ## Usage
 

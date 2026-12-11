@@ -1,6 +1,6 @@
 ---
-title: ADR-0037
-status: accepted
+title: ADR-0039
+status: proposed
 date: 2026-12-10
 owners: [Kaio Ruan da Silva Barros]
 tags: [orders, customers, erp, credit]
@@ -8,11 +8,11 @@ supersedes: ADR-0019 and ADR-0029 (three-page read limit only)
 superseded_by: null
 ---
 
-# 0037: Read every valid receivables page within the ERP deadline
+# 0039: Read every valid receivables page within the ERP deadline
 
 ## Context
 
-Order submission and manual customer refresh share a receivables reader. ADR-0019 limited it to three pages of 50 titles, and ADR-0029 reused that limit for refresh. A valid customer with 160 covered titles therefore received 503 before the fourth page was read. A cut list cannot support a reliable credit decision or refresh.
+Order submission and manual customer refresh share a receivables reader. The order detail also uses it to show live credit (`readLiveCredit`, its own 5-second deadline, remembered for 60 seconds). ADR-0019 limited it to three pages of 50 titles, and ADR-0029 reused that limit for refresh. A valid customer with 160 covered titles therefore received 503 before the fourth page was read. A cut list cannot support a reliable credit decision or refresh.
 
 ## Decision
 
@@ -27,7 +27,7 @@ Read every page reported by the ERP at `tamanho=50`, under the existing shared 1
 
 ### Negative
 
-- More ERP reads can spend more of the team quota, and a large title set uses more memory.
+- More ERP reads can spend more of the team quota, and a large title set uses more memory. The order detail also reads every page: a customer with many titles costs one call per page of 50 on each detail view not remembered within 60 seconds, and a listing that does not finish within 5 seconds shows the detail without live credit.
 - A listing that cannot finish within 15 seconds still fails closed. The ERP quota policy is tracked in S3-42.
 
 ## Alternatives considered

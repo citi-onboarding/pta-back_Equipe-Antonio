@@ -339,7 +339,7 @@ export interface OrdersRepository
   >;
 }
 
-// ADR-0037: every submission read (customer and all valid title pages)
+// ADR-0039: every submission read (customer and all valid title pages)
 // shares this deadline; a Retry-After that does not fit fails at once.
 const submitErpBudgetMs = 15_000;
 export const maxQuantity = 9999;
