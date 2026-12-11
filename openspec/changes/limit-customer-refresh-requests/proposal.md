@@ -4,7 +4,7 @@ A single user can use up the shared ERP quota by refreshing many different custo
 
 ## What Changes
 
-- Limit each authenticated user to ten ERP-backed refresh starts per rolling minute.
+- Limit each authenticated user to five ERP-backed refresh starts per rolling minute.
 - Return 429 with Retry-After when the user's limit is reached.
 - Preserve the per-customer window, the scheduler, and order submission.
 

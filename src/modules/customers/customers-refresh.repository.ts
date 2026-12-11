@@ -1,6 +1,9 @@
 import type { Database } from "../../shared/database/create-database.js";
 
-const userRefreshLimit = 10;
+// S3-42 D2 (Antonio, 2026-12-11): five starts per user per rolling minute, so
+// one user's typical burst (2 ERP calls each) stays under the ERP's quota of
+// about 20 calls per minute.
+const userRefreshLimit = 5;
 
 export type RefreshClaim =
   { claimed: true } | { claimed: false; attemptedAt: Date };
@@ -45,7 +48,7 @@ export function createCustomerRefreshRepository(database: Database) {
       windowMs: number,
     ): Promise<number | undefined> {
       const threshold = new Date(at.getTime() - windowMs);
-      // Keep the ten newest starts, in admission order. A null last slot
+      // Keep the five newest starts, in admission order. A null last slot
       // means the window has not reached capacity yet.
       const starts = await database.$executeRaw`
         INSERT INTO customer_refresh_user_limits (user_id, started_at)
@@ -63,6 +66,25 @@ export function createCustomerRefreshRepository(database: Database) {
       const oldest = startedAt[userRefreshLimit - 1];
       if (!oldest) throw new Error("The user refresh limit is incomplete.");
       return oldest.getTime() + windowMs - at.getTime();
+    },
+    /**
+     * Reads, without taking anything, how long the user still has to wait. It
+     * lets a refused request answer before it takes the customer's window or
+     * the synchronization turn; `claimUserRefresh` stays the atomic check.
+     */
+    async findUserRefreshWait(
+      userId: string,
+      at: Date,
+      windowMs: number,
+    ): Promise<number | undefined> {
+      const limit = await database.customerRefreshUserLimit.findUnique({
+        where: { userId },
+        select: { startedAt: true },
+      });
+      const oldest = limit?.startedAt[userRefreshLimit - 1];
+      if (!oldest) return undefined;
+      const waitMs = oldest.getTime() + windowMs - at.getTime();
+      return waitMs > 0 ? waitMs : undefined;
     },
     /** Gives back the window this request took, when it made no ERP read. */
     async releaseClaim(
@@ -82,6 +104,9 @@ export function createCustomerRefreshRepository(database: Database) {
       withoutDetails(() => slots.claim(...args)),
     claimUserRefresh: (...args: Parameters<typeof slots.claimUserRefresh>) =>
       withoutDetails(() => slots.claimUserRefresh(...args)),
+    findUserRefreshWait: (
+      ...args: Parameters<typeof slots.findUserRefreshWait>
+    ) => withoutDetails(() => slots.findUserRefreshWait(...args)),
     releaseClaim: (...args: Parameters<typeof slots.releaseClaim>) =>
       withoutDetails(() => slots.releaseClaim(...args)),
   };
