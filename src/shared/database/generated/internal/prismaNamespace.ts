@@ -400,6 +400,7 @@ export const ModelName = {
   Customer: 'Customer',
   CustomerSellerChange: 'CustomerSellerChange',
   CustomerRefresh: 'CustomerRefresh',
+  CustomerRefreshUserLimit: 'CustomerRefreshUserLimit',
   Product: 'Product',
   Receivable: 'Receivable',
   SyncState: 'SyncState',
@@ -444,7 +445,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "customer" | "customerSellerChange" | "customerRefresh" | "product" | "receivable" | "syncState" | "erpSyncStatus" | "syncRun" | "historyOrder" | "historyOrderItem" | "historyReceivable" | "historyLoadIssue" | "historyLoadCount" | "agentRun" | "agentRunStep" | "erpSyncLease" | "user" | "session" | "loginAttempt" | "contract" | "contractProposal" | "triageDocument" | "documentForward" | "order" | "orderItem" | "orderStatusChange" | "churnScore" | "churnContact" | "orderImport" | "orderImportLine" | "erpOrderMonthCount" | "erpOrderCountState"
+    modelProps: "customer" | "customerSellerChange" | "customerRefresh" | "customerRefreshUserLimit" | "product" | "receivable" | "syncState" | "erpSyncStatus" | "syncRun" | "historyOrder" | "historyOrderItem" | "historyReceivable" | "historyLoadIssue" | "historyLoadCount" | "agentRun" | "agentRunStep" | "erpSyncLease" | "user" | "session" | "loginAttempt" | "contract" | "contractProposal" | "triageDocument" | "documentForward" | "order" | "orderItem" | "orderStatusChange" | "churnScore" | "churnContact" | "orderImport" | "orderImportLine" | "erpOrderMonthCount" | "erpOrderCountState"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -667,6 +668,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.CustomerRefreshCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.CustomerRefreshCountAggregateOutputType> | number
+        }
+      }
+    }
+    CustomerRefreshUserLimit: {
+      payload: Prisma.$CustomerRefreshUserLimitPayload<ExtArgs>
+      fields: Prisma.CustomerRefreshUserLimitFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.CustomerRefreshUserLimitFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomerRefreshUserLimitPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.CustomerRefreshUserLimitFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomerRefreshUserLimitPayload>
+        }
+        findFirst: {
+          args: Prisma.CustomerRefreshUserLimitFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomerRefreshUserLimitPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.CustomerRefreshUserLimitFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomerRefreshUserLimitPayload>
+        }
+        findMany: {
+          args: Prisma.CustomerRefreshUserLimitFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomerRefreshUserLimitPayload>[]
+        }
+        create: {
+          args: Prisma.CustomerRefreshUserLimitCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomerRefreshUserLimitPayload>
+        }
+        createMany: {
+          args: Prisma.CustomerRefreshUserLimitCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.CustomerRefreshUserLimitCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomerRefreshUserLimitPayload>[]
+        }
+        delete: {
+          args: Prisma.CustomerRefreshUserLimitDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomerRefreshUserLimitPayload>
+        }
+        update: {
+          args: Prisma.CustomerRefreshUserLimitUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomerRefreshUserLimitPayload>
+        }
+        deleteMany: {
+          args: Prisma.CustomerRefreshUserLimitDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.CustomerRefreshUserLimitUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.CustomerRefreshUserLimitUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomerRefreshUserLimitPayload>[]
+        }
+        upsert: {
+          args: Prisma.CustomerRefreshUserLimitUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomerRefreshUserLimitPayload>
+        }
+        aggregate: {
+          args: Prisma.CustomerRefreshUserLimitAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateCustomerRefreshUserLimit>
+        }
+        groupBy: {
+          args: Prisma.CustomerRefreshUserLimitGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.CustomerRefreshUserLimitGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.CustomerRefreshUserLimitCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.CustomerRefreshUserLimitCountAggregateOutputType> | number
         }
       }
     }
@@ -2893,6 +2968,14 @@ export const CustomerRefreshScalarFieldEnum = {
 export type CustomerRefreshScalarFieldEnum = (typeof CustomerRefreshScalarFieldEnum)[keyof typeof CustomerRefreshScalarFieldEnum]
 
 
+export const CustomerRefreshUserLimitScalarFieldEnum = {
+  userId: 'userId',
+  startedAt: 'startedAt'
+} as const
+
+export type CustomerRefreshUserLimitScalarFieldEnum = (typeof CustomerRefreshUserLimitScalarFieldEnum)[keyof typeof CustomerRefreshUserLimitScalarFieldEnum]
+
+
 export const ProductScalarFieldEnum = {
   erpCode: 'erpCode',
   description: 'description',
@@ -2950,6 +3033,7 @@ export const SyncRunScalarFieldEnum = {
   id: 'id',
   kind: 'kind',
   startedAt: 'startedAt',
+  startedBySession: 'startedBySession',
   endedAt: 'endedAt',
   result: 'result',
   failureKind: 'failureKind',
@@ -3752,6 +3836,7 @@ export type GlobalOmitConfig = {
   customer?: Prisma.CustomerOmit
   customerSellerChange?: Prisma.CustomerSellerChangeOmit
   customerRefresh?: Prisma.CustomerRefreshOmit
+  customerRefreshUserLimit?: Prisma.CustomerRefreshUserLimitOmit
   product?: Prisma.ProductOmit
   receivable?: Prisma.ReceivableOmit
   syncState?: Prisma.SyncStateOmit

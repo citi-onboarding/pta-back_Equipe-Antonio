@@ -7,6 +7,7 @@ import {
   startMigratedPostgres,
   type TestPostgres,
 } from "../../tests/integration/start-postgres.js";
+import { createTestSession } from "../../tests/support/test-sessions.js";
 import { parseEnvironment } from "../shared/config/env.js";
 import {
   createDatabase,
@@ -110,6 +111,29 @@ function get(who: string, path = "/api/v1/notices") {
     .set("Authorization", `Bearer ${tokens.get(who) ?? ""}`);
 }
 
+async function readNoticesAt(
+  target: typeof app,
+  day: string,
+  role: "MANAGER" | "SELLER",
+) {
+  vi.setSystemTime(new Date(`${day}T03:00:00Z`));
+  const { userId, token } = await createTestSession(db, {
+    role,
+    sellerCode: role === "SELLER" ? "A" : null,
+  });
+  try {
+    const { body } = await request(target)
+      .get("/api/v1/notices")
+      .set("Authorization", `Bearer ${token}`)
+      .expect(200);
+    expect(body.asOf).toBe(day);
+    return body.notices as { detail: string }[];
+  } finally {
+    await db.session.deleteMany({ where: { userId } });
+    await db.user.delete({ where: { id: userId } });
+  }
+}
+
 let sellerId: string;
 let earlyOrder: string;
 let recentOrder: string;
@@ -197,6 +221,155 @@ it("filters seller contracts by current portfolio and uses the approved links", 
     });
   }
 });
+
+it("shows the same qualifying contract only to the seller of its portfolio", async () => {
+  const code = " PADDED ";
+  const number = "TEST-PADDED";
+  const { token, userId } = await createTestSession(db, {
+    role: "SELLER",
+    sellerCode: code,
+  });
+  tokens.set("seller-padded", token);
+  await addContract("PADDED", number, code);
+  await addContract("UNPADDED", "TEST-UNPADDED", "PADDED");
+
+  try {
+    const seller = await get("seller-padded").expect(200);
+    expect(seller.body.notices).toEqual([
+      expect.objectContaining({
+        kind: "contract_notice",
+        detail: expect.stringContaining(number),
+        link: "/clientes/PADDED",
+      }),
+    ]);
+    const finance = await get("finance").expect(200);
+    expect(finance.body.notices).toEqual([
+      expect.objectContaining({ kind: "order_waiting_finance" }),
+    ]);
+  } finally {
+    await db.contract.deleteMany({
+      where: { number: { in: [number, "TEST-UNPADDED"] } },
+    });
+    await db.customer.deleteMany({
+      where: { erpCode: { in: ["PADDED", "UNPADDED"] } },
+    });
+    await db.session.deleteMany({ where: { userId } });
+    await db.user.delete({ where: { id: userId } });
+    tokens.delete("seller-padded");
+  }
+});
+
+it.each(["MANAGER", "SELLER"] as const)(
+  "S3-45-A3 opens the notice window of a stored 30-day contract with 60 notice days on its first day for %s",
+  async (role) => {
+    const code = "SHORT-TERM";
+    const number = "TEST-SHORT-TERM";
+    const startsOn = "2026-11-01";
+    await addContract(code, number, "A");
+    await db.contract.update({
+      where: { number },
+      data: {
+        startsOn: date(startsOn),
+        endsOn: date("2026-12-01"),
+        noticeDays: 60,
+      },
+    });
+
+    const noticeOn = async (day: string) => {
+      const notices = await readNoticesAt(app, day, role);
+      return notices.find((notice) => notice.detail.includes(number));
+    };
+
+    try {
+      expect(await noticeOn(startsOn)).toMatchObject({
+        kind: "contract_notice_overdue",
+      });
+      expect(await noticeOn("2026-10-31")).toBeUndefined();
+    } finally {
+      vi.setSystemTime(decemberMonday);
+      await db.contract.delete({ where: { number } });
+      await db.customer.delete({ where: { erpCode: code } });
+    }
+  },
+);
+
+it.each(["MANAGER", "SELLER"] as const)(
+  "S3-45-A3 keeps the open notice window of a normal contract that starts later for %s",
+  async (role) => {
+    const code = "FUTURE-START";
+    const number = "TEST-FUTURE-START";
+    await addContract(code, number, "A");
+    await db.contract.update({
+      where: { number },
+      data: {
+        startsOn: date("2027-01-01"),
+        endsOn: date("2027-04-01"),
+        noticeDays: 60,
+      },
+    });
+
+    try {
+      const notices = await readNoticesAt(app, "2026-12-11", role);
+      expect(
+        notices.find((notice) => notice.detail.includes(number)),
+      ).toMatchObject({ kind: "contract_notice", referenceDate: "2027-01-31" });
+    } finally {
+      vi.setSystemTime(decemberMonday);
+      await db.contract.delete({ where: { number } });
+      await db.customer.delete({ where: { erpCode: code } });
+    }
+  },
+);
+
+it.each([
+  { days: "1", before: "2026-12-05", opens: "2026-12-06" },
+  { days: "365", before: "2025-12-06", opens: "2025-12-07" },
+])(
+  "includes the opening day of the $days-day warning window",
+  async ({ days, before, opens }) => {
+    const number = "TEST-WINDOW";
+    const code = "WINDOW";
+    await addContract(code, number, "A", 5_000_000);
+    await db.contract.update({
+      where: { number },
+      data: {
+        startsOn: date("2025-01-01"),
+        endsOn: date("2026-12-08"),
+        noticeDays: 1,
+      },
+    });
+    const target = createApp({
+      database: db,
+      environment: parseEnvironment({
+        NODE_ENV: "test",
+        DATABASE_URL: postgres?.url,
+        LOG_LEVEL: "silent",
+        CONTRACT_NOTICE_WARNING_DAYS: days,
+      }),
+    });
+    try {
+      for (const [day, kind] of [
+        [before, null],
+        [opens, "contract_notice"],
+        ["2026-12-07", "contract_notice"],
+        ["2026-12-08", "contract_notice_overdue"],
+        ["2026-12-09", null],
+      ] as const) {
+        const notices = await readNoticesAt(target, day, "MANAGER");
+        const notice = notices.find((item) => item.detail.includes(number));
+        if (kind) {
+          expect(notice).toMatchObject({ kind, referenceDate: "2026-12-07" });
+        } else {
+          expect(notice).toBeUndefined();
+        }
+      }
+    } finally {
+      vi.setSystemTime(decemberMonday);
+      await db.contract.delete({ where: { number } });
+      await db.customer.delete({ where: { erpCode: code } });
+    }
+  },
+);
 
 it("shows finance entries only after more than one weekday and sorts by reference date", async () => {
   const manager = await get("manager").expect(200);

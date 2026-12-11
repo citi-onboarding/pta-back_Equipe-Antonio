@@ -50,6 +50,7 @@ export type SyncRunMinAggregateOutputType = {
   id: number | null
   kind: $Enums.SyncRunKind | null
   startedAt: Date | null
+  startedBySession: boolean | null
   endedAt: Date | null
   result: $Enums.SyncRunResult | null
   failureKind: string | null
@@ -65,6 +66,7 @@ export type SyncRunMaxAggregateOutputType = {
   id: number | null
   kind: $Enums.SyncRunKind | null
   startedAt: Date | null
+  startedBySession: boolean | null
   endedAt: Date | null
   result: $Enums.SyncRunResult | null
   failureKind: string | null
@@ -80,6 +82,7 @@ export type SyncRunCountAggregateOutputType = {
   id: number
   kind: number
   startedAt: number
+  startedBySession: number
   endedAt: number
   result: number
   failureKind: number
@@ -117,6 +120,7 @@ export type SyncRunMinAggregateInputType = {
   id?: true
   kind?: true
   startedAt?: true
+  startedBySession?: true
   endedAt?: true
   result?: true
   failureKind?: true
@@ -132,6 +136,7 @@ export type SyncRunMaxAggregateInputType = {
   id?: true
   kind?: true
   startedAt?: true
+  startedBySession?: true
   endedAt?: true
   result?: true
   failureKind?: true
@@ -147,6 +152,7 @@ export type SyncRunCountAggregateInputType = {
   id?: true
   kind?: true
   startedAt?: true
+  startedBySession?: true
   endedAt?: true
   result?: true
   failureKind?: true
@@ -249,6 +255,7 @@ export type SyncRunGroupByOutputType = {
   id: number
   kind: $Enums.SyncRunKind
   startedAt: Date
+  startedBySession: boolean
   endedAt: Date | null
   result: $Enums.SyncRunResult
   failureKind: string | null
@@ -287,6 +294,7 @@ export type SyncRunWhereInput = {
   id?: Prisma.IntFilter<"SyncRun"> | number
   kind?: Prisma.EnumSyncRunKindFilter<"SyncRun"> | $Enums.SyncRunKind
   startedAt?: Prisma.DateTimeFilter<"SyncRun"> | Date | string
+  startedBySession?: Prisma.BoolFilter<"SyncRun"> | boolean
   endedAt?: Prisma.DateTimeNullableFilter<"SyncRun"> | Date | string | null
   result?: Prisma.EnumSyncRunResultFilter<"SyncRun"> | $Enums.SyncRunResult
   failureKind?: Prisma.StringNullableFilter<"SyncRun"> | string | null
@@ -303,6 +311,7 @@ export type SyncRunOrderByWithRelationInput = {
   id?: Prisma.SortOrder
   kind?: Prisma.SortOrder
   startedAt?: Prisma.SortOrder
+  startedBySession?: Prisma.SortOrder
   endedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   result?: Prisma.SortOrder
   failureKind?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -322,6 +331,7 @@ export type SyncRunWhereUniqueInput = Prisma.AtLeast<{
   NOT?: Prisma.SyncRunWhereInput | Prisma.SyncRunWhereInput[]
   kind?: Prisma.EnumSyncRunKindFilter<"SyncRun"> | $Enums.SyncRunKind
   startedAt?: Prisma.DateTimeFilter<"SyncRun"> | Date | string
+  startedBySession?: Prisma.BoolFilter<"SyncRun"> | boolean
   endedAt?: Prisma.DateTimeNullableFilter<"SyncRun"> | Date | string | null
   result?: Prisma.EnumSyncRunResultFilter<"SyncRun"> | $Enums.SyncRunResult
   failureKind?: Prisma.StringNullableFilter<"SyncRun"> | string | null
@@ -338,6 +348,7 @@ export type SyncRunOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
   kind?: Prisma.SortOrder
   startedAt?: Prisma.SortOrder
+  startedBySession?: Prisma.SortOrder
   endedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   result?: Prisma.SortOrder
   failureKind?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -361,6 +372,7 @@ export type SyncRunScalarWhereWithAggregatesInput = {
   id?: Prisma.IntWithAggregatesFilter<"SyncRun"> | number
   kind?: Prisma.EnumSyncRunKindWithAggregatesFilter<"SyncRun"> | $Enums.SyncRunKind
   startedAt?: Prisma.DateTimeWithAggregatesFilter<"SyncRun"> | Date | string
+  startedBySession?: Prisma.BoolWithAggregatesFilter<"SyncRun"> | boolean
   endedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"SyncRun"> | Date | string | null
   result?: Prisma.EnumSyncRunResultWithAggregatesFilter<"SyncRun"> | $Enums.SyncRunResult
   failureKind?: Prisma.StringNullableWithAggregatesFilter<"SyncRun"> | string | null
@@ -375,6 +387,7 @@ export type SyncRunScalarWhereWithAggregatesInput = {
 export type SyncRunCreateInput = {
   kind: $Enums.SyncRunKind
   startedAt: Date | string
+  startedBySession?: boolean
   endedAt?: Date | string | null
   result: $Enums.SyncRunResult
   failureKind?: string | null
@@ -391,6 +404,7 @@ export type SyncRunUncheckedCreateInput = {
   id?: number
   kind: $Enums.SyncRunKind
   startedAt: Date | string
+  startedBySession?: boolean
   endedAt?: Date | string | null
   result: $Enums.SyncRunResult
   failureKind?: string | null
@@ -406,6 +420,7 @@ export type SyncRunUncheckedCreateInput = {
 export type SyncRunUpdateInput = {
   kind?: Prisma.EnumSyncRunKindFieldUpdateOperationsInput | $Enums.SyncRunKind
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  startedBySession?: Prisma.BoolFieldUpdateOperationsInput | boolean
   endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   result?: Prisma.EnumSyncRunResultFieldUpdateOperationsInput | $Enums.SyncRunResult
   failureKind?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -422,6 +437,7 @@ export type SyncRunUncheckedUpdateInput = {
   id?: Prisma.IntFieldUpdateOperationsInput | number
   kind?: Prisma.EnumSyncRunKindFieldUpdateOperationsInput | $Enums.SyncRunKind
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  startedBySession?: Prisma.BoolFieldUpdateOperationsInput | boolean
   endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   result?: Prisma.EnumSyncRunResultFieldUpdateOperationsInput | $Enums.SyncRunResult
   failureKind?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -438,6 +454,7 @@ export type SyncRunCreateManyInput = {
   id?: number
   kind: $Enums.SyncRunKind
   startedAt: Date | string
+  startedBySession?: boolean
   endedAt?: Date | string | null
   result: $Enums.SyncRunResult
   failureKind?: string | null
@@ -452,6 +469,7 @@ export type SyncRunCreateManyInput = {
 export type SyncRunUpdateManyMutationInput = {
   kind?: Prisma.EnumSyncRunKindFieldUpdateOperationsInput | $Enums.SyncRunKind
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  startedBySession?: Prisma.BoolFieldUpdateOperationsInput | boolean
   endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   result?: Prisma.EnumSyncRunResultFieldUpdateOperationsInput | $Enums.SyncRunResult
   failureKind?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -467,6 +485,7 @@ export type SyncRunUncheckedUpdateManyInput = {
   id?: Prisma.IntFieldUpdateOperationsInput | number
   kind?: Prisma.EnumSyncRunKindFieldUpdateOperationsInput | $Enums.SyncRunKind
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  startedBySession?: Prisma.BoolFieldUpdateOperationsInput | boolean
   endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   result?: Prisma.EnumSyncRunResultFieldUpdateOperationsInput | $Enums.SyncRunResult
   failureKind?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -482,6 +501,7 @@ export type SyncRunCountOrderByAggregateInput = {
   id?: Prisma.SortOrder
   kind?: Prisma.SortOrder
   startedAt?: Prisma.SortOrder
+  startedBySession?: Prisma.SortOrder
   endedAt?: Prisma.SortOrder
   result?: Prisma.SortOrder
   failureKind?: Prisma.SortOrder
@@ -507,6 +527,7 @@ export type SyncRunMaxOrderByAggregateInput = {
   id?: Prisma.SortOrder
   kind?: Prisma.SortOrder
   startedAt?: Prisma.SortOrder
+  startedBySession?: Prisma.SortOrder
   endedAt?: Prisma.SortOrder
   result?: Prisma.SortOrder
   failureKind?: Prisma.SortOrder
@@ -522,6 +543,7 @@ export type SyncRunMinOrderByAggregateInput = {
   id?: Prisma.SortOrder
   kind?: Prisma.SortOrder
   startedAt?: Prisma.SortOrder
+  startedBySession?: Prisma.SortOrder
   endedAt?: Prisma.SortOrder
   result?: Prisma.SortOrder
   failureKind?: Prisma.SortOrder
@@ -573,6 +595,7 @@ export type SyncRunUpdateOneRequiredWithoutHistoryCountsNestedInput = {
 export type SyncRunCreateWithoutHistoryCountsInput = {
   kind: $Enums.SyncRunKind
   startedAt: Date | string
+  startedBySession?: boolean
   endedAt?: Date | string | null
   result: $Enums.SyncRunResult
   failureKind?: string | null
@@ -588,6 +611,7 @@ export type SyncRunUncheckedCreateWithoutHistoryCountsInput = {
   id?: number
   kind: $Enums.SyncRunKind
   startedAt: Date | string
+  startedBySession?: boolean
   endedAt?: Date | string | null
   result: $Enums.SyncRunResult
   failureKind?: string | null
@@ -618,6 +642,7 @@ export type SyncRunUpdateToOneWithWhereWithoutHistoryCountsInput = {
 export type SyncRunUpdateWithoutHistoryCountsInput = {
   kind?: Prisma.EnumSyncRunKindFieldUpdateOperationsInput | $Enums.SyncRunKind
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  startedBySession?: Prisma.BoolFieldUpdateOperationsInput | boolean
   endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   result?: Prisma.EnumSyncRunResultFieldUpdateOperationsInput | $Enums.SyncRunResult
   failureKind?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -633,6 +658,7 @@ export type SyncRunUncheckedUpdateWithoutHistoryCountsInput = {
   id?: Prisma.IntFieldUpdateOperationsInput | number
   kind?: Prisma.EnumSyncRunKindFieldUpdateOperationsInput | $Enums.SyncRunKind
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  startedBySession?: Prisma.BoolFieldUpdateOperationsInput | boolean
   endedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   result?: Prisma.EnumSyncRunResultFieldUpdateOperationsInput | $Enums.SyncRunResult
   failureKind?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -679,6 +705,7 @@ export type SyncRunSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   id?: boolean
   kind?: boolean
   startedAt?: boolean
+  startedBySession?: boolean
   endedAt?: boolean
   result?: boolean
   failureKind?: boolean
@@ -696,6 +723,7 @@ export type SyncRunSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Exten
   id?: boolean
   kind?: boolean
   startedAt?: boolean
+  startedBySession?: boolean
   endedAt?: boolean
   result?: boolean
   failureKind?: boolean
@@ -711,6 +739,7 @@ export type SyncRunSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Exten
   id?: boolean
   kind?: boolean
   startedAt?: boolean
+  startedBySession?: boolean
   endedAt?: boolean
   result?: boolean
   failureKind?: boolean
@@ -726,6 +755,7 @@ export type SyncRunSelectScalar = {
   id?: boolean
   kind?: boolean
   startedAt?: boolean
+  startedBySession?: boolean
   endedAt?: boolean
   result?: boolean
   failureKind?: boolean
@@ -737,7 +767,7 @@ export type SyncRunSelectScalar = {
   outageRetries?: boolean
 }
 
-export type SyncRunOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "kind" | "startedAt" | "endedAt" | "result" | "failureKind" | "failureHttpStatus" | "customersSaved" | "productsSaved" | "receivablesSaved" | "rateLimitWaits" | "outageRetries", ExtArgs["result"]["syncRun"]>
+export type SyncRunOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "kind" | "startedAt" | "startedBySession" | "endedAt" | "result" | "failureKind" | "failureHttpStatus" | "customersSaved" | "productsSaved" | "receivablesSaved" | "rateLimitWaits" | "outageRetries", ExtArgs["result"]["syncRun"]>
 export type SyncRunInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   historyCounts?: boolean | Prisma.SyncRun$historyCountsArgs<ExtArgs>
   _count?: boolean | Prisma.SyncRunCountOutputTypeDefaultArgs<ExtArgs>
@@ -754,6 +784,7 @@ export type $SyncRunPayload<ExtArgs extends runtime.Types.Extensions.InternalArg
     id: number
     kind: $Enums.SyncRunKind
     startedAt: Date
+    startedBySession: boolean
     endedAt: Date | null
     result: $Enums.SyncRunResult
     failureKind: string | null
@@ -1190,6 +1221,7 @@ export interface SyncRunFieldRefs {
   readonly id: Prisma.FieldRef<"SyncRun", 'Int'>
   readonly kind: Prisma.FieldRef<"SyncRun", 'SyncRunKind'>
   readonly startedAt: Prisma.FieldRef<"SyncRun", 'DateTime'>
+  readonly startedBySession: Prisma.FieldRef<"SyncRun", 'Boolean'>
   readonly endedAt: Prisma.FieldRef<"SyncRun", 'DateTime'>
   readonly result: Prisma.FieldRef<"SyncRun", 'SyncRunResult'>
   readonly failureKind: Prisma.FieldRef<"SyncRun", 'String'>
