@@ -196,6 +196,7 @@ export const SyncRunScalarFieldEnum = {
   id: 'id',
   kind: 'kind',
   startedAt: 'startedAt',
+  startedBySession: 'startedBySession',
   endedAt: 'endedAt',
   result: 'result',
   failureKind: 'failureKind',

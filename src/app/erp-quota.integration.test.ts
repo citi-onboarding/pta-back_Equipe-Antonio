@@ -177,7 +177,7 @@ function expectRoundsInMinute(
 }
 
 it.each(["admin", "scheduler"] as const)(
-  "serializes five overlapping %s attempts and accepts another after release",
+  "serializes five overlapping %s attempts and applies origin-specific limits after release",
   async (origin) => {
     const entered = gate();
     const resume = gate();
@@ -216,12 +216,17 @@ it.each(["admin", "scheduler"] as const)(
       body: { status: "completed" },
     });
     expect(await database.erpSyncLease.count()).toBe(0);
-    const next = await run(headers).expect(200);
-    expect(next.body).toEqual({ status: "completed" });
+    const expectedRounds = origin === "admin" ? 1 : 2;
+    const next = await run(headers).expect(origin === "admin" ? 429 : 200);
+    if (origin === "admin") {
+      expect(next.headers["retry-after"]).toBe("300");
+    } else {
+      expect(next.body).toEqual({ status: "completed" });
+    }
     expect(
       await database.syncRun.count({ where: { result: "completed" } }),
-    ).toBe(2);
-    expectRoundsInMinute(calls, 2);
+    ).toBe(expectedRounds);
+    expectRoundsInMinute(calls, expectedRounds);
   },
 );
 
@@ -449,7 +454,7 @@ it("measures the three ERP flows and the reach of a persisted upstream wait", as
   ]);
 });
 
-it.fails("S3-42-A1 enforces five minutes between session starts", async () => {
+it("S3-42-A1 enforces five minutes between session starts", async () => {
   const { calls, run } = setup();
   const admin = await createTestSession(database, { role: "ADMIN" });
   const headers = { Authorization: `Bearer ${admin.token}` };
@@ -458,12 +463,17 @@ it.fails("S3-42-A1 enforces five minutes between session starts", async () => {
   expect(await database.erpSyncLease.count()).toBe(0);
 
   nowMs += 5 * minuteMs - 1;
-  const next = await run(headers);
+  const otherAdmin = await createTestSession(database, { role: "ADMIN" });
+  const next = await run({
+    Authorization: `Bearer ${otherAdmin.token}`,
+  }).expect(429);
+  expect(next.headers["retry-after"]).toBe("1");
   expect({
     completed: await database.syncRun.count({ where: { result: "completed" } }),
     newErpCalls: calls.length - roundOperations.length,
   }).toEqual({ completed: 1, newErpCalls: 0 });
-  expect(next.body).not.toMatchObject({ status: "completed" });
+  const scheduled = await run({ "X-Sync-Secret": cronSecret }).expect(200);
+  expect(scheduled.body).toEqual({ status: "completed" });
 
   nowMs += 1;
   const available = await run(headers).expect(200);
