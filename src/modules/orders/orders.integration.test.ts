@@ -10,6 +10,7 @@ import {
   vi,
 } from "vitest";
 
+import { noOrderImports } from "../../../tests/support/no-order-imports.js";
 import {
   startMigratedPostgres,
   type TestPostgres,
@@ -78,7 +79,12 @@ function app(
   server.use(
     "/orders",
     createOrdersRouter(
-      createOrdersService(createOrdersRepository(db()), now, submission),
+      createOrdersService(
+        createOrdersRepository(db()),
+        now,
+        noOrderImports,
+        submission,
+      ),
     ),
   );
   server.use(problemHandler);

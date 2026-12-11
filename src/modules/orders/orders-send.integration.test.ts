@@ -11,6 +11,7 @@ import {
   vi,
 } from "vitest";
 
+import { noOrderImports } from "../../../tests/support/no-order-imports.js";
 import {
   fakeErp,
   gate,
@@ -99,17 +100,22 @@ function service() {
       return base.findOrdersByReference(reference, options);
     },
   };
-  return createOrdersService(createOrdersRepository(db()), now, {
-    erp: client,
-    sender: createOrderSender({
+  return createOrdersService(
+    createOrdersRepository(db()),
+    now,
+    noOrderImports,
+    {
       erp: client,
-      repository: createOrdersDeliveryRepository(db()),
+      sender: createOrderSender({
+        erp: client,
+        repository: createOrdersDeliveryRepository(db()),
+        logger,
+        now,
+      }),
+      quoteSecret: "synthetic-test-secret-for-order-quotes",
       logger,
-      now,
-    }),
-    quoteSecret: "synthetic-test-secret-for-order-quotes",
-    logger,
-  });
+    },
+  );
 }
 
 function server() {

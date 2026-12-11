@@ -637,6 +637,16 @@ describe("orders router POST /:id/submit", () => {
       path: url,
       body: { confirmPrices: "true" },
     },
+    {
+      name: "a string review confirmation",
+      path: url,
+      body: { reviewConfirmed: "true" },
+    },
+    {
+      name: "a null review confirmation",
+      path: url,
+      body: { reviewConfirmed: null },
+    },
     { name: "a supplied price", path: url, body: { unitPriceCents: 1 } },
     { name: "a supplied total", path: url, body: { totalCents: 1 } },
     { name: "a supplied discount", path: url, body: { discount: 1 } },

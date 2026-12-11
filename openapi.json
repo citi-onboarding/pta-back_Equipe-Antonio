@@ -2731,12 +2731,53 @@
         ],
         "additionalProperties": {}
       },
+      "OrderReviewRequiredProblem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "https://node-boilerplate.dev/problems/order-review-required"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "number",
+            "enum": [
+              422
+            ]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "instance"
+        ],
+        "additionalProperties": {}
+      },
       "SubmitOrderRequest": {
         "type": "object",
         "properties": {
           "confirmPrices": {
             "type": "boolean",
             "description": "Acknowledges the current Order-Price-Quote."
+          },
+          "reviewConfirmed": {
+            "type": "boolean",
+            "description": "The seller reviewed the lines marked for review. Required for an order with a metre item, an item marked for review or a PDF line that did not match; not stored."
           }
         },
         "additionalProperties": false
@@ -13376,7 +13417,7 @@
     "/api/v1/orders/{id}/submit": {
       "post": {
         "summary": "Submit an order draft",
-        "description": "Checks the seller's own draft against current ERP eligibility, credit and synchronized ERP list prices before handoff. Changed prices require an explicit confirmation of the current quote.",
+        "description": "Checks the seller's own draft against current ERP eligibility, credit and synchronized ERP list prices before handoff. Changed prices require an explicit confirmation of the current quote. An order with lines to review requires reviewConfirmed.",
         "security": [
           {
             "bearerAuth": []
@@ -13758,13 +13799,16 @@
             }
           },
           "422": {
-            "description": "The draft has no items, an unavailable product or an invalid total, and nothing was sent; or the ERP refused the order (type order-refused-by-erp, with a Portuguese detail), which is back in DRAFT.",
+            "description": "The draft has no items, an unavailable product or an invalid total, or has lines to review and reviewConfirmed is not true (type order-review-required, with a Portuguese detail), and nothing was sent; or the ERP refused the order (type order-refused-by-erp, with a Portuguese detail), which is back in DRAFT.",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/OrderRefusedByErpProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrderReviewRequiredProblem"
                     },
                     {
                       "$ref": "#/components/schemas/OrderRuleProblem"
