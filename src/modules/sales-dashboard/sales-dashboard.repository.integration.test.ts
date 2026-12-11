@@ -227,7 +227,7 @@ function byNumberAndCategory(
 describe("weekly revenue repository", () => {
   beforeEach(async () => {
     await connected()
-      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, order_imports, order_import_lines, orders, receivables, customers`;
+      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, order_imports, order_import_lines, order_import_reviews, orders, receivables, customers`;
     await addCustomer("C0001", "Juliana Freitas", "PE");
     await addCustomer("C0002", "Juliana Freitas", "PB");
     await addCustomer("C0003", "Carla Menezes", "PE");
@@ -321,7 +321,7 @@ describe("weekly revenue repository", () => {
 describe("ERP revenue by seller at issue", () => {
   beforeEach(async () => {
     await connected()
-      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, order_imports, order_import_lines, orders, receivables, history_receivables, customer_seller_changes, customers`;
+      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, order_imports, order_import_lines, order_import_reviews, orders, receivables, history_receivables, customer_seller_changes, customers`;
   });
 
   afterEach(async () => {
@@ -468,7 +468,7 @@ describe("ERP revenue by seller at issue", () => {
 describe("weekly revenue across the spreadsheet history (RN-17)", () => {
   beforeEach(async () => {
     await connected()
-      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, order_imports, order_import_lines, orders, receivables, history_receivables, customers`;
+      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, order_imports, order_import_lines, order_import_reviews, orders, receivables, history_receivables, customers`;
     await addCustomer("C0001", "Juliana Freitas", "PE");
     await addCustomer("C0002", "Juliana Freitas", "PB");
     await addCustomer("C0003", "Carla Menezes", "PE");
@@ -674,7 +674,7 @@ describe("weekly revenue across the spreadsheet history (RN-17)", () => {
 describe("earliest spreadsheet issue date", () => {
   beforeEach(async () => {
     await connected()
-      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, order_imports, order_import_lines, orders, receivables, history_receivables, customers`;
+      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, order_imports, order_import_lines, order_import_reviews, orders, receivables, history_receivables, customers`;
   });
 
   it("is null when no spreadsheet receivable is loaded, whatever the ERP holds", async () => {
@@ -703,7 +703,7 @@ describe("earliest spreadsheet issue date", () => {
 describe("monthly revenue repository (RN-17)", () => {
   beforeEach(async () => {
     await connected()
-      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, order_imports, order_import_lines, orders, receivables, history_receivables, customer_seller_changes, customers`;
+      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, order_imports, order_import_lines, order_import_reviews, orders, receivables, history_receivables, customer_seller_changes, customers`;
     await addCustomer("C0001", "Juliana Freitas", "PE");
     await addCustomer("C0002", "Carla Menezes", "PB");
   });
@@ -836,7 +836,7 @@ describe("month detail repository", () => {
 
   beforeEach(async () => {
     await connected()
-      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, order_imports, order_import_lines, orders, products, receivables, history_order_items, history_orders, history_receivables, customer_seller_changes, customers`;
+      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, order_imports, order_import_lines, order_import_reviews, orders, products, receivables, history_order_items, history_orders, history_receivables, customer_seller_changes, customers`;
     await addCustomer("C0001", "Juliana Freitas", "PE");
     await addCustomer("C0002", "Carla Menezes", "PB");
     await addProduct("P00001", "Cabos");
@@ -1110,7 +1110,7 @@ describe("history load pending count", () => {
 describe("overdue receivables repository", () => {
   beforeEach(async () => {
     await connected()
-      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, order_imports, order_import_lines, orders, receivables, customers`;
+      .$executeRaw`TRUNCATE contracts, order_status_changes, order_items, order_imports, order_import_lines, order_import_reviews, orders, receivables, customers`;
     nextNumber = 1;
     await addCustomer("C0001", "Juliana Freitas", "PE");
     await addCustomer("C0002", "Carla Menezes", "PB");

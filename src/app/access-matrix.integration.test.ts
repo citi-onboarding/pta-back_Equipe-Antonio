@@ -95,6 +95,7 @@ const expectedAccess: Record<string, Row> = {
     access: only("SELLER", "MANAGER"),
   },
   "POST /api/v1/document-triage/{id}/order-draft": { access: only("SELLER") },
+  "PUT /api/v1/orders/{id}/import-review": { access: only("SELLER") },
   "GET /api/v1/orders/{id}/import-lines": {
     access: only("SELLER", "MANAGER"),
   },

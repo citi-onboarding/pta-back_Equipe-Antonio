@@ -449,9 +449,13 @@ describe("registerOrdersOpenApi order submission", () => {
         ? variant
         : schemas?.[variant.$ref.replace("#/components/schemas/", "")],
     );
-    expect(variants).toHaveLength(6);
+    expect(variants).toHaveLength(7);
     const variantFor = (type: string) =>
       variants?.find((variant) => JSON.stringify(variant)?.includes(type));
+    // IA-04: the PDF review that is missing or out of date.
+    expect(variantFor("/import-review-required")).toMatchObject({
+      required: expect.arrayContaining(["reason"]),
+    });
     expect(variantFor("/order-submit-blocked")).toMatchObject({
       required: expect.arrayContaining(["reasons", "credit"]),
     });

@@ -1,0 +1,31 @@
+{
+  "catalog": [
+    {
+      "code": "P00001",
+      "description": "Disjuntor bipolar 20A",
+      "unit": "UN",
+      "listPriceCents": 1000,
+      "active": true
+    }
+  ],
+  "documents": [
+    {
+      "label": "pedido 01",
+      "lines": [
+        {
+          "printedText": "3 un Disjuntor bipolar 20A",
+          "printedCode": null,
+          "quantity": 3,
+          "printedUnit": "un",
+          "printedUnitPriceCents": null,
+          "candidateCodes": ["P00001"]
+        }
+      ],
+      "searchedCodes": ["P00001"],
+      "calls": 2,
+      "costMicros": 12000,
+      "durationMs": 8400,
+      "humanCorrections": 0
+    }
+  ]
+}

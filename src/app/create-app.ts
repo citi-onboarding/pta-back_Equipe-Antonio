@@ -505,10 +505,7 @@ export function createApp({
     ordersRepository,
     ordersNow,
     {
-      hasUnmatchedImportLines: async (orderId) =>
-        (await orderImportRepository.lines(orderId, ordersNow())).some(
-          (line) => line.status !== "matched",
-        ),
+      importReview: (orderId) => orderImportRepository.reviewState(orderId),
     },
     orderDependencies,
   );

@@ -428,6 +428,7 @@ export const ModelName = {
   ChurnContact: 'ChurnContact',
   OrderImport: 'OrderImport',
   OrderImportLine: 'OrderImportLine',
+  OrderImportReview: 'OrderImportReview',
   ErpOrderMonthCount: 'ErpOrderMonthCount',
   ErpOrderCountState: 'ErpOrderCountState'
 } as const
@@ -445,7 +446,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "customer" | "customerSellerChange" | "customerRefresh" | "customerRefreshUserLimit" | "product" | "receivable" | "syncState" | "erpSyncStatus" | "syncRun" | "historyOrder" | "historyOrderItem" | "historyReceivable" | "historyLoadIssue" | "historyLoadCount" | "agentRun" | "agentRunStep" | "erpSyncLease" | "user" | "session" | "loginAttempt" | "contract" | "contractProposal" | "triageDocument" | "documentForward" | "order" | "orderItem" | "orderStatusChange" | "churnScore" | "churnContact" | "orderImport" | "orderImportLine" | "erpOrderMonthCount" | "erpOrderCountState"
+    modelProps: "customer" | "customerSellerChange" | "customerRefresh" | "customerRefreshUserLimit" | "product" | "receivable" | "syncState" | "erpSyncStatus" | "syncRun" | "historyOrder" | "historyOrderItem" | "historyReceivable" | "historyLoadIssue" | "historyLoadCount" | "agentRun" | "agentRunStep" | "erpSyncLease" | "user" | "session" | "loginAttempt" | "contract" | "contractProposal" | "triageDocument" | "documentForward" | "order" | "orderItem" | "orderStatusChange" | "churnScore" | "churnContact" | "orderImport" | "orderImportLine" | "orderImportReview" | "erpOrderMonthCount" | "erpOrderCountState"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -2743,6 +2744,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    OrderImportReview: {
+      payload: Prisma.$OrderImportReviewPayload<ExtArgs>
+      fields: Prisma.OrderImportReviewFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.OrderImportReviewFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OrderImportReviewPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.OrderImportReviewFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OrderImportReviewPayload>
+        }
+        findFirst: {
+          args: Prisma.OrderImportReviewFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OrderImportReviewPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.OrderImportReviewFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OrderImportReviewPayload>
+        }
+        findMany: {
+          args: Prisma.OrderImportReviewFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OrderImportReviewPayload>[]
+        }
+        create: {
+          args: Prisma.OrderImportReviewCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OrderImportReviewPayload>
+        }
+        createMany: {
+          args: Prisma.OrderImportReviewCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.OrderImportReviewCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OrderImportReviewPayload>[]
+        }
+        delete: {
+          args: Prisma.OrderImportReviewDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OrderImportReviewPayload>
+        }
+        update: {
+          args: Prisma.OrderImportReviewUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OrderImportReviewPayload>
+        }
+        deleteMany: {
+          args: Prisma.OrderImportReviewDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.OrderImportReviewUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.OrderImportReviewUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OrderImportReviewPayload>[]
+        }
+        upsert: {
+          args: Prisma.OrderImportReviewUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OrderImportReviewPayload>
+        }
+        aggregate: {
+          args: Prisma.OrderImportReviewAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateOrderImportReview>
+        }
+        groupBy: {
+          args: Prisma.OrderImportReviewGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.OrderImportReviewGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.OrderImportReviewCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.OrderImportReviewCountAggregateOutputType> | number
+        }
+      }
+    }
     ErpOrderMonthCount: {
       payload: Prisma.$ErpOrderMonthCountPayload<ExtArgs>
       fields: Prisma.ErpOrderMonthCountFieldRefs
@@ -3351,10 +3426,22 @@ export const OrderImportLineScalarFieldEnum = {
   quantity: 'quantity',
   unit: 'unit',
   printedUnitPriceCents: 'printedUnitPriceCents',
-  status: 'status'
+  status: 'status',
+  decision: 'decision',
+  decidedProductCode: 'decidedProductCode'
 } as const
 
 export type OrderImportLineScalarFieldEnum = (typeof OrderImportLineScalarFieldEnum)[keyof typeof OrderImportLineScalarFieldEnum]
+
+
+export const OrderImportReviewScalarFieldEnum = {
+  orderId: 'orderId',
+  reviewedByUserId: 'reviewedByUserId',
+  reviewedAt: 'reviewedAt',
+  itemsDigest: 'itemsDigest'
+} as const
+
+export type OrderImportReviewScalarFieldEnum = (typeof OrderImportReviewScalarFieldEnum)[keyof typeof OrderImportReviewScalarFieldEnum]
 
 
 export const ErpOrderMonthCountScalarFieldEnum = {
@@ -3866,6 +3953,7 @@ export type GlobalOmitConfig = {
   churnContact?: Prisma.ChurnContactOmit
   orderImport?: Prisma.OrderImportOmit
   orderImportLine?: Prisma.OrderImportLineOmit
+  orderImportReview?: Prisma.OrderImportReviewOmit
   erpOrderMonthCount?: Prisma.ErpOrderMonthCountOmit
   erpOrderCountState?: Prisma.ErpOrderCountStateOmit
 }

@@ -57,6 +57,13 @@ const lines: ImportedOrderLine[] = [
   },
 ];
 
+// What the read adds to a line before any review.
+const unreviewed = <T extends object | undefined>(line: T) => ({
+  ...line,
+  decision: null,
+  decidedProductCode: null,
+});
+
 async function createOrder(): Promise<string> {
   const order = await db().order.create({
     data: {
@@ -219,10 +226,9 @@ describe("order import storage", () => {
       orderId,
       completed: true,
     });
-    await expect(repository().lines(orderId, at)).resolves.toEqual([
-      lines[1],
-      lines[0],
-    ]);
+    await expect(repository().lines(orderId, at)).resolves.toEqual(
+      [lines[1], lines[0]].map((line) => unreviewed(line)),
+    );
   });
 
   it("completes nothing before or for another order than the linked one", async () => {
@@ -335,11 +341,11 @@ describe("order import storage", () => {
     const expectedRedacted = [
       { ...lines[1], printedText: null },
       { ...lines[0], printedText: null },
-    ];
+    ].map(unreviewed);
 
     await expect(
       repository().lines(expiringOrderId, minutes(89)),
-    ).resolves.toEqual([lines[1], lines[0]]);
+    ).resolves.toEqual([lines[1], lines[0]].map((line) => unreviewed(line)));
     await expect(
       repository().lines(expiringOrderId, minutes(90)),
     ).resolves.toEqual(expectedRedacted);

@@ -82,6 +82,7 @@ export const ModelName = {
   ChurnContact: 'ChurnContact',
   OrderImport: 'OrderImport',
   OrderImportLine: 'OrderImportLine',
+  OrderImportReview: 'OrderImportReview',
   ErpOrderMonthCount: 'ErpOrderMonthCount',
   ErpOrderCountState: 'ErpOrderCountState'
 } as const
@@ -523,10 +524,22 @@ export const OrderImportLineScalarFieldEnum = {
   quantity: 'quantity',
   unit: 'unit',
   printedUnitPriceCents: 'printedUnitPriceCents',
-  status: 'status'
+  status: 'status',
+  decision: 'decision',
+  decidedProductCode: 'decidedProductCode'
 } as const
 
 export type OrderImportLineScalarFieldEnum = (typeof OrderImportLineScalarFieldEnum)[keyof typeof OrderImportLineScalarFieldEnum]
+
+
+export const OrderImportReviewScalarFieldEnum = {
+  orderId: 'orderId',
+  reviewedByUserId: 'reviewedByUserId',
+  reviewedAt: 'reviewedAt',
+  itemsDigest: 'itemsDigest'
+} as const
+
+export type OrderImportReviewScalarFieldEnum = (typeof OrderImportReviewScalarFieldEnum)[keyof typeof OrderImportReviewScalarFieldEnum]
 
 
 export const ErpOrderMonthCountScalarFieldEnum = {

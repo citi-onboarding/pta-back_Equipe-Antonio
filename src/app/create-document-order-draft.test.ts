@@ -25,10 +25,13 @@ function claimBringing(order: {
   const extract = vi.fn();
   const execute = vi.fn();
   const release = vi.fn(() => Promise.resolve());
+  const readCatalog = vi.fn();
+  const findProducts = vi.fn();
   const orders = {
     assertCanDraft: vi.fn(() => Promise.resolve()),
     createLinkedDraft: vi.fn(),
     fillImportedDraft: vi.fn(),
+    reviewImportedDraft: vi.fn(),
     getOrder: vi.fn(() =>
       Promise.resolve({
         id: "order-1",
@@ -77,17 +80,21 @@ function claimBringing(order: {
       complete: vi.fn(),
       release,
       lines: vi.fn(),
+      reviewLines: vi.fn(),
+      saveReview: vi.fn(),
+      review: vi.fn(() => Promise.resolve(null)),
+      reviewState: vi.fn(),
       purgeExpiredPrintedText: vi.fn(),
     },
     orders,
-    findProducts: vi.fn(),
-    readCatalog: vi.fn(),
+    findProducts,
+    readCatalog,
     extraction: {
       governance: { execute } as unknown as OrderExtraction["governance"],
       extractor: { extract },
       timeoutMs: 1_000,
     },
-    logger: { warn: vi.fn() },
+    logger: { warn: vi.fn(), info: vi.fn() },
     now: () => new Date("2026-12-01T12:00:00Z"),
   });
   const create = () =>
@@ -106,6 +113,8 @@ function claimBringing(order: {
     release,
     orders,
     documents,
+    readCatalog,
+    findProducts,
   };
 }
 
@@ -179,6 +188,8 @@ describe("reading imported lines when printed text has expired", () => {
     unit: "un",
     printedUnitPriceCents: 4100,
     status: "matched" as const,
+    decision: null,
+    decidedProductCode: null,
   };
 
   function setup(mode: "read" | "reused-before-claim" | "reused-at-claim") {
@@ -218,12 +229,17 @@ describe("reading imported lines when printed text has expired", () => {
         complete: vi.fn(),
         release: vi.fn(),
         lines,
+        reviewLines: vi.fn(),
+        saveReview: vi.fn(),
+        review: vi.fn(() => Promise.resolve(null)),
+        reviewState: vi.fn(),
         purgeExpiredPrintedText: vi.fn(),
       },
       orders: {
         assertCanDraft: vi.fn(() => Promise.resolve()),
         createLinkedDraft: vi.fn(),
         fillImportedDraft: vi.fn(),
+        reviewImportedDraft: vi.fn(),
         getOrder: vi.fn(() =>
           Promise.resolve({
             id: orderId,
@@ -259,7 +275,7 @@ describe("reading imported lines when printed text has expired", () => {
         extractor: { extract: vi.fn() },
         timeoutMs: 1_000,
       },
-      logger: { warn: vi.fn() },
+      logger: { warn: vi.fn(), info: vi.fn() },
       now: () => currentNow,
     });
     return { drafts, documentId, orderId, lines };
@@ -284,8 +300,176 @@ describe("reading imported lines when printed text has expired", () => {
       expect(lines).toHaveBeenCalledExactlyOnceWith(orderId, currentNow);
       expect(result).toEqual({
         orderId,
+        review: null,
         lines: [{ ...expiredLine, erpUnitPriceCents: 4490 }],
       });
     },
   );
+});
+
+describe("logging a stored review", () => {
+  it("records identifiers and the line count, never the printed text", async () => {
+    const orderId = randomUUID();
+    const userId = randomUUID();
+    const info = vi.fn();
+    const items = [{ productCode: "P00001", quantity: 2 }];
+    const drafts = createDocumentOrderDrafts({
+      documents: {} as never,
+      imports: {
+        reviewLines: vi.fn(() =>
+          Promise.resolve([
+            { lineNumber: 1, productCode: "P00001", status: "needs_review" },
+          ]),
+        ),
+        saveReview: vi.fn(() => Promise.resolve()),
+        lines: vi.fn(() => Promise.resolve([])),
+        review: vi.fn(() => Promise.resolve(null)),
+        reviewState: vi.fn(),
+      } as never,
+      orders: {
+        reviewImportedDraft: (
+          _session: unknown,
+          _id: string,
+          step: (transaction: never, locked: typeof items) => Promise<object>,
+        ) => step({} as never, items),
+        getOrder: vi.fn(() => Promise.resolve({ items: [] })),
+      } as never,
+      findProducts: vi.fn(),
+      readCatalog: vi.fn(),
+      extraction: undefined,
+      logger: { warn: vi.fn(), info },
+      now: () => new Date("2026-12-11T12:00:00Z"),
+    });
+
+    await drafts.review({ id: userId, role: "SELLER" }, orderId, {
+      items,
+      lines: [{ lineNumber: 1, decision: "excluded" }],
+    });
+
+    expect(info).toHaveBeenCalledExactlyOnceWith(
+      {
+        code: "ORDER_IMPORT_REVIEW_SAVED",
+        orderId,
+        userId,
+        lines: 1,
+      },
+      "Order import review saved",
+    );
+  });
+});
+
+describe("the catalog of one draft", () => {
+  it("is read once, by the search during the paid reading and for the lines", async () => {
+    const claimed = claimBringing({
+      isOwner: true,
+      status: "DRAFT",
+      customerCode: "C0001",
+    });
+    const product = {
+      code: "P00001",
+      description: "Cabo flexivel",
+      unit: "UN",
+      listPriceCents: 1_000,
+      active: true,
+    };
+    claimed.readCatalog.mockResolvedValue([product]);
+    claimed.findProducts.mockResolvedValue([product]);
+    claimed.documents.file.mockResolvedValue({
+      content: Buffer.from("synthetic"),
+      fileName: "synthetic.pdf",
+    });
+    claimed.execute.mockImplementation(
+      (_input: unknown, run: (events: unknown) => Promise<unknown>) => run({}),
+    );
+    claimed.extract.mockImplementation(
+      async ({ catalog }: { catalog: { search: (q: string) => unknown } }) => {
+        await catalog.search("cabo flexivel");
+        return {
+          lines: [
+            {
+              printedText: "Cabo flexivel 2 un",
+              printedCode: null,
+              quantity: 2,
+              printedUnit: "un",
+              printedUnitPriceCents: null,
+              candidateCodes: ["P00001"],
+            },
+          ],
+          maliciousInstruction: false,
+        };
+      },
+    );
+    claimed.orders.fillImportedDraft.mockResolvedValue({ items: [] });
+
+    await claimed.create();
+
+    expect(claimed.extract).toHaveBeenCalledOnce();
+    expect(claimed.readCatalog).toHaveBeenCalledOnce();
+  });
+});
+
+describe("an excluded line whose product stays in the order", () => {
+  const items = [
+    { productCode: "P00001", quantity: 2 },
+    { productCode: "P00002", quantity: 2 },
+  ];
+  const stored = [
+    { lineNumber: 1, productCode: "P00001", status: "matched" },
+    { lineNumber: 2, productCode: "P00002", status: "matched" },
+  ];
+
+  function reviewing(locked: typeof items) {
+    const saveReview = vi.fn(() => Promise.resolve());
+    const drafts = createDocumentOrderDrafts({
+      documents: {} as never,
+      imports: {
+        reviewLines: vi.fn(() => Promise.resolve(stored)),
+        saveReview,
+        lines: vi.fn(() => Promise.resolve([])),
+        review: vi.fn(() => Promise.resolve(null)),
+        reviewState: vi.fn(),
+      } as never,
+      orders: {
+        reviewImportedDraft: (
+          _session: unknown,
+          _id: string,
+          step: (transaction: never, current: typeof items) => Promise<object>,
+        ) => step({} as never, locked),
+        getOrder: vi.fn(() => Promise.resolve({ items: [] })),
+      } as never,
+      findProducts: vi.fn(),
+      readCatalog: vi.fn(),
+      extraction: undefined,
+      logger: { warn: vi.fn(), info: vi.fn() },
+      now: () => new Date("2026-12-11T12:00:00Z"),
+    });
+    const review = (shown: typeof items) =>
+      drafts.review({ id: randomUUID(), role: "SELLER" }, "order-1", {
+        items: shown,
+        lines: [
+          { lineNumber: 1, decision: "included", productCode: "P00001" },
+          { lineNumber: 2, decision: "excluded" },
+        ],
+      });
+    return { review, saveReview };
+  }
+
+  it("answers 422 while the AI's item is still in the cart", async () => {
+    const { review, saveReview } = reviewing(items);
+
+    await expect(review(items)).rejects.toMatchObject({
+      status: 422,
+      type: problem("import-review-invalid"),
+    });
+    expect(saveReview).not.toHaveBeenCalled();
+  });
+
+  it("stores the review once the item is taken out", async () => {
+    const remaining = items.slice(0, 1);
+    const { review, saveReview } = reviewing(remaining);
+
+    await review(remaining);
+
+    expect(saveReview).toHaveBeenCalledOnce();
+  });
 });

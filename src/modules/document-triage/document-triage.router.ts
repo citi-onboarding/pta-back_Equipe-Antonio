@@ -23,6 +23,7 @@ import {
   type DocumentTriageExecution,
 } from "./document-triage.service.js";
 import {
+  importReviewBodySchema,
   orderDraftBodySchema,
   orderImportResponseSchema,
   triageIdParamSchema,
@@ -310,6 +311,19 @@ export function createOrderImportLinesRouter(
         response,
         orderImportResponseSchema,
         await orderDrafts.lines(sessionOf(response), id),
+      );
+    },
+  );
+  router.put(
+    "/:id/import-review",
+    requireRole("SELLER"),
+    async (request, response) => {
+      const { id } = triageIdParamSchema.parse(request.params);
+      const body = importReviewBodySchema.parse(request.body);
+      sendValidated(
+        response,
+        orderImportResponseSchema,
+        await orderDrafts.review(sessionOf(response), id, body),
       );
     },
   );
