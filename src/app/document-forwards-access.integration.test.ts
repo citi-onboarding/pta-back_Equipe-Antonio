@@ -1,13 +1,31 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { Writable } from "node:stream";
 
 import request from "supertest";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   startMigratedPostgres,
   type TestPostgres,
 } from "../../tests/integration/start-postgres.js";
+import { createTestSession } from "../../tests/support/test-sessions.js";
+import {
+  retentionMs,
+  schedulerSecret,
+  syntheticPdf,
+  withRetentionBarrier,
+} from "../../tests/support/triage-retention.js";
+import { forwardListQuerySchema } from "../modules/document-triage/document-triage.forwards.schemas.js";
+import { triagePageQuerySchema } from "../modules/document-triage/document-triage.schemas.js";
 import { parseEnvironment } from "../shared/config/env.js";
 import {
   createDatabase,
@@ -23,7 +41,8 @@ const problem = (name: string) =>
   `https://node-boilerplate.dev/problems/${name}`;
 const summary = "Comprovante de pagamento sintético.\nSem pedido associado.";
 const fileName = "comprovante-sigiloso.pdf";
-const pdfBytes = Buffer.from("%PDF-1.7 synthetic receipt");
+let pdfBytes: Buffer;
+let at: Date;
 
 let postgres: TestPostgres | undefined;
 let database: Database;
@@ -32,30 +51,25 @@ let logOutput = "";
 const tokens = {} as Record<Who, string>;
 const ids = {} as Record<Who, string>;
 
+function postgresUrl() {
+  if (!postgres) throw new Error("Test PostgreSQL is unavailable");
+  return postgres.url;
+}
+
 async function createSession(who: Who, role: Role, email: string) {
-  const user = await database.user.create({
-    data: {
-      email,
-      passwordHash: "not-used",
-      role,
-      sellerCode: role === "SELLER" ? who : null,
-    },
+  const session = await createTestSession(database, {
+    role,
+    email,
+    sellerCode: role === "SELLER" ? who : null,
   });
-  const token = randomBytes(32).toString("base64url");
-  await database.session.create({
-    data: {
-      userId: user.id,
-      tokenDigest: createHash("sha256").update(token).digest("hex"),
-      expiresAt: new Date(Date.now() + 3_600_000),
-    },
-  });
-  ids[who] = user.id;
-  tokens[who] = token;
+  ids[who] = session.userId;
+  tokens[who] = session.token;
 }
 
 beforeAll(async () => {
   postgres = await startMigratedPostgres();
   database = createDatabase(postgres.url);
+  pdfBytes = await syntheticPdf([summary.split("\n")[0] ?? summary]);
   await createSession("patricia", "SELLER", "patricia@example.test");
   await createSession("bruno", "SELLER", "bruno@example.test");
   await createSession("manager", "MANAGER", "gerente@example.test");
@@ -73,7 +87,9 @@ beforeAll(async () => {
       NODE_ENV: "test",
       DATABASE_URL: postgres.url,
       LOG_LEVEL: "info",
+      SYNC_CRON_SECRET: schedulerSecret,
     }),
+    documentTriage: { now: () => at },
     logger: createLogger({ LOG_LEVEL: "info" }, destination),
   });
 });
@@ -85,7 +101,13 @@ afterAll(async () => {
 
 beforeEach(async () => {
   logOutput = "";
+  at = new Date();
   await database.$executeRaw`TRUNCATE triage_documents CASCADE`;
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 async function triage(
@@ -99,7 +121,8 @@ async function triage(
 ) {
   const id = randomUUID();
   const documentType = options.documentType ?? "other";
-  const createdAt = options.createdAt ?? new Date();
+  const createdAt =
+    options.createdAt ?? new Date(at.getTime() - retentionMs + 1);
   await database.triageDocument.create({
     data: {
       id,
@@ -113,7 +136,7 @@ async function triage(
       documentType,
       createdAt,
       deleteAfter:
-        options.deleteAfter ?? new Date(Date.now() + 80 * 86_400_000),
+        options.deleteAfter ?? new Date(createdAt.getTime() + retentionMs),
       result: {
         id,
         fileName,
@@ -146,6 +169,39 @@ const file = (who: Who, id: string) =>
   request(app).get(`/api/v1/document-forwards/${id}/file`).set(as(who));
 const state = (who: Who, id: string) =>
   request(app).get(`/api/v1/document-forwards/${id}`).set(as(who));
+
+const purge = () =>
+  request(app)
+    .post("/api/v1/document-triage/purge-expired")
+    .set("X-Sync-Secret", schedulerSecret)
+    .timeout(20_000);
+
+async function expectForeignFileLikeMissing(documentId: string) {
+  const requestId = "s3-43-file-not-found";
+  const [foreign, missing] = await Promise.all([
+    file("bruno", documentId).set("X-Request-Id", requestId),
+    file("bruno", randomUUID()).set("X-Request-Id", requestId),
+  ]);
+  expect(foreign.status).toBe(404);
+  expect(missing.status).toBe(404);
+  expect(foreign.body).toEqual(missing.body);
+  expect(foreign.text).toBe(missing.text);
+  const semanticHeaders = (headers: typeof foreign.headers) => {
+    return Object.fromEntries(
+      Object.entries(headers).filter(
+        ([name]) => name !== "date" && name !== "connection",
+      ),
+    );
+  };
+  expect(semanticHeaders(foreign.headers)).toEqual(
+    semanticHeaders(missing.headers),
+  );
+  expect(foreign.headers["content-type"]).toMatch(
+    /^application\/problem\+json/,
+  );
+  expect(foreign.headers["cache-control"]).toBe("no-store");
+  expect(foreign.headers["content-disposition"]).toBeUndefined();
+}
 
 describe("confirming a forward", () => {
   it("records it for the uploader, repeats as 200 and refuses another destination (T05, T06)", async () => {
@@ -180,7 +236,7 @@ describe("confirming a forward", () => {
 
   it("answers the same 404 for a foreign, missing or expired document (T07)", async () => {
     const own = await triage("patricia");
-    const expired = await triage("patricia", { deleteAfter: new Date() });
+    const expired = await triage("patricia", { deleteAfter: at });
     const bodies = [];
     for (const [who, documentId] of [
       ["bruno", own],
@@ -345,18 +401,52 @@ describe("the queues and the sender's list", () => {
     ).toBe(401);
   });
 
-  it("lets a manager see what the manager sent and received (T09)", async () => {
-    const ownDocument = await triage("manager");
-    await forward("manager", {
-      documentId: ownDocument,
-      destination: "FINANCE",
+  it("lists a manager-to-manager forward once in each box (T09)", async () => {
+    const documentId = await triage("manager");
+    const created = await forward("manager", {
+      documentId,
+      destination: "MANAGER",
     });
+    expect(created.status).toBe(201);
 
     const sent = await list("manager", "box=sent");
+    const received = await list("manager", "box=received");
+    expect(sent.status).toBe(200);
+    expect(received.status).toBe(200);
+    expect(sent.body.items).toEqual([
+      expect.objectContaining({ documentId, forwardedBy: { role: "MANAGER" } }),
+    ]);
+    expect(received.body.items).toEqual(sent.body.items);
+    expect(await database.documentForward.findMany()).toMatchObject([
+      { triageDocumentId: documentId, destination: "MANAGER" },
+    ]);
+  });
 
-    expect(sent.body.items).toHaveLength(1);
-    expect(sent.body.items[0].forwardedBy).toEqual({ role: "MANAGER" });
+  it("keeps a manager's forward to finance out of the manager's received box (T09)", async () => {
+    const toFinance = await triage("manager");
+    expect(
+      (
+        await forward("manager", {
+          documentId: toFinance,
+          destination: "FINANCE",
+        })
+      ).status,
+    ).toBe(201);
+
+    const sent = await list("manager", "box=sent");
+    expect(sent.body.items).toEqual([
+      expect.objectContaining({
+        documentId: toFinance,
+        destination: "FINANCE",
+        forwardedBy: { role: "MANAGER" },
+      }),
+    ]);
     expect((await list("manager", "box=received")).body.items).toEqual([]);
+    expect(
+      (await list("finance", "box=received")).body.items.map(
+        (item: { documentId: string }) => item.documentId,
+      ),
+    ).toEqual([toFinance]);
   });
 });
 
@@ -409,22 +499,54 @@ describe("the forwarded PDF", () => {
     ).toBe(403);
   });
 
-  it("answers 410 with no bytes at the deadline, forwarded before or not (T10)", async () => {
-    const documentId = await triage("patricia");
-    await forward("patricia", { documentId, destination: "FINANCE" });
-    await database.$executeRaw`
-      UPDATE document_forwards SET delete_after = now() - interval '1 second'
-      WHERE triage_document_id = ${documentId}::uuid`;
+  it("enforces the exact forwarded-file deadline for both readers and hides it from another seller (T08, T10)", async () => {
+    const deadline = new Date(at.getTime() + 1);
+    const documentId = await triage("patricia", { deleteAfter: deadline });
+    expect(
+      (await forward("patricia", { documentId, destination: "MANAGER" }))
+        .status,
+    ).toBe(201);
 
-    for (const who of ["patricia", "finance"] as const) {
+    for (const who of ["patricia", "manager"] as const) {
       const response = await file(who, documentId);
-      expect(response.status).toBe(410);
-      expect(response.body.detail).toBe(
-        "O arquivo foi apagado depois de 90 dias",
+      expect(response.status).toBe(200);
+      expect(response.headers["content-type"]).toMatch(/^application\/pdf/);
+      expect(response.headers["content-disposition"]).toContain("attachment");
+      expect(response.body).toEqual(pdfBytes);
+    }
+    await expectForeignFileLikeMissing(documentId);
+
+    at = deadline;
+    vi.setSystemTime(at);
+    for (const phase of ["before", "after"] as const) {
+      if (phase === "after") {
+        const response = await purge();
+        expect(response.status).toBe(200);
+        expect(response.body).toEqual({ purged: 1 });
+      }
+      for (const who of ["patricia", "manager"] as const) {
+        const response = await file(who, documentId);
+        expect(response.status).toBe(410);
+        expect(response.headers["content-type"]).toMatch(
+          /^application\/problem\+json/,
+        );
+        expect(response.headers["content-disposition"]).toBeUndefined();
+        expect(response.body.detail).toBe(
+          "O arquivo foi apagado depois de 90 dias",
+        );
+        expect(response.text).not.toContain("%PDF");
+      }
+      const stored = await database.triageDocument.findUniqueOrThrow({
+        where: { id: documentId },
+      });
+      expect(stored.content).toHaveLength(
+        phase === "before" ? pdfBytes.length : 0,
       );
     }
-    const queue = await list("finance", "box=received");
-    expect(queue.body.items[0].fileAvailable).toBe(false);
+    await expectForeignFileLikeMissing(documentId);
+    expect(
+      (await list("manager", "box=received")).body.items[0].fileAvailable,
+    ).toBe(false);
   });
 });
 
@@ -464,7 +586,7 @@ describe("the forward state of an own triage", () => {
     const documentId = await triage("patricia");
     await forward("patricia", { documentId, destination: "MANAGER" });
     await database.$executeRaw`
-      UPDATE triage_documents SET delete_after = now() - interval '1 second'
+      UPDATE triage_documents SET delete_after = ${at}
       WHERE id = ${documentId}::uuid`;
 
     const response = await state("patricia", documentId);
@@ -475,4 +597,240 @@ describe("the forward state of an own triage", () => {
       forward: { destination: "MANAGER", forwardedAt: expect.any(String) },
     });
   });
+});
+
+describe("forward and purge races (T06, T10)", () => {
+  it("commits one destination for two overlapping HTTP requests", async () => {
+    const documentId = await triage("patricia");
+    await withRetentionBarrier(
+      database,
+      postgresUrl(),
+      "forward-insert",
+      async (barrier) => {
+        const manager = barrier.start(
+          forward("patricia", { documentId, destination: "MANAGER" }).timeout(
+            20_000,
+          ),
+        );
+        const finance = barrier.start(
+          forward("patricia", { documentId, destination: "FINANCE" }).timeout(
+            20_000,
+          ),
+        );
+        await barrier.waitForBlocked(2);
+        await barrier.release();
+        const [first, second] = await Promise.all([manager, finance]);
+        expect([first.status, second.status].sort()).toEqual([201, 409]);
+        const winner = first.status === 201 ? first : second;
+        const conflict = first.status === 409 ? first : second;
+        expect(conflict.body.type).toBe(problem("document-already-forwarded"));
+        const destination = winner.body.destination as "MANAGER" | "FINANCE";
+        expect(await database.documentForward.findMany()).toMatchObject([
+          { triageDocumentId: documentId, destination },
+        ]);
+        for (const who of ["manager", "finance"] as const) {
+          const queue = await list(who, "box=received");
+          expect(queue.status).toBe(200);
+          expect(queue.body.items).toEqual(
+            who.toUpperCase() === destination
+              ? [expect.objectContaining({ documentId, destination })]
+              : [],
+          );
+        }
+        expect((await list("patricia", "box=sent")).body.items).toEqual([
+          expect.objectContaining({ documentId, destination }),
+        ]);
+      },
+    );
+  });
+
+  it("clears the summary copied by a forward that commits before purge", async () => {
+    const deadline = new Date(at.getTime() + 1);
+    const documentId = await triage("patricia", { deleteAfter: deadline });
+    await withRetentionBarrier(
+      database,
+      postgresUrl(),
+      "forward-insert",
+      async (barrier) => {
+        const confirming = barrier.start(
+          forward("patricia", { documentId, destination: "MANAGER" }).timeout(
+            20_000,
+          ),
+        );
+        await barrier.waitForBlocked(1);
+
+        at = deadline;
+        vi.setSystemTime(at);
+        const purging = barrier.start(purge());
+        // The forward already holds FOR SHARE. The summary UPDATE must wait for it.
+        await vi.waitFor(
+          async () => {
+            const [blocked] = await database.$queryRaw<{ count: number }[]>`
+          SELECT count(*)::int AS count FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+            AND query LIKE '%SET result = jsonb_set%'`;
+            expect(blocked?.count).toBe(1);
+          },
+          { timeout: 8_000 },
+        );
+        await barrier.release();
+        const [created, purged] = await Promise.all([confirming, purging]);
+        expect(created.status).toBe(201);
+        expect(created.body.summary).toBe(summary);
+        expect(purged.status).toBe(200);
+        expect(purged.body).toEqual({ purged: 1 });
+      },
+    );
+
+    const document = await database.triageDocument.findUniqueOrThrow({
+      where: { id: documentId },
+      include: { forward: true },
+    });
+    expect(document.content).toHaveLength(0);
+    expect(document.result).toMatchObject({ forwarding: { summary: null } });
+    expect(document.forward).toMatchObject({
+      destination: "MANAGER",
+      summary: null,
+    });
+  });
+
+  it("copies the cleared summary when a forward waits for an open purge", async () => {
+    const deadline = new Date(at.getTime() + 1);
+    const documentId = await triage("patricia", { deleteAfter: deadline });
+    await withRetentionBarrier(
+      database,
+      postgresUrl(),
+      "forward-summary-update",
+      async (barrier) => {
+        at = deadline;
+        vi.setSystemTime(at);
+        // The purge has cleared the summary in the result, row still locked.
+        const purging = barrier.start(purge());
+        await barrier.waitForBlocked(1);
+
+        at = new Date(deadline.getTime() - 1);
+        const confirming = barrier.start(
+          forward("patricia", { documentId, destination: "MANAGER" }).timeout(
+            20_000,
+          ),
+        );
+        // FOR SHARE waits for the purge, then reads the cleared summary.
+        await vi.waitFor(
+          async () => {
+            const [blocked] = await database.$queryRaw<{ count: number }[]>`
+          SELECT count(*)::int AS count FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+            AND query LIKE '%FOR SHARE%'`;
+            expect(blocked?.count).toBe(1);
+          },
+          { timeout: 8_000 },
+        );
+        await barrier.release();
+        const [created, purged] = await Promise.all([confirming, purging]);
+        expect(created.status).toBe(201);
+        expect(created.body.summary).toBeNull();
+        expect(purged.status).toBe(200);
+        expect(purged.body).toEqual({ purged: 1 });
+      },
+    );
+
+    const document = await database.triageDocument.findUniqueOrThrow({
+      where: { id: documentId },
+      include: { forward: true },
+    });
+    expect(document.content).toHaveLength(0);
+    expect(document.forward).toMatchObject({
+      destination: "MANAGER",
+      summary: null,
+    });
+  });
+
+  it("rejects forwarding at the exact deadline without waiting for an open purge", async () => {
+    const documentId = await triage("patricia", { deleteAfter: at });
+    vi.setSystemTime(at);
+    await withRetentionBarrier(
+      database,
+      postgresUrl(),
+      "result-update",
+      async (barrier) => {
+        const purging = barrier.start(purge());
+        await barrier.waitForBlocked(1);
+        const rejected = await forward("patricia", {
+          documentId,
+          destination: "MANAGER",
+        }).timeout(8_000);
+        expect(rejected.status).toBe(404);
+        await barrier.release();
+        const purged = await purging;
+        expect(purged.status).toBe(200);
+        expect(purged.body).toEqual({ purged: 1 });
+      },
+    );
+    const document = await database.triageDocument.findUniqueOrThrow({
+      where: { id: documentId },
+      include: { forward: true },
+    });
+    expect(document.content).toHaveLength(0);
+    expect(document.result).toMatchObject({ forwarding: { summary: null } });
+    expect(document.forward).toBeNull();
+  });
+});
+
+describe("S3-43-A1 pagination ceiling", () => {
+  const highestSafePage = Number.MAX_SAFE_INTEGER;
+  const paths = ["document-forwards?box=sent&", "document-triage?"];
+  const schemas = [
+    [forwardListQuerySchema, { box: "sent" }],
+    [triagePageQuerySchema, {}],
+  ] as const;
+
+  async function expectRejectedBeforeQuery(page: number) {
+    const documentId = await triage("patricia");
+    await forward("patricia", { documentId, destination: "MANAGER" }).expect(
+      201,
+    );
+    const forwardsQuery = vi.spyOn(database, "$queryRaw");
+    const triageQuery = vi.spyOn(database.triageDocument, "findMany");
+    for (const path of paths) {
+      const response = await request(app)
+        .get(`/api/v1/${path}page=${page}`)
+        .set(as("patricia"));
+      expect.soft(response.status, path).toBe(400);
+      expect
+        .soft(response.headers["content-type"], path)
+        .toMatch(/^application\/problem\+json/);
+    }
+    expect.soft(forwardsQuery).not.toHaveBeenCalled();
+    expect.soft(triageQuery).not.toHaveBeenCalled();
+  }
+
+  it("rejects a page above the safe-integer range with 400 before either paginated query", async () => {
+    for (const [schema, query] of schemas) {
+      expect(
+        schema.safeParse({ ...query, page: String(highestSafePage + 1) })
+          .success,
+      ).toBe(false);
+    }
+    await expectRejectedBeforeQuery(highestSafePage + 1);
+  });
+
+  // Expected failure until fix/s3-43-a1: both schemas accept any safe integer,
+  // so page=9007199254740991 answers 200 and runs a query with an OFFSET of
+  // about 1.8e17. The fix chooses the ceiling; this page must be above it.
+  it.fails("S3-43-A1 rejects page=9007199254740991 in both schemas", () => {
+    for (const [schema, query] of schemas) {
+      expect
+        .soft(
+          schema.safeParse({ ...query, page: String(highestSafePage) }).success,
+        )
+        .toBe(false);
+    }
+  });
+
+  it.fails(
+    "S3-43-A1 answers 400 to page=9007199254740991 before either paginated query",
+    async () => {
+      await expectRejectedBeforeQuery(highestSafePage);
+    },
+  );
 });
