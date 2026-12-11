@@ -8,6 +8,7 @@ import {
   customerRecordResponseSchema,
   customerRefreshTooSoonType,
   customerRefreshUnavailableType,
+  customerRefreshUserRateLimitType,
 } from "../modules/customers/customers.schemas.js";
 import type {
   createCustomersService,
@@ -28,6 +29,7 @@ import { HttpProblem } from "../shared/http/problem.js";
 import { readErpCustomer } from "./read-erp-customer.js";
 
 const refreshWindowMs = 120_000;
+const userRefreshWindowMs = 60_000;
 const erpBudgetMs = 15_000;
 const leaseMs = 60_000;
 const leaseWaitMs = 2_000;
@@ -200,6 +202,14 @@ export function createCustomerRefresh({
     await authorize(session, code);
     if (!erp) throw await unavailable(session, code);
     const at = now();
+    // A user over the limit is refused before taking the customer's window or
+    // the synchronization turn, so repeated clicks never make a round skip.
+    const userWaitMs = await slots.findUserRefreshWait(
+      session.id,
+      at,
+      userRefreshWindowMs,
+    );
+    if (userWaitMs !== undefined) throw userRateLimited(userWaitMs);
     const claim = await slots.claim(code, at, refreshWindowMs);
     if (!claim.claimed) {
       throw tooSoon(claim.attemptedAt.getTime() + refreshWindowMs - +at);
@@ -225,6 +235,22 @@ export function createCustomerRefresh({
         await giveWindowBack();
         throw await unavailable(session, code);
       }
+      let waitMs: number | undefined;
+      try {
+        waitMs = await slots.claimUserRefresh(
+          session.id,
+          now(),
+          userRefreshWindowMs,
+        );
+      } catch (error) {
+        await giveWindowBack().catch(() => undefined);
+        throw error;
+      }
+      // Another instance admitted the same user in the meantime.
+      if (waitMs !== undefined) {
+        await giveWindowBack();
+        throw userRateLimited(waitMs);
+      }
       const read = await readErpCustomer(erp, logger, code, {
         deadlineMs: at.getTime() + erpBudgetMs,
       });
@@ -244,6 +270,21 @@ export function createCustomerRefresh({
       await turn.release();
     }
   };
+}
+
+function userRateLimited(waitMs: number): HttpProblem {
+  const retryAfter = Math.min(
+    userRefreshWindowMs / 1_000,
+    Math.max(1, Math.ceil(waitMs / 1_000)),
+  );
+  return new HttpProblem(
+    429,
+    "Too Many Requests",
+    "This user already started five customer refreshes in the last minute.",
+    customerRefreshUserRateLimitType,
+    { retryAfter },
+    { "Retry-After": String(retryAfter) },
+  );
 }
 
 function tooSoon(waitMs: number): HttpProblem {

@@ -54,6 +54,7 @@ export const ModelName = {
   Customer: 'Customer',
   CustomerSellerChange: 'CustomerSellerChange',
   CustomerRefresh: 'CustomerRefresh',
+  CustomerRefreshUserLimit: 'CustomerRefreshUserLimit',
   Product: 'Product',
   Receivable: 'Receivable',
   SyncState: 'SyncState',
@@ -137,6 +138,14 @@ export const CustomerRefreshScalarFieldEnum = {
 } as const
 
 export type CustomerRefreshScalarFieldEnum = (typeof CustomerRefreshScalarFieldEnum)[keyof typeof CustomerRefreshScalarFieldEnum]
+
+
+export const CustomerRefreshUserLimitScalarFieldEnum = {
+  userId: 'userId',
+  startedAt: 'startedAt'
+} as const
+
+export type CustomerRefreshUserLimitScalarFieldEnum = (typeof CustomerRefreshUserLimitScalarFieldEnum)[keyof typeof CustomerRefreshUserLimitScalarFieldEnum]
 
 
 export const ProductScalarFieldEnum = {

@@ -51,6 +51,14 @@ model CustomerRefresh {
   @@map("customer_refreshes")
 }
 
+model CustomerRefreshUserLimit {
+  userId    String     @id @map("user_id") @db.Uuid
+  startedAt DateTime[] @map("started_at") @db.Timestamptz(3)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("customer_refresh_user_limits")
+}
+
 model Product {
   erpCode        String      @id @map("erp_code")
   description    String
@@ -297,6 +305,7 @@ model User {
   proposalsCreated ContractProposal[] @relation("ProposalCreator")
   proposalsDecided ContractProposal[] @relation("ProposalDecider")
   documentForwards DocumentForward[]
+  refreshLimit     CustomerRefreshUserLimit?
 
   @@map("users")
 }
