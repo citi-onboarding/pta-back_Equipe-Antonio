@@ -1806,7 +1806,8 @@ describe("S3-39 a person decides what the PDF draft becomes", () => {
 });
 
 describe("reviewing the imported lines", () => {
-  async function pdfDraft(lines: unknown[] = [line("P00001"), line("P00002")]) {
+  // Line 2 names no product, so excluding it takes nothing out of the cart.
+  async function pdfDraft(lines: unknown[] = [line("P00001"), line(null)]) {
     const app = appWith(reading(lines));
     const created = await createDraft(app, await insertDocument());
     expect(created.status).toBe(201);
@@ -1908,10 +1909,7 @@ describe("reviewing the imported lines", () => {
 
     const again = await review(app, orderId, {
       items: await shown(orderId),
-      lines: [
-        decisions[0],
-        { lineNumber: 2, decision: "included", productCode: "P00002" },
-      ],
+      lines: decisions,
     });
 
     expect(again.status).toBe(200);
@@ -2028,6 +2026,31 @@ describe("reviewing the imported lines", () => {
     });
     expect((await review(app, orderId, body)).status).toBe(403);
     expect(await stored(orderId)).toEqual(untouched);
+  });
+
+  // D3 of the review (86.5): excluding a line the AI matched takes its item out.
+  it("refuses to exclude a matched line while its item stays, and takes it once removed", async () => {
+    const { app, orderId } = await pdfDraft([line("P00001"), line("P00002")]);
+    const lines = [decisions[0], { lineNumber: 2, decision: "excluded" }];
+
+    const kept = await review(app, orderId, {
+      items: await shown(orderId),
+      lines,
+    });
+
+    expect(kept.status).toBe(422);
+    expect(kept.body.type).toBe(problem("import-review-invalid"));
+    expect(await stored(orderId)).toEqual(untouched);
+
+    await database.orderItem.deleteMany({
+      where: { orderId, productCode: "P00002" },
+    });
+    const removed = await review(app, orderId, {
+      items: await shown(orderId),
+      lines,
+    });
+
+    expect(removed.status).toBe(200);
   });
 
   it("reviews only a draft with imported lines", async () => {

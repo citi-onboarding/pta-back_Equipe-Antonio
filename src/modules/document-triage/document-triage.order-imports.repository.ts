@@ -21,6 +21,12 @@ export interface StoredImportedOrderLine extends Omit<
   decidedProductCode: string | null;
 }
 
+/** What the review checks of a stored line: the product the AI chose for it. */
+export type ReviewLine = Pick<
+  ImportedOrderLine,
+  "lineNumber" | "productCode" | "status"
+>;
+
 export type LineDecision = { lineNumber: number } & (
   { decision: "included"; productCode: string } | { decision: "excluded" }
 );
@@ -64,11 +70,11 @@ export interface OrderImportRepository {
   /** After a failure: forgets the claim, or frees it keeping its order. */
   release(documentId: string, token: string): Promise<void>;
   lines(orderId: string, now: Date): Promise<StoredImportedOrderLine[]>;
-  /** The line numbers of the order, read inside the review transaction. */
-  lineNumbers(
+  /** The lines of the order, read inside the review transaction. */
+  reviewLines(
     transaction: Prisma.TransactionClient,
     orderId: string,
-  ): Promise<number[]>;
+  ): Promise<ReviewLine[]>;
   /** Replaces the decisions and the review, inside the review transaction. */
   saveReview(
     transaction: Prisma.TransactionClient,
@@ -225,13 +231,17 @@ export function createOrderImportRepository(
       }),
 
     // Run inside the caller's transaction; its storage errors roll it back.
-    lineNumbers: async (transaction, orderId) =>
+    reviewLines: async (transaction, orderId) =>
       (
         await transaction.orderImportLine.findMany({
           where: { orderId },
-          select: { lineNumber: true },
+          select: { lineNumber: true, productCode: true, status: true },
         })
-      ).map((line) => line.lineNumber),
+      ).map((line) => ({
+        lineNumber: line.lineNumber,
+        productCode: line.productCode,
+        status: statusSchema.parse(line.status),
+      })),
 
     saveReview: async (
       transaction,

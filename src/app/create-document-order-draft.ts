@@ -9,6 +9,7 @@ import type {
 import type {
   LineDecision,
   OrderImportRepository,
+  ReviewLine,
   StoredImportedOrderLine,
 } from "../modules/document-triage/document-triage.order-imports.repository.js";
 import { classifyOrderLines } from "../modules/document-triage/document-triage.order-lines.js";
@@ -122,13 +123,15 @@ const invalidReview = (detail: string) =>
     orderDraftProblemTypes.reviewInvalid,
   );
 
-// One decision for each stored line, and only products the draft has.
+// One decision for each stored line, and only products the draft has. A line
+// the AI matched put its product in the draft: excluding it takes the item out,
+// unless another line includes that product.
 function checkDecisions(
   decisions: LineDecision[],
-  lineNumbers: number[],
+  stored: ReviewLine[],
   items: { productCode: string }[],
 ): string | undefined {
-  const expected = new Set(lineNumbers);
+  const expected = new Set(stored.map(({ lineNumber }) => lineNumber));
   const decided = new Set(decisions.map(({ lineNumber }) => lineNumber));
   if (
     decided.size !== decisions.length ||
@@ -138,10 +141,32 @@ function checkDecisions(
     return "Decide each imported line exactly once.";
   }
   const codes = new Set(items.map((item) => item.productCode));
-  return decisions.some(
-    (line) => line.decision === "included" && !codes.has(line.productCode),
+  if (
+    decisions.some(
+      (line) => line.decision === "included" && !codes.has(line.productCode),
+    )
+  ) {
+    return "An included line must name a product of the order.";
+  }
+  const included = new Set(
+    decisions.flatMap((line) =>
+      line.decision === "included" ? [line.productCode] : [],
+    ),
+  );
+  const excluded = new Set(
+    decisions.flatMap(({ lineNumber, decision }) =>
+      decision === "excluded" ? [lineNumber] : [],
+    ),
+  );
+  return stored.some(
+    ({ lineNumber, productCode, status }) =>
+      excluded.has(lineNumber) &&
+      status === "matched" &&
+      productCode !== null &&
+      codes.has(productCode) &&
+      !included.has(productCode),
   )
-    ? "An included line must name a product of the order."
+    ? "An excluded line's product is still in the order. Remove the item or include the line."
     : undefined;
 }
 
@@ -254,13 +279,14 @@ export function createDocumentOrderDrafts({
     const startedAt = Date.now();
     // Only codes the search returned in the accepted attempt can match.
     let searched = new Set<string>();
+    // Read at most once per draft, by the first search, and reused for the lines.
+    let rows: ReturnType<typeof readCatalog> | undefined;
     let answer: output<typeof orderExtractionSchema> | undefined;
     try {
       await governance.execute(
         { documentId, userId: session.id, purpose: "order_extraction" },
         async (events) => {
           searched = new Set();
-          let rows: ReturnType<typeof readCatalog> | undefined;
           const catalog: AiCatalogLookup = {
             search: async (query) => {
               rows ??= readCatalog();
@@ -280,7 +306,7 @@ export function createDocumentOrderDrafts({
       );
       // A completed run always accepted an answer.
       if (!answer) throw new InvalidStructuredOutputError();
-      return { lines: answer.lines, searchedCodes: searched };
+      return { lines: answer.lines, searchedCodes: searched, catalog: rows };
     } catch (error) {
       if (error instanceof AiSpendLimitError) {
         logger.warn(
@@ -353,10 +379,12 @@ export function createDocumentOrderDrafts({
       ...(line.printedCode ? [line.printedCode.trim().toUpperCase()] : []),
     ]);
     const { lines, items } = classifyOrderLines({
-      ...reading,
+      lines: reading.lines,
+      searchedCodes: reading.searchedCodes,
       products:
         codes.length === 0 ? [] : await findProducts([...new Set(codes)]),
-      catalog: await readCatalog(),
+      // The paid reading already read it when the model searched.
+      catalog: await (reading.catalog ?? readCatalog()),
       limits: { maxQuantity, maxLines, maxTotalCents },
     });
 
@@ -495,12 +523,12 @@ export function createDocumentOrderDrafts({
         session,
         orderId,
         async (transaction, items) => {
-          const lineNumbers = await imports.lineNumbers(transaction, orderId);
-          if (lineNumbers.length === 0) return { kind: "no_lines" as const };
+          const stored = await imports.reviewLines(transaction, orderId);
+          if (stored.length === 0) return { kind: "no_lines" as const };
           if (orderItemsDigest(body.items) !== orderItemsDigest(items)) {
             return { kind: "stale" as const };
           }
-          const problem = checkDecisions(body.lines, lineNumbers, items);
+          const problem = checkDecisions(body.lines, stored, items);
           if (problem) return { kind: "invalid" as const, problem };
           await imports.saveReview(transaction, {
             orderId,
