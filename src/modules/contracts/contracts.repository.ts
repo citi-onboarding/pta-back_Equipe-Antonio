@@ -1,8 +1,5 @@
 import type { Database } from "../../shared/database/create-database.js";
-import {
-  databaseDateToIsoDay,
-  type CivilDate,
-} from "../../shared/time/business-date.js";
+import { databaseDateToIsoDay } from "../../shared/time/business-date.js";
 import type {
   ContractImportRow,
   ContractsImportRepository,
@@ -40,16 +37,12 @@ export function createContractsRepository(
   database: Database,
 ): ContractsRepository {
   return {
-    listContracts: (activeFromOrBefore) =>
+    listContracts: () =>
       readOrFail(async () => {
         const contracts = await database.contract.findMany({
-          ...(activeFromOrBefore && {
-            where: {
-              startsOn: { lte: new Date(`${activeFromOrBefore}T00:00:00Z`) },
-            },
-          }),
           select: {
             number: true,
+            startsOn: true,
             endsOn: true,
             noticeDays: true,
             minimumMonthlyCents: true,
@@ -64,6 +57,7 @@ export function createContractsRepository(
             code: contract.customer.erpCode,
             companyName: contract.customer.companyName,
           },
+          startsOn: databaseDateToIsoDay(contract.startsOn),
           endsOn: databaseDateToIsoDay(contract.endsOn),
           noticeDays: contract.noticeDays,
           minimumMonthlyCents: contract.minimumMonthlyCents,
@@ -74,15 +68,12 @@ export function createContractsRepository(
   };
 }
 
-export function listSellerContracts(
-  database: Database,
-  sellerUserId: string,
-  activeFromOrBefore: CivilDate,
-) {
+export function listSellerContracts(database: Database, sellerUserId: string) {
   return readOrFail(async () => {
     const rows = await database.$queryRaw<
       {
         number: string;
+        startsOn: Date;
         endsOn: Date;
         noticeDays: number;
         minimumMonthlyCents: number;
@@ -92,7 +83,8 @@ export function listSellerContracts(
         companyName: string;
       }[]
     >`
-      SELECT ct.number, ct.ends_on AS "endsOn", ct.notice_days AS "noticeDays",
+      SELECT ct.number, ct.starts_on AS "startsOn", ct.ends_on AS "endsOn",
+             ct.notice_days AS "noticeDays",
              ct.minimum_monthly_cents AS "minimumMonthlyCents",
              ct.auto_renewal AS "autoRenewal", ct.has_amendment AS "hasAmendment",
              c.erp_code AS code, c.company_name AS "companyName"
@@ -100,11 +92,11 @@ export function listSellerContracts(
       JOIN customers c ON c.erp_code = ct.customer_code
       JOIN users u ON u.id = ${sellerUserId}::uuid AND u.seller_code = c.seller_code
       WHERE u.role = 'SELLER' AND u.seller_code !~ '^[[:space:]]*$'
-        AND ct.starts_on <= ${activeFromOrBefore}::date
     `;
-    return rows.map(({ code, companyName, endsOn, ...row }) => ({
+    return rows.map(({ code, companyName, startsOn, endsOn, ...row }) => ({
       ...row,
       customer: { code, companyName },
+      startsOn: databaseDateToIsoDay(startsOn),
       endsOn: databaseDateToIsoDay(endsOn),
     }));
   });

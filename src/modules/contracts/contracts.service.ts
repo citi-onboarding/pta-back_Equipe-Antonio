@@ -81,11 +81,12 @@ export interface ContractCustomer {
 
 export interface ContractRow extends ContractTerms {
   number: string;
+  startsOn: CivilDate;
   customer: ContractCustomer;
 }
 
 export interface ContractsRepository {
-  listContracts(activeFromOrBefore?: CivilDate): Promise<ContractRow[]>;
+  listContracts(): Promise<ContractRow[]>;
 }
 
 export interface ContractListItem extends ContractDescription {
