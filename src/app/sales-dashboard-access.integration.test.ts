@@ -13,6 +13,7 @@ import {
   createDatabase,
   type Database,
 } from "../shared/database/create-database.js";
+import type { WeeklyRevenue } from "../modules/sales-dashboard/sales-dashboard.service.js";
 import type { Role } from "../shared/database/generated/enums.js";
 import * as logging from "../shared/logging/logger.js";
 import { createApp } from "./create-app.js";
@@ -178,6 +179,69 @@ describe("weekly revenue access", () => {
     }
   });
 
+  it("keeps the empty state and a seller-state pair with offsetting receivables", async () => {
+    const seller = "Synthetic seller";
+    const fixtures = [
+      {
+        code: "WEEKLY-EMPTY-UF",
+        state: "",
+        number: 803,
+        amountCents: 12_345,
+        reversal: 0,
+      },
+      {
+        code: "WEEKLY-ZERO-UF",
+        state: "PE",
+        number: 804,
+        amountCents: 2_001,
+        reversal: -2_001,
+      },
+    ];
+    try {
+      for (const { code, state, number, amountCents, reversal } of fixtures) {
+        await addCustomerWithOverdue(code, seller, state, number);
+        const first = await connected().receivable.update({
+          where: { erpNumber: number },
+          data: { amountCents, issuedOn: new Date("2026-11-17T00:00:00Z") },
+        });
+        if (reversal !== 0) {
+          await connected().receivable.create({
+            data: {
+              erpNumber: 805,
+              customerCode: code,
+              erpOrderNumber: 805,
+              installment: first.installment,
+              amountCents: reversal,
+              issuedOn: new Date("2026-11-21T00:00:00Z"),
+              dueOn: first.dueOn,
+              status: first.status,
+              erpUpdatedAt: first.erpUpdatedAt,
+            },
+          });
+        }
+      }
+
+      const { body } = await get(
+        "/api/v1/sales-dashboard/weekly-revenue?weekStart=2026-11-16",
+        "MANAGER",
+      ).expect(200);
+      const empty = { state: "", totalCents: 12_345, previousTotalCents: 0 };
+      const zero = { state: "PE", totalCents: 0, previousTotalCents: 0 };
+      expect(body.totalCents).toBe(12_345);
+      expect(body.byState).toEqual([empty, zero]);
+      expect(body.bySellerAndState).toEqual([
+        { seller, ...empty },
+        { seller, ...zero },
+      ]);
+    } finally {
+      const customerCode = { in: fixtures.map(({ code }) => code) };
+      await connected().receivable.deleteMany({ where: { customerCode } });
+      await connected().customer.deleteMany({
+        where: { erpCode: customerCode },
+      });
+    }
+  });
+
   it("reattributes ERP revenue in the same session without changing totals or states", async () => {
     const customerCode = "SURUBIM";
     const juliana = "Juliana Freitas";
@@ -282,6 +346,23 @@ describe("weekly revenue access", () => {
           },
         ],
       });
+      expect(after.body.week).toEqual({
+        start: "2026-11-16",
+        end: "2026-11-22",
+      });
+      const { bySeller, bySellerAndState } = after.body as Pick<
+        WeeklyRevenue,
+        "bySeller" | "bySellerAndState"
+      >;
+      for (const { seller, totalCents, previousTotalCents } of bySeller) {
+        const states = bySellerAndState.filter((row) => row.seller === seller);
+        expect(states.reduce((sum, row) => sum + row.totalCents, 0)).toBe(
+          totalCents,
+        );
+        expect(
+          states.reduce((sum, row) => sum + row.previousTotalCents, 0),
+        ).toBe(previousTotalCents);
+      }
       expect(twice.body).toEqual(after.body);
     } finally {
       await connected().customerSellerChange.deleteMany({
