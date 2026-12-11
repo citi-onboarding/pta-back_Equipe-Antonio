@@ -33,6 +33,9 @@ export function createNoticesHttp(
             );
             if (situation !== "notify_by" && situation !== "notice_overdue")
               return [];
+            // S3-45-A3: a stored notice deadline before the first day of
+            // validity is an anomaly; show it only once the contract starts.
+            if (asOf < row.startsOn && noticeDeadline < row.startsOn) return [];
             return [
               {
                 number: row.number,
