@@ -17,5 +17,5 @@
 
 - [x] 4.1 OpenAPI regenerated and tested
 - [x] 4.2 Offline evaluation command with synthetic example
-- [x] 4.3 ADR-0038 and change summary
+- [x] 4.3 ADR-0042 and change summary
 - [ ] 4.4 Typecheck, tests, integration, container and `openspec validate --strict`

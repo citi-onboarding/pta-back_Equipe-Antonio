@@ -44,5 +44,5 @@ API: one new route, new response fields, a new 409 type on submit and on the
 review. Database: one additive migration (new table, two nullable columns).
 Security: closes the path from an AI-read draft to the ERP without a recorded
 human decision. Observability: one log line per stored review with identifiers
-and counts only. Documentation: ADR-0038, which replaces ADR-0037 for orders
+and counts only. Documentation: ADR-0042, which replaces ADR-0041 for orders
 with PDF lines. The web must be released together.

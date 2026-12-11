@@ -4,7 +4,7 @@ date: 2026-12-10
 status: in-progress
 owners: [Bruno Rodrigues]
 tags: [contracts, orders, ai, security, rn-10]
-related_adrs: [ADR-0037]
+related_adrs: [ADR-0041]
 openspec_change: openspec/changes/prove-ai-human-decision/
 ---
 
@@ -24,6 +24,7 @@ Prove that nothing read from a PDF is saved or sent without a person, and close 
 
 - Two simultaneous proposal requests of a document answer the same proposal after one analysis. If the first fails, the second runs its own.
 - Submitting an order with a metre item, an item marked for review or an unmatched PDF line without the confirmation answers 422 `order-review-required`; no ERP request is made and the order stays DRAFT.
+- With order submission turned off, the answer is the submission-unavailable 503 before the review check (review fix 70.8).
 - Orders with nothing to review are submitted as before.
 
 ## Impact
@@ -43,7 +44,7 @@ Prove that nothing read from a PDF is saved or sent without a person, and close 
 ## Related artifacts
 
 - Proposal, specs, design and tasks in `openspec/changes/prove-ai-human-decision/`.
-- [ADR-0037](../adr/0037-confirm-the-line-review-at-submission.md).
+- [ADR-0041](../adr/0041-confirm-the-line-review-at-submission.md).
 
 ## Usage
 

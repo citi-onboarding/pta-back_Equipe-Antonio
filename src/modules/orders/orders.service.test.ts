@@ -317,6 +317,36 @@ describe("orders service submitOrder", () => {
     });
   });
 
+  // S3-39 70.8: with sending off, the order answers 503 even when it has
+  // lines to review; the review check only matters when the order can leave.
+  it("answers 503 before asking for the review when sending is off (S3-39 70.8)", async () => {
+    const { repository } = setup();
+    repository.findOrder.mockResolvedValue(
+      storedOrder({
+        totalCents: 1_890,
+        items: [
+          {
+            productCode,
+            description: "Synthetic cable",
+            unit: "M",
+            quantity: 1,
+            unitPriceCents: 1_890,
+            needsReview: true,
+          },
+        ],
+      }),
+    );
+
+    await expect(
+      createOrdersService(repository, now, noOrderImports).submitOrder(
+        orderId,
+        seller,
+        {},
+      ),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(repository.commitSubmission).not.toHaveBeenCalled();
+  });
+
   it("uses current ERP credit at equality and awaits handoff after the committed transition", async () => {
     const { repository, erp, sender, submit } = setup();
     erp.getCustomer.mockResolvedValue({

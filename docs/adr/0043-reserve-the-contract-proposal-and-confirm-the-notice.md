@@ -1,5 +1,5 @@
 ---
-title: ADR-0041
+title: ADR-0043
 status: proposed
 date: 2026-12-11
 owners: [Kaio Barros]
@@ -8,7 +8,7 @@ supersedes: null
 superseded_by: null
 ---
 
-# 0041: Reserve the contract before paying for its proposal, and confirm the notice that was read
+# 0043: Reserve the contract before paying for its proposal, and confirm the notice that was read
 
 ## Context
 
