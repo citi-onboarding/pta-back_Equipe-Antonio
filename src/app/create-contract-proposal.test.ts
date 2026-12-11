@@ -350,6 +350,23 @@ describe("contract proposal service", () => {
     ).toBe(60);
   });
 
+  it("rejects 60 notice days on a contract lasting 30 days", async () => {
+    const { service, repository } = fixture();
+
+    await expect(
+      service.confirm(id, userId, {
+        ...final,
+        startsOn: "2026-11-01",
+        endsOn: "2026-12-01",
+        noticeDays: 60,
+      }),
+    ).rejects.toMatchObject({
+      status: 422,
+      message: "Aviso maior que a vigência.",
+    });
+    expect(repository.decide).not.toHaveBeenCalled();
+  });
+
   it.each([
     { ...final, noticeDays: 900 },
     { ...final, startsOn: "2026-03-05", endsOn: "2026-03-06", noticeDays: 1 },

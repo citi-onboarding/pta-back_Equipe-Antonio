@@ -153,6 +153,40 @@ it("accepts any successful status with a matching order", async () => {
   ).resolves.toEqual(acceptedOrder);
 });
 
+// S3-38-A3: the POST keeps the ERP's whole wait for the caller to store,
+// without the five-minute cap of the read retries.
+it.each([
+  ["seconds above the read cap", 429, "3600", 3_600_000],
+  ["an HTTP date", 429, "Fri, 04 Dec 2026 15:10:00 GMT", 600_000],
+  ["no header", 429, undefined, undefined],
+  ["an invalid header", 429, "soon", undefined],
+  ["a 503", 503, "3600", undefined],
+] as const)(
+  "reports the Retry-After of an order answered with %s",
+  async (_case, status, header, retryAfterMs) => {
+    const nowMs = Date.parse("2026-12-04T15:00:00Z");
+    const client = createErpClient({
+      baseUrl: "https://erp.example.test",
+      apiKey: "test-team-key",
+      fetch: () =>
+        Promise.resolve(
+          new Response("{}", {
+            status,
+            headers: header === undefined ? {} : { "Retry-After": header },
+          }),
+        ),
+      now: () => nowMs,
+    });
+
+    const error = await captureRejection(
+      client.createOrder(orderRequest, { deadlineMs: nowMs + 20_000 }),
+    );
+
+    assert(error instanceof ErpRequestError);
+    expect(error.retryAfterMs).toBe(retryAfterMs);
+  },
+);
+
 it.each([
   [429, "rate_limited"],
   [401, "rejected_credentials"],

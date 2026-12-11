@@ -53,9 +53,9 @@ local command exits with code 1 without contacting the ERP. With
 Apply migrations before the first round: `pnpm db:migrate:deploy`, or the
 `migration` image target used by Docker Compose.
 
-## Hourly scheduler
+## Scheduler cadence
 
-Configure the external scheduler to call, at least once an hour:
+Configure the external scheduler to call the following endpoint every 30 minutes:
 
 ```http
 POST /api/v1/erp-sync/run
@@ -69,7 +69,10 @@ Cron) needs a design change before use.
 
 An administrator signed in through S1-01 can also start a round without the
 secret, by sending the session as `Authorization: Bearer <token>`. Any other
-signed-in role gets `403`.
+signed-in role gets `403`. Administrator sessions share a five-minute interval
+between round starts. An early session trigger returns `429` with the remaining
+seconds in `Retry-After`. Scheduler and CLI triggers follow the existing cadence
+and lease rules.
 
 | HTTP  | Body `status`            | Meaning                                            |
 | ----- | ------------------------ | -------------------------------------------------- |
@@ -104,6 +107,10 @@ round triggered within that wait answers `cooling_down` without calling the ERP.
 A trigger that arrives while a refresh holds the lease answers
 `409 already_running` without calling the ERP, so **that round is skipped**. The trigger runs every 30 minutes, so a skipped round leaves other
 data about 1 hour old at worst, within the 1 hour of US-002.
+
+Each user can start at most five refreshes per rolling minute. A request above
+that limit receives `429` with `Retry-After` before it takes the lease or makes
+any ERP request, so repeated clicks never make a round skip.
 
 Under `module: "customer-refresh"` the API logs, at `warn`:
 

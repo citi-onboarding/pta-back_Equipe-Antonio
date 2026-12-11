@@ -52,7 +52,7 @@ function customerPath(code: string): string {
   if (
     code === "." ||
     code === ".." ||
-    code.includes("%2F") ||
+    /%2f/i.test(code) ||
     code.length < 1 ||
     code.length > 64
   ) {

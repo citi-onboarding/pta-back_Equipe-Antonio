@@ -5695,6 +5695,52 @@
               }
             }
           },
+          "429": {
+            "description": "An administrator started a round less than five minutes ago.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
           "500": {
             "description": "An unexpected error occurred, such as a response that did not match its schema. The requestId leads to the log entry.",
             "content": {
@@ -6601,7 +6647,7 @@
     "/api/v1/customers/{code}/refresh": {
       "post": {
         "summary": "Refresh a customer from the ERP",
-        "description": "Reads the customer and its titles from the ERP, stores them and answers the recalculated record. A seller refreshes only customers of the current portfolio. One refresh per customer every 120 seconds, with at most 4 ERP reads. It can take about 15 seconds.",
+        "description": "Reads the customer and its titles from the ERP, stores them and answers the recalculated record. A seller refreshes only customers of the current portfolio. One refresh per customer every 120 seconds, with at most 4 ERP reads. Each user can start five refreshes per rolling minute. It can take about 15 seconds.",
         "security": [
           {
             "bearerAuth": []
@@ -6846,45 +6892,97 @@
             }
           },
           "429": {
-            "description": "The customer was refreshed less than 120 seconds ago (type https://node-boilerplate.dev/problems/customer-refresh-too-soon). Retry-After and retryAfter give the seconds to wait.",
+            "description": "The customer was refreshed less than 120 seconds ago (https://node-boilerplate.dev/problems/customer-refresh-too-soon) or the user reached five refresh starts per minute (https://node-boilerplate.dev/problems/customer-refresh-user-rate-limited). Retry-After and retryAfter give the seconds to wait.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "type": {
-                      "type": "string"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "integer"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "instance": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "retryAfter": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 120
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "title",
+                        "status",
+                        "detail",
+                        "instance",
+                        "retryAfter"
+                      ],
+                      "additionalProperties": {}
                     },
-                    "title": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "integer"
-                    },
-                    "detail": {
-                      "type": "string"
-                    },
-                    "instance": {
-                      "type": "string"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "retryAfter": {
-                      "type": "integer",
-                      "minimum": 1,
-                      "maximum": 120
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "https://node-boilerplate.dev/problems/customer-refresh-user-rate-limited"
+                          ]
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "integer"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "instance": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "retryAfter": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 60
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "title",
+                        "status",
+                        "detail",
+                        "instance",
+                        "retryAfter"
+                      ],
+                      "additionalProperties": {}
                     }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail",
-                    "instance",
-                    "retryAfter"
-                  ],
-                  "additionalProperties": {}
+                  ]
                 }
               }
             }
@@ -14597,7 +14695,7 @@
     "/api/v1/orders/{id}/retry": {
       "post": {
         "summary": "Send a failed order again",
-        "description": "Resends an order of the signed-in seller that is in SEND_ERROR for at least 30 seconds, or stuck in SENDING for more than 2 minutes, with the same idempotency key and content. The ERP is searched by the order reference first: an order it already holds is recorded as sent; only when it holds none is the customer read again (status, overdue titles and seller). The credit limit and the prices are not checked again. Can take up to about 65 seconds. Shares the submission limit.",
+        "description": "Resends an order of the signed-in seller that is in SEND_ERROR for at least 30 seconds and past any wait the ERP asked for with Retry-After on a 429, or stuck in SENDING for more than 2 minutes, with the same idempotency key and content. The ERP is searched by the order reference first: an order it already holds is recorded as sent; only when it holds none is the customer read again (status, overdue titles and seller). The credit limit and the prices are not checked again. Can take up to about 65 seconds. Shares the submission limit.",
         "security": [
           {
             "bearerAuth": []
@@ -14844,10 +14942,10 @@
             }
           },
           "409": {
-            "description": "The order is already being sent, or failed less than 30 seconds ago (type order-being-sent, with the detail `Aguarde alguns segundos para tentar de novo.` and Retry-After); it is in a state that cannot be sent again (type order-not-retryable); or the ERP now has the customer blocked, inactive, overdue or missing (type customer-not-eligible, with reasons). The order keeps its status.",
+            "description": "The order is already being sent, or failed less than 30 seconds ago or before the ERP's advertised Retry-After of a 429 (type order-being-sent, with the detail `Aguarde alguns segundos para tentar de novo.`, or `Aguarde cerca de N minutos para tentar de novo.` when more than a minute is left, and Retry-After; the ERP's wait counts for at most 24 hours); it is in a state that cannot be sent again (type order-not-retryable); or the ERP now has the customer blocked, inactive, overdue or missing (type customer-not-eligible, with reasons). The order keeps its status.",
             "headers": {
               "Retry-After": {
-                "description": "Only after a failure less than 30 seconds ago: whole seconds, rounded up, until the retry is accepted.",
+                "description": "Only after a recent failure: whole seconds, rounded up, until the retry is accepted, the later of 30 seconds after the failure and the ERP's advertised wait, counted for at most 24 hours.",
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -15591,7 +15689,7 @@
     "/api/v1/orders/{id}/back-to-draft": {
       "post": {
         "summary": "Return an order to draft",
-        "description": "The SELLER who created a CREDIT_BLOCKED or REJECTED order can return it while the customer remains in the seller's portfolio. The current seller of the customer can also return a SEND_ERROR order at least 30 seconds old or an order in SENDING for more than two minutes, provided a search by reference confirms the ERP does not hold it. The return records the seller and server time in the status history and shares the submission limit.",
+        "description": "The SELLER who created a CREDIT_BLOCKED or REJECTED order can return it while the customer remains in the seller's portfolio. The current seller of the customer can also return a SEND_ERROR order at least 30 seconds old and past any wait the ERP asked for with Retry-After on a 429, or an order in SENDING for more than two minutes, provided a search by reference confirms the ERP does not hold it. The return records the seller and server time in the status history and shares the submission limit.",
         "security": [
           {
             "bearerAuth": []
@@ -15841,7 +15939,7 @@
             "description": "The order cannot return (order-not-returnable), is being sent or failed too recently (order-being-sent), is already held by the ERP (order-in-erp), or its presence in the ERP could not be established (order-erp-presence-unknown).",
             "headers": {
               "Retry-After": {
-                "description": "After a failure less than 30 seconds ago, the remaining whole seconds rounded up.",
+                "description": "After a recent failure, the remaining whole seconds rounded up, until the later of 30 seconds after the failure and the ERP's advertised wait, counted for at most 24 hours.",
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -16507,7 +16605,7 @@
     "/api/v1/orders/{id}/reject": {
       "post": {
         "summary": "Reject a waiting order",
-        "description": "FINANCE or MANAGER rejects an order in AWAITING_FINANCE with a reason, which the seller reads in the order history. REJECTED is final. The ERP is not called.",
+        "description": "FINANCE or MANAGER may reject another user's order in AWAITING_FINANCE with a reason, which the seller reads in the order history. The creator cannot reject their own order even after changing roles. REJECTED is final. The ERP is not called.",
         "security": [
           {
             "bearerAuth": []
@@ -16678,7 +16776,7 @@
             }
           },
           "403": {
-            "description": "Only FINANCE and MANAGER reject.",
+            "description": "Only FINANCE and MANAGER may reject, and neither may reject an order they created.",
             "content": {
               "application/problem+json": {
                 "schema": {

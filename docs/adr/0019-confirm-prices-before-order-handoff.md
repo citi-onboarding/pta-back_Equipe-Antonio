@@ -5,7 +5,7 @@ date: 2026-12-01
 owners: [Alam Guilherme Tavares Menezes]
 tags: [orders, credit, erp, security]
 supersedes: null
-superseded_by: null
+superseded_by: ADR-0039 (three-page read limit only)
 ---
 
 # 0019: Confirm prices before order handoff
@@ -46,7 +46,8 @@ price and total the seller confirmed and the sender will receive.
   same customer run one after the other.
 - RN-15 (changed): at most 4 ERP reads per submission (the customer and up to
   3 pages of 50 titles), each with the ADR-0003 retry, within 15 seconds. More
-  than 3 pages answers 503 instead of deciding with a cut list.
+  than 3 pages answers 503 instead of deciding with a cut list. _Replaced on 2026-12-11 by ADR-0039: every
+  valid page is read within the same 15-second deadline._
 - A sender failure after the commit stores SEND_ERROR and answers 503
   `order-send-failed`. A seller submits at most 10 orders per minute.
 - S2-05 takes the committed SENDING order by UUID and receives the initiating

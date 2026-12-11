@@ -4,7 +4,7 @@ date: 2026-12-11
 status: in-progress
 owners: [Kaio Barros]
 tags: [contracts, ai, security, rn-10]
-related_adrs: [ADR-0039]
+related_adrs: [ADR-0041]
 openspec_change: openspec/changes/guard-contract-proposals/
 ---
 
@@ -60,7 +60,7 @@ for the triage, contract and AI run files (191 passed). No real model was called
 ## Related artifacts
 
 - `openspec/changes/guard-contract-proposals/`
-- [ADR-0039](../adr/0039-reserve-the-contract-proposal-and-confirm-the-notice.md)
+- [ADR-0041](../adr/0041-reserve-the-contract-proposal-and-confirm-the-notice.md)
 
 ## Usage
 

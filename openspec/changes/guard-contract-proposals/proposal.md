@@ -31,7 +31,7 @@ and lets a manager confirm a notice period they never sent (IA-04, contracts).
 - Database: additive table `contract_proposal_claims` and column
   `contract_proposals.malicious_instruction`.
 - Security: no document text in logs; the flag blocks nothing and decides nothing.
-- Documentation: ADR-0039 (replaces ADR-0027 for the notice), change document.
+- Documentation: ADR-0041 (replaces ADR-0027 for the notice), change document.
 
 ## Out of scope
 

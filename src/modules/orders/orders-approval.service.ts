@@ -251,6 +251,7 @@ export function createApprovalUseCases({
     async rejectOrder(id: string, session: OrderSession, reason: string) {
       const order = await loadOrder(id);
       if (order.status !== "AWAITING_FINANCE") throw notAwaitingFinance();
+      if (order.createdByUserId === session.id) throw ownRejection();
       const rejected = await repository.rejectWaiting({
         orderId: order.id,
         changedByUserId: session.id,
@@ -284,6 +285,10 @@ export function createApprovalUseCases({
 
 function ownOrder(): HttpProblem {
   return new HttpProblem(403, "Forbidden", "Nobody can approve an own order.");
+}
+
+function ownRejection(): HttpProblem {
+  return new HttpProblem(403, "Forbidden", "Nobody can reject an own order.");
 }
 
 function notAwaitingFinance(): HttpProblem {
