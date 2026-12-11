@@ -25,7 +25,8 @@ export interface AiPrices {
 }
 
 export class AiRunExecutionError extends Error {
-  constructor() {
+  /** `runBudgetExceeded`: the run stopped for having spent its reservation. */
+  constructor(readonly runBudgetExceeded = false) {
     super("AI execution failed.");
   }
 }
@@ -256,13 +257,14 @@ export function createAiRunGovernance(
           result = await operation(events);
         }
         assertNoFatalEvent();
-        // A fixed text: the words of the document are never recorded.
+        // A fixed text: the words of the document are never recorded. It is the
+        // model's report; nothing proves the reading did not follow it.
         if (checks.reportedInstruction?.(result)) {
           await recordLifecycleStep({
             kind: "conclusion",
             toolName: null,
             summary:
-              "Instructions in the document were treated as text and ignored.",
+              "The model reported instructions to the system in the document.",
             allowed: null,
           });
         }
@@ -314,7 +316,9 @@ export function createAiRunGovernance(
         ) {
           throw error;
         }
-        throw new AiRunExecutionError();
+        throw new AiRunExecutionError(
+          failureState.budgetExceeded && !failureState.recordingFailed,
+        );
       }
     },
   };

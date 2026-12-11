@@ -128,6 +128,11 @@ export type Contract = Prisma.ContractModel
  */
 export type ContractProposal = Prisma.ContractProposalModel
 /**
+ * Model ContractProposalClaim
+ * The one paid read of a contract in progress (ADR-0043).
+ */
+export type ContractProposalClaim = Prisma.ContractProposalClaimModel
+/**
  * Model TriageDocument
  * 
  */
@@ -172,6 +177,11 @@ export type OrderImport = Prisma.OrderImportModel
  * 
  */
 export type OrderImportLine = Prisma.OrderImportLineModel
+/**
+ * Model OrderImportReview
+ * 
+ */
+export type OrderImportReview = Prisma.OrderImportReviewModel
 /**
  * Model ErpOrderMonthCount
  * 

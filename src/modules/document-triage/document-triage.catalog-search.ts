@@ -23,10 +23,10 @@ function sameWord(left: string, right: string): boolean {
   return comparable && (left.startsWith(right) || right.startsWith(left));
 }
 
-export function rankCatalog(
-  query: string,
-  products: (AiCatalogProduct & { active: boolean })[],
-): AiCatalogProduct[] {
+export type SearchableProduct = AiCatalogProduct & { active: boolean };
+
+// Active products sharing a word with the query, best score first.
+function scoreCatalog(query: string, products: SearchableProduct[]) {
   const wanted = [...new Set(words(query))];
   return products
     .filter((product) => product.active)
@@ -42,11 +42,51 @@ export function rankCatalog(
       (left, right) =>
         right.score - left.score ||
         left.product.code.localeCompare(right.product.code),
-    )
+    );
+}
+
+export function rankCatalog(
+  query: string,
+  products: SearchableProduct[],
+): AiCatalogProduct[] {
+  return scoreCatalog(query, products)
     .slice(0, MAX_PRODUCTS)
     .map(({ product: { code, description, unit } }) => ({
       code,
       description,
       unit,
     }));
+}
+
+/** The code of the product that scores alone at the top, if there is one. */
+export function bestCatalogMatch(
+  query: string,
+  products: SearchableProduct[],
+): string | undefined {
+  const [first, second] = scoreCatalog(query, products);
+  return first && first.score > (second?.score ?? 0)
+    ? first.product.code
+    : undefined;
+}
+
+const stopWords = new Set(["com", "sem", "por", "para"]);
+
+/**
+ * Whether the printed text names the product: a word of its description, not a
+ * number or measure, not a connector and not the product code.
+ */
+export function describesProduct(
+  printedText: string,
+  { code, description }: { code: string; description: string },
+): boolean {
+  const ignored = new Set(words(code));
+  const evidence = (word: string) =>
+    word.length >= 3 &&
+    !/\d/.test(word) &&
+    !stopWords.has(word) &&
+    !ignored.has(word);
+  const known = words(description).filter(evidence);
+  return words(printedText)
+    .filter(evidence)
+    .some((word) => known.some((other) => sameWord(word, other)));
 }

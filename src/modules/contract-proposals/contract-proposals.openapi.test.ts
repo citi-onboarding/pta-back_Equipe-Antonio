@@ -12,7 +12,7 @@ it("documents all manager operations and their decision/error responses", () => 
     [
       "/api/v1/document-triage/{id}/contract-proposal",
       "post",
-      ["201", "400", "401", "403", "404", "409", "500", "503"],
+      ["201", "400", "401", "403", "404", "409", "429", "500", "503"],
     ],
     [
       "/api/v1/contract-proposals/{id}",
@@ -40,17 +40,17 @@ it("documents all manager operations and their decision/error responses", () => 
   }
 });
 
-it("documents that an omitted notice prefers the extracted value before 30 days", () => {
+it("documents that a notice read from the PDF must be sent", () => {
   const registry = new OpenAPIRegistry();
   registerContractProposalsOpenApi(registry, "sessionScheme");
-  const confirm =
-    createOpenApiDocument(registry).paths?.[
-      "/api/v1/contract-proposals/{id}/confirm"
-    ]?.post;
+  const paths = createOpenApiDocument(registry).paths;
+  const confirm = paths?.["/api/v1/contract-proposals/{id}/confirm"]?.post;
   expect(confirm?.description).toContain(
-    "the notice extracted into the proposal applies; without an extracted notice, 30 days apply",
+    "When the proposal has noticeDays, the body must send noticeDays (422 otherwise); without one, 30 days apply",
   );
-  expect(confirm?.description).not.toContain(
-    "Notice defaults to 30 days if omitted",
+  const propose =
+    paths?.["/api/v1/document-triage/{id}/contract-proposal"]?.post;
+  expect(JSON.stringify(propose?.responses?.["409"])).toContain(
+    "contract-proposal-in-progress",
   );
 });

@@ -282,6 +282,7 @@ export type TriageDocumentWhereInput = {
   deleteAfter?: Prisma.DateTimeFilter<"TriageDocument"> | Date | string
   uploadedBy?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   forward?: Prisma.XOR<Prisma.DocumentForwardNullableScalarRelationFilter, Prisma.DocumentForwardWhereInput> | null
+  proposalClaim?: Prisma.XOR<Prisma.ContractProposalClaimNullableScalarRelationFilter, Prisma.ContractProposalClaimWhereInput> | null
 }
 
 export type TriageDocumentOrderByWithRelationInput = {
@@ -300,6 +301,7 @@ export type TriageDocumentOrderByWithRelationInput = {
   deleteAfter?: Prisma.SortOrder
   uploadedBy?: Prisma.UserOrderByWithRelationInput
   forward?: Prisma.DocumentForwardOrderByWithRelationInput
+  proposalClaim?: Prisma.ContractProposalClaimOrderByWithRelationInput
 }
 
 export type TriageDocumentWhereUniqueInput = Prisma.AtLeast<{
@@ -321,6 +323,7 @@ export type TriageDocumentWhereUniqueInput = Prisma.AtLeast<{
   deleteAfter?: Prisma.DateTimeFilter<"TriageDocument"> | Date | string
   uploadedBy?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   forward?: Prisma.XOR<Prisma.DocumentForwardNullableScalarRelationFilter, Prisma.DocumentForwardWhereInput> | null
+  proposalClaim?: Prisma.XOR<Prisma.ContractProposalClaimNullableScalarRelationFilter, Prisma.ContractProposalClaimWhereInput> | null
 }, "id">
 
 export type TriageDocumentOrderByWithAggregationInput = {
@@ -378,6 +381,7 @@ export type TriageDocumentCreateInput = {
   deleteAfter: Date | string
   uploadedBy: Prisma.UserCreateNestedOneWithoutTriageDocumentsInput
   forward?: Prisma.DocumentForwardCreateNestedOneWithoutTriageDocumentInput
+  proposalClaim?: Prisma.ContractProposalClaimCreateNestedOneWithoutTriageDocumentInput
 }
 
 export type TriageDocumentUncheckedCreateInput = {
@@ -395,6 +399,7 @@ export type TriageDocumentUncheckedCreateInput = {
   createdAt?: Date | string
   deleteAfter: Date | string
   forward?: Prisma.DocumentForwardUncheckedCreateNestedOneWithoutTriageDocumentInput
+  proposalClaim?: Prisma.ContractProposalClaimUncheckedCreateNestedOneWithoutTriageDocumentInput
 }
 
 export type TriageDocumentUpdateInput = {
@@ -412,6 +417,7 @@ export type TriageDocumentUpdateInput = {
   deleteAfter?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   uploadedBy?: Prisma.UserUpdateOneRequiredWithoutTriageDocumentsNestedInput
   forward?: Prisma.DocumentForwardUpdateOneWithoutTriageDocumentNestedInput
+  proposalClaim?: Prisma.ContractProposalClaimUpdateOneWithoutTriageDocumentNestedInput
 }
 
 export type TriageDocumentUncheckedUpdateInput = {
@@ -429,6 +435,7 @@ export type TriageDocumentUncheckedUpdateInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deleteAfter?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   forward?: Prisma.DocumentForwardUncheckedUpdateOneWithoutTriageDocumentNestedInput
+  proposalClaim?: Prisma.ContractProposalClaimUncheckedUpdateOneWithoutTriageDocumentNestedInput
 }
 
 export type TriageDocumentCreateManyInput = {
@@ -488,6 +495,11 @@ export type TriageDocumentOrderByRelationAggregateInput = {
   _count?: Prisma.SortOrder
 }
 
+export type TriageDocumentScalarRelationFilter = {
+  is?: Prisma.TriageDocumentWhereInput
+  isNot?: Prisma.TriageDocumentWhereInput
+}
+
 export type TriageDocumentCountOrderByAggregateInput = {
   id?: Prisma.SortOrder
   uploadedByUserId?: Prisma.SortOrder
@@ -544,11 +556,6 @@ export type TriageDocumentSumOrderByAggregateInput = {
   pageCount?: Prisma.SortOrder
 }
 
-export type TriageDocumentScalarRelationFilter = {
-  is?: Prisma.TriageDocumentWhereInput
-  isNot?: Prisma.TriageDocumentWhereInput
-}
-
 export type TriageDocumentCreateNestedManyWithoutUploadedByInput = {
   create?: Prisma.XOR<Prisma.TriageDocumentCreateWithoutUploadedByInput, Prisma.TriageDocumentUncheckedCreateWithoutUploadedByInput> | Prisma.TriageDocumentCreateWithoutUploadedByInput[] | Prisma.TriageDocumentUncheckedCreateWithoutUploadedByInput[]
   connectOrCreate?: Prisma.TriageDocumentCreateOrConnectWithoutUploadedByInput | Prisma.TriageDocumentCreateOrConnectWithoutUploadedByInput[]
@@ -591,6 +598,20 @@ export type TriageDocumentUncheckedUpdateManyWithoutUploadedByNestedInput = {
   deleteMany?: Prisma.TriageDocumentScalarWhereInput | Prisma.TriageDocumentScalarWhereInput[]
 }
 
+export type TriageDocumentCreateNestedOneWithoutProposalClaimInput = {
+  create?: Prisma.XOR<Prisma.TriageDocumentCreateWithoutProposalClaimInput, Prisma.TriageDocumentUncheckedCreateWithoutProposalClaimInput>
+  connectOrCreate?: Prisma.TriageDocumentCreateOrConnectWithoutProposalClaimInput
+  connect?: Prisma.TriageDocumentWhereUniqueInput
+}
+
+export type TriageDocumentUpdateOneRequiredWithoutProposalClaimNestedInput = {
+  create?: Prisma.XOR<Prisma.TriageDocumentCreateWithoutProposalClaimInput, Prisma.TriageDocumentUncheckedCreateWithoutProposalClaimInput>
+  connectOrCreate?: Prisma.TriageDocumentCreateOrConnectWithoutProposalClaimInput
+  upsert?: Prisma.TriageDocumentUpsertWithoutProposalClaimInput
+  connect?: Prisma.TriageDocumentWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.TriageDocumentUpdateToOneWithWhereWithoutProposalClaimInput, Prisma.TriageDocumentUpdateWithoutProposalClaimInput>, Prisma.TriageDocumentUncheckedUpdateWithoutProposalClaimInput>
+}
+
 export type BytesFieldUpdateOperationsInput = {
   set?: runtime.Bytes
 }
@@ -631,6 +652,7 @@ export type TriageDocumentCreateWithoutUploadedByInput = {
   createdAt?: Date | string
   deleteAfter: Date | string
   forward?: Prisma.DocumentForwardCreateNestedOneWithoutTriageDocumentInput
+  proposalClaim?: Prisma.ContractProposalClaimCreateNestedOneWithoutTriageDocumentInput
 }
 
 export type TriageDocumentUncheckedCreateWithoutUploadedByInput = {
@@ -647,6 +669,7 @@ export type TriageDocumentUncheckedCreateWithoutUploadedByInput = {
   createdAt?: Date | string
   deleteAfter: Date | string
   forward?: Prisma.DocumentForwardUncheckedCreateNestedOneWithoutTriageDocumentInput
+  proposalClaim?: Prisma.ContractProposalClaimUncheckedCreateNestedOneWithoutTriageDocumentInput
 }
 
 export type TriageDocumentCreateOrConnectWithoutUploadedByInput = {
@@ -694,6 +717,90 @@ export type TriageDocumentScalarWhereInput = {
   deleteAfter?: Prisma.DateTimeFilter<"TriageDocument"> | Date | string
 }
 
+export type TriageDocumentCreateWithoutProposalClaimInput = {
+  id?: string
+  fileName: string
+  sizeBytes: number
+  pageCount?: number | null
+  sha256: string
+  content: runtime.Bytes
+  status: $Enums.TriageDocumentStatus
+  documentType?: $Enums.TriageDocumentType | null
+  customerCode?: string | null
+  result?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  createdAt?: Date | string
+  deleteAfter: Date | string
+  uploadedBy: Prisma.UserCreateNestedOneWithoutTriageDocumentsInput
+  forward?: Prisma.DocumentForwardCreateNestedOneWithoutTriageDocumentInput
+}
+
+export type TriageDocumentUncheckedCreateWithoutProposalClaimInput = {
+  id?: string
+  uploadedByUserId: string
+  fileName: string
+  sizeBytes: number
+  pageCount?: number | null
+  sha256: string
+  content: runtime.Bytes
+  status: $Enums.TriageDocumentStatus
+  documentType?: $Enums.TriageDocumentType | null
+  customerCode?: string | null
+  result?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  createdAt?: Date | string
+  deleteAfter: Date | string
+  forward?: Prisma.DocumentForwardUncheckedCreateNestedOneWithoutTriageDocumentInput
+}
+
+export type TriageDocumentCreateOrConnectWithoutProposalClaimInput = {
+  where: Prisma.TriageDocumentWhereUniqueInput
+  create: Prisma.XOR<Prisma.TriageDocumentCreateWithoutProposalClaimInput, Prisma.TriageDocumentUncheckedCreateWithoutProposalClaimInput>
+}
+
+export type TriageDocumentUpsertWithoutProposalClaimInput = {
+  update: Prisma.XOR<Prisma.TriageDocumentUpdateWithoutProposalClaimInput, Prisma.TriageDocumentUncheckedUpdateWithoutProposalClaimInput>
+  create: Prisma.XOR<Prisma.TriageDocumentCreateWithoutProposalClaimInput, Prisma.TriageDocumentUncheckedCreateWithoutProposalClaimInput>
+  where?: Prisma.TriageDocumentWhereInput
+}
+
+export type TriageDocumentUpdateToOneWithWhereWithoutProposalClaimInput = {
+  where?: Prisma.TriageDocumentWhereInput
+  data: Prisma.XOR<Prisma.TriageDocumentUpdateWithoutProposalClaimInput, Prisma.TriageDocumentUncheckedUpdateWithoutProposalClaimInput>
+}
+
+export type TriageDocumentUpdateWithoutProposalClaimInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  fileName?: Prisma.StringFieldUpdateOperationsInput | string
+  sizeBytes?: Prisma.IntFieldUpdateOperationsInput | number
+  pageCount?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  sha256?: Prisma.StringFieldUpdateOperationsInput | string
+  content?: Prisma.BytesFieldUpdateOperationsInput | runtime.Bytes
+  status?: Prisma.EnumTriageDocumentStatusFieldUpdateOperationsInput | $Enums.TriageDocumentStatus
+  documentType?: Prisma.NullableEnumTriageDocumentTypeFieldUpdateOperationsInput | $Enums.TriageDocumentType | null
+  customerCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  result?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  deleteAfter?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  uploadedBy?: Prisma.UserUpdateOneRequiredWithoutTriageDocumentsNestedInput
+  forward?: Prisma.DocumentForwardUpdateOneWithoutTriageDocumentNestedInput
+}
+
+export type TriageDocumentUncheckedUpdateWithoutProposalClaimInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  uploadedByUserId?: Prisma.StringFieldUpdateOperationsInput | string
+  fileName?: Prisma.StringFieldUpdateOperationsInput | string
+  sizeBytes?: Prisma.IntFieldUpdateOperationsInput | number
+  pageCount?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  sha256?: Prisma.StringFieldUpdateOperationsInput | string
+  content?: Prisma.BytesFieldUpdateOperationsInput | runtime.Bytes
+  status?: Prisma.EnumTriageDocumentStatusFieldUpdateOperationsInput | $Enums.TriageDocumentStatus
+  documentType?: Prisma.NullableEnumTriageDocumentTypeFieldUpdateOperationsInput | $Enums.TriageDocumentType | null
+  customerCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  result?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  deleteAfter?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  forward?: Prisma.DocumentForwardUncheckedUpdateOneWithoutTriageDocumentNestedInput
+}
+
 export type TriageDocumentCreateWithoutForwardInput = {
   id?: string
   fileName: string
@@ -708,6 +815,7 @@ export type TriageDocumentCreateWithoutForwardInput = {
   createdAt?: Date | string
   deleteAfter: Date | string
   uploadedBy: Prisma.UserCreateNestedOneWithoutTriageDocumentsInput
+  proposalClaim?: Prisma.ContractProposalClaimCreateNestedOneWithoutTriageDocumentInput
 }
 
 export type TriageDocumentUncheckedCreateWithoutForwardInput = {
@@ -724,6 +832,7 @@ export type TriageDocumentUncheckedCreateWithoutForwardInput = {
   result?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   deleteAfter: Date | string
+  proposalClaim?: Prisma.ContractProposalClaimUncheckedCreateNestedOneWithoutTriageDocumentInput
 }
 
 export type TriageDocumentCreateOrConnectWithoutForwardInput = {
@@ -756,6 +865,7 @@ export type TriageDocumentUpdateWithoutForwardInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deleteAfter?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   uploadedBy?: Prisma.UserUpdateOneRequiredWithoutTriageDocumentsNestedInput
+  proposalClaim?: Prisma.ContractProposalClaimUpdateOneWithoutTriageDocumentNestedInput
 }
 
 export type TriageDocumentUncheckedUpdateWithoutForwardInput = {
@@ -772,6 +882,7 @@ export type TriageDocumentUncheckedUpdateWithoutForwardInput = {
   result?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deleteAfter?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  proposalClaim?: Prisma.ContractProposalClaimUncheckedUpdateOneWithoutTriageDocumentNestedInput
 }
 
 export type TriageDocumentCreateManyUploadedByInput = {
@@ -803,6 +914,7 @@ export type TriageDocumentUpdateWithoutUploadedByInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deleteAfter?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   forward?: Prisma.DocumentForwardUpdateOneWithoutTriageDocumentNestedInput
+  proposalClaim?: Prisma.ContractProposalClaimUpdateOneWithoutTriageDocumentNestedInput
 }
 
 export type TriageDocumentUncheckedUpdateWithoutUploadedByInput = {
@@ -819,6 +931,7 @@ export type TriageDocumentUncheckedUpdateWithoutUploadedByInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deleteAfter?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   forward?: Prisma.DocumentForwardUncheckedUpdateOneWithoutTriageDocumentNestedInput
+  proposalClaim?: Prisma.ContractProposalClaimUncheckedUpdateOneWithoutTriageDocumentNestedInput
 }
 
 export type TriageDocumentUncheckedUpdateManyWithoutUploadedByInput = {
@@ -854,6 +967,7 @@ export type TriageDocumentSelect<ExtArgs extends runtime.Types.Extensions.Intern
   deleteAfter?: boolean
   uploadedBy?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   forward?: boolean | Prisma.TriageDocument$forwardArgs<ExtArgs>
+  proposalClaim?: boolean | Prisma.TriageDocument$proposalClaimArgs<ExtArgs>
 }, ExtArgs["result"]["triageDocument"]>
 
 export type TriageDocumentSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
@@ -910,6 +1024,7 @@ export type TriageDocumentOmit<ExtArgs extends runtime.Types.Extensions.Internal
 export type TriageDocumentInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   uploadedBy?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   forward?: boolean | Prisma.TriageDocument$forwardArgs<ExtArgs>
+  proposalClaim?: boolean | Prisma.TriageDocument$proposalClaimArgs<ExtArgs>
 }
 export type TriageDocumentIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   uploadedBy?: boolean | Prisma.UserDefaultArgs<ExtArgs>
@@ -923,6 +1038,7 @@ export type $TriageDocumentPayload<ExtArgs extends runtime.Types.Extensions.Inte
   objects: {
     uploadedBy: Prisma.$UserPayload<ExtArgs>
     forward: Prisma.$DocumentForwardPayload<ExtArgs> | null
+    proposalClaim: Prisma.$ContractProposalClaimPayload<ExtArgs> | null
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -1334,6 +1450,7 @@ export interface Prisma__TriageDocumentClient<T, Null = never, ExtArgs extends r
   readonly [Symbol.toStringTag]: "PrismaPromise"
   uploadedBy<T extends Prisma.UserDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.UserDefaultArgs<ExtArgs>>): Prisma.Prisma__UserClient<runtime.Types.Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   forward<T extends Prisma.TriageDocument$forwardArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.TriageDocument$forwardArgs<ExtArgs>>): Prisma.Prisma__DocumentForwardClient<runtime.Types.Result.GetResult<Prisma.$DocumentForwardPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+  proposalClaim<T extends Prisma.TriageDocument$proposalClaimArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.TriageDocument$proposalClaimArgs<ExtArgs>>): Prisma.Prisma__ContractProposalClaimClient<runtime.Types.Result.GetResult<Prisma.$ContractProposalClaimPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -1793,6 +1910,25 @@ export type TriageDocument$forwardArgs<ExtArgs extends runtime.Types.Extensions.
    */
   include?: Prisma.DocumentForwardInclude<ExtArgs> | null
   where?: Prisma.DocumentForwardWhereInput
+}
+
+/**
+ * TriageDocument.proposalClaim
+ */
+export type TriageDocument$proposalClaimArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the ContractProposalClaim
+   */
+  select?: Prisma.ContractProposalClaimSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the ContractProposalClaim
+   */
+  omit?: Prisma.ContractProposalClaimOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.ContractProposalClaimInclude<ExtArgs> | null
+  where?: Prisma.ContractProposalClaimWhereInput
 }
 
 /**

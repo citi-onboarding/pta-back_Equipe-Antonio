@@ -68,6 +68,8 @@ export const orderDraftProblemTypes = {
   inProgress: problemType("order-import-in-progress"),
   linesNotFound: problemType("order-lines-not-found"),
   extractionFailed: problemType("order-extraction-failed"),
+  reviewStaleItems: problemType("import-review-stale-items"),
+  reviewInvalid: problemType("import-review-invalid"),
 } as const;
 
 export const orderDraftBodySchema = z
@@ -87,10 +89,42 @@ export const orderImportResponseSchema = z
         erpUnitPriceCents: z.int().min(0).nullable(),
         printedUnitPriceCents: z.int().min(0).nullable(),
         status: z.enum(["matched", "needs_review", "not_found"]),
+        decision: z.enum(["included", "excluded"]).nullable(),
+        decidedProductCode: z.string().nullable(),
       }),
     ),
+    review: z
+      .object({ reviewedAt: z.iso.datetime(), current: z.boolean() })
+      .nullable(),
   })
   .openapi("OrderImport");
+
+const lineNumber = z.int().positive();
+const productCode = z.string().min(1).max(64);
+
+export const importReviewBodySchema = z
+  .strictObject({
+    // What the screen showed: the review is refused if the order moved on.
+    items: z
+      .array(
+        z.strictObject({ productCode, quantity: z.int().positive().max(9999) }),
+      )
+      .max(50),
+    lines: z
+      .array(
+        z.discriminatedUnion("decision", [
+          z.strictObject({
+            lineNumber,
+            decision: z.literal("included"),
+            productCode,
+          }),
+          z.strictObject({ lineNumber, decision: z.literal("excluded") }),
+        ]),
+      )
+      .min(1)
+      .max(200),
+  })
+  .openapi("OrderImportReviewRequest");
 export const triagePurgeResponseSchema = z
   .object({ purged: z.int().nonnegative() })
   .openapi("DocumentTriagePurgeResult");

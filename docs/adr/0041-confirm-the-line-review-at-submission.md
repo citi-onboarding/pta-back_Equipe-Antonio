@@ -5,7 +5,7 @@ date: 2026-12-10
 owners: [Bruno Rodrigues]
 tags: [orders, security, ai, rn-10]
 supersedes: null
-superseded_by: null
+superseded_by: ADR-0042 (orders with PDF lines)
 ---
 
 # 0041: The seller confirms the line review at submission, and it is not stored
@@ -16,7 +16,7 @@ A draft made from a PDF marks lines to review (a metre item, an unmatched or rep
 
 ## Decision
 
-An order needs review when an item is marked for review, when an item's product is sold by the metre today, or when a PDF line of the order is not `matched`. Its submission is refused with 422 `order-review-required` unless the body says `reviewConfirmed: true`. The confirmation is a statement about this request only: it is not stored and needs no migration. Retry and financial approval do not ask again, because they send content that already passed the submission.
+_Superseded on 2026-12-11 by ADR-0042 for orders with lines read from a PDF: they need the stored review of their current items; this decision still applies to every other order._ An order needs review when an item is marked for review, when an item's product is sold by the metre today, or when a PDF line of the order is not `matched`. Its submission is refused with 422 `order-review-required` unless the body says `reviewConfirmed: true`. The confirmation is a statement about this request only: it is not stored and needs no migration. Retry and financial approval do not ask again, because they send content that already passed the submission.
 
 The orders module receives the import-line read as a required dependency injected by the application (ADR-0026).
 

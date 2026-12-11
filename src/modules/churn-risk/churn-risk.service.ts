@@ -6,6 +6,7 @@ import {
 } from "../../shared/time/business-date.js";
 import type {
   ChurnContact,
+  ChurnContactCleared,
   ChurnRiskCustomer,
   ChurnRiskList,
   ChurnRiskQuery,
@@ -51,6 +52,16 @@ export interface ChurnRiskRepository {
     contactedAt: Date;
     sellerUserId?: string | undefined;
   }): Promise<boolean>;
+  /**
+   * Clears every shown mark of the customer, keeping them stored. False when
+   * no customer in reach has this code, so nothing was cleared.
+   */
+  clearContact(clear: {
+    customerCode: string;
+    userId: string;
+    clearedAt: Date;
+    sellerUserId?: string | undefined;
+  }): Promise<boolean>;
 }
 
 type Risk = Pick<ChurnRiskCustomer, "band" | "mainReason">;
@@ -77,6 +88,11 @@ function compareText(a: string, b: string): number {
   if (a === b) return 0;
   return a < b ? -1 : 1;
 }
+
+// One answer for an unknown code and another seller's customer, so the routes
+// do not tell which codes exist.
+const customerNotFound = () =>
+  new HttpProblem(404, "Not Found", "Customer was not found.");
 
 // Highest risk first: band, oldest purchase (none last), larger revenue, code.
 function compareRisk(a: ChurnRiskCustomer, b: ChurnRiskCustomer): number {
@@ -149,12 +165,23 @@ export function createChurnRiskService(
         contactedAt,
         sellerUserId: session.role === "SELLER" ? session.id : undefined,
       });
-      // One answer for an unknown code and another seller's customer, so the
-      // route does not tell which codes exist.
-      if (!recorded) {
-        throw new HttpProblem(404, "Not Found", "Customer was not found.");
-      }
+      if (!recorded) throw customerNotFound();
       return { customerCode, contactedAt: contactedAt.toISOString() };
+    },
+
+    /** Idempotent: a customer in reach with nothing marked answers the same. */
+    async clearContact(
+      session: ChurnRiskSession,
+      customerCode: string,
+    ): Promise<ChurnContactCleared> {
+      const found = await repository.clearContact({
+        customerCode,
+        userId: session.id,
+        clearedAt: now(),
+        sellerUserId: session.role === "SELLER" ? session.id : undefined,
+      });
+      if (!found) throw customerNotFound();
+      return { customerCode, contactedAt: null };
     },
   };
 }

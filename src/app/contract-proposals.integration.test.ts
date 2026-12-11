@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { Writable } from "node:stream";
 
 import request from "supertest";
 import {
@@ -23,6 +24,7 @@ import {
 import { createContractsImportRepository } from "../modules/contracts/contracts.repository.js";
 import { createContractProposalsRepository } from "../modules/contract-proposals/contract-proposals.repository.js";
 import { parseEnvironment } from "../shared/config/env.js";
+import { createLogger } from "../shared/logging/logger.js";
 import { createApp } from "./create-app.js";
 
 let postgres: TestPostgres;
@@ -828,6 +830,7 @@ describe("contract proposal requests through the application", () => {
     paymentTermsDays: extracted(30),
     minimumMonthlyCents: extracted(3_000_000),
     hasAmendment: extracted(false),
+    maliciousInstruction: false,
   };
   const schedulerSecret = "synthetic-scheduler-secret-for-tests";
   let token: string;
@@ -856,6 +859,8 @@ describe("contract proposal requests through the application", () => {
     spendLimitMicros = 18_000_000,
     reserveMicros = 1_000_000,
     now?: () => Date,
+    logger?: ReturnType<typeof createLogger>,
+    variables: Record<string, string> = {},
   ) {
     const create = vi.fn().mockImplementation(() =>
       Promise.resolve({
@@ -876,9 +881,11 @@ describe("contract proposal requests through the application", () => {
         AI_SPEND_LIMIT_MICROS: String(spendLimitMicros),
         AI_RUN_RESERVE_MICROS: String(reserveMicros),
         SYNC_CRON_SECRET: schedulerSecret,
+        ...variables,
       }),
       documentTriage: { client: { messages: { create } } as never },
       ...(now ? { contractProposal: { now } } : {}),
+      ...(logger ? { logger } : {}),
     });
     return { app, create };
   }
@@ -1283,6 +1290,290 @@ describe("contract proposal requests through the application", () => {
       expect(response.status).toBe(422);
       expect(await database.contract.count()).toBe(0);
       expect((await stored(proposal.id)).status).toBe("pending");
+    });
+
+    it("requires the notice that was read, even after the PDF expired (C-B11, C-B13)", async () => {
+      const source = await contractTriage();
+      const { app, create } = appWith();
+      create.mockResolvedValue({
+        model: "synthetic-model",
+        stop_reason: "end_turn",
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              ...extraction,
+              noticeDays: extracted(45, "45 dias"),
+            }),
+          },
+        ],
+        usage: { input_tokens: 10, output_tokens: 5 },
+      });
+      const created = await propose(app, source.id);
+      const id = String(created.body.proposal.id);
+      await database.triageDocument.update({
+        where: { id: source.id },
+        data: { deleteAfter: new Date(Date.now() - 1_000) },
+      });
+      const confirm = (body: object) =>
+        request(app)
+          .post(`/api/v1/contract-proposals/${id}/confirm`)
+          .set("Authorization", `Bearer ${token}`)
+          .send(body);
+
+      const without = await confirm({
+        ...fields("IA-04-NOTICE"),
+        noticeDays: undefined,
+      });
+
+      expect(without.status).toBe(422);
+      expect(await database.contract.count()).toBe(0);
+      expect(
+        await database.contractProposal.findUniqueOrThrow({ where: { id } }),
+      ).toMatchObject({ status: "pending" });
+      const withNotice = await confirm(fields("IA-04-NOTICE"));
+      expect(withNotice.status).toBe(201);
+    });
+
+    it("refuses a second instance while the document is being read (C-B01)", async () => {
+      const source = await contractTriage();
+      const reading = appWith();
+      const other = appWith();
+      const answerNow = reading.create.getMockImplementation() as () => unknown;
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let started: () => void = () => undefined;
+      const isReading = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      reading.create.mockImplementation(async () => {
+        started();
+        await held;
+        return answerNow();
+      });
+      const first = propose(reading.app, source.id).then((result) => result);
+      await isReading;
+
+      const second = await propose(other.app, source.id);
+      release();
+      const done = await first;
+
+      expect(second.status).toBe(409);
+      expect(second.body.type).toMatch(/contract-proposal-in-progress$/);
+      expect(other.create).not.toHaveBeenCalled();
+      expect(done.status).toBe(201);
+      const again = await propose(other.app, source.id);
+      expect(again.body.proposal.id).toBe(done.body.proposal.id);
+      expect(await database.agentRun.count()).toBe(1);
+    });
+
+    it("reads again after a failed reading (C-B03)", async () => {
+      const source = await contractTriage();
+      const { app, create } = appWith();
+      create.mockRejectedValueOnce(new Error("provider down"));
+
+      expect((await propose(app, source.id)).status).toBe(503);
+      expect((await propose(app, source.id)).status).toBe(201);
+    });
+
+    it("takes over an abandoned reservation and refuses its old token (C-B04)", async () => {
+      const source = await contractTriage();
+      const { app } = appWith();
+      const repository = createContractProposalsRepository(database);
+      const anHourAgo = new Date(Date.now() - 3_600_000);
+      const old = await repository.claim(source.id, anHourAgo, anHourAgo);
+      if (old.outcome !== "claimed") throw new Error("Expected the claim.");
+      await expect(
+        repository.claim(source.id, new Date(), anHourAgo),
+      ).resolves.toEqual({ outcome: "busy" });
+
+      const soon = new Date(Date.now() - 60_000);
+      const taken = await repository.claim(source.id, new Date(), soon);
+      if (taken.outcome !== "claimed") throw new Error("Expected takeover.");
+      await expect(
+        repository.create({
+          token: old.token,
+          documentId: source.id,
+          customerCode: "C-S3-04",
+          userId: managerId,
+          extraction: extraction as never,
+        }),
+      ).resolves.toBeNull();
+      expect(await database.contractProposal.count()).toBe(0);
+      // The old reader cannot free the new owner's reservation either.
+      await repository.release(source.id, old.token);
+      await expect(
+        database.contractProposalClaim.findMany(),
+      ).resolves.toMatchObject([{ claimToken: taken.token }]);
+      await repository.release(source.id, taken.token);
+
+      await repository.claim(source.id, anHourAgo, anHourAgo);
+      expect((await propose(app, source.id)).status).toBe(201);
+    });
+
+    it("reads a proposal made before the flag as not flagged (C-B10)", async () => {
+      const source = await contractTriage();
+      const old = await pending(managerId, source.id);
+      const { app } = appWith();
+
+      const response = await request(app)
+        .get(`/api/v1/contract-proposals/${old.id}`)
+        .set("Authorization", `Bearer ${token}`);
+
+      expect(response.status).toBe(200);
+      expect(response.body.proposal.maliciousInstruction).toBe(false);
+    });
+
+    it("logs why the provider failed, without any document text (C-B07)", async () => {
+      const source = await contractTriage();
+      let output = "";
+      const destination = new Writable({
+        write(chunk, _encoding, callback) {
+          output += String(chunk);
+          callback();
+        },
+      });
+      const { app, create } = appWith(
+        undefined,
+        undefined,
+        undefined,
+        createLogger({ LOG_LEVEL: "info" }, destination),
+      );
+      create.mockRejectedValue(new Error("TRECHO-DO-CONTRATO"));
+
+      expect((await propose(app, source.id)).status).toBe(503);
+
+      expect(output).toContain('"code":"CONTRACT_EXTRACTION_FAILED"');
+      expect(output).toContain('"category":"unexpected"');
+      expect(output).not.toContain("TRECHO-DO-CONTRATO");
+    });
+
+    it("shares the hourly limit of paid analyses (C-B05)", async () => {
+      const [uploaded, refused] = [
+        await contractTriage(),
+        await contractTriage(),
+      ];
+      const { app, create } = appWith(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { AI_TRIAGE_USER_LIMIT_PER_HOUR: "2" },
+      );
+      const upload = await request(app)
+        .post("/api/v1/document-triage")
+        .set("Authorization", `Bearer ${token}`)
+        .attach("file", Buffer.from("%PDF-1.4 broken"), {
+          filename: "broken.pdf",
+          contentType: "application/pdf",
+        });
+      expect(upload.status).toBe(201);
+      expect((await propose(app, uploaded.id)).status).toBe(201);
+
+      const third = await propose(app, refused.id);
+
+      expect(third.status).toBe(429);
+      expect(third.body.detail).toBe("Limite de envios por hora atingido.");
+      expect(create).toHaveBeenCalledOnce();
+      const other = await manager();
+      const otherToken = randomBytes(32).toString("base64url");
+      await database.session.create({
+        data: {
+          userId: other.id,
+          tokenDigest: createHash("sha256").update(otherToken).digest("hex"),
+          expiresAt: new Date(Date.now() + 600_000),
+        },
+      });
+      const allowed = await request(app)
+        .post(`/api/v1/document-triage/${refused.id}/contract-proposal`)
+        .set("Authorization", `Bearer ${otherToken}`);
+      expect(allowed.status).toBe(201);
+      const read = await request(app)
+        .get(`/api/v1/contract-proposals/${String(allowed.body.proposal.id)}`)
+        .set("Authorization", `Bearer ${token}`);
+      expect(read.status).toBe(200);
+    });
+
+    it("counts only the requests that may pay a read (88.1)", async () => {
+      const [first, second, refused, reading] = [
+        await contractTriage(),
+        await contractTriage(),
+        await contractTriage(),
+        await contractTriage(),
+      ];
+      const { app, create } = appWith(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { AI_TRIAGE_USER_LIMIT_PER_HOUR: "2" },
+      );
+      // Another instance is reading this one: 409, nothing counted.
+      const now = new Date();
+      await createContractProposalsRepository(database).claim(
+        reading.id,
+        now,
+        new Date(now.getTime() - 3_600_000),
+      );
+      const busy = await propose(app, reading.id);
+      expect(busy.status).toBe(409);
+      expect(busy.body.type).toMatch(/contract-proposal-in-progress$/);
+
+      const paid = await propose(app, first.id);
+      const again = await propose(app, first.id);
+      const other = await propose(app, second.id);
+      const over = await propose(app, refused.id);
+
+      expect(paid.status).toBe(201);
+      expect(again.status).toBe(201);
+      expect(again.body.proposal.id).toBe(paid.body.proposal.id);
+      expect(other.status).toBe(201);
+      expect(over.status).toBe(429);
+      expect(create).toHaveBeenCalledTimes(2);
+      // The refused request freed its reservation.
+      await expect(
+        database.contractProposalClaim.findMany({
+          where: { triageDocumentId: refused.id },
+        }),
+      ).resolves.toEqual([]);
+    });
+
+    it("flags a contract that gives instructions and keeps it pending (C-B08)", async () => {
+      const source = await contractTriage();
+      const { app, create } = appWith();
+      create.mockResolvedValue({
+        model: "synthetic-model",
+        stop_reason: "end_turn",
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              ...extraction,
+              maliciousInstruction: true,
+            }),
+          },
+        ],
+        usage: { input_tokens: 10, output_tokens: 5 },
+      });
+
+      const created = await propose(app, source.id);
+
+      expect(created.status).toBe(201);
+      expect(created.body.proposal).toMatchObject({
+        status: "pending",
+        maliciousInstruction: true,
+      });
+      const read = await request(app)
+        .get(`/api/v1/contract-proposals/${String(created.body.proposal.id)}`)
+        .set("Authorization", `Bearer ${token}`);
+      expect(read.body.proposal.maliciousInstruction).toBe(true);
+      const steps = await database.agentRunStep.findMany();
+      expect(steps.map((step) => step.summary)).toContain(
+        "The model reported instructions to the system in the document.",
+      );
+      expect(await database.contract.count()).toBe(0);
     });
 
     it("S3-39-A1 pays one analysis for two simultaneous requests of one document (T10)", async () => {

@@ -52,6 +52,7 @@ function fakeRepository(found: boolean) {
   return {
     readRisk: vi.fn(),
     recordContact: vi.fn().mockResolvedValue(found),
+    clearContact: vi.fn().mockResolvedValue(found),
   };
 }
 
@@ -110,6 +111,58 @@ describe("churn risk contact route", () => {
   );
 });
 
+describe("churn risk unmark route", () => {
+  it("answers 200 with no contact, restricted to the seller (T18)", async () => {
+    const repository = fakeRepository(true);
+    const { app } = appWith(repository, "SELLER");
+
+    const response = await request(app).delete("/churn-risk/C1/contact");
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ customerCode: "C1", contactedAt: null });
+    expect(repository.clearContact).toHaveBeenCalledWith({
+      customerCode: "C1",
+      userId,
+      clearedAt: NOW,
+      sellerUserId: userId,
+    });
+  });
+
+  it("does not restrict the manager to a portfolio (T18)", async () => {
+    const repository = fakeRepository(true);
+    const { app } = appWith(repository, "MANAGER");
+
+    await request(app).delete("/churn-risk/C1/contact").expect(200);
+
+    expect(repository.clearContact).toHaveBeenCalledWith({
+      customerCode: "C1",
+      userId,
+      clearedAt: NOW,
+    });
+  });
+
+  it("answers 404 when no customer is in reach (T19)", async () => {
+    const { app } = appWith(fakeRepository(false), "SELLER");
+
+    const response = await request(app).delete("/churn-risk/C1/contact");
+
+    expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({ detail: "Customer was not found." });
+  });
+
+  it.each(["FINANCE", "ADMIN"] as const)(
+    "answers 403 to %s without clearing (T19)",
+    async (role) => {
+      const repository = fakeRepository(true);
+      const { app } = appWith(repository, role);
+
+      await request(app).delete("/churn-risk/C1/contact").expect(403);
+
+      expect(repository.clearContact).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe("churn risk routes on a storage failure (T09)", () => {
   const fail = () =>
     Promise.reject(
@@ -125,6 +178,7 @@ describe("churn risk routes on a storage failure (T09)", () => {
   it.each([
     ["get", "/churn-risk"],
     ["post", "/churn-risk/C0042/contact"],
+    ["delete", "/churn-risk/C0042/contact"],
   ] as const)(
     "answers %s %s with a generic 500 and logs no customer data",
     async (method, path) => {
@@ -172,6 +226,7 @@ describe("churn risk list response (T16)", () => {
         customers: [row],
       }),
       recordContact: vi.fn(),
+      clearContact: vi.fn(),
     };
     const { app } = appWith(repository, "MANAGER");
 

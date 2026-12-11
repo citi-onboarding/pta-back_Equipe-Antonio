@@ -1,5 +1,11 @@
+import type { Logger } from "pino";
+
 import type { AiRunEvents } from "../shared/ai/ai-run-events.js";
-import { AiSpendLimitError } from "../shared/ai/ai-errors.js";
+import {
+  AiSpendLimitError,
+  ClaudeAnalysisError,
+} from "../shared/ai/ai-errors.js";
+import { AiRunExecutionError } from "../shared/ai/agent-run-recorder.js";
 import { InvalidStructuredOutputError } from "../shared/ai/structured-output.js";
 import { contractExtractionSchema } from "../shared/ai/contract-extraction.js";
 import {
@@ -8,12 +14,21 @@ import {
   isCivilDate,
 } from "../shared/time/business-date.js";
 import { HttpProblem } from "../shared/http/problem.js";
-import type { createContractProposalsRepository } from "../modules/contract-proposals/contract-proposals.repository.js";
-import { confirmBodySchema } from "../modules/contract-proposals/contract-proposals.schemas.js";
+import {
+  ProposalStorageError,
+  type createContractProposalsRepository,
+} from "../modules/contract-proposals/contract-proposals.repository.js";
+import {
+  confirmBodySchema,
+  proposalProblemTypes,
+} from "../modules/contract-proposals/contract-proposals.schemas.js";
 
 type Repository = ReturnType<typeof createContractProposalsRepository>;
 
 interface Execution {
+  /** The model call limit; a reservation older than several of them is dead. */
+  timeoutMs: number;
+  logger: Pick<Logger, "warn">;
   analyzer: {
     analyze(input: { content: Buffer; events: AiRunEvents }): Promise<unknown>;
   };
@@ -22,12 +37,29 @@ interface Execution {
     execute(
       input: { documentId: string; userId: string },
       operation: (events: AiRunEvents) => Promise<unknown>,
+      checks?: { reportedInstruction?: (result: unknown) => boolean },
     ): Promise<unknown>;
   };
 }
 
+function failureCategory(error: unknown): string {
+  if (error instanceof ClaudeAnalysisError) return error.kind;
+  if (error instanceof InvalidStructuredOutputError) return "invalid_output";
+  if (error instanceof AiRunExecutionError)
+    return error.runBudgetExceeded ? "run_budget" : "governance";
+  if (error instanceof ProposalStorageError) return "storage";
+  return "unknown";
+}
+
 const conflict = () =>
   new HttpProblem(409, "Conflict", "The proposal has already been decided.");
+const inProgress = () =>
+  new HttpProblem(
+    409,
+    "Conflict",
+    "This contract is already being read.",
+    proposalProblemTypes.inProgress,
+  );
 const missing = () =>
   new HttpProblem(404, "Not Found", "Contract proposal was not found.");
 const invalid = (detail: string) =>
@@ -59,55 +91,168 @@ export function createContractProposalService(
     }
   }
 
-  async function propose(documentId: string, userId: string) {
-    const checkedAt = now();
+  async function stored(documentId: string, checkedAt: Date) {
     const existing = await repository.findByDocument(documentId, checkedAt);
-    if (existing) {
-      if (existing.status !== "pending") throw conflict();
-      // The route only proposes from an eligible source. A repeated request
-      // checks it again from metadata, without reading the PDF bytes.
-      if (!(await repository.sourceIsEligible(documentId, checkedAt)))
-        throw missing();
-      return existing;
-    }
+    if (!existing) return null;
+    if (existing.status !== "pending") throw conflict();
+    // The route only proposes from an eligible source. A repeated request
+    // checks it again from metadata, without reading the PDF bytes.
+    if (!(await repository.sourceIsEligible(documentId, checkedAt)))
+      throw missing();
+    return existing;
+  }
+
+  async function propose(
+    documentId: string,
+    userId: string,
+    beforePaidAnalysis: () => Promise<void>,
+  ) {
+    const checkedAt = now();
+    const existing = await stored(documentId, checkedAt);
+    if (existing) return existing;
     const source = await repository.source(documentId, checkedAt);
     if (!source?.customerCode) throw missing();
     if (!execution) throw unavailable();
-    let raw: unknown;
+    const takeoverAfterMs = 8 * execution.timeoutMs + 5 * 60_000;
+    const claim = await repository.claim(
+      documentId,
+      checkedAt,
+      new Date(checkedAt.getTime() - takeoverAfterMs),
+    );
+    if (claim.outcome === "busy") throw inProgress();
+    try {
+      // Another instance may have finished between the lookup and the claim.
+      const finished = await stored(documentId, checkedAt);
+      if (finished) return finished;
+      // Only a request that is about to pay counts in the hourly limit.
+      await beforePaidAnalysis();
+      return await read(execution, claim.token, documentId, userId, {
+        customerCode: source.customerCode,
+        content: source.content,
+      });
+    } finally {
+      // A stored proposal already ended the reservation; this frees a failure.
+      await repository.release(documentId, claim.token).catch(() => {
+        // Without the error: a stuck reservation blocks the document until
+        // the takeover, and this is its only trace.
+        execution.logger.warn(
+          { code: "CONTRACT_PROPOSAL_RELEASE_FAILED", documentId },
+          "Contract proposal reservation was not released",
+        );
+      });
+    }
+  }
+
+  // Only a category and the provider's identifiers: a failure message can quote
+  // the document.
+  function logFailure(
+    logger: Execution["logger"],
+    documentId: string,
+    error: unknown,
+    startedAt: number,
+  ) {
+    const failure = error instanceof ClaudeAnalysisError ? error : undefined;
+    logger.warn(
+      {
+        code: "CONTRACT_EXTRACTION_FAILED",
+        documentId,
+        category: failureCategory(error),
+        status: failure?.status,
+        requestId: failure?.requestId,
+        durationMs: Math.max(0, Date.now() - startedAt),
+      },
+      "Contract extraction failed",
+    );
+  }
+
+  async function extract(
+    execution: Execution,
+    documentId: string,
+    userId: string,
+    content: Uint8Array,
+  ) {
+    const startedAt = Date.now();
     try {
       await execution.governance.assertCanStart({ userId });
-      raw = await execution.governance.execute(
+      const raw = await execution.governance.execute(
         { documentId, userId },
         async (events) => {
           const result = await execution.analyzer.analyze({
-            content: Buffer.from(source.content),
+            content: Buffer.from(content),
             events,
           });
           const parsed = contractExtractionSchema.safeParse(result);
           if (!parsed.success) throw new InvalidStructuredOutputError();
           return parsed.data;
         },
+        {
+          reportedInstruction: (result) =>
+            contractExtractionSchema.safeParse(result).data
+              ?.maliciousInstruction === true,
+        },
       );
+      const parsed = contractExtractionSchema.safeParse(raw);
+      if (!parsed.success) throw new InvalidStructuredOutputError();
+      return parsed.data;
     } catch (error) {
-      if (error instanceof AiSpendLimitError) throw unavailable();
+      if (error instanceof AiSpendLimitError) {
+        execution.logger.warn(
+          { code: "CONTRACT_EXTRACTION_BUDGET_EXCEEDED", documentId },
+          "Contract extraction was refused",
+        );
+        throw new HttpProblem(
+          503,
+          "Service Unavailable",
+          "Limite de uso da IA atingido",
+        );
+      }
+      logFailure(execution.logger, documentId, error, startedAt);
       throw unavailable();
     }
-    const parsed = contractExtractionSchema.safeParse(raw);
-    if (!parsed.success) throw unavailable();
-    const proposal = await repository.create({
+  }
+
+  async function read(
+    execution: Execution,
+    token: string,
+    documentId: string,
+    userId: string,
+    source: { customerCode: string; content: Uint8Array },
+  ) {
+    const extraction = await extract(
+      execution,
       documentId,
-      customerCode: source.customerCode,
       userId,
-      extraction: parsed.data,
-      at: now(),
-    });
+      source.content,
+    );
+    const startedAt = Date.now();
+    let proposal;
+    try {
+      proposal = await repository.create({
+        token,
+        documentId,
+        customerCode: source.customerCode,
+        userId,
+        extraction,
+        at: now(),
+      });
+    } catch (error) {
+      logFailure(execution.logger, documentId, error, startedAt);
+      throw error;
+    }
+    if (!proposal) throw inProgress();
     if (proposal.status !== "pending") throw conflict();
     return proposal;
   }
 
   return {
-    create: (documentId: string, userId: string) =>
-      oneAtATime(documentId, () => propose(documentId, userId)),
+    create: (
+      documentId: string,
+      userId: string,
+      options: { beforePaidAnalysis: () => Promise<void> },
+    ) =>
+      oneAtATime(documentId, () =>
+        propose(documentId, userId, options.beforePaidAnalysis),
+      ),
     async read(id: string) {
       const proposal = await repository.find(id, now());
       if (!proposal) throw missing();
@@ -130,9 +275,12 @@ export function createContractProposalService(
       const parsed = confirmBodySchema.safeParse(body);
       if (!parsed.success)
         throw invalid("The final contract fields are invalid.");
+      // A notice the AI read is never applied without the manager sending it.
+      if (proposal.noticeDays !== null && parsed.data.noticeDays === undefined)
+        throw invalid("Confirm the notice days read from the PDF.");
       const fields = {
         ...parsed.data,
-        noticeDays: parsed.data.noticeDays ?? proposal.noticeDays ?? 30,
+        noticeDays: parsed.data.noticeDays ?? 30,
       };
       if (
         !isCivilDate(fields.startsOn) ||
