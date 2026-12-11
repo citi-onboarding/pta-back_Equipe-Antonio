@@ -1285,28 +1285,25 @@ describe("contract proposal requests through the application", () => {
       expect((await stored(proposal.id)).status).toBe("pending");
     });
 
-    it.fails(
-      "S3-39-A1 pays one analysis for two simultaneous requests of one document (T10)",
-      async () => {
-        const source = await contractTriage();
-        const { app, create } = appWith();
-        const answerNow = create.getMockImplementation() as () => unknown;
-        // A fixed delay, not a wait for a second call: once fixed, it never comes.
-        create.mockImplementation(async () => {
-          await new Promise((resolve) => setTimeout(resolve, 300));
-          return answerNow();
-        });
+    it("S3-39-A1 pays one analysis for two simultaneous requests of one document (T10)", async () => {
+      const source = await contractTriage();
+      const { app, create } = appWith();
+      const answerNow = create.getMockImplementation() as () => unknown;
+      // A fixed delay, not a wait for a second call: once fixed, it never comes.
+      create.mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        return answerNow();
+      });
 
-        const [first, second] = await Promise.all([
-          propose(app, source.id),
-          propose(app, source.id),
-        ]);
+      const [first, second] = await Promise.all([
+        propose(app, source.id),
+        propose(app, source.id),
+      ]);
 
-        expect(create).toHaveBeenCalledTimes(1);
-        expect(await database.agentRun.count()).toBe(1);
-        expect([first.status, second.status]).toEqual([201, 201]);
-        expect(second.body.proposal.id).toBe(first.body.proposal.id);
-      },
-    );
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(await database.agentRun.count()).toBe(1);
+      expect([first.status, second.status]).toEqual([201, 201]);
+      expect(second.body.proposal.id).toBe(first.body.proposal.id);
+    });
   });
 });
