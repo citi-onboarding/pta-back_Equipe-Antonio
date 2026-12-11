@@ -1,6 +1,6 @@
 ---
 title: ADR-0042
-status: proposed
+status: accepted
 date: 2026-12-11
 owners: [Kaio Barros]
 tags: [orders, security, ai, rn-10]
@@ -25,7 +25,9 @@ user, the time and a SHA-256 digest of `product:quantity` of the order items. Th
 request carries the items the screen showed; they are compared with the items read
 under the order row lock. A submission answers 409 `import-review-required` unless
 the stored digest matches the current items. This replaces ADR-0041 for these
-orders; ADR-0041 still applies to orders without PDF lines.
+orders; ADR-0041 still applies to orders without PDF lines. An `excluded` line
+whose product is still in the order, with no `included` line naming it, is
+refused with 422: excluding a line takes its item out.
 
 The digest has no price: a price change is not a change the seller made, and the
 price confirmation already covers it. The orders module owns the digest and the
@@ -44,6 +46,9 @@ injected by the application (ADR-0026).
 
 - Every PDF order needs a review, including drafts made before this change.
 - A product that became sold by the metre after the review is not asked again.
+- A metre item typed by hand into a PDF order is not asked for the S3-39
+  confirmation either: adding it changes the items, so the review turns stale and
+  the seller reviews the cart again before sending.
 - The web must ship with the API.
 
 ## Alternatives considered
