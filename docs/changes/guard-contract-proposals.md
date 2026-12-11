@@ -19,7 +19,8 @@ manager did not send.
 ## Change made
 
 - Reservation per document (`contract_proposal_claims`).
-- The proposal request counts in the hourly limit of paid analyses.
+- The proposal request counts in the hourly limit of paid analyses only when
+  it is about to pay a read; reopening a stored proposal does not count.
 - Failure log with category; budget refusal says the AI limit was reached.
 - `maliciousInstruction` on the proposal and the fixed governance step.
 - `noticeDays` required at confirmation when it was read.

@@ -19,7 +19,9 @@ instruction flag and an explicit notice.
   the proposal insert, or on failure. A claim older than 8 × the model timeout
   plus 5 minutes is taken over; the old token can no longer create.
 - **Limit.** The same `express-rate-limit` instance as the upload and the order
-  draft, so one counter per user.
+  draft, so one counter per user. Like the order draft, it is checked only
+  right before the paid analysis (`beforePaidAnalysis`, after the reservation):
+  a stored proposal and a 409 do not count, and a 429 frees the reservation.
 - **Failure category.** `invalid_output`, the model failure kind, `run_budget`,
   `governance`, `storage` or `unknown`.
 - **Instruction flag.** Required in the model answer, stored on the proposal,

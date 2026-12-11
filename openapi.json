@@ -1107,7 +1107,7 @@
           },
           "maliciousInstruction": {
             "type": "boolean",
-            "description": "The PDF addressed instructions to the system. They were ignored."
+            "description": "The PDF addressed instructions to the system, as the model reported. Check every field against the PDF excerpt before confirming."
           },
           "status": {
             "type": "string",
@@ -7429,7 +7429,7 @@
             }
           },
           "429": {
-            "description": "The hourly limit of paid analyses, shared with uploads and order drafts.",
+            "description": "The hourly limit of paid analyses, shared with uploads and order drafts. Counted only when the read may be paid: a stored proposal or a 409 does not count.",
             "content": {
               "application/problem+json": {
                 "schema": {

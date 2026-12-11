@@ -42,7 +42,7 @@ export const proposalSchema = z
     evidence: proposalEvidenceSchema,
     maliciousInstruction: z.boolean().openapi({
       description:
-        "The PDF addressed instructions to the system. They were ignored.",
+        "The PDF addressed instructions to the system, as the model reported. Check every field against the PDF excerpt before confirming.",
     }),
     status: z.enum(["pending", "confirmed", "discarded"]),
     createdByUserId: z.uuid(),

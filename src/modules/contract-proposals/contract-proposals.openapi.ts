@@ -47,7 +47,7 @@ export function registerContractProposalsOpenApi(
         "This document already has a decided proposal, or type contract-proposal-in-progress: another server instance is reading it.",
       ),
       429: problem(
-        "The hourly limit of paid analyses, shared with uploads and order drafts.",
+        "The hourly limit of paid analyses, shared with uploads and order drafts. Counted only when the read may be paid: a stored proposal or a 409 does not count.",
       ),
       503: problem("Contract extraction or its budget is unavailable."),
     },

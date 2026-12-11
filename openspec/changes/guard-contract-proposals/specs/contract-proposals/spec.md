@@ -32,15 +32,25 @@ its former holder MUST NOT create a proposal.
 ### Requirement: Proposal requests share the paid analysis limit
 
 `POST /api/v1/document-triage/{id}/contract-proposal` SHALL count in the same
-hourly per-user limit as the upload and the order draft, and answer 429 when it
-is reached, without calling the model. Reading, confirming and discarding MUST
-NOT count. A caller without the MANAGER role MUST be refused before counting.
+hourly per-user limit as the upload and the order draft only when the model may
+be paid: after the reservation and right before the analysis, as the order
+draft does. It answers 429 when the limit is reached, without calling the model,
+and frees the reservation. A request that returns the stored proposal, or is
+refused as decided, in progress, missing or with the AI off, MUST NOT count.
+Reading, confirming and discarding MUST NOT count. A caller without the MANAGER
+role MUST be refused before counting.
 
 #### Scenario: Limit reached
 
 - **WHEN** a manager used the limit with an upload and a proposal
 - **THEN** the next proposal request answers 429 and no model call is made
 - **AND** another manager is not affected
+
+#### Scenario: Requests that pay nothing
+
+- **WHEN** a manager reopens a stored proposal, or is refused because another
+  instance is reading the document
+- **THEN** the request does not count in the limit
 
 ### Requirement: A failed contract extraction is traceable
 
