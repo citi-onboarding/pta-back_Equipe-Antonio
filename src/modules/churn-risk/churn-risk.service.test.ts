@@ -44,7 +44,7 @@ function serviceWith(snapshot: ChurnRiskSnapshot, now = NOW) {
   return {
     readRisk,
     service: createChurnRiskService(
-      { readRisk, recordContact: vi.fn() },
+      { readRisk, recordContact: vi.fn(), clearContact: vi.fn() },
       () => now,
     ),
   };

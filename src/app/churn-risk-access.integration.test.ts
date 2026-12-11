@@ -21,6 +21,8 @@ import { createApp } from "./create-app.js";
 
 // 2026-12-07 in Recife.
 const NOW = new Date("2026-12-07T15:00:00Z");
+// The clock the app reads; a case may move it forward. Reset before each case.
+let clock = NOW;
 
 let postgres: TestPostgres | undefined;
 let database: Database | undefined;
@@ -158,7 +160,7 @@ beforeAll(async () => {
       DATABASE_URL: postgres.url,
       LOG_LEVEL: "silent",
     }),
-    churnRisk: { now: () => NOW },
+    churnRisk: { now: () => clock },
   });
 }, 120_000);
 
@@ -168,6 +170,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  clock = NOW;
   await connected()
     .$executeRaw`TRUNCATE churn_scores, churn_contacts, contracts, order_status_changes, order_items, order_imports, order_import_lines, orders, receivables, history_receivables, customers`;
 });
@@ -563,5 +566,163 @@ describe("contact roles (T08)", () => {
 
     expect(response.status).toBe(401);
     expect(await storedContacts()).toEqual([]);
+  });
+});
+
+function unmark(user: string, customerCode: string) {
+  return request(app)
+    .delete(`/api/v1/churn-risk/${customerCode}/contact`)
+    .set("Authorization", `Bearer ${tokens[user] ?? ""}`);
+}
+
+const contactOf = async (user: string, customerCode: string) =>
+  (await list(user)).customers.find(
+    (entry) => entry.customerCode === customerCode,
+  )?.contactedAt;
+
+describe("contact unmarked (T18)", () => {
+  beforeEach(async () => {
+    await addCustomer("A1");
+    await addTitle("A1", "2026-09-20");
+  });
+
+  it("lets the owner mark and unmark, keeping every mark stored", async () => {
+    expect((await post("SELLER_A", "A1")).status).toBe(201);
+    expect((await post("MANAGER", "A1")).status).toBe(201);
+
+    const response = await unmark("SELLER_A", "A1");
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ customerCode: "A1", contactedAt: null });
+    expect(await contactOf("SELLER_A", "A1")).toBeNull();
+    expect(await contactOf("MANAGER", "A1")).toBeNull();
+    // The marks stay as history; only the list stops showing them.
+    expect(await storedContacts()).toEqual([
+      ["A1", userIds.SELLER_A],
+      ["A1", userIds.MANAGER],
+    ]);
+  });
+
+  it("shows a new mark made after the unmark", async () => {
+    expect((await post("SELLER_A", "A1")).status).toBe(201);
+    expect((await unmark("SELLER_A", "A1")).status).toBe(200);
+
+    expect((await post("SELLER_A", "A1")).status).toBe(201);
+
+    expect(await contactOf("SELLER_A", "A1")).toBe(NOW.toISOString());
+  });
+
+  it("lets the manager unmark any customer", async () => {
+    await addCustomer("B1", { sellerCode: "Carla Menezes" });
+    await addTitle("B1", "2026-09-20");
+    expect((await post("SELLER_B", "B1")).status).toBe(201);
+
+    const response = await unmark("MANAGER", "B1");
+
+    expect(response.status).toBe(200);
+    expect(await contactOf("SELLER_B", "B1")).toBeNull();
+  });
+
+  it("answers 200 to an unmark with nothing to clear, again and again", async () => {
+    const first = await unmark("SELLER_A", "A1");
+    const second = await unmark("SELLER_A", "A1");
+
+    expect(first.status).toBe(200);
+    expect(first.body).toEqual({ customerCode: "A1", contactedAt: null });
+    expect(second.status).toBe(200);
+    expect(second.body).toEqual(first.body);
+    expect(await storedContacts()).toEqual([]);
+  });
+
+  it("keeps who cleared a mark and when on a second unmark", async () => {
+    expect((await post("SELLER_A", "A1")).status).toBe(201);
+    expect((await unmark("SELLER_A", "A1")).status).toBe(200);
+
+    // A later unmark by someone else must not rewrite the first clear.
+    clock = new Date(NOW.getTime() + 3_600_000);
+    expect((await unmark("MANAGER", "A1")).status).toBe(200);
+
+    const rows = await connected().churnContact.findMany({
+      select: { clearedAt: true, clearedBy: true },
+    });
+    expect(rows).toEqual([{ clearedAt: NOW, clearedBy: userIds.SELLER_A }]);
+  });
+});
+
+describe("contact unmark refused (T19)", () => {
+  beforeEach(async () => {
+    await addCustomer("A1");
+    await addCustomer("B1", { sellerCode: "Carla Menezes" });
+    await addTitle("A1", "2026-09-20");
+    await addTitle("B1", "2026-09-20");
+    expect((await post("SELLER_B", "B1")).status).toBe(201);
+  });
+
+  const problemOf = (body: Record<string, unknown>) => ({
+    ...body,
+    instance: undefined,
+    requestId: undefined,
+  });
+
+  it("answers another portfolio like the mark does, and keeps the mark", async () => {
+    const foreign = await unmark("SELLER_A", "B1");
+    const unknown = await unmark("SELLER_A", "NOPE");
+    const foreignMark = await post("SELLER_A", "B1");
+
+    expect(foreign.status).toBe(404);
+    expect(foreign.body).toMatchObject({ detail: "Customer was not found." });
+    expect(problemOf(unknown.body as Record<string, unknown>)).toEqual(
+      problemOf(foreign.body as Record<string, unknown>),
+    );
+    expect(problemOf(foreignMark.body as Record<string, unknown>)).toEqual(
+      problemOf(foreign.body as Record<string, unknown>),
+    );
+    expect(await contactOf("SELLER_B", "B1")).toBe(NOW.toISOString());
+  });
+
+  it.each([
+    ["SELLER_NONE", "B1"],
+    ["MANAGER", "NOPE"],
+  ])("answers 404 to %s unmarking %s", async (user, code) => {
+    const response = await unmark(user, code);
+
+    expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({ detail: "Customer was not found." });
+    expect(await contactOf("SELLER_B", "B1")).toBe(NOW.toISOString());
+  });
+
+  it("answers 400 to a 65-character code", async () => {
+    const response = await unmark("MANAGER", "C".repeat(65));
+
+    expect(response.status).toBe(400);
+  });
+
+  it("checks the portfolio at the time of the unmark", async () => {
+    await connected().customer.update({
+      where: { erpCode: "B1" },
+      data: { sellerCode: "Juliana Freitas" },
+    });
+
+    const response = await unmark("SELLER_B", "B1");
+
+    expect(response.status).toBe(404);
+    expect(await contactOf("SELLER_A", "B1")).toBe(NOW.toISOString());
+  });
+
+  it.each(["FINANCE", "ADMIN"])(
+    "answers 403 to %s and keeps the mark",
+    async (user) => {
+      const response = await unmark(user, "B1");
+
+      expect(response.status).toBe(403);
+      expect(await contactOf("SELLER_B", "B1")).toBe(NOW.toISOString());
+    },
+  );
+
+  it("answers 401 without a session and keeps the mark", async () => {
+    const response = await request(app).delete("/api/v1/churn-risk/B1/contact");
+
+    expect(response.status).toBe(401);
+    expect(await contactOf("SELLER_B", "B1")).toBe(NOW.toISOString());
   });
 });

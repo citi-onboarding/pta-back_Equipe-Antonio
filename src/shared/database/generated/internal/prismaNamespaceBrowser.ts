@@ -495,7 +495,9 @@ export const ChurnContactScalarFieldEnum = {
   id: 'id',
   customerCode: 'customerCode',
   userId: 'userId',
-  contactedAt: 'contactedAt'
+  contactedAt: 'contactedAt',
+  clearedAt: 'clearedAt',
+  clearedBy: 'clearedBy'
 } as const
 
 export type ChurnContactScalarFieldEnum = (typeof ChurnContactScalarFieldEnum)[keyof typeof ChurnContactScalarFieldEnum]
