@@ -17,7 +17,13 @@ export interface StoredImportedOrderLine extends Omit<
   "printedText"
 > {
   printedText: string | null;
+  decision: "included" | "excluded" | null;
+  decidedProductCode: string | null;
 }
+
+export type LineDecision = { lineNumber: number } & (
+  { decision: "included"; productCode: string } | { decision: "excluded" }
+);
 
 export interface OrderImportRepository {
   find(
@@ -58,6 +64,25 @@ export interface OrderImportRepository {
   /** After a failure: forgets the claim, or frees it keeping its order. */
   release(documentId: string, token: string): Promise<void>;
   lines(orderId: string, now: Date): Promise<StoredImportedOrderLine[]>;
+  /** The line numbers of the order, read inside the review transaction. */
+  lineNumbers(
+    transaction: Prisma.TransactionClient,
+    orderId: string,
+  ): Promise<number[]>;
+  /** Replaces the decisions and the review, inside the review transaction. */
+  saveReview(
+    transaction: Prisma.TransactionClient,
+    review: {
+      orderId: string;
+      userId: string;
+      itemsDigest: string;
+      at: Date;
+      decisions: LineDecision[];
+    },
+  ): Promise<void>;
+  review(
+    orderId: string,
+  ): Promise<{ reviewedAt: Date; itemsDigest: string } | null>;
   /**
    * Clears stored `printed_text` to NULL for lines whose source triage PDF has
    * expired (`delete_after <= now`) or no longer exists, returning the count of
@@ -67,6 +92,7 @@ export interface OrderImportRepository {
 }
 
 const statusSchema = z.enum(["matched", "needs_review", "not_found"]);
+const decisionSchema = z.enum(["included", "excluded"]).nullable();
 // Older than any limit, so the next claim takes it over at once.
 const released = new Date(0);
 
@@ -191,8 +217,49 @@ export function createOrderImportRepository(
           unit: row.unit,
           printedUnitPriceCents: row.printedUnitPriceCents,
           status: statusSchema.parse(row.status),
+          decision: decisionSchema.parse(row.decision),
+          decidedProductCode: row.decidedProductCode,
         }));
       }),
+
+    // Run inside the caller's transaction; its storage errors roll it back.
+    lineNumbers: async (transaction, orderId) =>
+      (
+        await transaction.orderImportLine.findMany({
+          where: { orderId },
+          select: { lineNumber: true },
+        })
+      ).map((line) => line.lineNumber),
+
+    saveReview: async (
+      transaction,
+      { orderId, userId, itemsDigest, at, decisions },
+    ) => {
+      for (const decided of decisions) {
+        await transaction.orderImportLine.updateMany({
+          where: { orderId, lineNumber: decided.lineNumber },
+          data: {
+            decision: decided.decision,
+            decidedProductCode:
+              decided.decision === "included" ? decided.productCode : null,
+          },
+        });
+      }
+      const data = { reviewedByUserId: userId, reviewedAt: at, itemsDigest };
+      await transaction.orderImportReview.upsert({
+        where: { orderId },
+        create: { orderId, ...data },
+        update: data,
+      });
+    },
+
+    review: (orderId) =>
+      storageCall(() =>
+        database.orderImportReview.findUnique({
+          where: { orderId },
+          select: { reviewedAt: true, itemsDigest: true },
+        }),
+      ),
 
     purgeExpiredPrintedText: (now) =>
       storageCall(

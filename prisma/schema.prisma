@@ -292,6 +292,7 @@ model User {
   triageDocuments TriageDocument[]
   orders          Order[]
   statusChanges   OrderStatusChange[]
+  importReviews   OrderImportReview[]
   agentRuns       AgentRun[]
   proposalsCreated ContractProposal[] @relation("ProposalCreator")
   proposalsDecided ContractProposal[] @relation("ProposalDecider")
@@ -452,6 +453,7 @@ model Order {
   statusChanges   OrderStatusChange[]
   pdfImport       OrderImport?
   importLines     OrderImportLine[]
+  importReview    OrderImportReview?
 
   @@index([createdByUserId, createdAt(sort: Desc)])
   @@index([customerCode])
@@ -529,11 +531,25 @@ model OrderImportLine {
   unit                  String? @db.VarChar(20)
   printedUnitPriceCents Int?    @map("printed_unit_price_cents")
   status                String  @db.VarChar(20)
+  // Both are restricted by a CHECK constraint that exists only in the migration.
+  decision              String? @db.VarChar(8)
+  decidedProductCode    String? @map("decided_product_code")
   order                 Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@id([orderId, lineNumber])
   @@index([triageDocumentId])
   @@map("order_import_lines")
+}
+
+model OrderImportReview {
+  orderId          String   @id @map("order_id") @db.Uuid
+  reviewedByUserId String   @map("reviewed_by_user_id") @db.Uuid
+  reviewedAt       DateTime @map("reviewed_at") @db.Timestamptz(3)
+  itemsDigest      String   @map("items_digest") @db.VarChar(64)
+  order            Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  reviewedBy       User     @relation(fields: [reviewedByUserId], references: [id])
+
+  @@map("order_import_reviews")
 }
 
 // ERP orders counted per Recife month by the synchronization (S3-19, D-A).

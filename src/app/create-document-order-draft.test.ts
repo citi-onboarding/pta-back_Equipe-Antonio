@@ -29,6 +29,7 @@ function claimBringing(order: {
     assertCanDraft: vi.fn(() => Promise.resolve()),
     createLinkedDraft: vi.fn(),
     fillImportedDraft: vi.fn(),
+    reviewImportedDraft: vi.fn(),
     getOrder: vi.fn(() =>
       Promise.resolve({
         id: "order-1",
@@ -77,6 +78,9 @@ function claimBringing(order: {
       complete: vi.fn(),
       release,
       lines: vi.fn(),
+      lineNumbers: vi.fn(),
+      saveReview: vi.fn(),
+      review: vi.fn(() => Promise.resolve(null)),
       purgeExpiredPrintedText: vi.fn(),
     },
     orders,
@@ -87,7 +91,7 @@ function claimBringing(order: {
       extractor: { extract },
       timeoutMs: 1_000,
     },
-    logger: { warn: vi.fn() },
+    logger: { warn: vi.fn(), info: vi.fn() },
     now: () => new Date("2026-12-01T12:00:00Z"),
   });
   const create = () =>
@@ -179,6 +183,8 @@ describe("reading imported lines when printed text has expired", () => {
     unit: "un",
     printedUnitPriceCents: 4100,
     status: "matched" as const,
+    decision: null,
+    decidedProductCode: null,
   };
 
   function setup(mode: "read" | "reused-before-claim" | "reused-at-claim") {
@@ -218,12 +224,16 @@ describe("reading imported lines when printed text has expired", () => {
         complete: vi.fn(),
         release: vi.fn(),
         lines,
+        lineNumbers: vi.fn(),
+        saveReview: vi.fn(),
+        review: vi.fn(() => Promise.resolve(null)),
         purgeExpiredPrintedText: vi.fn(),
       },
       orders: {
         assertCanDraft: vi.fn(() => Promise.resolve()),
         createLinkedDraft: vi.fn(),
         fillImportedDraft: vi.fn(),
+        reviewImportedDraft: vi.fn(),
         getOrder: vi.fn(() =>
           Promise.resolve({
             id: orderId,
@@ -259,7 +269,7 @@ describe("reading imported lines when printed text has expired", () => {
         extractor: { extract: vi.fn() },
         timeoutMs: 1_000,
       },
-      logger: { warn: vi.fn() },
+      logger: { warn: vi.fn(), info: vi.fn() },
       now: () => currentNow,
     });
     return { drafts, documentId, orderId, lines };
@@ -284,8 +294,55 @@ describe("reading imported lines when printed text has expired", () => {
       expect(lines).toHaveBeenCalledExactlyOnceWith(orderId, currentNow);
       expect(result).toEqual({
         orderId,
+        review: null,
         lines: [{ ...expiredLine, erpUnitPriceCents: 4490 }],
       });
     },
   );
+});
+
+describe("logging a stored review", () => {
+  it("records identifiers and the line count, never the printed text", async () => {
+    const orderId = randomUUID();
+    const userId = randomUUID();
+    const info = vi.fn();
+    const items = [{ productCode: "P00001", quantity: 2 }];
+    const drafts = createDocumentOrderDrafts({
+      documents: {} as never,
+      imports: {
+        lineNumbers: vi.fn(() => Promise.resolve([1])),
+        saveReview: vi.fn(() => Promise.resolve()),
+        lines: vi.fn(() => Promise.resolve([])),
+        review: vi.fn(() => Promise.resolve(null)),
+      } as never,
+      orders: {
+        reviewImportedDraft: (
+          _session: unknown,
+          _id: string,
+          step: (transaction: never, locked: typeof items) => Promise<object>,
+        ) => step({} as never, items),
+        getOrder: vi.fn(() => Promise.resolve({ items: [] })),
+      } as never,
+      findProducts: vi.fn(),
+      readCatalog: vi.fn(),
+      extraction: undefined,
+      logger: { warn: vi.fn(), info },
+      now: () => new Date("2026-12-11T12:00:00Z"),
+    });
+
+    await drafts.review({ id: userId, role: "SELLER" }, orderId, {
+      items,
+      lines: [{ lineNumber: 1, decision: "excluded" }],
+    });
+
+    expect(info).toHaveBeenCalledExactlyOnceWith(
+      {
+        code: "ORDER_IMPORT_REVIEW_SAVED",
+        orderId,
+        userId,
+        lines: 1,
+      },
+      "Order import review saved",
+    );
+  });
 });

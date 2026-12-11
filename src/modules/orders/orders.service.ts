@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 import {
   calculateCredit,
@@ -45,6 +45,25 @@ import {
   orderSubmissionStaleType,
 } from "./orders.schemas.js";
 import type { SubmitOrderResult } from "./orders.schemas.js";
+
+/**
+ * The items a seller reviewed, without price: a price change is not a change
+ * the seller made to the order.
+ */
+export function orderItemsDigest(
+  items: readonly { productCode: string; quantity: number }[],
+): string {
+  const lines = items
+    .map(({ productCode, quantity }) => `${productCode}:${String(quantity)}`)
+    .sort();
+  return createHash("sha256").update(lines.join("\n")).digest("hex");
+}
+
+/** Runs under the draft's row lock, with the items as they are then. */
+export type DraftItemsStep<T extends object> = (
+  transaction: Prisma.TransactionClient,
+  items: { productCode: string; quantity: number }[],
+) => Promise<T>;
 
 export interface OrderCustomer {
   code: string;
@@ -309,6 +328,11 @@ export interface OrdersRepository
   }>;
   returnToDraft(write: ReturnToDraftWrite): Promise<ReturnToDraftResult>;
   createDraft(draft: NewDraft): Promise<{ id: string }>;
+  /** "not_draft" when the order left DRAFT; the step then never runs. */
+  withLockedDraftItems<T extends object>(
+    orderId: string,
+    step: DraftItemsStep<T>,
+  ): Promise<T | "not_draft">;
   /** The draft and the step commit together; null when the step refused. */
   createLinkedDraft(
     draft: NewDraft,
@@ -822,6 +846,19 @@ export function createOrdersService(
     },
 
     /** Refuses, as createDraft would, without creating anything. */
+    /** The seller's review of a PDF draft, made on its current items. */
+    async reviewImportedDraft<T extends object>(
+      session: OrderSession,
+      id: string,
+      step: DraftItemsStep<T>,
+    ): Promise<T> {
+      const { order } = await loadOwnOrder(session, id);
+      if (order.status !== "DRAFT") throw notDraft();
+      const outcome = await repository.withLockedDraftItems(order.id, step);
+      if (outcome === "not_draft") throw notDraft();
+      return outcome;
+    },
+
     async assertCanDraft(
       session: OrderSession,
       customerCode: string,

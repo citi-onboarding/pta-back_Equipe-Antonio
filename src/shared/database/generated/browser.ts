@@ -168,6 +168,11 @@ export type OrderImport = Prisma.OrderImportModel
  */
 export type OrderImportLine = Prisma.OrderImportLineModel
 /**
+ * Model OrderImportReview
+ * 
+ */
+export type OrderImportReview = Prisma.OrderImportReviewModel
+/**
  * Model ErpOrderMonthCount
  * 
  */

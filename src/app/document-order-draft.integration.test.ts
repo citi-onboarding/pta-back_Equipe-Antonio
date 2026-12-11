@@ -412,6 +412,8 @@ describe("creating a draft from an order PDF", () => {
       erpUnitPriceCents: 4490,
       printedUnitPriceCents: 4100,
       status: "needs_review",
+      decision: null,
+      decidedProductCode: null,
     });
     expect(lines[11]).toMatchObject({
       productCode: null,
@@ -1133,7 +1135,7 @@ describe("a reservation that changed after the first read", () => {
       findProducts: (codes) => ordersRepository.findProducts(codes),
       readCatalog: createCatalogReader(database),
       extraction: { governance, extractor: { extract }, timeoutMs: 1_000 },
-      logger: { warn: vi.fn() },
+      logger: { warn: vi.fn(), info: vi.fn() },
       now: () => new Date(),
     });
   }
@@ -1370,7 +1372,11 @@ describe("reading the imported lines of an order", () => {
     const response = await readLines(appWith(), order.id);
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ orderId: order.id, lines: [] });
+    expect(response.body).toEqual({
+      orderId: order.id,
+      lines: [],
+      review: null,
+    });
   });
 
   it("answers 404 to another seller", async () => {
@@ -1435,6 +1441,7 @@ describe("reading the imported lines of an order", () => {
     expect(beforeExpiry.status).toBe(200);
     expect(beforeExpiry.body).toEqual({
       orderId: expiringOrderId,
+      review: null,
       lines: [
         {
           lineNumber: 1,
@@ -1445,6 +1452,8 @@ describe("reading the imported lines of an order", () => {
           erpUnitPriceCents: 1000,
           printedUnitPriceCents: 950,
           status: "matched",
+          decision: null,
+          decidedProductCode: null,
         },
         {
           lineNumber: 2,
@@ -1455,6 +1464,8 @@ describe("reading the imported lines of an order", () => {
           erpUnitPriceCents: null,
           printedUnitPriceCents: 700,
           status: "not_found",
+          decision: null,
+          decidedProductCode: null,
         },
       ],
     });
@@ -1469,6 +1480,8 @@ describe("reading the imported lines of an order", () => {
         erpUnitPriceCents: 1000,
         printedUnitPriceCents: 950,
         status: "matched",
+        decision: null,
+        decidedProductCode: null,
       },
       {
         lineNumber: 2,
@@ -1479,6 +1492,8 @@ describe("reading the imported lines of an order", () => {
         erpUnitPriceCents: null,
         printedUnitPriceCents: 700,
         status: "not_found",
+        decision: null,
+        decidedProductCode: null,
       },
     ];
 
@@ -1488,11 +1503,13 @@ describe("reading the imported lines of an order", () => {
     expect(atExpiry.status).toBe(200);
     expect(atExpiry.body).toEqual({
       orderId: expiringOrderId,
+      review: null,
       lines: redactedLines,
     });
     expect(managerAtExpiry.status).toBe(200);
     expect(managerAtExpiry.body).toEqual({
       orderId: expiringOrderId,
+      review: null,
       lines: redactedLines,
     });
 
@@ -1507,6 +1524,7 @@ describe("reading the imported lines of an order", () => {
     expect(afterDocumentDeleted.status).toBe(200);
     expect(afterDocumentDeleted.body).toEqual({
       orderId: deletedOrderId,
+      review: null,
       lines: redactedLines,
     });
   });
@@ -1717,5 +1735,317 @@ describe("S3-39 a person decides what the PDF draft becomes", () => {
 
     expect(notCreator.status).toBe(403);
     expect(erp.calls).toEqual([]);
+  });
+});
+
+describe("reviewing the imported lines", () => {
+  async function pdfDraft(lines: unknown[] = [line("P00001"), line("P00002")]) {
+    const app = appWith(reading(lines));
+    const created = await createDraft(app, await insertDocument());
+    expect(created.status).toBe(201);
+    return { app, orderId: created.body.orderId as string };
+  }
+
+  const shown = async (orderId: string) =>
+    (await items(orderId)).map(({ productCode, quantity }) => ({
+      productCode,
+      quantity,
+    }));
+
+  function review(
+    app: App,
+    orderId: string,
+    body: object,
+    who: Who = "seller",
+  ) {
+    return request(app)
+      .put(`/api/v1/orders/${orderId}/import-review`)
+      .set("Authorization", `Bearer ${tokens[who]}`)
+      .send(body);
+  }
+
+  const decisions = [
+    { lineNumber: 1, decision: "included", productCode: "P00001" },
+    { lineNumber: 2, decision: "excluded" },
+  ];
+
+  async function stored(orderId: string) {
+    return {
+      review: await database.orderImportReview.findUnique({
+        where: { orderId },
+      }),
+      lines: await database.orderImportLine.findMany({
+        where: { orderId },
+        orderBy: { lineNumber: "asc" },
+        select: { decision: true, decidedProductCode: true },
+      }),
+    };
+  }
+
+  const untouched = {
+    review: null,
+    lines: [
+      { decision: null, decidedProductCode: null },
+      { decision: null, decidedProductCode: null },
+    ],
+  };
+
+  it("shows no review before one is made", async () => {
+    const { app, orderId } = await pdfDraft();
+
+    const response = await readLines(app, orderId);
+
+    expect(response.body.review).toBeNull();
+    expect(response.body.lines[0]).toMatchObject({
+      decision: null,
+      decidedProductCode: null,
+    });
+  });
+
+  it("stores each decision, the seller and the time", async () => {
+    const { app, orderId } = await pdfDraft();
+
+    const response = await review(app, orderId, {
+      items: await shown(orderId),
+      lines: decisions,
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body.review.current).toBe(true);
+    expect(response.body.lines).toMatchObject([
+      { decision: "included", decidedProductCode: "P00001" },
+      { decision: "excluded", decidedProductCode: null },
+    ]);
+    const saved = await stored(orderId);
+    expect(saved.review).toMatchObject({ reviewedByUserId: ids.seller });
+    expect(saved.review?.itemsDigest).toMatch(/^[0-9a-f]{64}$/);
+    expect(saved.review?.reviewedAt).toBeInstanceOf(Date);
+    expect(saved.lines).toEqual([
+      { decision: "included", decidedProductCode: "P00001" },
+      { decision: "excluded", decidedProductCode: null },
+    ]);
+  });
+
+  it("marks the review as outdated once the items change, and replaces it", async () => {
+    const { app, orderId } = await pdfDraft();
+    await review(app, orderId, {
+      items: await shown(orderId),
+      lines: decisions,
+    });
+    await database.orderItem.updateMany({
+      where: { orderId, productCode: "P00001" },
+      data: { quantity: 500 },
+    });
+
+    expect((await readLines(app, orderId)).body.review.current).toBe(false);
+
+    const again = await review(app, orderId, {
+      items: await shown(orderId),
+      lines: [
+        decisions[0],
+        { lineNumber: 2, decision: "included", productCode: "P00002" },
+      ],
+    });
+
+    expect(again.status).toBe(200);
+    expect(again.body.review.current).toBe(true);
+    expect(await database.orderImportReview.count()).toBe(1);
+  });
+
+  it("refuses items other than the current ones and stores nothing", async () => {
+    const { app, orderId } = await pdfDraft();
+    const seen = await shown(orderId);
+    await database.orderItem.updateMany({
+      where: { orderId, productCode: "P00001" },
+      data: { quantity: 500 },
+    });
+
+    const response = await review(app, orderId, {
+      items: seen,
+      lines: decisions,
+    });
+
+    expect(response.status).toBe(409);
+    expect(response.body.type).toBe(problem("import-review-stale-items"));
+    expect(await stored(orderId)).toEqual(untouched);
+  });
+
+  it.each([
+    ["a missing line", [decisions[0]]],
+    ["a repeated line", [decisions[0], decisions[0]]],
+    [
+      "an unknown line",
+      [decisions[0], { lineNumber: 3, decision: "excluded" }],
+    ],
+    [
+      "a product outside the order",
+      [
+        { lineNumber: 1, decision: "included", productCode: "P00003" },
+        decisions[1],
+      ],
+    ],
+  ])("answers 422 for %s and stores nothing", async (_name, lines) => {
+    const { app, orderId } = await pdfDraft();
+
+    const response = await review(app, orderId, {
+      items: await shown(orderId),
+      lines,
+    });
+
+    expect(response.status).toBe(422);
+    expect(response.body.type).toBe(problem("import-review-invalid"));
+    expect(await stored(orderId)).toEqual(untouched);
+  });
+
+  it.each([
+    ["an unknown decision", { lineNumber: 1, decision: "maybe" }],
+    [
+      "a product on an excluded line",
+      { lineNumber: 1, decision: "excluded", productCode: "P00001" },
+    ],
+    [
+      "an included line without a product",
+      { lineNumber: 1, decision: "included" },
+    ],
+  ])("answers 400 for %s", async (_name, first) => {
+    const { app, orderId } = await pdfDraft();
+
+    const response = await review(app, orderId, {
+      items: await shown(orderId),
+      lines: [first, decisions[1]],
+    });
+
+    expect(response.status).toBe(400);
+    expect(await stored(orderId)).toEqual(untouched);
+  });
+
+  it.each([
+    ["no lines", { items: [], lines: [] }],
+    ["an unknown field", { items: [], lines: decisions, note: "x" }],
+    [
+      "more than 200 lines",
+      {
+        items: [],
+        lines: Array.from({ length: 201 }, (_, index) => ({
+          lineNumber: index + 1,
+          decision: "excluded",
+        })),
+      },
+    ],
+  ])("answers 400 for a body with %s", async (_name, body) => {
+    const { app, orderId } = await pdfDraft();
+
+    const response = await review(app, orderId, body);
+
+    expect(response.status).toBe(400);
+  });
+
+  it("is only for the seller who owns the draft", async () => {
+    const { app, orderId } = await pdfDraft();
+    const body = { items: await shown(orderId), lines: decisions };
+
+    for (const who of ["manager", "finance", "admin"] as const) {
+      expect((await review(app, orderId, body, who)).status).toBe(403);
+    }
+    expect((await review(app, orderId, body, "other")).status).toBe(404);
+    expect(
+      (
+        await request(app)
+          .put(`/api/v1/orders/${orderId}/import-review`)
+          .send(body)
+      ).status,
+    ).toBe(401);
+    await database.customer.update({
+      where: { erpCode: "C0001" },
+      data: { sellerCode: "S002" },
+    });
+    expect((await review(app, orderId, body)).status).toBe(403);
+    expect(await stored(orderId)).toEqual(untouched);
+  });
+
+  it("reviews only a draft with imported lines", async () => {
+    const { app, orderId } = await pdfDraft();
+    const body = { items: await shown(orderId), lines: decisions };
+    const manual = await database.order.create({
+      data: {
+        customerCode: "C0001",
+        sellerCode: "S001",
+        createdByUserId: ids.seller,
+      },
+    });
+
+    const withoutLines = await review(app, manual.id, { ...body, items: [] });
+    await database.order.update({
+      where: { id: orderId },
+      data: { status: "SENDING" },
+    });
+    const notDraft = await review(app, orderId, body);
+
+    expect(withoutLines.status).toBe(404);
+    expect(notDraft.status).toBe(409);
+    expect(notDraft.body.type).toBe(problem("order-not-draft"));
+    expect(await stored(orderId)).toEqual(untouched);
+  });
+
+  it("still takes a review after the printed text expired", async () => {
+    const { app, orderId } = await pdfDraft();
+    await database.triageDocument.updateMany({
+      data: { deleteAfter: new Date(0) },
+    });
+
+    const response = await review(app, orderId, {
+      items: await shown(orderId),
+      lines: decisions,
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body.lines[0].printedText).toBeNull();
+  });
+});
+
+describe("a review that meets an item change", () => {
+  it("waits for the change and is refused, storing nothing", async () => {
+    const app = appWith(reading([line("P00001")]));
+    const created = await createDraft(app, await insertDocument());
+    const orderId = created.body.orderId as string;
+    let finish: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    let locked: () => void = () => undefined;
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    // Another seller tab: the order row is locked while the quantity changes.
+    const change = database.$transaction(async (transaction) => {
+      await transaction.$queryRaw`SELECT id FROM orders WHERE id = ${orderId}::uuid FOR UPDATE`;
+      await transaction.orderItem.updateMany({
+        where: { orderId },
+        data: { quantity: 500 },
+      });
+      locked();
+      await held;
+    });
+    await isLocked;
+
+    let answered = false;
+    const response = request(app)
+      .put(`/api/v1/orders/${orderId}/import-review`)
+      .set("Authorization", `Bearer ${tokens.seller}`)
+      .send({
+        items: [{ productCode: "P00001", quantity: 2 }],
+        lines: [{ lineNumber: 1, decision: "included", productCode: "P00001" }],
+      })
+      .then((result) => {
+        answered = true;
+        return result;
+      });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(answered).toBe(false);
+    finish();
+    await change;
+
+    expect((await response).status).toBe(409);
+    expect(await database.orderImportReview.count()).toBe(0);
   });
 });

@@ -258,6 +258,7 @@ export type OrderWhereInput = {
   statusChanges?: Prisma.OrderStatusChangeListRelationFilter
   pdfImport?: Prisma.XOR<Prisma.OrderImportNullableScalarRelationFilter, Prisma.OrderImportWhereInput> | null
   importLines?: Prisma.OrderImportLineListRelationFilter
+  importReview?: Prisma.XOR<Prisma.OrderImportReviewNullableScalarRelationFilter, Prisma.OrderImportReviewWhereInput> | null
 }
 
 export type OrderOrderByWithRelationInput = {
@@ -276,6 +277,7 @@ export type OrderOrderByWithRelationInput = {
   statusChanges?: Prisma.OrderStatusChangeOrderByRelationAggregateInput
   pdfImport?: Prisma.OrderImportOrderByWithRelationInput
   importLines?: Prisma.OrderImportLineOrderByRelationAggregateInput
+  importReview?: Prisma.OrderImportReviewOrderByWithRelationInput
 }
 
 export type OrderWhereUniqueInput = Prisma.AtLeast<{
@@ -297,6 +299,7 @@ export type OrderWhereUniqueInput = Prisma.AtLeast<{
   statusChanges?: Prisma.OrderStatusChangeListRelationFilter
   pdfImport?: Prisma.XOR<Prisma.OrderImportNullableScalarRelationFilter, Prisma.OrderImportWhereInput> | null
   importLines?: Prisma.OrderImportLineListRelationFilter
+  importReview?: Prisma.XOR<Prisma.OrderImportReviewNullableScalarRelationFilter, Prisma.OrderImportReviewWhereInput> | null
 }, "id">
 
 export type OrderOrderByWithAggregationInput = {
@@ -345,6 +348,7 @@ export type OrderCreateInput = {
   statusChanges?: Prisma.OrderStatusChangeCreateNestedManyWithoutOrderInput
   pdfImport?: Prisma.OrderImportCreateNestedOneWithoutOrderInput
   importLines?: Prisma.OrderImportLineCreateNestedManyWithoutOrderInput
+  importReview?: Prisma.OrderImportReviewCreateNestedOneWithoutOrderInput
 }
 
 export type OrderUncheckedCreateInput = {
@@ -361,6 +365,7 @@ export type OrderUncheckedCreateInput = {
   statusChanges?: Prisma.OrderStatusChangeUncheckedCreateNestedManyWithoutOrderInput
   pdfImport?: Prisma.OrderImportUncheckedCreateNestedOneWithoutOrderInput
   importLines?: Prisma.OrderImportLineUncheckedCreateNestedManyWithoutOrderInput
+  importReview?: Prisma.OrderImportReviewUncheckedCreateNestedOneWithoutOrderInput
 }
 
 export type OrderUpdateInput = {
@@ -377,6 +382,7 @@ export type OrderUpdateInput = {
   statusChanges?: Prisma.OrderStatusChangeUpdateManyWithoutOrderNestedInput
   pdfImport?: Prisma.OrderImportUpdateOneWithoutOrderNestedInput
   importLines?: Prisma.OrderImportLineUpdateManyWithoutOrderNestedInput
+  importReview?: Prisma.OrderImportReviewUpdateOneWithoutOrderNestedInput
 }
 
 export type OrderUncheckedUpdateInput = {
@@ -393,6 +399,7 @@ export type OrderUncheckedUpdateInput = {
   statusChanges?: Prisma.OrderStatusChangeUncheckedUpdateManyWithoutOrderNestedInput
   pdfImport?: Prisma.OrderImportUncheckedUpdateOneWithoutOrderNestedInput
   importLines?: Prisma.OrderImportLineUncheckedUpdateManyWithoutOrderNestedInput
+  importReview?: Prisma.OrderImportReviewUncheckedUpdateOneWithoutOrderNestedInput
 }
 
 export type OrderCreateManyInput = {
@@ -641,6 +648,20 @@ export type OrderUpdateOneRequiredWithoutImportLinesNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.OrderUpdateToOneWithWhereWithoutImportLinesInput, Prisma.OrderUpdateWithoutImportLinesInput>, Prisma.OrderUncheckedUpdateWithoutImportLinesInput>
 }
 
+export type OrderCreateNestedOneWithoutImportReviewInput = {
+  create?: Prisma.XOR<Prisma.OrderCreateWithoutImportReviewInput, Prisma.OrderUncheckedCreateWithoutImportReviewInput>
+  connectOrCreate?: Prisma.OrderCreateOrConnectWithoutImportReviewInput
+  connect?: Prisma.OrderWhereUniqueInput
+}
+
+export type OrderUpdateOneRequiredWithoutImportReviewNestedInput = {
+  create?: Prisma.XOR<Prisma.OrderCreateWithoutImportReviewInput, Prisma.OrderUncheckedCreateWithoutImportReviewInput>
+  connectOrCreate?: Prisma.OrderCreateOrConnectWithoutImportReviewInput
+  upsert?: Prisma.OrderUpsertWithoutImportReviewInput
+  connect?: Prisma.OrderWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.OrderUpdateToOneWithWhereWithoutImportReviewInput, Prisma.OrderUpdateWithoutImportReviewInput>, Prisma.OrderUncheckedUpdateWithoutImportReviewInput>
+}
+
 export type OrderCreateWithoutCustomerInput = {
   id?: string
   sellerCode: string
@@ -654,6 +675,7 @@ export type OrderCreateWithoutCustomerInput = {
   statusChanges?: Prisma.OrderStatusChangeCreateNestedManyWithoutOrderInput
   pdfImport?: Prisma.OrderImportCreateNestedOneWithoutOrderInput
   importLines?: Prisma.OrderImportLineCreateNestedManyWithoutOrderInput
+  importReview?: Prisma.OrderImportReviewCreateNestedOneWithoutOrderInput
 }
 
 export type OrderUncheckedCreateWithoutCustomerInput = {
@@ -669,6 +691,7 @@ export type OrderUncheckedCreateWithoutCustomerInput = {
   statusChanges?: Prisma.OrderStatusChangeUncheckedCreateNestedManyWithoutOrderInput
   pdfImport?: Prisma.OrderImportUncheckedCreateNestedOneWithoutOrderInput
   importLines?: Prisma.OrderImportLineUncheckedCreateNestedManyWithoutOrderInput
+  importReview?: Prisma.OrderImportReviewUncheckedCreateNestedOneWithoutOrderInput
 }
 
 export type OrderCreateOrConnectWithoutCustomerInput = {
@@ -725,6 +748,7 @@ export type OrderCreateWithoutCreatedByInput = {
   statusChanges?: Prisma.OrderStatusChangeCreateNestedManyWithoutOrderInput
   pdfImport?: Prisma.OrderImportCreateNestedOneWithoutOrderInput
   importLines?: Prisma.OrderImportLineCreateNestedManyWithoutOrderInput
+  importReview?: Prisma.OrderImportReviewCreateNestedOneWithoutOrderInput
 }
 
 export type OrderUncheckedCreateWithoutCreatedByInput = {
@@ -740,6 +764,7 @@ export type OrderUncheckedCreateWithoutCreatedByInput = {
   statusChanges?: Prisma.OrderStatusChangeUncheckedCreateNestedManyWithoutOrderInput
   pdfImport?: Prisma.OrderImportUncheckedCreateNestedOneWithoutOrderInput
   importLines?: Prisma.OrderImportLineUncheckedCreateNestedManyWithoutOrderInput
+  importReview?: Prisma.OrderImportReviewUncheckedCreateNestedOneWithoutOrderInput
 }
 
 export type OrderCreateOrConnectWithoutCreatedByInput = {
@@ -781,6 +806,7 @@ export type OrderCreateWithoutItemsInput = {
   statusChanges?: Prisma.OrderStatusChangeCreateNestedManyWithoutOrderInput
   pdfImport?: Prisma.OrderImportCreateNestedOneWithoutOrderInput
   importLines?: Prisma.OrderImportLineCreateNestedManyWithoutOrderInput
+  importReview?: Prisma.OrderImportReviewCreateNestedOneWithoutOrderInput
 }
 
 export type OrderUncheckedCreateWithoutItemsInput = {
@@ -796,6 +822,7 @@ export type OrderUncheckedCreateWithoutItemsInput = {
   statusChanges?: Prisma.OrderStatusChangeUncheckedCreateNestedManyWithoutOrderInput
   pdfImport?: Prisma.OrderImportUncheckedCreateNestedOneWithoutOrderInput
   importLines?: Prisma.OrderImportLineUncheckedCreateNestedManyWithoutOrderInput
+  importReview?: Prisma.OrderImportReviewUncheckedCreateNestedOneWithoutOrderInput
 }
 
 export type OrderCreateOrConnectWithoutItemsInput = {
@@ -827,6 +854,7 @@ export type OrderUpdateWithoutItemsInput = {
   statusChanges?: Prisma.OrderStatusChangeUpdateManyWithoutOrderNestedInput
   pdfImport?: Prisma.OrderImportUpdateOneWithoutOrderNestedInput
   importLines?: Prisma.OrderImportLineUpdateManyWithoutOrderNestedInput
+  importReview?: Prisma.OrderImportReviewUpdateOneWithoutOrderNestedInput
 }
 
 export type OrderUncheckedUpdateWithoutItemsInput = {
@@ -842,6 +870,7 @@ export type OrderUncheckedUpdateWithoutItemsInput = {
   statusChanges?: Prisma.OrderStatusChangeUncheckedUpdateManyWithoutOrderNestedInput
   pdfImport?: Prisma.OrderImportUncheckedUpdateOneWithoutOrderNestedInput
   importLines?: Prisma.OrderImportLineUncheckedUpdateManyWithoutOrderNestedInput
+  importReview?: Prisma.OrderImportReviewUncheckedUpdateOneWithoutOrderNestedInput
 }
 
 export type OrderCreateWithoutStatusChangesInput = {
@@ -857,6 +886,7 @@ export type OrderCreateWithoutStatusChangesInput = {
   items?: Prisma.OrderItemCreateNestedManyWithoutOrderInput
   pdfImport?: Prisma.OrderImportCreateNestedOneWithoutOrderInput
   importLines?: Prisma.OrderImportLineCreateNestedManyWithoutOrderInput
+  importReview?: Prisma.OrderImportReviewCreateNestedOneWithoutOrderInput
 }
 
 export type OrderUncheckedCreateWithoutStatusChangesInput = {
@@ -872,6 +902,7 @@ export type OrderUncheckedCreateWithoutStatusChangesInput = {
   items?: Prisma.OrderItemUncheckedCreateNestedManyWithoutOrderInput
   pdfImport?: Prisma.OrderImportUncheckedCreateNestedOneWithoutOrderInput
   importLines?: Prisma.OrderImportLineUncheckedCreateNestedManyWithoutOrderInput
+  importReview?: Prisma.OrderImportReviewUncheckedCreateNestedOneWithoutOrderInput
 }
 
 export type OrderCreateOrConnectWithoutStatusChangesInput = {
@@ -903,6 +934,7 @@ export type OrderUpdateWithoutStatusChangesInput = {
   items?: Prisma.OrderItemUpdateManyWithoutOrderNestedInput
   pdfImport?: Prisma.OrderImportUpdateOneWithoutOrderNestedInput
   importLines?: Prisma.OrderImportLineUpdateManyWithoutOrderNestedInput
+  importReview?: Prisma.OrderImportReviewUpdateOneWithoutOrderNestedInput
 }
 
 export type OrderUncheckedUpdateWithoutStatusChangesInput = {
@@ -918,6 +950,7 @@ export type OrderUncheckedUpdateWithoutStatusChangesInput = {
   items?: Prisma.OrderItemUncheckedUpdateManyWithoutOrderNestedInput
   pdfImport?: Prisma.OrderImportUncheckedUpdateOneWithoutOrderNestedInput
   importLines?: Prisma.OrderImportLineUncheckedUpdateManyWithoutOrderNestedInput
+  importReview?: Prisma.OrderImportReviewUncheckedUpdateOneWithoutOrderNestedInput
 }
 
 export type OrderCreateWithoutPdfImportInput = {
@@ -933,6 +966,7 @@ export type OrderCreateWithoutPdfImportInput = {
   items?: Prisma.OrderItemCreateNestedManyWithoutOrderInput
   statusChanges?: Prisma.OrderStatusChangeCreateNestedManyWithoutOrderInput
   importLines?: Prisma.OrderImportLineCreateNestedManyWithoutOrderInput
+  importReview?: Prisma.OrderImportReviewCreateNestedOneWithoutOrderInput
 }
 
 export type OrderUncheckedCreateWithoutPdfImportInput = {
@@ -948,6 +982,7 @@ export type OrderUncheckedCreateWithoutPdfImportInput = {
   items?: Prisma.OrderItemUncheckedCreateNestedManyWithoutOrderInput
   statusChanges?: Prisma.OrderStatusChangeUncheckedCreateNestedManyWithoutOrderInput
   importLines?: Prisma.OrderImportLineUncheckedCreateNestedManyWithoutOrderInput
+  importReview?: Prisma.OrderImportReviewUncheckedCreateNestedOneWithoutOrderInput
 }
 
 export type OrderCreateOrConnectWithoutPdfImportInput = {
@@ -979,6 +1014,7 @@ export type OrderUpdateWithoutPdfImportInput = {
   items?: Prisma.OrderItemUpdateManyWithoutOrderNestedInput
   statusChanges?: Prisma.OrderStatusChangeUpdateManyWithoutOrderNestedInput
   importLines?: Prisma.OrderImportLineUpdateManyWithoutOrderNestedInput
+  importReview?: Prisma.OrderImportReviewUpdateOneWithoutOrderNestedInput
 }
 
 export type OrderUncheckedUpdateWithoutPdfImportInput = {
@@ -994,6 +1030,7 @@ export type OrderUncheckedUpdateWithoutPdfImportInput = {
   items?: Prisma.OrderItemUncheckedUpdateManyWithoutOrderNestedInput
   statusChanges?: Prisma.OrderStatusChangeUncheckedUpdateManyWithoutOrderNestedInput
   importLines?: Prisma.OrderImportLineUncheckedUpdateManyWithoutOrderNestedInput
+  importReview?: Prisma.OrderImportReviewUncheckedUpdateOneWithoutOrderNestedInput
 }
 
 export type OrderCreateWithoutImportLinesInput = {
@@ -1009,6 +1046,7 @@ export type OrderCreateWithoutImportLinesInput = {
   items?: Prisma.OrderItemCreateNestedManyWithoutOrderInput
   statusChanges?: Prisma.OrderStatusChangeCreateNestedManyWithoutOrderInput
   pdfImport?: Prisma.OrderImportCreateNestedOneWithoutOrderInput
+  importReview?: Prisma.OrderImportReviewCreateNestedOneWithoutOrderInput
 }
 
 export type OrderUncheckedCreateWithoutImportLinesInput = {
@@ -1024,6 +1062,7 @@ export type OrderUncheckedCreateWithoutImportLinesInput = {
   items?: Prisma.OrderItemUncheckedCreateNestedManyWithoutOrderInput
   statusChanges?: Prisma.OrderStatusChangeUncheckedCreateNestedManyWithoutOrderInput
   pdfImport?: Prisma.OrderImportUncheckedCreateNestedOneWithoutOrderInput
+  importReview?: Prisma.OrderImportReviewUncheckedCreateNestedOneWithoutOrderInput
 }
 
 export type OrderCreateOrConnectWithoutImportLinesInput = {
@@ -1055,6 +1094,7 @@ export type OrderUpdateWithoutImportLinesInput = {
   items?: Prisma.OrderItemUpdateManyWithoutOrderNestedInput
   statusChanges?: Prisma.OrderStatusChangeUpdateManyWithoutOrderNestedInput
   pdfImport?: Prisma.OrderImportUpdateOneWithoutOrderNestedInput
+  importReview?: Prisma.OrderImportReviewUpdateOneWithoutOrderNestedInput
 }
 
 export type OrderUncheckedUpdateWithoutImportLinesInput = {
@@ -1070,6 +1110,87 @@ export type OrderUncheckedUpdateWithoutImportLinesInput = {
   items?: Prisma.OrderItemUncheckedUpdateManyWithoutOrderNestedInput
   statusChanges?: Prisma.OrderStatusChangeUncheckedUpdateManyWithoutOrderNestedInput
   pdfImport?: Prisma.OrderImportUncheckedUpdateOneWithoutOrderNestedInput
+  importReview?: Prisma.OrderImportReviewUncheckedUpdateOneWithoutOrderNestedInput
+}
+
+export type OrderCreateWithoutImportReviewInput = {
+  id?: string
+  sellerCode: string
+  status?: $Enums.OrderStatus
+  totalCents?: number
+  erpOrderNumber?: number | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  customer: Prisma.CustomerCreateNestedOneWithoutOrdersInput
+  createdBy: Prisma.UserCreateNestedOneWithoutOrdersInput
+  items?: Prisma.OrderItemCreateNestedManyWithoutOrderInput
+  statusChanges?: Prisma.OrderStatusChangeCreateNestedManyWithoutOrderInput
+  pdfImport?: Prisma.OrderImportCreateNestedOneWithoutOrderInput
+  importLines?: Prisma.OrderImportLineCreateNestedManyWithoutOrderInput
+}
+
+export type OrderUncheckedCreateWithoutImportReviewInput = {
+  id?: string
+  customerCode: string
+  createdByUserId: string
+  sellerCode: string
+  status?: $Enums.OrderStatus
+  totalCents?: number
+  erpOrderNumber?: number | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  items?: Prisma.OrderItemUncheckedCreateNestedManyWithoutOrderInput
+  statusChanges?: Prisma.OrderStatusChangeUncheckedCreateNestedManyWithoutOrderInput
+  pdfImport?: Prisma.OrderImportUncheckedCreateNestedOneWithoutOrderInput
+  importLines?: Prisma.OrderImportLineUncheckedCreateNestedManyWithoutOrderInput
+}
+
+export type OrderCreateOrConnectWithoutImportReviewInput = {
+  where: Prisma.OrderWhereUniqueInput
+  create: Prisma.XOR<Prisma.OrderCreateWithoutImportReviewInput, Prisma.OrderUncheckedCreateWithoutImportReviewInput>
+}
+
+export type OrderUpsertWithoutImportReviewInput = {
+  update: Prisma.XOR<Prisma.OrderUpdateWithoutImportReviewInput, Prisma.OrderUncheckedUpdateWithoutImportReviewInput>
+  create: Prisma.XOR<Prisma.OrderCreateWithoutImportReviewInput, Prisma.OrderUncheckedCreateWithoutImportReviewInput>
+  where?: Prisma.OrderWhereInput
+}
+
+export type OrderUpdateToOneWithWhereWithoutImportReviewInput = {
+  where?: Prisma.OrderWhereInput
+  data: Prisma.XOR<Prisma.OrderUpdateWithoutImportReviewInput, Prisma.OrderUncheckedUpdateWithoutImportReviewInput>
+}
+
+export type OrderUpdateWithoutImportReviewInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  sellerCode?: Prisma.StringFieldUpdateOperationsInput | string
+  status?: Prisma.EnumOrderStatusFieldUpdateOperationsInput | $Enums.OrderStatus
+  totalCents?: Prisma.IntFieldUpdateOperationsInput | number
+  erpOrderNumber?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  customer?: Prisma.CustomerUpdateOneRequiredWithoutOrdersNestedInput
+  createdBy?: Prisma.UserUpdateOneRequiredWithoutOrdersNestedInput
+  items?: Prisma.OrderItemUpdateManyWithoutOrderNestedInput
+  statusChanges?: Prisma.OrderStatusChangeUpdateManyWithoutOrderNestedInput
+  pdfImport?: Prisma.OrderImportUpdateOneWithoutOrderNestedInput
+  importLines?: Prisma.OrderImportLineUpdateManyWithoutOrderNestedInput
+}
+
+export type OrderUncheckedUpdateWithoutImportReviewInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  customerCode?: Prisma.StringFieldUpdateOperationsInput | string
+  createdByUserId?: Prisma.StringFieldUpdateOperationsInput | string
+  sellerCode?: Prisma.StringFieldUpdateOperationsInput | string
+  status?: Prisma.EnumOrderStatusFieldUpdateOperationsInput | $Enums.OrderStatus
+  totalCents?: Prisma.IntFieldUpdateOperationsInput | number
+  erpOrderNumber?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  items?: Prisma.OrderItemUncheckedUpdateManyWithoutOrderNestedInput
+  statusChanges?: Prisma.OrderStatusChangeUncheckedUpdateManyWithoutOrderNestedInput
+  pdfImport?: Prisma.OrderImportUncheckedUpdateOneWithoutOrderNestedInput
+  importLines?: Prisma.OrderImportLineUncheckedUpdateManyWithoutOrderNestedInput
 }
 
 export type OrderCreateManyCustomerInput = {
@@ -1096,6 +1217,7 @@ export type OrderUpdateWithoutCustomerInput = {
   statusChanges?: Prisma.OrderStatusChangeUpdateManyWithoutOrderNestedInput
   pdfImport?: Prisma.OrderImportUpdateOneWithoutOrderNestedInput
   importLines?: Prisma.OrderImportLineUpdateManyWithoutOrderNestedInput
+  importReview?: Prisma.OrderImportReviewUpdateOneWithoutOrderNestedInput
 }
 
 export type OrderUncheckedUpdateWithoutCustomerInput = {
@@ -1111,6 +1233,7 @@ export type OrderUncheckedUpdateWithoutCustomerInput = {
   statusChanges?: Prisma.OrderStatusChangeUncheckedUpdateManyWithoutOrderNestedInput
   pdfImport?: Prisma.OrderImportUncheckedUpdateOneWithoutOrderNestedInput
   importLines?: Prisma.OrderImportLineUncheckedUpdateManyWithoutOrderNestedInput
+  importReview?: Prisma.OrderImportReviewUncheckedUpdateOneWithoutOrderNestedInput
 }
 
 export type OrderUncheckedUpdateManyWithoutCustomerInput = {
@@ -1148,6 +1271,7 @@ export type OrderUpdateWithoutCreatedByInput = {
   statusChanges?: Prisma.OrderStatusChangeUpdateManyWithoutOrderNestedInput
   pdfImport?: Prisma.OrderImportUpdateOneWithoutOrderNestedInput
   importLines?: Prisma.OrderImportLineUpdateManyWithoutOrderNestedInput
+  importReview?: Prisma.OrderImportReviewUpdateOneWithoutOrderNestedInput
 }
 
 export type OrderUncheckedUpdateWithoutCreatedByInput = {
@@ -1163,6 +1287,7 @@ export type OrderUncheckedUpdateWithoutCreatedByInput = {
   statusChanges?: Prisma.OrderStatusChangeUncheckedUpdateManyWithoutOrderNestedInput
   pdfImport?: Prisma.OrderImportUncheckedUpdateOneWithoutOrderNestedInput
   importLines?: Prisma.OrderImportLineUncheckedUpdateManyWithoutOrderNestedInput
+  importReview?: Prisma.OrderImportReviewUncheckedUpdateOneWithoutOrderNestedInput
 }
 
 export type OrderUncheckedUpdateManyWithoutCreatedByInput = {
@@ -1241,6 +1366,7 @@ export type OrderSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   statusChanges?: boolean | Prisma.Order$statusChangesArgs<ExtArgs>
   pdfImport?: boolean | Prisma.Order$pdfImportArgs<ExtArgs>
   importLines?: boolean | Prisma.Order$importLinesArgs<ExtArgs>
+  importReview?: boolean | Prisma.Order$importReviewArgs<ExtArgs>
   _count?: boolean | Prisma.OrderCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["order"]>
 
@@ -1292,6 +1418,7 @@ export type OrderInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs =
   statusChanges?: boolean | Prisma.Order$statusChangesArgs<ExtArgs>
   pdfImport?: boolean | Prisma.Order$pdfImportArgs<ExtArgs>
   importLines?: boolean | Prisma.Order$importLinesArgs<ExtArgs>
+  importReview?: boolean | Prisma.Order$importReviewArgs<ExtArgs>
   _count?: boolean | Prisma.OrderCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type OrderIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -1312,6 +1439,7 @@ export type $OrderPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs 
     statusChanges: Prisma.$OrderStatusChangePayload<ExtArgs>[]
     pdfImport: Prisma.$OrderImportPayload<ExtArgs> | null
     importLines: Prisma.$OrderImportLinePayload<ExtArgs>[]
+    importReview: Prisma.$OrderImportReviewPayload<ExtArgs> | null
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -1723,6 +1851,7 @@ export interface Prisma__OrderClient<T, Null = never, ExtArgs extends runtime.Ty
   statusChanges<T extends Prisma.Order$statusChangesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Order$statusChangesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$OrderStatusChangePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   pdfImport<T extends Prisma.Order$pdfImportArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Order$pdfImportArgs<ExtArgs>>): Prisma.Prisma__OrderImportClient<runtime.Types.Result.GetResult<Prisma.$OrderImportPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   importLines<T extends Prisma.Order$importLinesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Order$importLinesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$OrderImportLinePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  importReview<T extends Prisma.Order$importReviewArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Order$importReviewArgs<ExtArgs>>): Prisma.Prisma__OrderImportReviewClient<runtime.Types.Result.GetResult<Prisma.$OrderImportReviewPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -2250,6 +2379,25 @@ export type Order$importLinesArgs<ExtArgs extends runtime.Types.Extensions.Inter
   take?: number
   skip?: number
   distinct?: Prisma.OrderImportLineScalarFieldEnum | Prisma.OrderImportLineScalarFieldEnum[]
+}
+
+/**
+ * Order.importReview
+ */
+export type Order$importReviewArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the OrderImportReview
+   */
+  select?: Prisma.OrderImportReviewSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the OrderImportReview
+   */
+  omit?: Prisma.OrderImportReviewOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.OrderImportReviewInclude<ExtArgs> | null
+  where?: Prisma.OrderImportReviewWhereInput
 }
 
 /**

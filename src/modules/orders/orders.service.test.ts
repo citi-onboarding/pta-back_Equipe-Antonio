@@ -95,6 +95,7 @@ function fakeRepository(
     createDraft: vi.fn(() => Promise.resolve({ id: "order-1" })),
     createLinkedDraft: vi.fn(() => Promise.resolve({ id: "order-1" })),
     fillImportedItems: vi.fn(() => Promise.resolve("filled" as const)),
+    withLockedDraftItems: vi.fn(() => Promise.resolve("not_draft" as const)),
     findOrder: vi.fn(() => Promise.resolve(storedOrder())),
     findProducts: vi.fn((codes: string[]) =>
       Promise.resolve(codes.map((code) => product(code))),
