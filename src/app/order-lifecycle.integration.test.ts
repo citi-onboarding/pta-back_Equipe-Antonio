@@ -188,12 +188,10 @@ describe("S3-38 order lifecycle through the application", () => {
     erp.holdTitles(() => Promise.resolve());
 
     expect(blockedResponses.map((r) => r.status)).toEqual([409, 409]);
-    expect(
-      blockedResponses.some(
-        (response) =>
-          response.body.type === problemType("order-submit-blocked"),
-      ),
-    ).toBe(true);
+    expect(blockedResponses.map((r) => r.body.type)).toEqual([
+      problemType("order-submit-blocked"),
+      problemType("order-submit-blocked"),
+    ]);
     expect(erp.postCount()).toBe(0);
     await request(app)
       .post(path(id, "forward"))
@@ -420,66 +418,113 @@ describe("S3-38 order lifecycle through the application", () => {
     ).toBe("SEND_ERROR");
   });
 
-  it.fails(
-    "S3-38-A4 gives both concurrent credit blocks the same decision",
-    async () => {
-      const id = await draft();
-      const bothReadTitles = gate();
-      let reads = 0;
-      erp.holdTitles(async () => {
-        reads += 1;
-        if (reads === 2) bothReadTitles.open();
-        await bothReadTitles.opened;
-      });
-      const responses = await Promise.all([
-        request(app)
-          .post(path(id, "submit"))
-          .set(auth(sellerToken))
-          .then((r) => r),
-        request(app)
-          .post(path(id, "submit"))
-          .set(auth(sellerToken))
-          .then((r) => r),
-      ]);
-      expect(responses.map((response) => response.status)).toEqual([409, 409]);
-      for (const response of responses) {
-        expect(response.body).toMatchObject({
-          type: problemType("order-submit-blocked"),
-          reasons: ["CREDIT_LIMIT"],
-          credit: {
-            availableCents: 1_000,
-            totalCents: 1_150,
-            exceedsCents: 150,
-          },
-        });
-      }
-      expect(erp.postCount()).toBe(0);
-    },
-    30_000,
-  );
-
-  it.fails(
-    "S3-38-A1 reads all 160 covered titles within the deadline",
-    async () => {
-      erp.setCreditLimit(5_000);
-      await database.customer.update({
-        where: { erpCode: customerCode },
-        data: { creditLimitCents: 5_000 },
-      });
-      for (let index = 0; index < 160; index += 1) {
-        erp.addUnpaidTitle(1, "2027-01-01");
-      }
-      const id = await draft();
-      const response = await request(app)
+  it("S3-38-A4 gives both concurrent credit blocks the same decision", async () => {
+    const id = await draft();
+    const bothReadTitles = gate();
+    let reads = 0;
+    erp.holdTitles(async () => {
+      reads += 1;
+      if (reads === 2) bothReadTitles.open();
+      await bothReadTitles.opened;
+    });
+    const responses = await Promise.all([
+      request(app)
         .post(path(id, "submit"))
-        .set(auth(sellerToken));
-      expect(
-        erp.calls.filter((call) => call.path === "/v1/titulos"),
-      ).toHaveLength(4);
-      expect(response.status).toBe(200);
-      expect(erp.postCount()).toBe(1);
-    },
-  );
+        .set(auth(sellerToken))
+        .then((r) => r),
+      request(app)
+        .post(path(id, "submit"))
+        .set(auth(sellerToken))
+        .then((r) => r),
+    ]);
+    expect(responses.map((response) => response.status)).toEqual([409, 409]);
+    for (const response of responses) {
+      expect(response.body).toMatchObject({
+        type: problemType("order-submit-blocked"),
+        reasons: ["CREDIT_LIMIT"],
+        credit: {
+          availableCents: 1_000,
+          totalCents: 1_150,
+          exceedsCents: 150,
+        },
+      });
+    }
+    expect(erp.postCount()).toBe(0);
+    await expect(
+      database.orderStatusChange.count({
+        where: { orderId: id, toStatus: "CREDIT_BLOCKED" },
+      }),
+    ).resolves.toBe(1);
+  }, 30_000);
+
+  it("S3-38-A1 reads all 160 covered titles within the deadline", async () => {
+    erp.setCreditLimit(5_000);
+    await database.customer.update({
+      where: { erpCode: customerCode },
+      data: { creditLimitCents: 5_000 },
+    });
+    for (let index = 0; index < 160; index += 1) {
+      erp.addUnpaidTitle(1, "2027-01-01");
+    }
+    const id = await draft();
+    const response = await request(app)
+      .post(path(id, "submit"))
+      .set(auth(sellerToken));
+    expect(
+      erp.calls.filter((call) => call.path === "/v1/titulos"),
+    ).toHaveLength(4);
+    expect(response.status).toBe(200);
+    expect(erp.postCount()).toBe(1);
+  });
+
+  it("S3-38-A1 counts the fourth page in the credit decision", async () => {
+    erp.setCreditLimit(1_300);
+    await database.customer.update({
+      where: { erpCode: customerCode },
+      data: { creditLimitCents: 1_300 },
+    });
+    for (let index = 0; index < 160; index += 1) {
+      erp.addUnpaidTitle(1, "2027-01-01");
+    }
+    const id = await draft();
+
+    const response = await request(app)
+      .post(path(id, "submit"))
+      .set(auth(sellerToken))
+      .expect(409);
+
+    expect(response.body).toMatchObject({
+      type: problemType("order-submit-blocked"),
+      reasons: ["CREDIT_LIMIT"],
+      credit: {
+        availableCents: 1_140,
+        totalCents: 1_150,
+        exceedsCents: 10,
+      },
+    });
+    expect(
+      erp.calls.filter((call) => call.path === "/v1/titulos"),
+    ).toHaveLength(4);
+    expect(erp.postCount()).toBe(0);
+  });
+
+  it("S3-38-A1 returns a clear Portuguese 503 after the ERP read deadline", async () => {
+    const id = await draft();
+    erp.hangCustomerReads();
+
+    const response = await request(app)
+      .post(path(id, "submit"))
+      .set(auth(sellerToken))
+      .expect(503);
+
+    expect(response.body).toMatchObject({
+      detail: "O envio do pedido está temporariamente indisponível.",
+    });
+    expect(erp.postCount()).toBe(0);
+    expect(
+      (await database.order.findUniqueOrThrow({ where: { id } })).status,
+    ).toBe("DRAFT");
+  }, 30_000);
 
   it("S3-38-A3 waits for the ERP Retry-After before a manual retry", async () => {
     erp.setCreditLimit(5_000);
@@ -526,18 +571,20 @@ describe("S3-38 order lifecycle through the application", () => {
     expect(await stored()).toEqual(failed);
   });
 
-  it.fails(
-    "S3-38-A2 refuses an own-order rejection after the creator gains FINANCE",
-    async () => {
+  it.each(["FINANCE", "MANAGER"] as const)(
+    "S3-38-A2 refuses an own-order rejection after the creator gains %s",
+    async (role) => {
       const id = await forwarded();
+      const nonWaitingId = await draft();
       const before = await database.order.findUniqueOrThrow({
         where: { id },
         include: { statusChanges: true },
       });
       await database.user.update({
         where: { id: sellerId },
-        data: { role: "FINANCE" },
+        data: { role },
       });
+      const erpCallsBefore = erp.calls.length;
 
       const response = await request(app)
         .post(path(id, "reject"))
@@ -551,6 +598,12 @@ describe("S3-38 order lifecycle through the application", () => {
           include: { statusChanges: true },
         }),
       ).toEqual(before);
+      const nonWaiting = await request(app)
+        .post(path(nonWaitingId, "reject"))
+        .set(auth(sellerToken))
+        .send({ reason: "Synthetic reason for rejection." });
+      expect(nonWaiting.status).toBe(409);
+      expect(erp.calls).toHaveLength(erpCallsBefore);
       expect(erp.postCount()).toBe(0);
     },
   );

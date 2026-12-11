@@ -586,7 +586,13 @@ export function createOrdersRepository(database: Database): OrdersRepository {
           `;
           // The loser of two submissions finds the winner's SENDING here.
           if (current?.status === "SENDING") return "being_sent";
-          if (current?.status !== "DRAFT") return "not_draft";
+          // S3-38-A4: only a submission takes a DRAFT to CREDIT_BLOCKED, so
+          // this one may be the second click of the one that just did. It gets
+          // the same answer when it decides the same, and writes nothing.
+          const booked = current?.status === "CREDIT_BLOCKED";
+          if (current?.status !== "DRAFT" && !booked) return "not_draft";
+          // The draft changed under this submission; a booked order left DRAFT.
+          const changed = booked ? ("not_draft" as const) : ("stale" as const);
           if (
             current.ownerId !== order.createdByUserId ||
             current.customerCode !== order.customerCode
@@ -601,11 +607,15 @@ export function createOrdersRepository(database: Database): OrdersRepository {
           });
           if (!stillHeld) return "forbidden";
 
+          // A booked order was rewritten by the other submission, with the
+          // lines and total it priced, which must be the ones priced here.
           if (
-            current.totalCents !== order.totalCents ||
-            current.updatedAt.getTime() !== order.updatedAt?.getTime()
+            booked
+              ? current.totalCents !== totalCents
+              : current.totalCents !== order.totalCents ||
+                current.updatedAt.getTime() !== order.updatedAt?.getTime()
           ) {
-            return "stale";
+            return changed;
           }
           const savedItems = await transaction.orderItem.findMany({
             where: { orderId: order.id },
@@ -613,8 +623,11 @@ export function createOrdersRepository(database: Database): OrdersRepository {
           const savedByCode = new Map(
             savedItems.map((item) => [item.productCode, item]),
           );
-          if (!sameItems(savedByCode, order.items) || products.length === 0) {
-            return "stale";
+          if (
+            !sameItems(savedByCode, booked ? items : order.items) ||
+            products.length === 0
+          ) {
+            return changed;
           }
 
           const checkedProducts = new Map(
@@ -643,7 +656,7 @@ export function createOrdersRepository(database: Database): OrdersRepository {
               );
             })
           ) {
-            return "stale";
+            return changed;
           }
 
           // Orders already handed off that the ERP has not billed yet: no
@@ -656,6 +669,11 @@ export function createOrdersRepository(database: Database): OrdersRepository {
           const decision = submission.decide(
             inTransit.get(current.customerCode) ?? 0,
           );
+          if (booked) {
+            return decision.status === "CREDIT_BLOCKED"
+              ? decision
+              : "not_draft";
+          }
           // A read-only decision still needs the same locks and rechecks.
           if (decision.status === "REVALIDATE") return decision;
           const { status } = decision;

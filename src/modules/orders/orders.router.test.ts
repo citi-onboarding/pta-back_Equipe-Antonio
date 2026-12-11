@@ -612,6 +612,7 @@ describe("orders router POST /:id/submit", () => {
     expect(response.body).toMatchObject({
       status: 503,
       title: "Service Unavailable",
+      detail: "O envio do pedido está temporariamente indisponível.",
     });
   });
 

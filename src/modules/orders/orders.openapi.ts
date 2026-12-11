@@ -570,7 +570,7 @@ export function registerOrdersOpenApi(
     path: decisionPath("reject"),
     summary: "Reject a waiting order",
     description:
-      "FINANCE or MANAGER rejects an order in AWAITING_FINANCE with a reason, which the seller reads in the order history. REJECTED is final. The ERP is not called.",
+      "FINANCE or MANAGER may reject another user's order in AWAITING_FINANCE with a reason, which the seller reads in the order history. The creator cannot reject their own order even after changing roles. REJECTED is final. The ERP is not called.",
     security: [session],
     request: {
       params: orderIdParamSchema,
@@ -586,7 +586,9 @@ export function registerOrdersOpenApi(
       },
       400: badRequest,
       401: problem("A valid session is required."),
-      403: problem("Only FINANCE and MANAGER reject."),
+      403: problem(
+        "Only FINANCE and MANAGER may reject, and neither may reject an order they created.",
+      ),
       404: problem("No order has this id."),
       409: conflict(
         "The order is not waiting for finance (type order-not-awaiting-finance).",
