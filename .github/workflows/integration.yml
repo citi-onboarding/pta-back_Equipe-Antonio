@@ -41,4 +41,15 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm db:generate
+      - name: Prepare Testcontainers images
+        run: |
+          for image in postgres:17-alpine testcontainers/ryuk:0.14.0; do
+            for delay in 0 5 15; do
+              sleep "$delay"
+              if docker image inspect "$image" >/dev/null 2>&1 || timeout 90s docker pull "$image"; then
+                break
+              fi
+            done
+            docker image inspect "$image" >/dev/null
+          done
       - run: pnpm test:integration
