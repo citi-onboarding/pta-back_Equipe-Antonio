@@ -25,7 +25,7 @@
 
 ### Requirement: Review confirmation before sending
 
-An order needs review when any of its items is marked for review, when the product of an item is sold by the metre today, or when the order has a line read from a PDF whose status is not `matched`. A submission of such an order without `reviewConfirmed: true` SHALL answer 422 Problem Details of type `order-review-required` with the detail `Confira as linhas marcadas para revisão antes de enviar.`, before any ERP read, and MUST leave the order in DRAFT with nothing recorded. The confirmation is not stored. An order that needs no review SHALL be submitted as before. Authorization is checked first.
+An order needs review when any of its items is marked for review, when the product of an item is sold by the metre today, or when the order has a line read from a PDF whose status is not `matched`. A submission of such an order without `reviewConfirmed: true` SHALL answer 422 Problem Details of type `order-review-required` with the detail `Confira as linhas marcadas para revisão antes de enviar.`, before any ERP read, and MUST leave the order in DRAFT with nothing recorded. The confirmation is not stored. An order that needs no review SHALL be submitted as before. Authorization is checked first, and when order submission is turned off the answer SHALL be the submission-unavailable 503 before the review check.
 
 #### Scenario: PDF draft with a metre line
 
@@ -51,3 +51,8 @@ An order needs review when any of its items is marked for review, when the produ
 
 - **WHEN** a seller who cannot read the order, or reads it without having created it, submits it without the confirmation
 - **THEN** the answer is 404 or 403 respectively, never 422.
+
+#### Scenario: Sending turned off
+
+- **WHEN** order submission is turned off and the seller submits, without the confirmation, an order that needs review
+- **THEN** the answer is the submission-unavailable 503, never 422, and the order stays DRAFT.

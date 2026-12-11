@@ -11,6 +11,7 @@
 
 - [x] 3.1 S3-39-A1: queue per document; T10 without `.fails`, unit T15.
 - [x] 3.2 S3-39-A2: `reviewConfirmed` at submission; T11 without `.fails`, T12-T14, T16, OpenAPI.
+- [x] 3.3 Review fix 70.8: with sending off, 503 comes before the review check (`orders.service.test.ts`).
 
 ## 4. Refactor
 
@@ -19,4 +20,4 @@
 ## 5. Consolidation
 
 - [x] 5.1 Tests, typecheck, `openspec validate --strict`.
-- [x] 5.2 ADR-0037 and `docs/changes/prove-ai-human-decision.md`.
+- [x] 5.2 ADR-0041 and `docs/changes/prove-ai-human-decision.md`.

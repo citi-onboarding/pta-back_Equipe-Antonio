@@ -1,5 +1,5 @@
 ---
-title: ADR-0038
+title: ADR-0042
 status: proposed
 date: 2026-12-11
 owners: [Kaio Barros]
@@ -8,11 +8,11 @@ supersedes: null
 superseded_by: null
 ---
 
-# 0038: The review of a PDF order is stored line by line and gates the submission
+# 0042: The review of a PDF order is stored line by line and gates the submission
 
 ## Context
 
-ADR-0037 lets a draft with lines to review reach the ERP when the request says
+ADR-0041 lets a draft with lines to review reach the ERP when the request says
 `reviewConfirmed: true`. Nothing records who reviewed what, lines the model
 "matched" are never shown, and the confirmation says nothing about the items it
 was given for (RN-10).
@@ -24,8 +24,8 @@ For an order with lines read from a PDF, the seller records one decision per lin
 user, the time and a SHA-256 digest of `product:quantity` of the order items. The
 request carries the items the screen showed; they are compared with the items read
 under the order row lock. A submission answers 409 `import-review-required` unless
-the stored digest matches the current items. This replaces ADR-0037 for these
-orders; ADR-0037 still applies to orders without PDF lines.
+the stored digest matches the current items. This replaces ADR-0041 for these
+orders; ADR-0041 still applies to orders without PDF lines.
 
 The digest has no price: a price change is not a change the seller made, and the
 price confirmation already covers it. The orders module owns the digest and the
@@ -48,7 +48,7 @@ injected by the application (ADR-0026).
 
 ## Alternatives considered
 
-### Keep the unstored confirmation of ADR-0037
+### Keep the unstored confirmation of ADR-0041
 
 No record of who reviewed what, and nothing ties it to the items.
 
@@ -60,4 +60,4 @@ The digest could come from a read newer than the quantities on screen.
 
 - `openspec/changes/review-pdf-order-lines/`
 - [ADR-0026](0026-draft-orders-from-pdf-lines.md)
-- [ADR-0037](0037-confirm-the-line-review-at-submission.md)
+- [ADR-0041](0041-confirm-the-line-review-at-submission.md)

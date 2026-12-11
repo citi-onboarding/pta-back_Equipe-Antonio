@@ -4,7 +4,7 @@ date: 2026-12-11
 status: in-progress
 owners: [Kaio Barros]
 tags: [orders, document-triage, ai, security, rn-10]
-related_adrs: [ADR-0038]
+related_adrs: [ADR-0042]
 openspec_change: openspec/changes/review-pdf-order-lines/
 ---
 
@@ -48,7 +48,7 @@ See the pull request: `pnpm verify`, `pnpm test:coverage`, `pnpm build`,
 
 ## Related artifacts
 
-`openspec/changes/review-pdf-order-lines/` and ADR-0038.
+`openspec/changes/review-pdf-order-lines/` and ADR-0042.
 
 ## Usage
 
