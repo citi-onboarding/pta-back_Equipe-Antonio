@@ -27,7 +27,6 @@ import {
   orderPriceQuoteHeader,
   orderResponseSchema,
   orderRefusedByErpProblemSchema,
-  orderReviewRequiredProblemSchema,
   replaceItemsBodySchema,
   retryOrderBodySchema,
   retryOrderConflictSchema,
@@ -235,7 +234,7 @@ export function registerOrdersOpenApi(
     path: "/api/v1/orders/{id}/submit",
     summary: "Submit an order draft",
     description:
-      "Checks the seller's own draft against current ERP eligibility, credit and synchronized ERP list prices before handoff. Changed prices require an explicit confirmation of the current quote. An order with lines to review requires reviewConfirmed.",
+      "Checks the seller's own draft against current ERP eligibility, credit and synchronized ERP list prices before handoff. Changed prices require an explicit confirmation of the current quote.",
     security: [session],
     request: {
       params: orderIdParamSchema,
@@ -296,12 +295,11 @@ export function registerOrdersOpenApi(
       ...unreadableBodyResponses,
       422: {
         description:
-          "The draft has no items, an unavailable product or an invalid total, or has lines to review and reviewConfirmed is not true (type order-review-required, with a Portuguese detail), and nothing was sent; or the ERP refused the order (type order-refused-by-erp, with a Portuguese detail), which is back in DRAFT.",
+          "The draft has no items, an unavailable product or an invalid total, and nothing was sent; or the ERP refused the order (type order-refused-by-erp, with a Portuguese detail), which is back in DRAFT.",
         content: {
           "application/problem+json": {
             schema: z.union([
               orderRefusedByErpProblemSchema,
-              orderReviewRequiredProblemSchema,
               orderRuleProblemSchema,
             ]),
           },

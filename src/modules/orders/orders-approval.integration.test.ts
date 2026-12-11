@@ -2,7 +2,6 @@ import express from "express";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { noOrderImports } from "../../../tests/support/no-order-imports.js";
 import { failingStatus } from "../../../tests/support/failing-status.js";
 import {
   fakeErp,
@@ -98,22 +97,17 @@ function service() {
       return base.findOrdersByReference(reference, options);
     },
   };
-  return createOrdersService(
-    createOrdersRepository(db()),
-    now,
-    noOrderImports,
-    {
+  return createOrdersService(createOrdersRepository(db()), now, {
+    erp: client,
+    sender: createOrderSender({
       erp: client,
-      sender: createOrderSender({
-        erp: client,
-        repository: createOrdersDeliveryRepository(db()),
-        logger,
-        now,
-      }),
-      quoteSecret: "synthetic-test-secret-for-order-quotes",
+      repository: createOrdersDeliveryRepository(db()),
       logger,
-    },
-  );
+      now,
+    }),
+    quoteSecret: "synthetic-test-secret-for-order-quotes",
+    logger,
+  });
 }
 
 function server(ordersService = service()) {
@@ -526,7 +520,6 @@ describe("rejecting a waiting order", () => {
     const withoutDelivery = createOrdersService(
       createOrdersRepository(db()),
       () => at,
-      noOrderImports,
     );
 
     await request(server(withoutDelivery))
@@ -1176,7 +1169,6 @@ describe("an approval that cannot go through", () => {
     const withoutDelivery = createOrdersService(
       createOrdersRepository(db()),
       () => at,
-      noOrderImports,
     );
     const call = (path: string) => request(server(withoutDelivery)).post(path);
 

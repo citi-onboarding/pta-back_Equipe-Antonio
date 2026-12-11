@@ -2,7 +2,6 @@ import express from "express";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { noOrderImports } from "../../../tests/support/no-order-imports.js";
 import {
   startMigratedPostgres,
   type TestPostgres,
@@ -139,7 +138,6 @@ function server({
   const service = createOrdersService(
     createOrdersRepository(database),
     now,
-    noOrderImports,
     enabled
       ? {
           erp: client,

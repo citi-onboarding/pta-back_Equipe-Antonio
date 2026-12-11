@@ -109,38 +109,6 @@ describe("contract proposal service", () => {
     expect(repository.decide).not.toHaveBeenCalled();
   });
 
-  it("lets the waiting request run its own analysis when the first fails (S3-39 T15)", async () => {
-    const { service, analyzer } = fixture();
-    let failFirst: () => void = () => undefined;
-    analyzer.analyze.mockImplementationOnce(
-      () =>
-        new Promise((_resolve, reject) => {
-          failFirst = () => {
-            reject(new Error("synthetic provider failure"));
-          };
-        }),
-    );
-    const first = service.create(id, userId);
-    const refused = expect(first).rejects.toMatchObject({ status: 503 });
-    await vi.waitFor(() => {
-      expect(analyzer.analyze).toHaveBeenCalledOnce();
-    });
-    const waiting = service.create(id, userId);
-
-    // Another document does not wait for this one.
-    await expect(
-      service.create("00000000-0000-4000-8000-000000000003", userId),
-    ).resolves.toEqual(proposal);
-    expect(analyzer.analyze).toHaveBeenCalledTimes(2);
-
-    failFirst();
-    await refused;
-    await expect(waiting).resolves.toEqual(proposal);
-    expect(analyzer.analyze).toHaveBeenCalledTimes(3);
-    // Nothing stays locked.
-    await expect(service.create(id, userId)).resolves.toEqual(proposal);
-  });
-
   it("returns a pending proposal without another model call", async () => {
     const { service, repository, analyzer, governance } = fixture();
     repository.findByDocument.mockResolvedValue(proposal);

@@ -44,70 +44,52 @@ export function createContractProposalService(
   execution: Execution | undefined,
   now: () => Date,
 ) {
-  // One proposal request per document at a time (S3-39-A1): the next one finds
-  // the stored proposal instead of paying for a second analysis. Per process.
-  const queue = new Map<string, Promise<unknown>>();
-
-  async function oneAtATime<T>(key: string, task: () => Promise<T>) {
-    const previous = queue.get(key) ?? Promise.resolve();
-    const current = previous.catch(() => undefined).then(task);
-    queue.set(key, current);
-    try {
-      return await current;
-    } finally {
-      if (queue.get(key) === current) queue.delete(key);
-    }
-  }
-
-  async function propose(documentId: string, userId: string) {
-    const checkedAt = now();
-    const existing = await repository.findByDocument(documentId, checkedAt);
-    if (existing) {
-      if (existing.status !== "pending") throw conflict();
-      // The route only proposes from an eligible source. A repeated request
-      // checks it again from metadata, without reading the PDF bytes.
-      if (!(await repository.sourceIsEligible(documentId, checkedAt)))
-        throw missing();
-      return existing;
-    }
-    const source = await repository.source(documentId, checkedAt);
-    if (!source?.customerCode) throw missing();
-    if (!execution) throw unavailable();
-    let raw: unknown;
-    try {
-      await execution.governance.assertCanStart({ userId });
-      raw = await execution.governance.execute(
-        { documentId, userId },
-        async (events) => {
-          const result = await execution.analyzer.analyze({
-            content: Buffer.from(source.content),
-            events,
-          });
-          const parsed = contractExtractionSchema.safeParse(result);
-          if (!parsed.success) throw new InvalidStructuredOutputError();
-          return parsed.data;
-        },
-      );
-    } catch (error) {
-      if (error instanceof AiSpendLimitError) throw unavailable();
-      throw unavailable();
-    }
-    const parsed = contractExtractionSchema.safeParse(raw);
-    if (!parsed.success) throw unavailable();
-    const proposal = await repository.create({
-      documentId,
-      customerCode: source.customerCode,
-      userId,
-      extraction: parsed.data,
-      at: now(),
-    });
-    if (proposal.status !== "pending") throw conflict();
-    return proposal;
-  }
-
   return {
-    create: (documentId: string, userId: string) =>
-      oneAtATime(documentId, () => propose(documentId, userId)),
+    async create(documentId: string, userId: string) {
+      const checkedAt = now();
+      const existing = await repository.findByDocument(documentId, checkedAt);
+      if (existing) {
+        if (existing.status !== "pending") throw conflict();
+        // The route only proposes from an eligible source. A repeated request
+        // checks it again from metadata, without reading the PDF bytes.
+        if (!(await repository.sourceIsEligible(documentId, checkedAt)))
+          throw missing();
+        return existing;
+      }
+      const source = await repository.source(documentId, checkedAt);
+      if (!source?.customerCode) throw missing();
+      if (!execution) throw unavailable();
+      let raw: unknown;
+      try {
+        await execution.governance.assertCanStart({ userId });
+        raw = await execution.governance.execute(
+          { documentId, userId },
+          async (events) => {
+            const result = await execution.analyzer.analyze({
+              content: Buffer.from(source.content),
+              events,
+            });
+            const parsed = contractExtractionSchema.safeParse(result);
+            if (!parsed.success) throw new InvalidStructuredOutputError();
+            return parsed.data;
+          },
+        );
+      } catch (error) {
+        if (error instanceof AiSpendLimitError) throw unavailable();
+        throw unavailable();
+      }
+      const parsed = contractExtractionSchema.safeParse(raw);
+      if (!parsed.success) throw unavailable();
+      const proposal = await repository.create({
+        documentId,
+        customerCode: source.customerCode,
+        userId,
+        extraction: parsed.data,
+        at: now(),
+      });
+      if (proposal.status !== "pending") throw conflict();
+      return proposal;
+    },
     async read(id: string) {
       const proposal = await repository.find(id, now());
       if (!proposal) throw missing();
