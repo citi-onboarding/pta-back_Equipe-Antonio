@@ -11,7 +11,7 @@ the PDF import lines.
   held across the model call, which would pin a pool connection for up to the
   provider timeout. Limit: with more than one server instance the unique key
   still returns one proposal, but two analyses could be paid.
-- **Review confirmed at submission, not stored** (ADR-0037). Rejected: refusing
+- **Review confirmed at submission, not stored** (ADR-0041). Rejected: refusing
   while a metre item exists, because nothing can mark a line as reviewed, so
   every metre order would be unsendable.
 - The import-line read is a **required** dependency of the orders service,

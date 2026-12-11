@@ -24,7 +24,7 @@ the web.
 
 Impact: API (one optional body field, one problem type, `openapi.json`); no
 migration; security (human confirmation before the ERP write); no new log
-content; ADR-0037.
+content; ADR-0041.
 
 ## Capabilities
 
