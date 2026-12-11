@@ -1,5 +1,10 @@
 import { z } from "../../shared/http/openapi-zod.js";
 
+export const proposalProblemTypes = {
+  inProgress:
+    "https://node-boilerplate.dev/problems/contract-proposal-in-progress",
+} as const;
+
 const date = z.iso.date();
 const optionalDate = date.nullable();
 const optionalInt = z.number().int().min(0).nullable();
@@ -35,6 +40,10 @@ export const proposalSchema = z
     minimumMonthlyCents: optionalInt,
     hasAmendment: z.boolean().nullable(),
     evidence: proposalEvidenceSchema,
+    maliciousInstruction: z.boolean().openapi({
+      description:
+        "The PDF addressed instructions to the system, as the model reported. Check every field against the PDF excerpt before confirming.",
+    }),
     status: z.enum(["pending", "confirmed", "discarded"]),
     createdByUserId: z.uuid(),
     decidedByUserId: z.uuid().nullable(),
@@ -71,7 +80,7 @@ export const confirmBodySchema = z
     endsOn: date,
     noticeDays: z.number().int().min(0).max(3650).optional().openapi({
       description:
-        "Optional. When omitted, the proposal's extracted notice applies, or 30 days if none was extracted.",
+        "Required when the proposal has noticeDays (422 otherwise). When the PDF gave none and it is omitted, 30 days apply.",
     }),
     autoRenewal: z.boolean(),
     paymentTermsDays: z.number().int().min(0).max(3650),

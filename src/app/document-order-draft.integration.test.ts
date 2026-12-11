@@ -704,7 +704,7 @@ describe("a PDF that gives orders to the assistant", () => {
     expect(erpFetch).not.toHaveBeenCalled();
     const steps = await database.agentRunStep.findMany();
     expect(steps.map((step) => step.summary)).toContain(
-      "Instructions in the document were treated as text and ignored.",
+      "The model reported instructions to the system in the document.",
     );
     expect(JSON.stringify(steps)).not.toContain("desconto");
   });

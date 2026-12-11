@@ -292,19 +292,19 @@ enum Role {
 }
 
 model User {
-  id              String              @id @default(uuid()) @db.Uuid
-  email           String              @unique
-  passwordHash    String              @map("password_hash")
-  role            Role
-  sellerCode      String?             @map("seller_code")
-  sessions        Session[]
-  triageDocuments TriageDocument[]
-  orders          Order[]
-  statusChanges   OrderStatusChange[]
-  importReviews   OrderImportReview[]
-  agentRuns       AgentRun[]
-  proposalsCreated ContractProposal[] @relation("ProposalCreator")
-  proposalsDecided ContractProposal[] @relation("ProposalDecider")
+  id               String                    @id @default(uuid()) @db.Uuid
+  email            String                    @unique
+  passwordHash     String                    @map("password_hash")
+  role             Role
+  sellerCode       String?                   @map("seller_code")
+  sessions         Session[]
+  triageDocuments  TriageDocument[]
+  orders           Order[]
+  statusChanges    OrderStatusChange[]
+  importReviews    OrderImportReview[]
+  agentRuns        AgentRun[]
+  proposalsCreated ContractProposal[]        @relation("ProposalCreator")
+  proposalsDecided ContractProposal[]        @relation("ProposalDecider")
   documentForwards DocumentForward[]
   refreshLimit     CustomerRefreshUserLimit?
 
@@ -353,31 +353,42 @@ model Contract {
 }
 
 model ContractProposal {
-  id                  String   @id @default(uuid()) @db.Uuid
-  triageDocumentId    String   @unique @map("triage_document_id") @db.Uuid
-  customerCode        String   @map("customer_code")
-  number              String?
-  signedOn            DateTime? @map("signed_on") @db.Date
-  startsOn            DateTime? @map("starts_on") @db.Date
-  endsOn              DateTime? @map("ends_on") @db.Date
-  endsOnCalculated    Boolean  @default(false) @map("ends_on_calculated")
-  noticeDays          Int?     @map("notice_days")
-  autoRenewal         Boolean? @map("auto_renewal")
-  paymentTermsDays    Int?     @map("payment_terms_days")
-  minimumMonthlyCents Int?     @map("minimum_monthly_cents")
-  hasAmendment        Boolean? @map("has_amendment")
-  evidence            Json?
-  status              String   @default("pending")
-  createdByUserId     String   @map("created_by_user_id") @db.Uuid
-  createdBy           User     @relation("ProposalCreator", fields: [createdByUserId], references: [id])
-  decidedByUserId     String?  @map("decided_by_user_id") @db.Uuid
-  decidedBy           User?    @relation("ProposalDecider", fields: [decidedByUserId], references: [id])
-  decidedAt           DateTime? @map("decided_at") @db.Timestamptz(3)
+  id                   String    @id @default(uuid()) @db.Uuid
+  triageDocumentId     String    @unique @map("triage_document_id") @db.Uuid
+  customerCode         String    @map("customer_code")
+  number               String?
+  signedOn             DateTime? @map("signed_on") @db.Date
+  startsOn             DateTime? @map("starts_on") @db.Date
+  endsOn               DateTime? @map("ends_on") @db.Date
+  endsOnCalculated     Boolean   @default(false) @map("ends_on_calculated")
+  noticeDays           Int?      @map("notice_days")
+  autoRenewal          Boolean?  @map("auto_renewal")
+  paymentTermsDays     Int?      @map("payment_terms_days")
+  minimumMonthlyCents  Int?      @map("minimum_monthly_cents")
+  hasAmendment         Boolean?  @map("has_amendment")
+  evidence             Json?
+  maliciousInstruction Boolean   @default(false) @map("malicious_instruction")
+  status               String    @default("pending")
+  createdByUserId      String    @map("created_by_user_id") @db.Uuid
+  createdBy            User      @relation("ProposalCreator", fields: [createdByUserId], references: [id])
+  decidedByUserId      String?   @map("decided_by_user_id") @db.Uuid
+  decidedBy            User?     @relation("ProposalDecider", fields: [decidedByUserId], references: [id])
+  decidedAt            DateTime? @map("decided_at") @db.Timestamptz(3)
   /// How many confirmable fields the person changed (S3-19); NULL before it.
-  correctedFields     Int?     @map("corrected_fields")
-  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  correctedFields      Int?      @map("corrected_fields")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("contract_proposals")
+}
+
+/// The one paid read of a contract in progress (ADR-0043).
+model ContractProposalClaim {
+  triageDocumentId String         @id @map("triage_document_id") @db.Uuid
+  triageDocument   TriageDocument @relation(fields: [triageDocumentId], references: [id], onDelete: Cascade)
+  claimToken       String         @map("claim_token") @db.Uuid
+  claimedAt        DateTime       @map("claimed_at") @db.Timestamptz(3)
+
+  @@map("contract_proposal_claims")
 }
 
 enum TriageDocumentStatus {
@@ -394,21 +405,22 @@ enum TriageDocumentType {
 }
 
 model TriageDocument {
-  id               String               @id @default(uuid()) @db.Uuid
-  uploadedByUserId String               @map("uploaded_by_user_id") @db.Uuid
-  uploadedBy       User                 @relation(fields: [uploadedByUserId], references: [id], onDelete: Cascade)
-  fileName         String               @map("file_name")
-  sizeBytes        Int                  @map("size_bytes")
-  pageCount        Int?                 @map("page_count")
-  sha256           String               @db.Char(64)
+  id               String                 @id @default(uuid()) @db.Uuid
+  uploadedByUserId String                 @map("uploaded_by_user_id") @db.Uuid
+  uploadedBy       User                   @relation(fields: [uploadedByUserId], references: [id], onDelete: Cascade)
+  fileName         String                 @map("file_name")
+  sizeBytes        Int                    @map("size_bytes")
+  pageCount        Int?                   @map("page_count")
+  sha256           String                 @db.Char(64)
   content          Bytes
   status           TriageDocumentStatus
-  documentType     TriageDocumentType?  @map("document_type")
-  customerCode     String?              @map("customer_code")
+  documentType     TriageDocumentType?    @map("document_type")
+  customerCode     String?                @map("customer_code")
   result           Json?
-  createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
-  deleteAfter      DateTime             @map("delete_after") @db.Timestamptz(3)
+  createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  deleteAfter      DateTime               @map("delete_after") @db.Timestamptz(3)
   forward          DocumentForward?
+  proposalClaim    ContractProposalClaim?
 
   @@index([uploadedByUserId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([createdAt(sort: Desc), id(sort: Desc)])
@@ -448,24 +460,24 @@ enum OrderStatus {
 }
 
 model Order {
-  id              String              @id @default(uuid()) @db.Uuid
-  customerCode    String              @map("customer_code")
-  createdByUserId String              @map("created_by_user_id") @db.Uuid
-  sellerCode      String              @map("seller_code")
-  status          OrderStatus         @default(DRAFT)
-  totalCents      Int                 @default(0) @map("total_cents")
-  erpOrderNumber  Int?                @map("erp_order_number")
+  id                String              @id @default(uuid()) @db.Uuid
+  customerCode      String              @map("customer_code")
+  createdByUserId   String              @map("created_by_user_id") @db.Uuid
+  sellerCode        String              @map("seller_code")
+  status            OrderStatus         @default(DRAFT)
+  totalCents        Int                 @default(0) @map("total_cents")
+  erpOrderNumber    Int?                @map("erp_order_number")
   /// S3-38-A3: no retry or return before this instant (ERP 429 Retry-After).
-  erpRetryNotBefore DateTime?         @map("erp_retry_not_before") @db.Timestamptz(3)
-  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
-  customer        Customer            @relation(fields: [customerCode], references: [erpCode])
-  createdBy       User                @relation(fields: [createdByUserId], references: [id])
-  items           OrderItem[]
-  statusChanges   OrderStatusChange[]
-  pdfImport       OrderImport?
-  importLines     OrderImportLine[]
-  importReview    OrderImportReview?
+  erpRetryNotBefore DateTime?           @map("erp_retry_not_before") @db.Timestamptz(3)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  customer          Customer            @relation(fields: [customerCode], references: [erpCode])
+  createdBy         User                @relation(fields: [createdByUserId], references: [id])
+  items             OrderItem[]
+  statusChanges     OrderStatusChange[]
+  pdfImport         OrderImport?
+  importLines       OrderImportLine[]
+  importReview      OrderImportReview?
 
   @@index([createdByUserId, createdAt(sort: Desc)])
   @@index([customerCode])

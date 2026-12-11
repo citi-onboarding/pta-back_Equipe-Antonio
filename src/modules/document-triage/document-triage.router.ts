@@ -3,6 +3,7 @@ import type { Request, RequestHandler, Response } from "express";
 import type { Logger } from "pino";
 import type { output } from "zod";
 
+import { applyMiddleware } from "../../shared/http/apply-middleware.js";
 import { HttpProblem } from "../../shared/http/problem.js";
 import { requireRole } from "../../shared/http/require-role.js";
 import { sendValidated } from "../../shared/http/send-validated.js";
@@ -100,21 +101,6 @@ function sessionOf(response: Response) {
   );
   if (!parsed.success) throw new Error("The triage session is invalid.");
   return parsed.data;
-}
-
-/** Runs a middleware from inside a handler and fails with what it passes on. */
-function applyMiddleware(
-  middleware: RequestHandler,
-  request: Request,
-  response: Response,
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    void middleware(request, response, (error?: unknown) => {
-      if (error === undefined) resolve();
-      else if (error instanceof Error) reject(error);
-      else reject(new Error("The request was not let through."));
-    });
-  });
 }
 
 // A body, even an optional one, is never of another media type.

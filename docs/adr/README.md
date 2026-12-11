@@ -23,6 +23,7 @@ Skip it for routine implementation details, formatting choices, or a local and r
 
 | Number | Title                                                                                                                                                           | Status   | Superseded by  |
 | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------------- |
+| 0043   | [Reserve the contract before paying for its proposal, and confirm the notice that was read](0043-reserve-the-contract-proposal-and-confirm-the-notice.md)       | Proposed | —              |
 | 0042   | [The review of a PDF order is stored line by line and gates the submission](0042-store-the-pdf-line-review.md)                                                  | Accepted | —              |
 | 0041   | [The seller confirms the line review at submission, and it is not stored](0041-confirm-the-line-review-at-submission.md)                                        | Accepted | 0042 (in part) |
 | 0040   | [Store the ERP's 429 wait on the order and enforce it on retry and return](0040-honor-erp-post-retry-after.md)                                                  | Proposed | —              |
@@ -36,7 +37,7 @@ Skip it for routine implementation details, formatting choices, or a local and r
 | 0030   | [Retain triage and AI costs after the PDF is purged](0030-retain-triage-history-after-pdf-purge.md)                                                             | Proposed | —              |
 | 0029   | [A manual customer refresh shares the synchronization turn, with a durable per-customer limit](0029-manual-customer-refresh-shares-the-synchronization-turn.md) | Accepted | 0039 (in part) |
 | 0028   | [Scope recent customer activity and overdue disclosure to current portfolios](0028-scope-recent-customer-activity-and-overdue-disclosure.md)                    | Proposed | —              |
-| 0027   | [Extract contract terms provisionally and require manager confirmation](0027-contract-extraction-and-human-confirmation.md)                                     | Accepted | —              |
+| 0027   | [Extract contract terms provisionally and require manager confirmation](0027-contract-extraction-and-human-confirmation.md)                                     | Accepted | 0043 (in part) |
 | 0026   | [Draft orders from PDF lines decided by the server](0026-draft-orders-from-pdf-lines.md)                                                                        | Accepted | —              |
 | 0025   | [Recover abandoned AI runs before admitting work](0025-recover-abandoned-ai-runs-before-admission.md)                                                           | Proposed | —              |
 | 0024   | [Provisional churn risk by days until model scores are imported](0024-provisional-churn-risk-by-days-until-model-scores.md)                                     | Proposed | —              |
