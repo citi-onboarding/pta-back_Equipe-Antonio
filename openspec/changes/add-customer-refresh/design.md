@@ -14,7 +14,7 @@ See proposal.md. The record read and the credit calculation already exist; the s
 - **Share the synchronization lease** (60 s expiry). Rejected: a separate lock, which would let a concurrent round duplicate seller history.
 - **Durable slot claimed in one statement** (`INSERT … ON CONFLICT DO UPDATE … WHERE attempted_at <= now − 120 s`). Rejected: in-memory limiter and read-then-write, which fail with two processes.
 - **Two columns:** `attempted_at` drives the limit, `refreshed_at` the data time; one column would let a failed attempt claim fresh data.
-- **Order:** authorize on stored data → configuration → claim → lease → cooldown → all ERP reads (15 s) → writes in one transaction under the lease (customer, seller history, titles, `refreshed_at`), within `min(5 s, 10 s budget)` → read record → release. Cooldown or a busy lease gives the claim back.
+- **Order:** authorize on stored data → configuration → claim → lease → cooldown → all ERP reads (15 s) → writes in one transaction under the lease (customer, seller history, titles, removal of the customer's titles since `ERP_RECEIVABLES_START` missing from the complete snapshot, `refreshed_at`), within `min(5 s, 10 s budget)` → read record → release. Cooldown or a busy lease gives the claim back.
 - **404 instead of 403 for sellers** on the refresh, on purpose (task security test); the record read is unchanged.
 - **"At most 4 reads" means 4 logical reads**, each retried at most once (up to 8 HTTP requests), as in order submission (ADR-0019).
 - **Errors from the writers are rethrown with a fixed message and no cause**, because database messages can quote record values.
@@ -28,6 +28,7 @@ See proposal.md. The record read and the credit calculation already exist; the s
 - [A scheduler trigger during a refresh skips that round] → the lease is held only for the refresh, and the trigger runs every 30 minutes, so data is about 1 h old at worst (US-002); accepted with the review (D1).
 - [A database failure during the writes] → the single transaction rolls back, so the previous customer record, seller history, titles and `refreshed_at` stay.
 - [Every title is written by its own upsert inside a transaction capped at 5 s] → a customer with many titles on a slow database link answers 500 without losing data; measure before raising the title limit.
+- [An empty complete snapshot removes every covered title of the customer, and a removed title also leaves `billedReceivables` (billing, ranking and churn); the incremental synchronization does not bring it back unless it changes in the ERP] → accepted with the review (S3-40, D4): the ERP read is complete or fails (more than 3 pages raise `too_many_receivables`), and order submission reads the ERP again, so a wrong available credit does not pass on submission.
 - [`preserve-former-seller-history` is implemented but not archived, and modifies three of the same requirements] → the deltas here are based on its text. It must be archived before this change, or its archive would drop `dataAsOf`.
 - [Open PRs #53 and #54 touch `create-app.ts`, the Prisma schema, `openapi.json` and ADR numbers] → take the next free ADR number and resolve conflicts.
 
