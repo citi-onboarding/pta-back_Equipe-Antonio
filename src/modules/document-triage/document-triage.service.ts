@@ -13,6 +13,7 @@ import type {
   DocumentTriageRepository,
   TriageReadScope,
 } from "./document-triage.repository.js";
+import { unmatchedCnpjObservation } from "./document-triage.observations.js";
 import { triageResultSchema } from "./document-triage.schemas.js";
 import type { PdfUpload } from "./document-triage.upload.js";
 
@@ -497,9 +498,7 @@ export function createDocumentTriageService(
               ? ["Instruções dentro do PDF foram ignoradas."]
               : []),
             ...(unmatchedCnpj
-              ? [
-                  `O CNPJ ${formattedCnpj(cnpj)} impresso no documento não corresponde a nenhum cliente que você pode consultar. Confira antes de escolher.`,
-                ]
+              ? [unmatchedCnpjObservation(formattedCnpj(cnpj))]
               : []),
           ],
           steps: [

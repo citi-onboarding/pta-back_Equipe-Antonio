@@ -22,7 +22,11 @@ deletion. The 30 November privacy decision requires removing each PDF after
 
 At or after `delete_after`, clear the PDF bytes and replace the stored
 filename, including the copy in the result JSON, with `apagado`. Retain the
-triage row, classification, result, steps and AI execution/cost rows. A
+triage row, classification, result, steps and AI execution/cost rows. In
+the retained result, the observation quoting a printed CNPJ that matches no
+customer in reach becomes `CNPJ apagado` and a classified triage's `reason`,
+written by the AI about the PDF, becomes `Motivo apagado` (S3-43-A2); results
+purged before this rule are not rewritten. A
 sourced order line's `printed_text` is also cleared at the same deadline,
 while its other order line fields remain. The excerpts of `pending` and
 `discarded` contract proposals (`contract_proposals.evidence`) are cleared at

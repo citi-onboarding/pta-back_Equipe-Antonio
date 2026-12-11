@@ -207,6 +207,11 @@ describe("triage document migration and scoped storage", () => {
 
     await repository.finishClassified(saved.id, "order", null, {
       fileName: "private-late.pdf",
+      status: "classified",
+      reason: "Synthetic AI reason quoting the PDF",
+      observations: [
+        "O CNPJ 00.000.000/0001-00 impresso no documento não corresponde a nenhum cliente que você pode consultar. Confira antes de escolher.",
+      ],
       steps: [{ kind: "reading", summary: "Finished later." }],
     });
     const row = await connected().triageDocument.findUniqueOrThrow({
@@ -214,8 +219,11 @@ describe("triage document migration and scoped storage", () => {
     });
     expect(row.fileName).toBe("apagado");
     expect(row.content).toHaveLength(0);
-    expect(row.result).toMatchObject({
+    expect(row.result).toEqual({
       fileName: "apagado",
+      status: "classified",
+      reason: "Motivo apagado",
+      observations: ["CNPJ apagado"],
       steps: [{ kind: "reading", summary: "Finished later." }],
     });
   });

@@ -280,6 +280,7 @@ it("runs all four retention stages at 90 days and counts PDFs only", async () =>
       result: {
         ...(document.result as object),
         fileName: "apagado",
+        reason: "Motivo apagado",
         ...(document.id === due.id
           ? {
               forwarding: { summary: null, suggestedDestination: "MANAGER" },
@@ -514,7 +515,7 @@ it("purges 5,000 eligible PDFs through HTTP in one measured request", async () =
   ).toEqual(current);
 });
 
-it("S3-43-A2 records PDF and catalog provenance in retained triage history", async () => {
+it("S3-43-A2 replaces the PDF-read CNPJ and the AI reason in retained triage history", async () => {
   const { app: triageApp, create } = appWithFakeServices();
   const deadline = at;
   at = new Date(deadline.getTime() - retentionMs);
@@ -554,24 +555,33 @@ it("S3-43-A2 records PDF and catalog provenance in retained triage history", asy
       { code: customerCode, companyName: catalogName, cnpj: catalogCnpj },
     ],
   };
-  expect(uploaded.body).toMatchObject(expectedHistory);
+  expect(uploaded.body).toMatchObject({
+    ...expectedHistory,
+    reason: "Synthetic classification",
+  });
 
   at = deadline;
   await purge().expect(200, { purged: 1 });
   const stored = await database.triageDocument.findUniqueOrThrow({
     where: { id },
   });
-  expect(stored.content).toHaveLength(0);
-  expect(stored.result).toMatchObject({
+  // Steps are fixed texts and customerOptions come from the catalog: kept.
+  const purgedHistory = {
     ...expectedHistory,
+    observations: ["CNPJ apagado"],
+    reason: "Motivo apagado",
     fileName: "apagado",
-  });
+  };
+  expect(stored.content).toHaveLength(0);
+  expect(stored.result).toMatchObject(purgedHistory);
+  expect(JSON.stringify(stored.result)).not.toContain(printedCnpj);
+  expect(JSON.stringify(stored.result)).not.toContain(
+    "Synthetic classification",
+  );
   const history = await request(triageApp)
     .get(`/api/v1/document-triage/${id}`)
     .set(asSeller());
   expect(history.status).toBe(200);
-  expect(history.body).toMatchObject({
-    ...expectedHistory,
-    fileName: "apagado",
-  });
+  expect(history.body).toMatchObject(purgedHistory);
+  expect(JSON.stringify(history.body)).not.toContain(printedCnpj);
 });

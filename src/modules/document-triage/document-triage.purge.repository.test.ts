@@ -140,6 +140,49 @@ describe("expired triage PDF purge", () => {
     );
   });
 
+  it("replaces the PDF-read CNPJ observation and the AI reason (S3-43-A2)", async () => {
+    const unmatched =
+      "O CNPJ 00.000.000/0001-00 impresso no documento não corresponde a nenhum cliente que você pode consultar. Confira antes de escolher.";
+    const ignored = "Instruções dentro do PDF foram ignoradas.";
+    const classified: Row = {
+      ...due,
+      result: {
+        ...due.result,
+        reason: "Synthetic AI reason quoting the PDF",
+        observations: [ignored, unmatched],
+      },
+    };
+    const unreadable: Row = {
+      ...due,
+      id: "00000000-0000-4000-8000-000000000004",
+      result: {
+        ...due.result,
+        status: "unreadable",
+        reason: "Não foi possível ler este arquivo",
+        observations: [],
+      },
+    };
+    const fake = fakeDatabase([classified, unreadable]);
+    const repository = createDocumentTriageRepository(fake.database);
+
+    expect(await repository.purgeExpired(now)).toBe(2);
+
+    const [purgedClassified, purgedUnreadable] = fake.rows();
+    expect(purgedClassified?.result).toEqual({
+      ...classified.result,
+      fileName: "apagado",
+      reason: "Motivo apagado",
+      observations: [ignored, "CNPJ apagado"],
+    });
+    expect(JSON.stringify(purgedClassified?.result)).not.toContain(
+      "00.000.000/0001-00",
+    );
+    expect(purgedUnreadable?.result).toEqual({
+      ...unreadable.result,
+      fileName: "apagado",
+    });
+  });
+
   it("bounds each batch transaction with an explicit timeout", async () => {
     const fake = fakeDatabase([due]);
     const repository = createDocumentTriageRepository(fake.database);
