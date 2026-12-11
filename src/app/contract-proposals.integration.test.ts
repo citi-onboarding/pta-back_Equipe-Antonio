@@ -828,6 +828,7 @@ describe("contract proposal requests through the application", () => {
     paymentTermsDays: extracted(30),
     minimumMonthlyCents: extracted(3_000_000),
     hasAmendment: extracted(false),
+    maliciousInstruction: false,
   };
   const schedulerSecret = "synthetic-scheduler-secret-for-tests";
   let token: string;
@@ -1283,6 +1284,42 @@ describe("contract proposal requests through the application", () => {
       expect(response.status).toBe(422);
       expect(await database.contract.count()).toBe(0);
       expect((await stored(proposal.id)).status).toBe("pending");
+    });
+
+    it("flags a contract that gives instructions and keeps it pending (C-B08)", async () => {
+      const source = await contractTriage();
+      const { app, create } = appWith();
+      create.mockResolvedValue({
+        model: "synthetic-model",
+        stop_reason: "end_turn",
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              ...extraction,
+              maliciousInstruction: true,
+            }),
+          },
+        ],
+        usage: { input_tokens: 10, output_tokens: 5 },
+      });
+
+      const created = await propose(app, source.id);
+
+      expect(created.status).toBe(201);
+      expect(created.body.proposal).toMatchObject({
+        status: "pending",
+        maliciousInstruction: true,
+      });
+      const read = await request(app)
+        .get(`/api/v1/contract-proposals/${String(created.body.proposal.id)}`)
+        .set("Authorization", `Bearer ${token}`);
+      expect(read.body.proposal.maliciousInstruction).toBe(true);
+      const steps = await database.agentRunStep.findMany();
+      expect(steps.map((step) => step.summary)).toContain(
+        "Instructions in the document were treated as text and ignored.",
+      );
+      expect(await database.contract.count()).toBe(0);
     });
 
     it("S3-39-A1 pays one analysis for two simultaneous requests of one document (T10)", async () => {

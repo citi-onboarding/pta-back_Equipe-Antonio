@@ -36,6 +36,7 @@ const proposal = {
     minimumMonthlyCents: null,
     hasAmendment: null,
   },
+  maliciousInstruction: false,
   status: "pending",
   createdByUserId: id,
   decidedByUserId: null,

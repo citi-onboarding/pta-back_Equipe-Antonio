@@ -22,6 +22,7 @@ interface Execution {
     execute(
       input: { documentId: string; userId: string },
       operation: (events: AiRunEvents) => Promise<unknown>,
+      checks?: { reportedInstruction?: (result: unknown) => boolean },
     ): Promise<unknown>;
   };
 }
@@ -86,6 +87,11 @@ export function createContractProposalService(
           const parsed = contractExtractionSchema.safeParse(result);
           if (!parsed.success) throw new InvalidStructuredOutputError();
           return parsed.data;
+        },
+        {
+          reportedInstruction: (result) =>
+            contractExtractionSchema.safeParse(result).data
+              ?.maliciousInstruction === true,
         },
       );
     } catch (error) {

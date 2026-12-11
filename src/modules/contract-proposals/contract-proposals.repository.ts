@@ -49,6 +49,7 @@ interface ProposalRow {
   minimumMonthlyCents: number | null;
   hasAmendment: boolean | null;
   evidence: unknown;
+  maliciousInstruction: boolean;
   status: string;
   createdByUserId: string;
   decidedByUserId: string | null;
@@ -268,6 +269,7 @@ export function createContractProposalsRepository(database: Database) {
             paymentTermsDays: extraction.paymentTermsDays.value,
             minimumMonthlyCents: extraction.minimumMonthlyCents.value,
             hasAmendment: extraction.hasAmendment.value,
+            maliciousInstruction: extraction.maliciousInstruction,
             evidence,
             status: "pending",
             createdByUserId: input.userId,

@@ -3215,6 +3215,7 @@ export const ContractProposalScalarFieldEnum = {
   minimumMonthlyCents: 'minimumMonthlyCents',
   hasAmendment: 'hasAmendment',
   evidence: 'evidence',
+  maliciousInstruction: 'maliciousInstruction',
   status: 'status',
   createdByUserId: 'createdByUserId',
   decidedByUserId: 'decidedByUserId',

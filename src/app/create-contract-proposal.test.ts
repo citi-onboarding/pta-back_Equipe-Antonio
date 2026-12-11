@@ -23,6 +23,7 @@ const extraction = {
   paymentTermsDays: excerpt(30),
   minimumMonthlyCents: excerpt(3_000_000),
   hasAmendment: excerpt(false),
+  maliciousInstruction: false,
 };
 const proposal = {
   id,

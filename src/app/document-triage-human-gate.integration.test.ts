@@ -196,6 +196,7 @@ const extraction = {
   paymentTermsDays: extracted(30),
   minimumMonthlyCents: extracted(3_000_000),
   hasAmendment: extracted(false),
+  maliciousInstruction: false,
 };
 
 /**

@@ -1,6 +1,6 @@
 ## 1. Instruction flag
 
-- [ ] 1.1 Extraction schema, analyzer, column, view and governance step
+- [x] 1.1 Extraction schema, analyzer, column, view and governance step
 
 ## 2. Explicit notice
 

@@ -357,6 +357,7 @@ model ContractProposal {
   minimumMonthlyCents Int?     @map("minimum_monthly_cents")
   hasAmendment        Boolean? @map("has_amendment")
   evidence            Json?
+  maliciousInstruction Boolean @default(false) @map("malicious_instruction")
   status              String   @default("pending")
   createdByUserId     String   @map("created_by_user_id") @db.Uuid
   createdBy           User     @relation("ProposalCreator", fields: [createdByUserId], references: [id])

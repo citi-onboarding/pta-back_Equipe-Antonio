@@ -25,6 +25,7 @@ const extraction = {
   paymentTermsDays: field<number>(null, "30 e 60 dias"),
   minimumMonthlyCents: field(3_000_000),
   hasAmendment: field(false),
+  maliciousInstruction: false,
 } satisfies ContractExtraction;
 
 describe("contract proposal persistence", () => {

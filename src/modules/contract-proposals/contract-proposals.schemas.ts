@@ -35,6 +35,10 @@ export const proposalSchema = z
     minimumMonthlyCents: optionalInt,
     hasAmendment: z.boolean().nullable(),
     evidence: proposalEvidenceSchema,
+    maliciousInstruction: z.boolean().openapi({
+      description:
+        "The PDF addressed instructions to the system. They were ignored.",
+    }),
     status: z.enum(["pending", "confirmed", "discarded"]),
     createdByUserId: z.uuid(),
     decidedByUserId: z.uuid().nullable(),
