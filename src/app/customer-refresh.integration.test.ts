@@ -797,19 +797,19 @@ describe("when the database fails", () => {
       const code = await insertCustomer();
       const erp = fakeCustomerErp(seller);
       const app = startInstance(erp);
-      erp.setTitles(titlesOf(code, 1, 97_100));
+      erp.setTitles(titlesOf(code, 1, 98_100));
       await refresh(app, code).expect(200);
       const before = await storedData(code);
       const record = await readRecord(app, code);
 
       nowMs = start + 120_000;
       erp.changeCustomer({ limiteCreditoCentavos: 7_000_000 });
-      erp.setTitles(titlesOf(code, 51, 97_000));
+      erp.setTitles(titlesOf(code, 51, 98_000));
       await db().$executeRawUnsafe(`
       CREATE FUNCTION s340_slow_write() RETURNS trigger AS $$
       BEGIN
-        IF NEW.erp_number IN (97000, 97050) OR
-           (TG_ARGV[0] = 'over' AND NEW.erp_number IN (97001, 97049)) THEN
+        IF NEW.erp_number IN (98000, 98050) OR
+           (TG_ARGV[0] = 'over' AND NEW.erp_number IN (98001, 98049)) THEN
           PERFORM pg_sleep(2.65);
         END IF;
         RETURN NEW;
@@ -840,7 +840,7 @@ describe("when the database fails", () => {
         });
         const { titles } = await storedData(code);
         expect(titles.map(({ erpNumber }) => erpNumber)).toEqual(
-          Array.from({ length: 51 }, (_, index) => 97_000 + index),
+          Array.from({ length: 51 }, (_, index) => 98_000 + index),
         );
       }
     },
