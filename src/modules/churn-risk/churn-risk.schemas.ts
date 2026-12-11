@@ -19,6 +19,11 @@ export const churnContactResponseSchema = z.object({
   contactedAt: z.iso.datetime(),
 });
 
+export const churnContactClearedResponseSchema = z.object({
+  customerCode: z.string(),
+  contactedAt: z.null(),
+});
+
 export const churnRiskSessionSchema = z.object({
   id: z.string(),
   role: z.enum(["SELLER", "MANAGER"]),
@@ -48,6 +53,9 @@ export const churnRiskListResponseSchema = z.object({
 });
 
 export type ChurnContact = z.output<typeof churnContactResponseSchema>;
+export type ChurnContactCleared = z.output<
+  typeof churnContactClearedResponseSchema
+>;
 export type ChurnRiskQuery = z.output<typeof churnRiskQuerySchema>;
 export type ChurnRiskSession = z.output<typeof churnRiskSessionSchema>;
 export type ChurnRiskCustomer = z.output<typeof churnRiskCustomerSchema>;

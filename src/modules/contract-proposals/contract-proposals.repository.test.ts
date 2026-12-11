@@ -25,7 +25,23 @@ const extraction = {
   paymentTermsDays: field<number>(null, "30 e 60 dias"),
   minimumMonthlyCents: field(3_000_000),
   hasAmendment: field(false),
+  maliciousInstruction: false,
 } satisfies ContractExtraction;
+
+// Stores only while the caller still owns the reservation.
+function creationDatabase(create: unknown, owned = 1): Database {
+  const client = {
+    contractProposal: { create },
+    contractProposalClaim: {
+      deleteMany: vi.fn().mockResolvedValue({ count: owned }),
+    },
+  };
+  return {
+    ...client,
+    $transaction: (step: (transaction: typeof client) => unknown) =>
+      step(client),
+  } as unknown as Database;
+}
 
 describe("contract proposal persistence", () => {
   it("calculates end from signature and keeps missing and ambiguous terms empty", async () => {
@@ -42,8 +58,9 @@ describe("contract proposal persistence", () => {
           decidedByUserId: null,
         }),
       );
-    const database = { contractProposal: { create } } as unknown as Database;
+    const database = creationDatabase(create);
     const proposal = await createContractProposalsRepository(database).create({
+      token: "token-1",
       documentId: id,
       customerCode: "C1",
       userId: id,
@@ -81,10 +98,11 @@ describe("contract proposal persistence", () => {
           decidedByUserId: null,
         }),
       );
-    const repository = createContractProposalsRepository({
-      contractProposal: { create },
-    } as unknown as Database);
+    const repository = createContractProposalsRepository(
+      creationDatabase(create),
+    );
     const result = await repository.create({
+      token: "token-1",
       documentId: id,
       customerCode: "C1",
       userId: id,
@@ -98,10 +116,10 @@ describe("contract proposal persistence", () => {
       },
     });
 
-    expect(result.signedOn).toBe("2026-01-15");
-    expect(result.startsOn).toBe("2026-01-15");
-    expect(result.endsOn).toBe("2027-01-14");
-    expect(result.evidence.signedOn).toBe(
+    expect(result?.signedOn).toBe("2026-01-15");
+    expect(result?.startsOn).toBe("2026-01-15");
+    expect(result?.endsOn).toBe("2027-01-14");
+    expect(result?.evidence.signedOn).toBe(
       "quinze de janeiro de dois mil e vinte e seis",
     );
   });
@@ -144,20 +162,21 @@ describe("contract proposal persistence", () => {
             decidedByUserId: null,
           }),
         );
-      const result = await createContractProposalsRepository({
-        contractProposal: { create },
-      } as unknown as Database).create({
+      const result = await createContractProposalsRepository(
+        creationDatabase(create),
+      ).create({
+        token: "token-1",
         documentId: id,
         customerCode: "C1",
         userId: id,
         extraction: { ...extraction, startsOn },
       });
 
-      expect(result.startsOn).toBe(expected.startsOn);
-      expect(result.evidence.startsOn).toBe(expected.excerpt);
-      expect(result.signedOn).toBe("2026-03-05");
-      expect(result.endsOn).toBe("2028-03-04");
-      expect(result.endsOnCalculated).toBe(true);
+      expect(result?.startsOn).toBe(expected.startsOn);
+      expect(result?.evidence.startsOn).toBe(expected.excerpt);
+      expect(result?.signedOn).toBe("2026-03-05");
+      expect(result?.endsOn).toBe("2028-03-04");
+      expect(result?.endsOnCalculated).toBe(true);
     },
   );
 
@@ -175,10 +194,11 @@ describe("contract proposal persistence", () => {
           decidedByUserId: null,
         }),
       );
-    const repository = createContractProposalsRepository({
-      contractProposal: { create },
-    } as unknown as Database);
+    const repository = createContractProposalsRepository(
+      creationDatabase(create),
+    );
     const result = await repository.create({
+      token: "token-1",
       documentId: id,
       customerCode: "C1",
       userId: id,

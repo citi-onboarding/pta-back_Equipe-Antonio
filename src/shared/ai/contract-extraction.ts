@@ -24,9 +24,12 @@ export const contractExtractionSchema = z
     paymentTermsDays: sourced(smallInt),
     minimumMonthlyCents: sourced(z.number().int().min(0).max(2_147_483_647)),
     hasAmendment: sourced(z.boolean()),
+    /** Whether the PDF addresses instructions to the system; changes no rule. */
+    maliciousInstruction: z.boolean(),
   })
   .superRefine((fields, context) => {
     for (const [name, source] of Object.entries(fields)) {
+      if (typeof source === "boolean") continue;
       if (source.value !== null && source.excerpt === null)
         context.addIssue({ code: "custom", path: [name, "excerpt"] });
     }

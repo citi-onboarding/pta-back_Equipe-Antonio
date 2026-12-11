@@ -39,6 +39,8 @@ export type ChurnContactMinAggregateOutputType = {
   customerCode: string | null
   userId: string | null
   contactedAt: Date | null
+  clearedAt: Date | null
+  clearedBy: string | null
 }
 
 export type ChurnContactMaxAggregateOutputType = {
@@ -46,6 +48,8 @@ export type ChurnContactMaxAggregateOutputType = {
   customerCode: string | null
   userId: string | null
   contactedAt: Date | null
+  clearedAt: Date | null
+  clearedBy: string | null
 }
 
 export type ChurnContactCountAggregateOutputType = {
@@ -53,6 +57,8 @@ export type ChurnContactCountAggregateOutputType = {
   customerCode: number
   userId: number
   contactedAt: number
+  clearedAt: number
+  clearedBy: number
   _all: number
 }
 
@@ -70,6 +76,8 @@ export type ChurnContactMinAggregateInputType = {
   customerCode?: true
   userId?: true
   contactedAt?: true
+  clearedAt?: true
+  clearedBy?: true
 }
 
 export type ChurnContactMaxAggregateInputType = {
@@ -77,6 +85,8 @@ export type ChurnContactMaxAggregateInputType = {
   customerCode?: true
   userId?: true
   contactedAt?: true
+  clearedAt?: true
+  clearedBy?: true
 }
 
 export type ChurnContactCountAggregateInputType = {
@@ -84,6 +94,8 @@ export type ChurnContactCountAggregateInputType = {
   customerCode?: true
   userId?: true
   contactedAt?: true
+  clearedAt?: true
+  clearedBy?: true
   _all?: true
 }
 
@@ -178,6 +190,8 @@ export type ChurnContactGroupByOutputType = {
   customerCode: string
   userId: string
   contactedAt: Date
+  clearedAt: Date | null
+  clearedBy: string | null
   _count: ChurnContactCountAggregateOutputType | null
   _avg: ChurnContactAvgAggregateOutputType | null
   _sum: ChurnContactSumAggregateOutputType | null
@@ -208,6 +222,8 @@ export type ChurnContactWhereInput = {
   customerCode?: Prisma.StringFilter<"ChurnContact"> | string
   userId?: Prisma.UuidFilter<"ChurnContact"> | string
   contactedAt?: Prisma.DateTimeFilter<"ChurnContact"> | Date | string
+  clearedAt?: Prisma.DateTimeNullableFilter<"ChurnContact"> | Date | string | null
+  clearedBy?: Prisma.UuidNullableFilter<"ChurnContact"> | string | null
 }
 
 export type ChurnContactOrderByWithRelationInput = {
@@ -215,6 +231,8 @@ export type ChurnContactOrderByWithRelationInput = {
   customerCode?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   contactedAt?: Prisma.SortOrder
+  clearedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  clearedBy?: Prisma.SortOrderInput | Prisma.SortOrder
 }
 
 export type ChurnContactWhereUniqueInput = Prisma.AtLeast<{
@@ -225,6 +243,8 @@ export type ChurnContactWhereUniqueInput = Prisma.AtLeast<{
   customerCode?: Prisma.StringFilter<"ChurnContact"> | string
   userId?: Prisma.UuidFilter<"ChurnContact"> | string
   contactedAt?: Prisma.DateTimeFilter<"ChurnContact"> | Date | string
+  clearedAt?: Prisma.DateTimeNullableFilter<"ChurnContact"> | Date | string | null
+  clearedBy?: Prisma.UuidNullableFilter<"ChurnContact"> | string | null
 }, "id">
 
 export type ChurnContactOrderByWithAggregationInput = {
@@ -232,6 +252,8 @@ export type ChurnContactOrderByWithAggregationInput = {
   customerCode?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   contactedAt?: Prisma.SortOrder
+  clearedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  clearedBy?: Prisma.SortOrderInput | Prisma.SortOrder
   _count?: Prisma.ChurnContactCountOrderByAggregateInput
   _avg?: Prisma.ChurnContactAvgOrderByAggregateInput
   _max?: Prisma.ChurnContactMaxOrderByAggregateInput
@@ -247,12 +269,16 @@ export type ChurnContactScalarWhereWithAggregatesInput = {
   customerCode?: Prisma.StringWithAggregatesFilter<"ChurnContact"> | string
   userId?: Prisma.UuidWithAggregatesFilter<"ChurnContact"> | string
   contactedAt?: Prisma.DateTimeWithAggregatesFilter<"ChurnContact"> | Date | string
+  clearedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"ChurnContact"> | Date | string | null
+  clearedBy?: Prisma.UuidNullableWithAggregatesFilter<"ChurnContact"> | string | null
 }
 
 export type ChurnContactCreateInput = {
   customerCode: string
   userId: string
   contactedAt: Date | string
+  clearedAt?: Date | string | null
+  clearedBy?: string | null
 }
 
 export type ChurnContactUncheckedCreateInput = {
@@ -260,12 +286,16 @@ export type ChurnContactUncheckedCreateInput = {
   customerCode: string
   userId: string
   contactedAt: Date | string
+  clearedAt?: Date | string | null
+  clearedBy?: string | null
 }
 
 export type ChurnContactUpdateInput = {
   customerCode?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   contactedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  clearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  clearedBy?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type ChurnContactUncheckedUpdateInput = {
@@ -273,6 +303,8 @@ export type ChurnContactUncheckedUpdateInput = {
   customerCode?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   contactedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  clearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  clearedBy?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type ChurnContactCreateManyInput = {
@@ -280,12 +312,16 @@ export type ChurnContactCreateManyInput = {
   customerCode: string
   userId: string
   contactedAt: Date | string
+  clearedAt?: Date | string | null
+  clearedBy?: string | null
 }
 
 export type ChurnContactUpdateManyMutationInput = {
   customerCode?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   contactedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  clearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  clearedBy?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type ChurnContactUncheckedUpdateManyInput = {
@@ -293,6 +329,8 @@ export type ChurnContactUncheckedUpdateManyInput = {
   customerCode?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   contactedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  clearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  clearedBy?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type ChurnContactCountOrderByAggregateInput = {
@@ -300,6 +338,8 @@ export type ChurnContactCountOrderByAggregateInput = {
   customerCode?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   contactedAt?: Prisma.SortOrder
+  clearedAt?: Prisma.SortOrder
+  clearedBy?: Prisma.SortOrder
 }
 
 export type ChurnContactAvgOrderByAggregateInput = {
@@ -311,6 +351,8 @@ export type ChurnContactMaxOrderByAggregateInput = {
   customerCode?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   contactedAt?: Prisma.SortOrder
+  clearedAt?: Prisma.SortOrder
+  clearedBy?: Prisma.SortOrder
 }
 
 export type ChurnContactMinOrderByAggregateInput = {
@@ -318,6 +360,8 @@ export type ChurnContactMinOrderByAggregateInput = {
   customerCode?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   contactedAt?: Prisma.SortOrder
+  clearedAt?: Prisma.SortOrder
+  clearedBy?: Prisma.SortOrder
 }
 
 export type ChurnContactSumOrderByAggregateInput = {
@@ -331,6 +375,8 @@ export type ChurnContactSelect<ExtArgs extends runtime.Types.Extensions.Internal
   customerCode?: boolean
   userId?: boolean
   contactedAt?: boolean
+  clearedAt?: boolean
+  clearedBy?: boolean
 }, ExtArgs["result"]["churnContact"]>
 
 export type ChurnContactSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
@@ -338,6 +384,8 @@ export type ChurnContactSelectCreateManyAndReturn<ExtArgs extends runtime.Types.
   customerCode?: boolean
   userId?: boolean
   contactedAt?: boolean
+  clearedAt?: boolean
+  clearedBy?: boolean
 }, ExtArgs["result"]["churnContact"]>
 
 export type ChurnContactSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
@@ -345,6 +393,8 @@ export type ChurnContactSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.
   customerCode?: boolean
   userId?: boolean
   contactedAt?: boolean
+  clearedAt?: boolean
+  clearedBy?: boolean
 }, ExtArgs["result"]["churnContact"]>
 
 export type ChurnContactSelectScalar = {
@@ -352,9 +402,11 @@ export type ChurnContactSelectScalar = {
   customerCode?: boolean
   userId?: boolean
   contactedAt?: boolean
+  clearedAt?: boolean
+  clearedBy?: boolean
 }
 
-export type ChurnContactOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "customerCode" | "userId" | "contactedAt", ExtArgs["result"]["churnContact"]>
+export type ChurnContactOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "customerCode" | "userId" | "contactedAt" | "clearedAt" | "clearedBy", ExtArgs["result"]["churnContact"]>
 
 export type $ChurnContactPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "ChurnContact"
@@ -364,6 +416,8 @@ export type $ChurnContactPayload<ExtArgs extends runtime.Types.Extensions.Intern
     customerCode: string
     userId: string
     contactedAt: Date
+    clearedAt: Date | null
+    clearedBy: string | null
   }, ExtArgs["result"]["churnContact"]>
   composites: {}
 }
@@ -791,6 +845,8 @@ export interface ChurnContactFieldRefs {
   readonly customerCode: Prisma.FieldRef<"ChurnContact", 'String'>
   readonly userId: Prisma.FieldRef<"ChurnContact", 'String'>
   readonly contactedAt: Prisma.FieldRef<"ChurnContact", 'DateTime'>
+  readonly clearedAt: Prisma.FieldRef<"ChurnContact", 'DateTime'>
+  readonly clearedBy: Prisma.FieldRef<"ChurnContact", 'String'>
 }
     
 

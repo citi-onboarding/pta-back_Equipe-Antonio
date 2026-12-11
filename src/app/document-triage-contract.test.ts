@@ -199,3 +199,27 @@ describe("document forwarding OpenAPI contract", () => {
     );
   });
 });
+
+describe("PDF line review OpenAPI contract", () => {
+  it("documents the stored review of imported lines", () => {
+    const operation =
+      createApiContract().paths?.["/api/v1/orders/{id}/import-review"]?.put;
+
+    expect(operation?.security).toEqual([{ bearerAuth: [] }]);
+    expect(Object.keys(operation?.responses ?? {}).sort()).toEqual([
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "409",
+      "413",
+      "415",
+      "422",
+      "500",
+    ]);
+    expect(operation?.responses?.["409"]).toMatchObject({
+      description: expect.stringContaining("import-review-stale-items"),
+    });
+  });
+});

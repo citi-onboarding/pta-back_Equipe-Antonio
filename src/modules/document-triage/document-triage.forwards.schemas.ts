@@ -29,7 +29,8 @@ export const forwardResponseSchema = z
 
 export const forwardListQuerySchema = z.object({
   box: z.enum(["received", "sent"]),
-  page: z.coerce.number().int().positive().default(1),
+  // S3-43-A1: a ceiling keeps the OFFSET bounded.
+  page: z.coerce.number().int().positive().max(10_000).default(1),
 });
 
 export const forwardListResponseSchema = z

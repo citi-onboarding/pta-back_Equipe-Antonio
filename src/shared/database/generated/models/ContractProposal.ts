@@ -54,6 +54,7 @@ export type ContractProposalMinAggregateOutputType = {
   paymentTermsDays: number | null
   minimumMonthlyCents: number | null
   hasAmendment: boolean | null
+  maliciousInstruction: boolean | null
   status: string | null
   createdByUserId: string | null
   decidedByUserId: string | null
@@ -76,6 +77,7 @@ export type ContractProposalMaxAggregateOutputType = {
   paymentTermsDays: number | null
   minimumMonthlyCents: number | null
   hasAmendment: boolean | null
+  maliciousInstruction: boolean | null
   status: string | null
   createdByUserId: string | null
   decidedByUserId: string | null
@@ -99,6 +101,7 @@ export type ContractProposalCountAggregateOutputType = {
   minimumMonthlyCents: number
   hasAmendment: number
   evidence: number
+  maliciousInstruction: number
   status: number
   createdByUserId: number
   decidedByUserId: number
@@ -137,6 +140,7 @@ export type ContractProposalMinAggregateInputType = {
   paymentTermsDays?: true
   minimumMonthlyCents?: true
   hasAmendment?: true
+  maliciousInstruction?: true
   status?: true
   createdByUserId?: true
   decidedByUserId?: true
@@ -159,6 +163,7 @@ export type ContractProposalMaxAggregateInputType = {
   paymentTermsDays?: true
   minimumMonthlyCents?: true
   hasAmendment?: true
+  maliciousInstruction?: true
   status?: true
   createdByUserId?: true
   decidedByUserId?: true
@@ -182,6 +187,7 @@ export type ContractProposalCountAggregateInputType = {
   minimumMonthlyCents?: true
   hasAmendment?: true
   evidence?: true
+  maliciousInstruction?: true
   status?: true
   createdByUserId?: true
   decidedByUserId?: true
@@ -292,6 +298,7 @@ export type ContractProposalGroupByOutputType = {
   minimumMonthlyCents: number | null
   hasAmendment: boolean | null
   evidence: runtime.JsonValue | null
+  maliciousInstruction: boolean
   status: string
   createdByUserId: string
   decidedByUserId: string | null
@@ -338,6 +345,7 @@ export type ContractProposalWhereInput = {
   minimumMonthlyCents?: Prisma.IntNullableFilter<"ContractProposal"> | number | null
   hasAmendment?: Prisma.BoolNullableFilter<"ContractProposal"> | boolean | null
   evidence?: Prisma.JsonNullableFilter<"ContractProposal">
+  maliciousInstruction?: Prisma.BoolFilter<"ContractProposal"> | boolean
   status?: Prisma.StringFilter<"ContractProposal"> | string
   createdByUserId?: Prisma.UuidFilter<"ContractProposal"> | string
   decidedByUserId?: Prisma.UuidNullableFilter<"ContractProposal"> | string | null
@@ -363,6 +371,7 @@ export type ContractProposalOrderByWithRelationInput = {
   minimumMonthlyCents?: Prisma.SortOrderInput | Prisma.SortOrder
   hasAmendment?: Prisma.SortOrderInput | Prisma.SortOrder
   evidence?: Prisma.SortOrderInput | Prisma.SortOrder
+  maliciousInstruction?: Prisma.SortOrder
   status?: Prisma.SortOrder
   createdByUserId?: Prisma.SortOrder
   decidedByUserId?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -391,6 +400,7 @@ export type ContractProposalWhereUniqueInput = Prisma.AtLeast<{
   minimumMonthlyCents?: Prisma.IntNullableFilter<"ContractProposal"> | number | null
   hasAmendment?: Prisma.BoolNullableFilter<"ContractProposal"> | boolean | null
   evidence?: Prisma.JsonNullableFilter<"ContractProposal">
+  maliciousInstruction?: Prisma.BoolFilter<"ContractProposal"> | boolean
   status?: Prisma.StringFilter<"ContractProposal"> | string
   createdByUserId?: Prisma.UuidFilter<"ContractProposal"> | string
   decidedByUserId?: Prisma.UuidNullableFilter<"ContractProposal"> | string | null
@@ -416,6 +426,7 @@ export type ContractProposalOrderByWithAggregationInput = {
   minimumMonthlyCents?: Prisma.SortOrderInput | Prisma.SortOrder
   hasAmendment?: Prisma.SortOrderInput | Prisma.SortOrder
   evidence?: Prisma.SortOrderInput | Prisma.SortOrder
+  maliciousInstruction?: Prisma.SortOrder
   status?: Prisma.SortOrder
   createdByUserId?: Prisma.SortOrder
   decidedByUserId?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -447,6 +458,7 @@ export type ContractProposalScalarWhereWithAggregatesInput = {
   minimumMonthlyCents?: Prisma.IntNullableWithAggregatesFilter<"ContractProposal"> | number | null
   hasAmendment?: Prisma.BoolNullableWithAggregatesFilter<"ContractProposal"> | boolean | null
   evidence?: Prisma.JsonNullableWithAggregatesFilter<"ContractProposal">
+  maliciousInstruction?: Prisma.BoolWithAggregatesFilter<"ContractProposal"> | boolean
   status?: Prisma.StringWithAggregatesFilter<"ContractProposal"> | string
   createdByUserId?: Prisma.UuidWithAggregatesFilter<"ContractProposal"> | string
   decidedByUserId?: Prisma.UuidNullableWithAggregatesFilter<"ContractProposal"> | string | null
@@ -470,6 +482,7 @@ export type ContractProposalCreateInput = {
   minimumMonthlyCents?: number | null
   hasAmendment?: boolean | null
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  maliciousInstruction?: boolean
   status?: string
   decidedAt?: Date | string | null
   correctedFields?: number | null
@@ -493,6 +506,7 @@ export type ContractProposalUncheckedCreateInput = {
   minimumMonthlyCents?: number | null
   hasAmendment?: boolean | null
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  maliciousInstruction?: boolean
   status?: string
   createdByUserId: string
   decidedByUserId?: string | null
@@ -516,6 +530,7 @@ export type ContractProposalUpdateInput = {
   minimumMonthlyCents?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   hasAmendment?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  maliciousInstruction?: Prisma.BoolFieldUpdateOperationsInput | boolean
   status?: Prisma.StringFieldUpdateOperationsInput | string
   decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   correctedFields?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -539,6 +554,7 @@ export type ContractProposalUncheckedUpdateInput = {
   minimumMonthlyCents?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   hasAmendment?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  maliciousInstruction?: Prisma.BoolFieldUpdateOperationsInput | boolean
   status?: Prisma.StringFieldUpdateOperationsInput | string
   createdByUserId?: Prisma.StringFieldUpdateOperationsInput | string
   decidedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -562,6 +578,7 @@ export type ContractProposalCreateManyInput = {
   minimumMonthlyCents?: number | null
   hasAmendment?: boolean | null
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  maliciousInstruction?: boolean
   status?: string
   createdByUserId: string
   decidedByUserId?: string | null
@@ -585,6 +602,7 @@ export type ContractProposalUpdateManyMutationInput = {
   minimumMonthlyCents?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   hasAmendment?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  maliciousInstruction?: Prisma.BoolFieldUpdateOperationsInput | boolean
   status?: Prisma.StringFieldUpdateOperationsInput | string
   decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   correctedFields?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -606,6 +624,7 @@ export type ContractProposalUncheckedUpdateManyInput = {
   minimumMonthlyCents?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   hasAmendment?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  maliciousInstruction?: Prisma.BoolFieldUpdateOperationsInput | boolean
   status?: Prisma.StringFieldUpdateOperationsInput | string
   createdByUserId?: Prisma.StringFieldUpdateOperationsInput | string
   decidedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -639,6 +658,7 @@ export type ContractProposalCountOrderByAggregateInput = {
   minimumMonthlyCents?: Prisma.SortOrder
   hasAmendment?: Prisma.SortOrder
   evidence?: Prisma.SortOrder
+  maliciousInstruction?: Prisma.SortOrder
   status?: Prisma.SortOrder
   createdByUserId?: Prisma.SortOrder
   decidedByUserId?: Prisma.SortOrder
@@ -668,6 +688,7 @@ export type ContractProposalMaxOrderByAggregateInput = {
   paymentTermsDays?: Prisma.SortOrder
   minimumMonthlyCents?: Prisma.SortOrder
   hasAmendment?: Prisma.SortOrder
+  maliciousInstruction?: Prisma.SortOrder
   status?: Prisma.SortOrder
   createdByUserId?: Prisma.SortOrder
   decidedByUserId?: Prisma.SortOrder
@@ -690,6 +711,7 @@ export type ContractProposalMinOrderByAggregateInput = {
   paymentTermsDays?: Prisma.SortOrder
   minimumMonthlyCents?: Prisma.SortOrder
   hasAmendment?: Prisma.SortOrder
+  maliciousInstruction?: Prisma.SortOrder
   status?: Prisma.SortOrder
   createdByUserId?: Prisma.SortOrder
   decidedByUserId?: Prisma.SortOrder
@@ -804,6 +826,7 @@ export type ContractProposalCreateWithoutCreatedByInput = {
   minimumMonthlyCents?: number | null
   hasAmendment?: boolean | null
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  maliciousInstruction?: boolean
   status?: string
   decidedAt?: Date | string | null
   correctedFields?: number | null
@@ -826,6 +849,7 @@ export type ContractProposalUncheckedCreateWithoutCreatedByInput = {
   minimumMonthlyCents?: number | null
   hasAmendment?: boolean | null
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  maliciousInstruction?: boolean
   status?: string
   decidedByUserId?: string | null
   decidedAt?: Date | string | null
@@ -858,6 +882,7 @@ export type ContractProposalCreateWithoutDecidedByInput = {
   minimumMonthlyCents?: number | null
   hasAmendment?: boolean | null
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  maliciousInstruction?: boolean
   status?: string
   decidedAt?: Date | string | null
   correctedFields?: number | null
@@ -880,6 +905,7 @@ export type ContractProposalUncheckedCreateWithoutDecidedByInput = {
   minimumMonthlyCents?: number | null
   hasAmendment?: boolean | null
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  maliciousInstruction?: boolean
   status?: string
   createdByUserId: string
   decidedAt?: Date | string | null
@@ -931,6 +957,7 @@ export type ContractProposalScalarWhereInput = {
   minimumMonthlyCents?: Prisma.IntNullableFilter<"ContractProposal"> | number | null
   hasAmendment?: Prisma.BoolNullableFilter<"ContractProposal"> | boolean | null
   evidence?: Prisma.JsonNullableFilter<"ContractProposal">
+  maliciousInstruction?: Prisma.BoolFilter<"ContractProposal"> | boolean
   status?: Prisma.StringFilter<"ContractProposal"> | string
   createdByUserId?: Prisma.UuidFilter<"ContractProposal"> | string
   decidedByUserId?: Prisma.UuidNullableFilter<"ContractProposal"> | string | null
@@ -970,6 +997,7 @@ export type ContractProposalCreateManyCreatedByInput = {
   minimumMonthlyCents?: number | null
   hasAmendment?: boolean | null
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  maliciousInstruction?: boolean
   status?: string
   decidedByUserId?: string | null
   decidedAt?: Date | string | null
@@ -992,6 +1020,7 @@ export type ContractProposalCreateManyDecidedByInput = {
   minimumMonthlyCents?: number | null
   hasAmendment?: boolean | null
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  maliciousInstruction?: boolean
   status?: string
   createdByUserId: string
   decidedAt?: Date | string | null
@@ -1014,6 +1043,7 @@ export type ContractProposalUpdateWithoutCreatedByInput = {
   minimumMonthlyCents?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   hasAmendment?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  maliciousInstruction?: Prisma.BoolFieldUpdateOperationsInput | boolean
   status?: Prisma.StringFieldUpdateOperationsInput | string
   decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   correctedFields?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -1036,6 +1066,7 @@ export type ContractProposalUncheckedUpdateWithoutCreatedByInput = {
   minimumMonthlyCents?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   hasAmendment?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  maliciousInstruction?: Prisma.BoolFieldUpdateOperationsInput | boolean
   status?: Prisma.StringFieldUpdateOperationsInput | string
   decidedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1058,6 +1089,7 @@ export type ContractProposalUncheckedUpdateManyWithoutCreatedByInput = {
   minimumMonthlyCents?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   hasAmendment?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  maliciousInstruction?: Prisma.BoolFieldUpdateOperationsInput | boolean
   status?: Prisma.StringFieldUpdateOperationsInput | string
   decidedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1080,6 +1112,7 @@ export type ContractProposalUpdateWithoutDecidedByInput = {
   minimumMonthlyCents?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   hasAmendment?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  maliciousInstruction?: Prisma.BoolFieldUpdateOperationsInput | boolean
   status?: Prisma.StringFieldUpdateOperationsInput | string
   decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   correctedFields?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -1102,6 +1135,7 @@ export type ContractProposalUncheckedUpdateWithoutDecidedByInput = {
   minimumMonthlyCents?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   hasAmendment?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  maliciousInstruction?: Prisma.BoolFieldUpdateOperationsInput | boolean
   status?: Prisma.StringFieldUpdateOperationsInput | string
   createdByUserId?: Prisma.StringFieldUpdateOperationsInput | string
   decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1124,6 +1158,7 @@ export type ContractProposalUncheckedUpdateManyWithoutDecidedByInput = {
   minimumMonthlyCents?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   hasAmendment?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
   evidence?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  maliciousInstruction?: Prisma.BoolFieldUpdateOperationsInput | boolean
   status?: Prisma.StringFieldUpdateOperationsInput | string
   createdByUserId?: Prisma.StringFieldUpdateOperationsInput | string
   decidedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1148,6 +1183,7 @@ export type ContractProposalSelect<ExtArgs extends runtime.Types.Extensions.Inte
   minimumMonthlyCents?: boolean
   hasAmendment?: boolean
   evidence?: boolean
+  maliciousInstruction?: boolean
   status?: boolean
   createdByUserId?: boolean
   decidedByUserId?: boolean
@@ -1173,6 +1209,7 @@ export type ContractProposalSelectCreateManyAndReturn<ExtArgs extends runtime.Ty
   minimumMonthlyCents?: boolean
   hasAmendment?: boolean
   evidence?: boolean
+  maliciousInstruction?: boolean
   status?: boolean
   createdByUserId?: boolean
   decidedByUserId?: boolean
@@ -1198,6 +1235,7 @@ export type ContractProposalSelectUpdateManyAndReturn<ExtArgs extends runtime.Ty
   minimumMonthlyCents?: boolean
   hasAmendment?: boolean
   evidence?: boolean
+  maliciousInstruction?: boolean
   status?: boolean
   createdByUserId?: boolean
   decidedByUserId?: boolean
@@ -1223,6 +1261,7 @@ export type ContractProposalSelectScalar = {
   minimumMonthlyCents?: boolean
   hasAmendment?: boolean
   evidence?: boolean
+  maliciousInstruction?: boolean
   status?: boolean
   createdByUserId?: boolean
   decidedByUserId?: boolean
@@ -1231,7 +1270,7 @@ export type ContractProposalSelectScalar = {
   createdAt?: boolean
 }
 
-export type ContractProposalOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "triageDocumentId" | "customerCode" | "number" | "signedOn" | "startsOn" | "endsOn" | "endsOnCalculated" | "noticeDays" | "autoRenewal" | "paymentTermsDays" | "minimumMonthlyCents" | "hasAmendment" | "evidence" | "status" | "createdByUserId" | "decidedByUserId" | "decidedAt" | "correctedFields" | "createdAt", ExtArgs["result"]["contractProposal"]>
+export type ContractProposalOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "triageDocumentId" | "customerCode" | "number" | "signedOn" | "startsOn" | "endsOn" | "endsOnCalculated" | "noticeDays" | "autoRenewal" | "paymentTermsDays" | "minimumMonthlyCents" | "hasAmendment" | "evidence" | "maliciousInstruction" | "status" | "createdByUserId" | "decidedByUserId" | "decidedAt" | "correctedFields" | "createdAt", ExtArgs["result"]["contractProposal"]>
 export type ContractProposalInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   createdBy?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   decidedBy?: boolean | Prisma.ContractProposal$decidedByArgs<ExtArgs>
@@ -1266,6 +1305,7 @@ export type $ContractProposalPayload<ExtArgs extends runtime.Types.Extensions.In
     minimumMonthlyCents: number | null
     hasAmendment: boolean | null
     evidence: runtime.JsonValue | null
+    maliciousInstruction: boolean
     status: string
     createdByUserId: string
     decidedByUserId: string | null
@@ -1714,6 +1754,7 @@ export interface ContractProposalFieldRefs {
   readonly minimumMonthlyCents: Prisma.FieldRef<"ContractProposal", 'Int'>
   readonly hasAmendment: Prisma.FieldRef<"ContractProposal", 'Boolean'>
   readonly evidence: Prisma.FieldRef<"ContractProposal", 'Json'>
+  readonly maliciousInstruction: Prisma.FieldRef<"ContractProposal", 'Boolean'>
   readonly status: Prisma.FieldRef<"ContractProposal", 'String'>
   readonly createdByUserId: Prisma.FieldRef<"ContractProposal", 'String'>
   readonly decidedByUserId: Prisma.FieldRef<"ContractProposal", 'String'>

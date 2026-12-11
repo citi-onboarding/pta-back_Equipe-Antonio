@@ -778,6 +778,7 @@ describe("forward and purge races (T06, T10)", () => {
 
 describe("S3-43-A1 pagination ceiling", () => {
   const highestSafePage = Number.MAX_SAFE_INTEGER;
+  const pageCeiling = 10_000;
   const paths = ["document-forwards?box=sent&", "document-triage?"];
   const schemas = [
     [forwardListQuerySchema, { box: "sent" }],
@@ -814,23 +815,33 @@ describe("S3-43-A1 pagination ceiling", () => {
     await expectRejectedBeforeQuery(highestSafePage + 1);
   });
 
-  // Expected failure until fix/s3-43-a1: both schemas accept any safe integer,
-  // so page=9007199254740991 answers 200 and runs a query with an OFFSET of
-  // about 1.8e17. The fix chooses the ceiling; this page must be above it.
-  it.fails("S3-43-A1 rejects page=9007199254740991 in both schemas", () => {
+  // S3-43-A1: any safe integer used to reach the paginated query, with an
+  // OFFSET of up to about 1.8e17. Both schemas now stop at pageCeiling.
+  it("S3-43-A1 accepts the ceiling page and rejects the next one in both schemas", () => {
     for (const [schema, query] of schemas) {
-      expect
-        .soft(
-          schema.safeParse({ ...query, page: String(highestSafePage) }).success,
-        )
-        .toBe(false);
+      expect(
+        schema.safeParse({ ...query, page: String(pageCeiling) }).success,
+      ).toBe(true);
+      for (const page of [pageCeiling + 1, highestSafePage]) {
+        expect(
+          schema.safeParse({ ...query, page: String(page) }).success,
+          String(page),
+        ).toBe(false);
+      }
     }
   });
 
-  it.fails(
-    "S3-43-A1 answers 400 to page=9007199254740991 before either paginated query",
-    async () => {
-      await expectRejectedBeforeQuery(highestSafePage);
-    },
-  );
+  it("S3-43-A1 answers 400 to page=9007199254740991 before either paginated query", async () => {
+    await expectRejectedBeforeQuery(highestSafePage);
+  });
+
+  it("S3-43-A1 answers 200 with no items on the ceiling page", async () => {
+    for (const path of paths) {
+      const response = await request(app)
+        .get(`/api/v1/${path}page=${pageCeiling}`)
+        .set(as("patricia"));
+      expect(response.status, path).toBe(200);
+      expect(response.body.items, path).toEqual([]);
+    }
+  });
 });
