@@ -53,9 +53,9 @@ local command exits with code 1 without contacting the ERP. With
 Apply migrations before the first round: `pnpm db:migrate:deploy`, or the
 `migration` image target used by Docker Compose.
 
-## Hourly scheduler
+## Scheduler cadence
 
-Configure the external scheduler to call, at least once an hour:
+Configure the external scheduler to call the following endpoint every 30 minutes:
 
 ```http
 POST /api/v1/erp-sync/run
