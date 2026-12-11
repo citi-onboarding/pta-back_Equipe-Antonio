@@ -21,10 +21,17 @@ export function gate() {
   return { open, opened };
 }
 
-export function upstreamProblem(status: number, extra: object = {}) {
+export function upstreamProblem(
+  status: number,
+  extra: object = {},
+  headers: Record<string, string> = {},
+) {
   return new Response(
     JSON.stringify({ detail: "synthetic-upstream-secret", ...extra }),
-    { status, headers: { "Content-Type": "application/problem+json" } },
+    {
+      status,
+      headers: { "Content-Type": "application/problem+json", ...headers },
+    },
   );
 }
 
@@ -115,12 +122,14 @@ export function fakeErp() {
     }
     if (url.pathname === "/v1/titulos") {
       await beforeTitles();
+      const page = Number(url.searchParams.get("pagina") ?? "1");
+      const size = Number(url.searchParams.get("tamanho") ?? "50");
       return Response.json({
-        dados: titles,
-        pagina: 1,
-        tamanho: 50,
+        dados: titles.slice((page - 1) * size, page * size),
+        pagina: page,
+        tamanho: size,
         total: titles.length,
-        totalPaginas: titles.length === 0 ? 0 : 1,
+        totalPaginas: Math.ceil(titles.length / size),
       });
     }
     if (message.method === "POST") {
