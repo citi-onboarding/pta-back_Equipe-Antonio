@@ -154,7 +154,7 @@ The refresh SHALL NOT write an ERP response body, the team key, a company name o
 
 - **WHEN** the write obtains its database connection after part of the ten-second budget has already passed
 - **THEN** the remaining budget, measured after the connection is obtained, bounds the rest of the write
-- **AND** the write stops and rolls back at the deadline, before running another statement, instead of finishing after it
+- **AND** the write is abandoned and rolled back when the deadline passes, even when no single statement reaches its own limit, instead of running its remaining statements to the end
 - **AND** the response is the same generic 500 and the previous record, titles and data time are kept
 
 #### Scenario: Storage failure while saving titles (T11)

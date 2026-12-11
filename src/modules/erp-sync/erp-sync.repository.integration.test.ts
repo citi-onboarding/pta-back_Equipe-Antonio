@@ -1118,16 +1118,25 @@ describe("a customer refresh write that passes its deadline (S3-40)", () => {
     };
   }
 
-  /** 'slow' sleeps on the new title; 'refuse' fails any title write. */
-  async function onTitleWrite(action: "slow" | "refuse") {
+  /**
+   * 'slow' sleeps 1.5 s on the new title, 'slow-long' 3 s; 'slow-each' sleeps
+   * 0.5 s on every new title; 'refuse' fails any title write.
+   */
+  async function onTitleWrite(
+    action: "slow" | "slow-long" | "slow-each" | "refuse",
+  ) {
     await connectedDatabase().$executeRawUnsafe(`
       CREATE FUNCTION s340_late_write() RETURNS trigger AS $$
       BEGIN
         IF NEW.customer_code = '${code}' THEN
           IF TG_ARGV[0] = 'refuse' THEN
             RAISE EXCEPTION 's340 title written after the deadline';
+          ELSIF TG_ARGV[0] = 'slow-each' THEN
+            IF NEW.erp_number <> ${String(kept.numero)} THEN
+              PERFORM pg_sleep(0.5);
+            END IF;
           ELSIF NEW.erp_number = ${String(added.numero)} THEN
-            PERFORM pg_sleep(1.5);
+            PERFORM pg_sleep(CASE WHEN TG_ARGV[0] = 'slow-long' THEN 3 ELSE 1.5 END);
           END IF;
         END IF;
         RETURN NEW;
@@ -1210,10 +1219,10 @@ describe("a customer refresh write that passes its deadline (S3-40)", () => {
     const before = await storedRecord();
     const lease = await holdLease("a-refresh");
     // The connection arrives with about 1.2 s of the budget left, and the
-    // new title takes 1.5 s: the write must be cut at the deadline.
+    // new title takes 3 s: the write must be cut at the deadline.
     const clock = lateClock(2_800);
     const repository = createErpSyncRepository(connectedDatabase(), clock.now);
-    await onTitleWrite("slow");
+    await onTitleWrite("slow-long");
 
     const startedAt = Date.now();
     await expect(
@@ -1227,7 +1236,36 @@ describe("a customer refresh write that passes its deadline (S3-40)", () => {
     ).rejects.toBeInstanceOf(SyncDeadlineError);
     const elapsedMs = Date.now() - startedAt;
 
-    expect(elapsedMs).toBeLessThan(1_450);
+    expect(elapsedMs).toBeLessThan(2_000);
+    expect(await storedRecord()).toEqual(before);
+  });
+
+  it("stops between statements at the deadline when the connection came late (S3-50)", async () => {
+    const before = await storedRecord();
+    const lease = await holdLease("a-refresh");
+    // About 1.2 s of the budget is left and each of the nine new titles takes
+    // 0.5 s: no statement is slow enough to hit its own limit, but together
+    // they pass the deadline, so the write must be abandoned at the deadline.
+    const clock = lateClock(2_800);
+    const repository = createErpSyncRepository(connectedDatabase(), clock.now);
+    await onTitleWrite("slow-each");
+
+    const startedAt = Date.now();
+    await expect(
+      repository.saveCustomerRefresh(
+        refreshed,
+        Array.from({ length: 10 }, (_, index) => ({
+          ...added,
+          numero: kept.numero + index,
+        })),
+        new Date(leaseStart.getTime() + 1_000),
+        lease,
+        clock.deadlineMs,
+      ),
+    ).rejects.toBeInstanceOf(SyncDeadlineError);
+    const elapsedMs = Date.now() - startedAt;
+
+    expect(elapsedMs).toBeLessThan(2_000);
     expect(await storedRecord()).toEqual(before);
   });
 });

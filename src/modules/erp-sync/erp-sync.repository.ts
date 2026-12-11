@@ -258,14 +258,31 @@ export function createErpSyncRepository(
             set_config('lock_timeout', ${String(lockWaitMs)}, true)
         `;
         if (!useFullBudget) return work(client);
-        const result = await work(client).catch((error: unknown) => {
+        // Each statement has its own limit, so a write of many statements
+        // could still pass the deadline. Abandon it at the deadline instead
+        // of letting the remaining statements run; the rollback follows.
+        let timer: NodeJS.Timeout | undefined;
+        const expired = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            reject(new SyncDeadlineError());
+          }, leftMs);
+        });
+        const running = work(client);
+        // If the deadline wins the race, the abandoned write fails later
+        // ("transaction already closed"); that failure is expected.
+        running.catch(() => undefined);
+        try {
+          const result = await Promise.race([running, expired]);
+          if (now() >= deadlineMs) throw new SyncDeadlineError();
+          return result;
+        } catch (error: unknown) {
           // A statement cut at the deadline is the deadline, not a storage fault.
           throw now() >= deadlineMs - DEADLINE_CANCEL_TOLERANCE_MS
             ? new SyncDeadlineError()
             : error;
-        });
-        if (now() >= deadlineMs) throw new SyncDeadlineError();
-        return result;
+        } finally {
+          clearTimeout(timer);
+        }
       },
       {
         maxWait: beforeConnection.operationMs,
