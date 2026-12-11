@@ -22,4 +22,4 @@
 
 ## 6. Close
 
-- [ ] 6.1 ADR-0039, change document and gates
+- [x] 6.1 ADR-0039, change document and gates

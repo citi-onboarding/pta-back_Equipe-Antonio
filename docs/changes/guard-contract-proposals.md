@@ -27,14 +27,48 @@ manager did not send.
 
 ## Resulting behavior
 
-- New 409 `contract-proposal-in-progress`, 429 and 422 on the notice.
-- Two additive migrations. Publish the API before the web.
+- 409 `contract-proposal-in-progress` while another instance reads the PDF.
+- 429 when the hourly limit of paid analyses is spent.
+- 422 when a proposal has a notice and the confirmation does not send it.
+- A proposal made before the flag reads as `maliciousInstruction: false`.
 
-## Verification
+## Impact
 
-The commands and results are in the pull request.
+Two additive migrations. A client that omits `noticeDays` for a proposal with a
+notice now gets 422. The web requires `maliciousInstruction`, so publish the API
+first. The error of a run that spent its reservation now says so, for the log of
+this module; other callers see the same error as before.
 
-## Follow-up
+## Validations executed
 
-Excerpt verification and confirmation after the PDF expired wait for a decision;
-the human answer sheet and a paid run are pending.
+| Command                                   | Result                                  |
+| ----------------------------------------- | --------------------------------------- |
+| `pnpm format:check`                       | passed                                  |
+| `pnpm typecheck`, `pnpm lint`             | passed                                  |
+| `pnpm test:architecture`                  | passed                                  |
+| `openspec validate --all --strict`        | 39 passed                               |
+| `pnpm openapi:check`, `pnpm skills:check` | passed                                  |
+| unit tests with coverage                  | 2152 passed, 1 expected fail, 93% lines |
+| `pnpm build`                              | passed                                  |
+| integration tests, in six shards          | 52 files passed                         |
+| `pnpm test:container`                     | smoke test passed                       |
+
+The tests ran with two workers (unit) and in shards (integration) for lack of
+memory on the machine. After the review fixes, the integration run was repeated
+for the triage, contract and AI run files (191 passed). No real model was called.
+
+## Related artifacts
+
+- `openspec/changes/guard-contract-proposals/`
+- [ADR-0039](../adr/0039-reserve-the-contract-proposal-and-confirm-the-notice.md)
+
+## Usage
+
+`pnpm triage:contracts-eval` with `CONTRACT_EVAL_ANSWERS` and
+`CONTRACT_EVAL_READINGS` set; the formats are in
+`scripts/contract-eval-*.example.json`.
+
+## Implementation notes
+
+Excerpt verification and confirmation after the PDF expired wait for a decision.
+The human answer sheet and a paid run are pending.
