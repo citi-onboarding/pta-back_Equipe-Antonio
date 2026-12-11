@@ -2,6 +2,7 @@ import { Router } from "express";
 import type { RequestHandler, Response } from "express";
 import type { z } from "zod";
 
+import { applyMiddleware } from "../../shared/http/apply-middleware.js";
 import { requireRole } from "../../shared/http/require-role.js";
 import { sendValidated } from "../../shared/http/send-validated.js";
 import { HttpProblem } from "../../shared/http/problem.js";
@@ -16,6 +17,10 @@ export interface ProposalRouteService {
   create(
     documentId: string,
     userId: string,
+    options: {
+      /** Awaited right before the paid analysis; rejects over the limit. */
+      beforePaidAnalysis: () => Promise<void>;
+    },
   ): Promise<z.input<typeof proposalSchema>>;
   read(id: string): Promise<z.input<typeof proposalSchema>>;
   confirm(
@@ -33,7 +38,10 @@ function managerId(response: Response): string {
   return user.id;
 }
 
-/** `limiter` counts the request that may pay a read of the PDF. */
+/**
+ * `limiter` counts only the request that is about to pay a read of the PDF,
+ * like the order draft: a stored proposal or a 409 does not count.
+ */
 export function createProposalFromTriageRouter(
   service: ProposalRouteService,
   limiter: RequestHandler,
@@ -42,10 +50,11 @@ export function createProposalFromTriageRouter(
   router.post(
     "/:id/contract-proposal",
     requireRole("MANAGER"),
-    limiter,
     async (request, response) => {
       const { id } = proposalIdParamSchema.parse(request.params);
-      const proposal = await service.create(id, managerId(response));
+      const proposal = await service.create(id, managerId(response), {
+        beforePaidAnalysis: () => applyMiddleware(limiter, request, response),
+      });
       response.status(201);
       sendValidated(response, proposalResponseSchema, { proposal });
     },

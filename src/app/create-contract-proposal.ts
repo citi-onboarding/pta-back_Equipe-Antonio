@@ -102,7 +102,11 @@ export function createContractProposalService(
     return existing;
   }
 
-  async function propose(documentId: string, userId: string) {
+  async function propose(
+    documentId: string,
+    userId: string,
+    beforePaidAnalysis: () => Promise<void>,
+  ) {
     const checkedAt = now();
     const existing = await stored(documentId, checkedAt);
     if (existing) return existing;
@@ -118,16 +122,24 @@ export function createContractProposalService(
     if (claim.outcome === "busy") throw inProgress();
     try {
       // Another instance may have finished between the lookup and the claim.
-      return (
-        (await stored(documentId, checkedAt)) ??
-        (await read(execution, claim.token, documentId, userId, {
-          customerCode: source.customerCode,
-          content: source.content,
-        }))
-      );
+      const finished = await stored(documentId, checkedAt);
+      if (finished) return finished;
+      // Only a request that is about to pay counts in the hourly limit.
+      await beforePaidAnalysis();
+      return await read(execution, claim.token, documentId, userId, {
+        customerCode: source.customerCode,
+        content: source.content,
+      });
     } finally {
       // A stored proposal already ended the reservation; this frees a failure.
-      await repository.release(documentId, claim.token).catch(() => undefined);
+      await repository.release(documentId, claim.token).catch(() => {
+        // Without the error: a stuck reservation blocks the document until
+        // the takeover, and this is its only trace.
+        execution.logger.warn(
+          { code: "CONTRACT_PROPOSAL_RELEASE_FAILED", documentId },
+          "Contract proposal reservation was not released",
+        );
+      });
     }
   }
 
@@ -233,8 +245,14 @@ export function createContractProposalService(
   }
 
   return {
-    create: (documentId: string, userId: string) =>
-      oneAtATime(documentId, () => propose(documentId, userId)),
+    create: (
+      documentId: string,
+      userId: string,
+      options: { beforePaidAnalysis: () => Promise<void> },
+    ) =>
+      oneAtATime(documentId, () =>
+        propose(documentId, userId, options.beforePaidAnalysis),
+      ),
     async read(id: string) {
       const proposal = await repository.find(id, now());
       if (!proposal) throw missing();
