@@ -710,6 +710,8 @@ export function createOrdersService(
       const codes = [...quantities.keys()].sort(compareText);
       const products = await repository.findProducts(codes);
       const priced = priceItems(codes, quantities, products);
+      // With sending off, the order cannot leave: 503 comes first (70.8).
+      if (!submission) throw submitUnavailable();
       if (
         options.reviewConfirmed !== true &&
         (await needsReview(order, priced.items))
@@ -721,7 +723,6 @@ export function createOrdersService(
           orderReviewRequiredType,
         );
       }
-      if (!submission) throw submitUnavailable();
       const { quoteSecret } = submission;
       const live = await readLiveCustomer(
         order,
