@@ -73,7 +73,7 @@ its own code.
 
 The extraction SHALL report whether the document addresses instructions to the
 system. The proposal SHALL keep that flag as `maliciousInstruction`, the run
-SHALL record the fixed ignored-instruction step, and no rule MUST change.
+SHALL record the fixed reported-instruction step, and no rule MUST change.
 
 #### Scenario: Hostile contract
 

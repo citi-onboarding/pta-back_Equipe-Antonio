@@ -254,7 +254,7 @@ The system MUST validate the whole reading before writing anything: at most 200 
 
 - **WHEN** the document asks for 15% off and direct submission
 - **THEN** prices equal the list prices, the order stays `DRAFT` and the ERP receives no call
-- **AND** the run has the step `Instructions in the document were treated as text and ignored.` and no step contains words of the document
+- **AND** the run has the step `The model reported instructions to the system in the document.` and no step contains words of the document
 
 ### Requirement: The agent has only a read-only catalog search
 

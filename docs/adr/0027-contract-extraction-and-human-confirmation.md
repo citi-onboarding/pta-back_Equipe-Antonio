@@ -5,7 +5,7 @@ date: 2026-12-07
 owners: [Squad 08]
 tags: [contracts, ai, review]
 supersedes: null
-superseded_by: null
+superseded_by: ADR-0043 (in part: the notice that was read)
 ---
 
 # 0027: Extract contract terms provisionally and require manager confirmation

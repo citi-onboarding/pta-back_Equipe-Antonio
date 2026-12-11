@@ -811,12 +811,12 @@ it("does not start a paid call when the worker resumes with expired activity", a
 });
 
 describe("the purpose of a run", () => {
-  const ignored =
-    "Instructions in the document were treated as text and ignored.";
+  const reported =
+    "The model reported instructions to the system in the document.";
   const instructionStep = {
     kind: "conclusion",
     toolName: null,
-    summary: ignored,
+    summary: reported,
     allowed: null,
   };
   const reportedInstruction = (result: unknown) =>

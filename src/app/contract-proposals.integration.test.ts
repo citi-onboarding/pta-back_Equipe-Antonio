@@ -1571,7 +1571,7 @@ describe("contract proposal requests through the application", () => {
       expect(read.body.proposal.maliciousInstruction).toBe(true);
       const steps = await database.agentRunStep.findMany();
       expect(steps.map((step) => step.summary)).toContain(
-        "Instructions in the document were treated as text and ignored.",
+        "The model reported instructions to the system in the document.",
       );
       expect(await database.contract.count()).toBe(0);
     });
