@@ -388,6 +388,7 @@ export function createErpSyncRepository(
       const [items, total] = await database.$transaction(
         [
           database.syncRun.findMany({
+            omit: { startedBySession: true },
             orderBy: [{ startedAt: "desc" }, { id: "desc" }],
             skip: (page - 1) * pageSize,
             take: pageSize,
