@@ -19,6 +19,7 @@ import {
 import {
   createErpSyncRepository,
   LeaseLostError,
+  SyncDeadlineError,
 } from "./erp-sync.repository.js";
 
 let postgres: TestPostgres | undefined;
@@ -1063,4 +1064,145 @@ describe("a wait recorded by a customer refresh", () => {
     ).rejects.toBeInstanceOf(LeaseLostError);
     expect(await storedStatus()).toEqual(status);
   });
+});
+
+describe("a customer refresh write that passes its deadline (S3-40)", () => {
+  const code = "C0095";
+  const previous = { ...customer, codigo: code };
+  const refreshed = { ...previous, limiteCreditoCentavos: 7_000_000 };
+  const kept = {
+    numero: 900301,
+    cliente: code,
+    pedidoErp: 43001,
+    parcela: "1/1",
+    valorCentavos: 100_000,
+    emissao: "2026-10-10",
+    vencimento: "2026-11-10",
+    pagamento: null,
+    status: "EM_ABERTO",
+    atualizadoEm: "2026-11-01T08:00:00-03:00",
+  } as const;
+  const added = { ...kept, numero: 900302 };
+  const refreshedAt = new Date("2026-11-24T11:00:00.000Z");
+
+  /**
+   * The repository clock reads `start` once, when the write asks for a
+   * connection, and then runs `lateByMs` ahead: the connection came late.
+   */
+  function lateClock(lateByMs: number) {
+    const start = Date.now();
+    let first = true;
+    return {
+      deadlineMs: start + 4_000,
+      now: () => {
+        if (first) {
+          first = false;
+          return start;
+        }
+        return Date.now() + lateByMs;
+      },
+    };
+  }
+
+  async function storedRecord() {
+    const db = connectedDatabase();
+    return {
+      customer: await db.customer.findUnique({ where: { erpCode: code } }),
+      titles: await db.receivable.findMany({
+        where: { customerCode: code },
+        orderBy: { erpNumber: "asc" },
+      }),
+      refresh: await db.customerRefresh.findUnique({
+        where: { customerCode: code },
+      }),
+    };
+  }
+
+  /** 'slow' sleeps on the new title; 'refuse' fails any title write. */
+  async function onTitleWrite(action: "slow" | "refuse") {
+    await connectedDatabase().$executeRawUnsafe(`
+      CREATE FUNCTION s340_late_write() RETURNS trigger AS $$
+      BEGIN
+        IF NEW.customer_code = '${code}' THEN
+          IF TG_ARGV[0] = 'refuse' THEN
+            RAISE EXCEPTION 's340 title written after the deadline';
+          ELSIF NEW.erp_number = ${String(added.numero)} THEN
+            PERFORM pg_sleep(1.5);
+          END IF;
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql`);
+    await connectedDatabase().$executeRawUnsafe(`
+      CREATE TRIGGER s340_late_write BEFORE INSERT OR UPDATE ON receivables
+      FOR EACH ROW EXECUTE FUNCTION s340_late_write('${action}')`);
+  }
+
+  beforeEach(async () => {
+    const db = connectedDatabase();
+    const lease = await holdLease("seed-round");
+    const seeder = createErpSyncRepository(db);
+    await seeder.saveCustomers([previous], undefined, lease);
+    await seeder.saveReceivables([kept]);
+    await db.customerRefresh.create({
+      data: { customerCode: code, attemptedAt: refreshedAt, refreshedAt },
+    });
+    await db.erpSyncLease.deleteMany();
+  });
+
+  afterEach(async () => {
+    const db = connectedDatabase();
+    await db.$executeRawUnsafe(
+      "DROP TRIGGER IF EXISTS s340_late_write ON receivables",
+    );
+    await db.$executeRawUnsafe("DROP FUNCTION IF EXISTS s340_late_write()");
+    await db.$transaction([
+      db.receivable.deleteMany({ where: { customerCode: code } }),
+      db.customerRefresh.deleteMany({ where: { customerCode: code } }),
+      db.customerSellerChange.deleteMany({ where: { customerCode: code } }),
+      db.customer.deleteMany({ where: { erpCode: code } }),
+    ]);
+  });
+
+  it.each([
+    {
+      when: "the write ends after the deadline",
+      lateByMs: 3_000,
+      action: "slow" as const,
+    },
+    {
+      when: "the transaction starts after the deadline",
+      lateByMs: 5_000,
+      action: "refuse" as const,
+    },
+  ])(
+    "rolls back and keeps the previous record when $when",
+    async ({ lateByMs, action }) => {
+      const before = await storedRecord();
+      const lease = await holdLease("a-refresh");
+      const clock = lateClock(lateByMs);
+      const repository = createErpSyncRepository(
+        connectedDatabase(),
+        clock.now,
+      );
+      await onTitleWrite(action);
+
+      await expect(
+        repository.saveCustomerRefresh(
+          refreshed,
+          [added],
+          new Date(leaseStart.getTime() + 1_000),
+          lease,
+          clock.deadlineMs,
+        ),
+      ).rejects.toBeInstanceOf(SyncDeadlineError);
+
+      expect(await storedRecord()).toEqual(before);
+      expect(before.customer).toMatchObject({ creditLimitCents: 5_000_000 });
+      expect(before.titles.map(({ erpNumber }) => erpNumber)).toEqual([
+        kept.numero,
+      ]);
+      expect(before.refresh).toMatchObject({ refreshedAt });
+    },
+  );
 });

@@ -224,6 +224,7 @@ export function createErpSyncRepository(
   async function bounded<T>(
     deadlineMs: number | undefined,
     work: (client: Prisma.TransactionClient) => Promise<T>,
+    transactionLimit: "operation" | "deadline" = "operation",
   ): Promise<T> {
     if (deadlineMs === undefined) return database.$transaction(work);
     const remainingMs = Math.floor(deadlineMs - now());
@@ -231,20 +232,27 @@ export function createErpSyncRepository(
       throw new SyncDeadlineError();
     }
     const operationMs = Math.min(MAX_DATABASE_OPERATION_MS, remainingMs);
+    const useFullBudget = transactionLimit === "deadline";
+    const timeout = useFullBudget ? remainingMs : operationMs;
     const lockWaitMs = Math.max(
       1,
       Math.min(MAX_LOCK_WAIT_MS, Math.floor(operationMs / 2)),
     );
     return database.$transaction(
       async (client) => {
+        if (useFullBudget && now() >= deadlineMs) throw new SyncDeadlineError();
         await client.$queryRaw`
           SELECT
             set_config('statement_timeout', ${String(operationMs)}, true),
             set_config('lock_timeout', ${String(lockWaitMs)}, true)
         `;
-        return work(client);
+        if (!useFullBudget) return work(client);
+        const result = await work(client);
+        // The write budget includes any wait to obtain a connection.
+        if (now() >= deadlineMs) throw new SyncDeadlineError();
+        return result;
       },
-      { maxWait: operationMs, timeout: operationMs },
+      { maxWait: operationMs, timeout },
     );
   }
 
@@ -640,23 +648,27 @@ export function createErpSyncRepository(
       lease: Lease,
       deadlineMs: number,
     ): Promise<void> {
-      await bounded(deadlineMs, async (client) => {
-        await assertLease(client, lease);
-        await upsertCustomers(client, [customer]);
-        await upsertReceivables(client, titles);
-        // The ERP snapshot covers this customer from the same date used in its query.
-        await client.receivable.deleteMany({
-          where: {
-            customerCode: customer.codigo,
-            issuedOn: { gte: new Date(`${ERP_RECEIVABLES_START}T00:00:00Z`) },
-            erpNumber: { notIn: titles.map(({ numero }) => numero) },
-          },
-        });
-        await client.customerRefresh.update({
-          where: { customerCode: customer.codigo },
-          data: { refreshedAt: attemptedAt },
-        });
-      });
+      await bounded(
+        deadlineMs,
+        async (client) => {
+          await assertLease(client, lease);
+          await upsertCustomers(client, [customer]);
+          await upsertReceivables(client, titles);
+          // The ERP snapshot covers this customer from the same date used in its query.
+          await client.receivable.deleteMany({
+            where: {
+              customerCode: customer.codigo,
+              issuedOn: { gte: new Date(`${ERP_RECEIVABLES_START}T00:00:00Z`) },
+              erpNumber: { notIn: titles.map(({ numero }) => numero) },
+            },
+          });
+          await client.customerRefresh.update({
+            where: { customerCode: customer.codigo },
+            data: { refreshedAt: attemptedAt },
+          });
+        },
+        "deadline",
+      );
     },
     async findSellerChanges(
       customerCode: string,
