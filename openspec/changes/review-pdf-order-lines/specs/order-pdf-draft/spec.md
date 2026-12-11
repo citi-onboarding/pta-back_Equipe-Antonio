@@ -4,8 +4,9 @@
 
 The candidates of a line SHALL be the codes proposed for it that the catalog
 search returned during that reading. A proposed code MUST be chosen only when it
-is the single candidate and the single best result of a catalog search of the
-line's own printed text; otherwise the line is `needs_review`, keeps that code
+is the single candidate, the single best result of a catalog search of the
+line's own printed text and that text shares a significant word with its
+description; otherwise the line is `needs_review`, keeps that code
 only as a suggestion and adds no item. A printed code of the catalog MUST win
 only when the printed text shares a significant word with that product's
 description (not a number or measure, not the code); otherwise the line is
@@ -50,8 +51,15 @@ two or more MUST give `needs_review` with no product and no item.
 
 #### Scenario: Candidate that is the best result of its own text
 
-- **WHEN** the single candidate is the single best catalog result for the printed text
+- **WHEN** the single candidate is the single best catalog result for the printed
+  text and shares a significant word with it
 - **THEN** it is chosen
+
+#### Scenario: Best result by a connector or a number only
+
+- **WHEN** the single best candidate shares only a connector or a number with the
+  printed text
+- **THEN** the line is `needs_review` with that `productCode` and adds no item
 
 #### Scenario: Candidate from another line's search
 

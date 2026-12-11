@@ -22,7 +22,8 @@ line, and no product is chosen on weak evidence (RN-10).
 - The submission requires a review of the current items; the S3-39 confirmation
   stays for orders without PDF lines.
 - A proposed code is chosen only when it is the single best catalog result of the
-  line's own text; a printed code needs a significant word in common.
+  line's own text and shares a significant word with its description; a printed
+  code needs that word too.
 - An offline command compares recorded readings with a human answer sheet.
 
 ## Resulting behavior

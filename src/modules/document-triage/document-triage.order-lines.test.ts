@@ -253,6 +253,28 @@ describe("evidence of the printed text", () => {
     expect(result.items).toEqual([]);
   });
 
+  it.each([
+    ["a connector", "100 metros de fio", "Mangueira de passagem"],
+    ["a number", "Fio 20", "Mangueira corrugada 20"],
+  ])(
+    "only suggests a best result that shares just %s with the text",
+    (_label, printedText, description) => {
+      const result = classify(
+        [line(["P1"], { printedText })],
+        [
+          product("P1", { description }),
+          product("P2", { description: "Disjuntor bipolar" }),
+        ],
+      );
+
+      expect(result.lines[0]).toMatchObject({
+        productCode: "P1",
+        status: "needs_review",
+      });
+      expect(result.items).toEqual([]);
+    },
+  );
+
   it("only suggests a candidate that ties with another product", () => {
     const result = classify(
       [line(["P2"], { printedText: "Cabo flexível" })],

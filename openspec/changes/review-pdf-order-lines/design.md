@@ -28,7 +28,9 @@ history, converting units.
   items that changed after the gate read them.
 - **Evidence word**: normalized as in the catalog search, without digits, three
   letters or more, not "com", "sem", "por" or "para", and not part of the code.
-  "Single best result" means a score strictly above the second.
+  "Single best result" means a score strictly above the second. The candidate
+  also needs a significant word in common, so a connector or number alone never
+  creates an item.
 - **Re-review replaces** the decisions and upserts the review row.
 
 ## Risks / Trade-offs

@@ -15,8 +15,9 @@ accepted even when the printed description is of another product.
   `reviewConfirmed` field no longer applies to these orders; it stays for orders
   without PDF lines.
 - A line is `matched` only with evidence of its own printed text: a proposed code
-  must be the single best catalog result for that text, and a printed code must
-  share a word with the product description. Otherwise it is `needs_review` and
+  must be the single best catalog result for that text and share a significant word
+  with its product description, and a printed code must
+  share such a word too. Otherwise it is `needs_review` and
   adds no item.
 - The imported-lines read shows the decisions and whether the review is current.
 - A local command compares recorded readings with a human answer sheet, without

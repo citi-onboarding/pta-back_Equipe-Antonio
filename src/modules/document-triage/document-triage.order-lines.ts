@@ -150,8 +150,10 @@ function chooseProduct(
     .filter((code) => searchedCodes.has(code))
     .flatMap((code) => catalog.get(code) ?? []);
   const only = candidates.length === 1 ? candidates[0] : undefined;
+  // A shared connector or number alone is not evidence of the product.
   const supported =
     only !== undefined &&
+    describesProduct(line.printedText, only) &&
     bestCatalogMatch(line.printedText, searchable) === only.code;
   return {
     candidates,
