@@ -65,6 +65,6 @@ Authorized in the review of S2-05 (D65). Customer `C0010`, product `P00046`, qua
 | Two posts, same key, together | both `201` in about 250 ms with the same body, order **70031**            |
 | Listing 5 seconds later       | `total` 3 (70028, 70029, 70031); **one** order with the probe's reference |
 
-- The ERP keeps one order for two simultaneous requests with the same key, at least while it is awake. The portal still waits 30 seconds before a retry from `SEND_ERROR` (ADR-0021).
+- The ERP keeps one order for two simultaneous requests with the same key, at least while it is awake. The portal still waits 30 seconds before a retry from `SEND_ERROR` (ADR-0021), or longer when a `429` on the `POST` advertised a later `Retry-After`, counted for at most 24 hours (ADR-0040).
 - Order **70031** remains in the team ERP, with 70028 and 70029. The number 70030 did not appear in the listing.
 - Every listed order carried `numero`, `status`, `cliente`, `itens` (`produto`, `descricao`, `quantidade`, `precoUnitarioCentavos`, `subtotalCentavos`), `valorTotalCentavos`, `referenciaPortal` and `criadoEm`. An order created without a reference was not seen, so the portal reads other orders only for their number and reference.
