@@ -173,8 +173,9 @@ afterAll(async () => {
   await postgres?.stop();
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   nowMs = start;
+  await db().customerRefreshUserLimit.deleteMany();
 });
 
 describe("usage limit per customer", () => {

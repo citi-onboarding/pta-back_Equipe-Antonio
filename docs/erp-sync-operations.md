@@ -108,6 +108,9 @@ A trigger that arrives while a refresh holds the lease answers
 `409 already_running` without calling the ERP, so **that round is skipped**. The trigger runs every 30 minutes, so a skipped round leaves other
 data about 1 hour old at worst, within the 1 hour of US-002.
 
+Each user can start at most ten refreshes per rolling minute. A request above
+that limit receives `429` with `Retry-After` before any ERP request.
+
 Under `module: "customer-refresh"` the API logs, at `warn`:
 
 | `code`                                   | When                                                                   |

@@ -1,5 +1,7 @@
 import type { Database } from "../../shared/database/create-database.js";
 
+const userRefreshLimit = 10;
+
 export type RefreshClaim =
   { claimed: true } | { claimed: false; attemptedAt: Date };
 
@@ -37,6 +39,31 @@ export function createCustomerRefreshRepository(database: Database) {
       });
       return { claimed: false, attemptedAt };
     },
+    async claimUserRefresh(
+      userId: string,
+      at: Date,
+      windowMs: number,
+    ): Promise<number | undefined> {
+      const threshold = new Date(at.getTime() - windowMs);
+      // Keep the ten newest starts, in admission order. A null last slot
+      // means the window has not reached capacity yet.
+      const starts = await database.$executeRaw`
+        INSERT INTO customer_refresh_user_limits (user_id, started_at)
+        VALUES (${userId}::uuid, ARRAY[${at}::timestamptz])
+        ON CONFLICT (user_id) DO UPDATE
+          SET started_at = EXCLUDED.started_at || customer_refresh_user_limits.started_at[1:${userRefreshLimit - 1}]
+          WHERE customer_refresh_user_limits.started_at[${userRefreshLimit}] IS NULL
+             OR customer_refresh_user_limits.started_at[${userRefreshLimit}] <= ${threshold}`;
+      if (starts > 0) return undefined;
+      const { startedAt } =
+        await database.customerRefreshUserLimit.findUniqueOrThrow({
+          where: { userId },
+          select: { startedAt: true },
+        });
+      const oldest = startedAt[userRefreshLimit - 1];
+      if (!oldest) throw new Error("The user refresh limit is incomplete.");
+      return oldest.getTime() + windowMs - at.getTime();
+    },
     /** Gives back the window this request took, when it made no ERP read. */
     async releaseClaim(
       customerCode: string,
@@ -60,6 +87,8 @@ export function createCustomerRefreshRepository(database: Database) {
   return {
     claim: (...args: Parameters<typeof slots.claim>) =>
       withoutDetails(() => slots.claim(...args)),
+    claimUserRefresh: (...args: Parameters<typeof slots.claimUserRefresh>) =>
+      withoutDetails(() => slots.claimUserRefresh(...args)),
     releaseClaim: (...args: Parameters<typeof slots.releaseClaim>) =>
       withoutDetails(() => slots.releaseClaim(...args)),
     markRefreshed: (...args: Parameters<typeof slots.markRefreshed>) =>

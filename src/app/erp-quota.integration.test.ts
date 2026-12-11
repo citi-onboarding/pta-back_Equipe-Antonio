@@ -448,31 +448,38 @@ it("S3-42-A1 enforces five minutes between session starts", async () => {
   expect(available.body).toEqual({ status: "completed" });
 });
 
-it.fails(
-  "S3-42-A2 rejects the eleventh refresh without spending another user's quota",
-  async () => {
-    const { customerCalls, refresh, run } = setup();
-    const seller = await createTestSession(database, {
-      role: "SELLER",
-      sellerCode,
-    });
-    const otherUser = await createTestSession(database, {
-      role: "SELLER",
-      sellerCode,
-    });
-    const codes = await quotaCustomers("QUSER", 12);
-    for (const code of codes.slice(0, 10))
-      await refresh(code, seller.token).expect(200);
-    expect(customerCalls).toHaveLength(20);
-    const response = await refresh("QUSER11", seller.token);
-    const chargedCalls = customerCalls.length - 20;
-    await refresh("QUSER12", otherUser.token).expect(200);
-    const scheduled = await run({ "X-Sync-Secret": cronSecret }).expect(200);
-    expect(scheduled.body).toEqual({ status: "completed" });
-    expect({
-      status: response.status,
-      retryAfter: response.headers["retry-after"],
-      chargedCalls,
-    }).toEqual({ status: 429, retryAfter: "60", chargedCalls: 0 });
-  },
-);
+it("S3-42-A2 rejects the eleventh refresh without spending another user's quota", async () => {
+  const { customerCalls, refresh, run } = setup();
+  const seller = await createTestSession(database, {
+    role: "SELLER",
+    sellerCode,
+  });
+  const otherUser = await createTestSession(database, {
+    role: "SELLER",
+    sellerCode,
+  });
+  const codes = await quotaCustomers("QUSER", 12);
+  for (const code of codes.slice(0, 10))
+    await refresh(code, seller.token).expect(200);
+  expect(customerCalls).toHaveLength(20);
+  const otherInstance = setup();
+  const response = await otherInstance.refresh("QUSER11", seller.token);
+  const chargedCalls = otherInstance.customerCalls.length;
+  await refresh("QUSER12", otherUser.token).expect(200);
+  const scheduled = await run({ "X-Sync-Secret": cronSecret }).expect(200);
+  expect(scheduled.body).toEqual({ status: "completed" });
+  expect({
+    status: response.status,
+    retryAfter: response.headers["retry-after"],
+    chargedCalls,
+  }).toEqual({ status: 429, retryAfter: "60", chargedCalls: 0 });
+  nowMs += minuteMs - 1;
+  const stillBlocked = await otherInstance
+    .refresh("QUSER11", seller.token)
+    .expect(429);
+  expect(stillBlocked.headers["retry-after"]).toBe("1");
+  expect(otherInstance.customerCalls).toHaveLength(0);
+  nowMs += 1;
+  await otherInstance.refresh("QUSER11", seller.token).expect(200);
+  expect(otherInstance.customerCalls).toHaveLength(2);
+});
