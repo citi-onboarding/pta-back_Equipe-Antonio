@@ -85,7 +85,7 @@ The successful response SHALL have exactly `asOf` and `notices`. Each notice SHA
 - **WHEN** the feed contains contract and order notices
 - **THEN** MANAGER contract links use `/contratos`, SELLER contract links use `/clientes/<encoded customer code>`, and order links use `/pedidos/<encoded order ID>`
 - **AND** reserved characters in a routable customer code such as `AC/10 #` are percent-encoded in the path segment
-- **AND** SELLER contract links use `/clientes` for codes `.`, `..`, and codes outside the detail API's 1–64-character limit, and codes containing a literal `%2F` sequence that the portal would decode as a slash
+- **AND** SELLER contract links use `/clientes` for codes `.`, `..`, and codes outside the detail API's 1–64-character limit, and codes containing a literal `%2F` or `%2f` sequence that the portal may decode as a slash
 
 #### Scenario: Stable and empty results
 
