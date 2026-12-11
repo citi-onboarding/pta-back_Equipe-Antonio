@@ -68,6 +68,9 @@ describe("churn risk tables", () => {
       customer_code: "text not null",
       user_id: "uuid not null",
       contacted_at: "timestamp with time zone not null",
+      // Added by the unmark migration; null while the mark is shown.
+      cleared_at: "timestamp with time zone",
+      cleared_by: "uuid",
     });
   });
 

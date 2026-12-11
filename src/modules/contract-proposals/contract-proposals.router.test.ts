@@ -2,7 +2,7 @@ import express from "express";
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 
-import { problemHandler } from "../../shared/http/problem.js";
+import { HttpProblem, problemHandler } from "../../shared/http/problem.js";
 import {
   createContractProposalsRouter,
   createProposalFromTriageRouter,
@@ -36,6 +36,7 @@ const proposal = {
     minimumMonthlyCents: null,
     hasAmendment: null,
   },
+  maliciousInstruction: false,
   status: "pending",
   createdByUserId: id,
   decidedByUserId: null,
@@ -55,7 +56,17 @@ const contract = {
   hasAmendment: false,
 };
 const service = () => ({
-  create: vi.fn().mockResolvedValue(proposal),
+  // Like the service: the limit is checked right before a paid analysis.
+  create: vi.fn(
+    async (
+      _documentId: string,
+      _userId: string,
+      options: { beforePaidAnalysis: () => Promise<void> },
+    ) => {
+      await options.beforePaidAnalysis();
+      return proposal;
+    },
+  ),
   read: vi.fn().mockResolvedValue(proposal),
   confirm: vi.fn().mockResolvedValue(contract),
   discard: vi.fn().mockResolvedValue(undefined),
@@ -63,6 +74,11 @@ const service = () => ({
 
 function appFor(role?: "MANAGER" | "SELLER" | "FINANCE" | "ADMIN") {
   const app = express();
+  const limiter = vi.fn(
+    (_request: unknown, _response: unknown, next: () => void) => {
+      next();
+    },
+  );
   const calls = service();
   app.use(express.json());
   app.use((req, res, next) => {
@@ -75,14 +91,14 @@ function appFor(role?: "MANAGER" | "SELLER" | "FINANCE" | "ADMIN") {
   });
   app.use(
     "/api/v1/document-triage",
-    createProposalFromTriageRouter(calls as never),
+    createProposalFromTriageRouter(calls as never, limiter as never),
   );
   app.use(
     "/api/v1/contract-proposals",
     createContractProposalsRouter(calls as never),
   );
   app.use(problemHandler);
-  return { app, calls };
+  return { app, calls, limiter };
 }
 
 describe("contract proposal role boundary", () => {
@@ -106,6 +122,40 @@ describe("contract proposal role boundary", () => {
       for (const fn of Object.values(calls)) expect(fn).not.toHaveBeenCalled();
     },
   );
+
+  it("counts only a manager's proposal request against the limit", async () => {
+    for (const role of ["SELLER", "FINANCE", "ADMIN", undefined] as const) {
+      const { app, limiter } = appFor(role);
+      for (const [method, path] of paths) await request(app)[method](path);
+      expect(limiter).not.toHaveBeenCalled();
+    }
+    const { app, limiter } = appFor("MANAGER");
+    for (const [method, path] of paths) await request(app)[method](path);
+    expect(limiter).toHaveBeenCalledOnce();
+  });
+
+  it("passes the limiter as the check before a paid analysis (88.1)", async () => {
+    const { app, calls, limiter } = appFor("MANAGER");
+    calls.create.mockResolvedValueOnce(proposal);
+    const stored = await request(app).post(
+      `/api/v1/document-triage/${id}/contract-proposal`,
+    );
+    expect(stored.status).toBe(201);
+    expect(limiter).not.toHaveBeenCalled();
+    expect(calls.create).toHaveBeenCalledWith(id, id, {
+      beforePaidAnalysis: expect.any(Function),
+    });
+
+    limiter.mockImplementationOnce((_request, _response, next) => {
+      (next as (error: unknown) => void)(
+        new HttpProblem(429, "Too Many Requests", "Limit reached."),
+      );
+    });
+    const refused = await request(app).post(
+      `/api/v1/document-triage/${id}/contract-proposal`,
+    );
+    expect(refused.status).toBe(429);
+  });
 
   it("answers 401 without a session on every route", async () => {
     const { app, calls } = appFor();

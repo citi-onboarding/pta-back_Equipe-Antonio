@@ -1,7 +1,10 @@
 import type { output } from "zod";
 
 import type { TriageReadScope } from "./document-triage.repository.js";
-import type { orderImportResponseSchema } from "./document-triage.schemas.js";
+import type {
+  importReviewBodySchema,
+  orderImportResponseSchema,
+} from "./document-triage.schemas.js";
 
 export type OrderImportView = output<typeof orderImportResponseSchema>;
 
@@ -18,4 +21,10 @@ export interface DocumentOrderDrafts {
     beforePaidAnalysis: () => Promise<void>;
   }): Promise<OrderImportView>;
   lines(session: TriageReadScope, orderId: string): Promise<OrderImportView>;
+  /** Stores the seller's decision on every imported line. */
+  review(
+    session: TriageReadScope,
+    orderId: string,
+    body: output<typeof importReviewBodySchema>,
+  ): Promise<OrderImportView>;
 }

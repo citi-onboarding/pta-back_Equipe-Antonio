@@ -48,6 +48,8 @@ export type OrderImportLineMinAggregateOutputType = {
   unit: string | null
   printedUnitPriceCents: number | null
   status: string | null
+  decision: string | null
+  decidedProductCode: string | null
 }
 
 export type OrderImportLineMaxAggregateOutputType = {
@@ -60,6 +62,8 @@ export type OrderImportLineMaxAggregateOutputType = {
   unit: string | null
   printedUnitPriceCents: number | null
   status: string | null
+  decision: string | null
+  decidedProductCode: string | null
 }
 
 export type OrderImportLineCountAggregateOutputType = {
@@ -72,6 +76,8 @@ export type OrderImportLineCountAggregateOutputType = {
   unit: number
   printedUnitPriceCents: number
   status: number
+  decision: number
+  decidedProductCode: number
   _all: number
 }
 
@@ -98,6 +104,8 @@ export type OrderImportLineMinAggregateInputType = {
   unit?: true
   printedUnitPriceCents?: true
   status?: true
+  decision?: true
+  decidedProductCode?: true
 }
 
 export type OrderImportLineMaxAggregateInputType = {
@@ -110,6 +118,8 @@ export type OrderImportLineMaxAggregateInputType = {
   unit?: true
   printedUnitPriceCents?: true
   status?: true
+  decision?: true
+  decidedProductCode?: true
 }
 
 export type OrderImportLineCountAggregateInputType = {
@@ -122,6 +132,8 @@ export type OrderImportLineCountAggregateInputType = {
   unit?: true
   printedUnitPriceCents?: true
   status?: true
+  decision?: true
+  decidedProductCode?: true
   _all?: true
 }
 
@@ -221,6 +233,8 @@ export type OrderImportLineGroupByOutputType = {
   unit: string | null
   printedUnitPriceCents: number | null
   status: string
+  decision: string | null
+  decidedProductCode: string | null
   _count: OrderImportLineCountAggregateOutputType | null
   _avg: OrderImportLineAvgAggregateOutputType | null
   _sum: OrderImportLineSumAggregateOutputType | null
@@ -256,6 +270,8 @@ export type OrderImportLineWhereInput = {
   unit?: Prisma.StringNullableFilter<"OrderImportLine"> | string | null
   printedUnitPriceCents?: Prisma.IntNullableFilter<"OrderImportLine"> | number | null
   status?: Prisma.StringFilter<"OrderImportLine"> | string
+  decision?: Prisma.StringNullableFilter<"OrderImportLine"> | string | null
+  decidedProductCode?: Prisma.StringNullableFilter<"OrderImportLine"> | string | null
   order?: Prisma.XOR<Prisma.OrderScalarRelationFilter, Prisma.OrderWhereInput>
 }
 
@@ -269,6 +285,8 @@ export type OrderImportLineOrderByWithRelationInput = {
   unit?: Prisma.SortOrderInput | Prisma.SortOrder
   printedUnitPriceCents?: Prisma.SortOrderInput | Prisma.SortOrder
   status?: Prisma.SortOrder
+  decision?: Prisma.SortOrderInput | Prisma.SortOrder
+  decidedProductCode?: Prisma.SortOrderInput | Prisma.SortOrder
   order?: Prisma.OrderOrderByWithRelationInput
 }
 
@@ -286,6 +304,8 @@ export type OrderImportLineWhereUniqueInput = Prisma.AtLeast<{
   unit?: Prisma.StringNullableFilter<"OrderImportLine"> | string | null
   printedUnitPriceCents?: Prisma.IntNullableFilter<"OrderImportLine"> | number | null
   status?: Prisma.StringFilter<"OrderImportLine"> | string
+  decision?: Prisma.StringNullableFilter<"OrderImportLine"> | string | null
+  decidedProductCode?: Prisma.StringNullableFilter<"OrderImportLine"> | string | null
   order?: Prisma.XOR<Prisma.OrderScalarRelationFilter, Prisma.OrderWhereInput>
 }, "orderId_lineNumber">
 
@@ -299,6 +319,8 @@ export type OrderImportLineOrderByWithAggregationInput = {
   unit?: Prisma.SortOrderInput | Prisma.SortOrder
   printedUnitPriceCents?: Prisma.SortOrderInput | Prisma.SortOrder
   status?: Prisma.SortOrder
+  decision?: Prisma.SortOrderInput | Prisma.SortOrder
+  decidedProductCode?: Prisma.SortOrderInput | Prisma.SortOrder
   _count?: Prisma.OrderImportLineCountOrderByAggregateInput
   _avg?: Prisma.OrderImportLineAvgOrderByAggregateInput
   _max?: Prisma.OrderImportLineMaxOrderByAggregateInput
@@ -319,6 +341,8 @@ export type OrderImportLineScalarWhereWithAggregatesInput = {
   unit?: Prisma.StringNullableWithAggregatesFilter<"OrderImportLine"> | string | null
   printedUnitPriceCents?: Prisma.IntNullableWithAggregatesFilter<"OrderImportLine"> | number | null
   status?: Prisma.StringWithAggregatesFilter<"OrderImportLine"> | string
+  decision?: Prisma.StringNullableWithAggregatesFilter<"OrderImportLine"> | string | null
+  decidedProductCode?: Prisma.StringNullableWithAggregatesFilter<"OrderImportLine"> | string | null
 }
 
 export type OrderImportLineCreateInput = {
@@ -330,6 +354,8 @@ export type OrderImportLineCreateInput = {
   unit?: string | null
   printedUnitPriceCents?: number | null
   status: string
+  decision?: string | null
+  decidedProductCode?: string | null
   order: Prisma.OrderCreateNestedOneWithoutImportLinesInput
 }
 
@@ -343,6 +369,8 @@ export type OrderImportLineUncheckedCreateInput = {
   unit?: string | null
   printedUnitPriceCents?: number | null
   status: string
+  decision?: string | null
+  decidedProductCode?: string | null
 }
 
 export type OrderImportLineUpdateInput = {
@@ -354,6 +382,8 @@ export type OrderImportLineUpdateInput = {
   unit?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   printedUnitPriceCents?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   status?: Prisma.StringFieldUpdateOperationsInput | string
+  decision?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  decidedProductCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   order?: Prisma.OrderUpdateOneRequiredWithoutImportLinesNestedInput
 }
 
@@ -367,6 +397,8 @@ export type OrderImportLineUncheckedUpdateInput = {
   unit?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   printedUnitPriceCents?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   status?: Prisma.StringFieldUpdateOperationsInput | string
+  decision?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  decidedProductCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type OrderImportLineCreateManyInput = {
@@ -379,6 +411,8 @@ export type OrderImportLineCreateManyInput = {
   unit?: string | null
   printedUnitPriceCents?: number | null
   status: string
+  decision?: string | null
+  decidedProductCode?: string | null
 }
 
 export type OrderImportLineUpdateManyMutationInput = {
@@ -390,6 +424,8 @@ export type OrderImportLineUpdateManyMutationInput = {
   unit?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   printedUnitPriceCents?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   status?: Prisma.StringFieldUpdateOperationsInput | string
+  decision?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  decidedProductCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type OrderImportLineUncheckedUpdateManyInput = {
@@ -402,6 +438,8 @@ export type OrderImportLineUncheckedUpdateManyInput = {
   unit?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   printedUnitPriceCents?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   status?: Prisma.StringFieldUpdateOperationsInput | string
+  decision?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  decidedProductCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type OrderImportLineListRelationFilter = {
@@ -429,6 +467,8 @@ export type OrderImportLineCountOrderByAggregateInput = {
   unit?: Prisma.SortOrder
   printedUnitPriceCents?: Prisma.SortOrder
   status?: Prisma.SortOrder
+  decision?: Prisma.SortOrder
+  decidedProductCode?: Prisma.SortOrder
 }
 
 export type OrderImportLineAvgOrderByAggregateInput = {
@@ -447,6 +487,8 @@ export type OrderImportLineMaxOrderByAggregateInput = {
   unit?: Prisma.SortOrder
   printedUnitPriceCents?: Prisma.SortOrder
   status?: Prisma.SortOrder
+  decision?: Prisma.SortOrder
+  decidedProductCode?: Prisma.SortOrder
 }
 
 export type OrderImportLineMinOrderByAggregateInput = {
@@ -459,6 +501,8 @@ export type OrderImportLineMinOrderByAggregateInput = {
   unit?: Prisma.SortOrder
   printedUnitPriceCents?: Prisma.SortOrder
   status?: Prisma.SortOrder
+  decision?: Prisma.SortOrder
+  decidedProductCode?: Prisma.SortOrder
 }
 
 export type OrderImportLineSumOrderByAggregateInput = {
@@ -518,6 +562,8 @@ export type OrderImportLineCreateWithoutOrderInput = {
   unit?: string | null
   printedUnitPriceCents?: number | null
   status: string
+  decision?: string | null
+  decidedProductCode?: string | null
 }
 
 export type OrderImportLineUncheckedCreateWithoutOrderInput = {
@@ -529,6 +575,8 @@ export type OrderImportLineUncheckedCreateWithoutOrderInput = {
   unit?: string | null
   printedUnitPriceCents?: number | null
   status: string
+  decision?: string | null
+  decidedProductCode?: string | null
 }
 
 export type OrderImportLineCreateOrConnectWithoutOrderInput = {
@@ -570,6 +618,8 @@ export type OrderImportLineScalarWhereInput = {
   unit?: Prisma.StringNullableFilter<"OrderImportLine"> | string | null
   printedUnitPriceCents?: Prisma.IntNullableFilter<"OrderImportLine"> | number | null
   status?: Prisma.StringFilter<"OrderImportLine"> | string
+  decision?: Prisma.StringNullableFilter<"OrderImportLine"> | string | null
+  decidedProductCode?: Prisma.StringNullableFilter<"OrderImportLine"> | string | null
 }
 
 export type OrderImportLineCreateManyOrderInput = {
@@ -581,6 +631,8 @@ export type OrderImportLineCreateManyOrderInput = {
   unit?: string | null
   printedUnitPriceCents?: number | null
   status: string
+  decision?: string | null
+  decidedProductCode?: string | null
 }
 
 export type OrderImportLineUpdateWithoutOrderInput = {
@@ -592,6 +644,8 @@ export type OrderImportLineUpdateWithoutOrderInput = {
   unit?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   printedUnitPriceCents?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   status?: Prisma.StringFieldUpdateOperationsInput | string
+  decision?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  decidedProductCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type OrderImportLineUncheckedUpdateWithoutOrderInput = {
@@ -603,6 +657,8 @@ export type OrderImportLineUncheckedUpdateWithoutOrderInput = {
   unit?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   printedUnitPriceCents?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   status?: Prisma.StringFieldUpdateOperationsInput | string
+  decision?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  decidedProductCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type OrderImportLineUncheckedUpdateManyWithoutOrderInput = {
@@ -614,6 +670,8 @@ export type OrderImportLineUncheckedUpdateManyWithoutOrderInput = {
   unit?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   printedUnitPriceCents?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   status?: Prisma.StringFieldUpdateOperationsInput | string
+  decision?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  decidedProductCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 
@@ -628,6 +686,8 @@ export type OrderImportLineSelect<ExtArgs extends runtime.Types.Extensions.Inter
   unit?: boolean
   printedUnitPriceCents?: boolean
   status?: boolean
+  decision?: boolean
+  decidedProductCode?: boolean
   order?: boolean | Prisma.OrderDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["orderImportLine"]>
 
@@ -641,6 +701,8 @@ export type OrderImportLineSelectCreateManyAndReturn<ExtArgs extends runtime.Typ
   unit?: boolean
   printedUnitPriceCents?: boolean
   status?: boolean
+  decision?: boolean
+  decidedProductCode?: boolean
   order?: boolean | Prisma.OrderDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["orderImportLine"]>
 
@@ -654,6 +716,8 @@ export type OrderImportLineSelectUpdateManyAndReturn<ExtArgs extends runtime.Typ
   unit?: boolean
   printedUnitPriceCents?: boolean
   status?: boolean
+  decision?: boolean
+  decidedProductCode?: boolean
   order?: boolean | Prisma.OrderDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["orderImportLine"]>
 
@@ -667,9 +731,11 @@ export type OrderImportLineSelectScalar = {
   unit?: boolean
   printedUnitPriceCents?: boolean
   status?: boolean
+  decision?: boolean
+  decidedProductCode?: boolean
 }
 
-export type OrderImportLineOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"orderId" | "triageDocumentId" | "lineNumber" | "printedText" | "productCode" | "quantity" | "unit" | "printedUnitPriceCents" | "status", ExtArgs["result"]["orderImportLine"]>
+export type OrderImportLineOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"orderId" | "triageDocumentId" | "lineNumber" | "printedText" | "productCode" | "quantity" | "unit" | "printedUnitPriceCents" | "status" | "decision" | "decidedProductCode", ExtArgs["result"]["orderImportLine"]>
 export type OrderImportLineInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   order?: boolean | Prisma.OrderDefaultArgs<ExtArgs>
 }
@@ -695,6 +761,8 @@ export type $OrderImportLinePayload<ExtArgs extends runtime.Types.Extensions.Int
     unit: string | null
     printedUnitPriceCents: number | null
     status: string
+    decision: string | null
+    decidedProductCode: string | null
   }, ExtArgs["result"]["orderImportLine"]>
   composites: {}
 }
@@ -1128,6 +1196,8 @@ export interface OrderImportLineFieldRefs {
   readonly unit: Prisma.FieldRef<"OrderImportLine", 'String'>
   readonly printedUnitPriceCents: Prisma.FieldRef<"OrderImportLine", 'Int'>
   readonly status: Prisma.FieldRef<"OrderImportLine", 'String'>
+  readonly decision: Prisma.FieldRef<"OrderImportLine", 'String'>
+  readonly decidedProductCode: Prisma.FieldRef<"OrderImportLine", 'String'>
 }
     
 

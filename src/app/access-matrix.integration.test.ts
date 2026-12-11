@@ -82,6 +82,9 @@ const expectedAccess: Record<string, Row> = {
   "POST /api/v1/churn-risk/{customerCode}/contact": {
     access: only("SELLER", "MANAGER"),
   },
+  "DELETE /api/v1/churn-risk/{customerCode}/contact": {
+    access: only("SELLER", "MANAGER"),
+  },
   "POST /api/v1/document-triage/purge-expired": {
     access: { kind: "scheduler" },
   },
@@ -92,6 +95,7 @@ const expectedAccess: Record<string, Row> = {
     access: only("SELLER", "MANAGER"),
   },
   "POST /api/v1/document-triage/{id}/order-draft": { access: only("SELLER") },
+  "PUT /api/v1/orders/{id}/import-review": { access: only("SELLER") },
   "GET /api/v1/orders/{id}/import-lines": {
     access: only("SELLER", "MANAGER"),
   },
@@ -519,6 +523,15 @@ describe("portfolio (RN-08)", () => {
   it("answers a churn contact outside the portfolio like a missing one", async () => {
     await expectLikeMissing(
       "post",
+      (code) => `/api/v1/churn-risk/${code}/contact`,
+      otherCustomer,
+      missingCode,
+    );
+  });
+
+  it("answers a churn contact unmark outside the portfolio like a missing one", async () => {
+    await expectLikeMissing(
+      "delete",
       (code) => `/api/v1/churn-risk/${code}/contact`,
       otherCustomer,
       missingCode,

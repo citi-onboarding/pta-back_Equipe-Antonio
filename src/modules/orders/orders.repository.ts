@@ -557,6 +557,23 @@ export function createOrdersRepository(database: Database): OrdersRepository {
         ),
       ),
 
+    withLockedDraftItems: (orderId, step) =>
+      failSafely(() =>
+        database.$transaction(async (transaction) => {
+          const [order] = await transaction.$queryRaw<{ status: string }[]>`
+            SELECT status FROM orders
+            WHERE id = ${orderId}::uuid
+            FOR UPDATE
+          `;
+          if (order?.status !== "DRAFT") return "not_draft" as const;
+          const items = await transaction.orderItem.findMany({
+            where: { orderId },
+            select: { productCode: true, quantity: true },
+          });
+          return step(transaction, items);
+        }),
+      ),
+
     commitSubmission: (submission) =>
       failSafely(() =>
         database.$transaction(async (transaction) => {

@@ -7,7 +7,9 @@ import type {
   OrderImportView,
 } from "../modules/document-triage/document-triage.order-drafts.js";
 import type {
+  LineDecision,
   OrderImportRepository,
+  ReviewLine,
   StoredImportedOrderLine,
 } from "../modules/document-triage/document-triage.order-imports.repository.js";
 import { classifyOrderLines } from "../modules/document-triage/document-triage.order-lines.js";
@@ -18,6 +20,7 @@ import type {
 import {
   orderDraftProblemTypes,
   purgedFileDetail,
+  type importReviewBodySchema,
   triageResultSchema,
 } from "../modules/document-triage/document-triage.schemas.js";
 import type { OrdersRepository } from "../modules/orders/orders.service.js";
@@ -25,6 +28,7 @@ import {
   maxLines,
   maxQuantity,
   maxTotalCents,
+  orderItemsDigest,
   type createOrdersService,
 } from "../modules/orders/orders.service.js";
 import { orderNotDraftType } from "../modules/orders/orders.schemas.js";
@@ -54,13 +58,17 @@ interface Dependencies {
   imports: OrderImportRepository;
   orders: Pick<
     ReturnType<typeof createOrdersService>,
-    "assertCanDraft" | "createLinkedDraft" | "fillImportedDraft" | "getOrder"
+    | "assertCanDraft"
+    | "createLinkedDraft"
+    | "fillImportedDraft"
+    | "getOrder"
+    | "reviewImportedDraft"
   >;
   findProducts: OrdersRepository["findProducts"];
   readCatalog: () => Promise<Parameters<typeof rankCatalog>[1]>;
   /** Undefined without key, switch or price. */
   extraction: OrderExtraction | undefined;
-  logger: Pick<Logger, "warn">;
+  logger: Pick<Logger, "info" | "warn">;
   now: () => Date;
 }
 
@@ -107,6 +115,61 @@ const inProgress = () =>
 const forbidden = () =>
   new HttpProblem(403, "Forbidden", "You do not have access to this customer.");
 
+const invalidReview = (detail: string) =>
+  new HttpProblem(
+    422,
+    "Unprocessable Entity",
+    detail,
+    orderDraftProblemTypes.reviewInvalid,
+  );
+
+// One decision for each stored line, and only products the draft has. A line
+// the AI matched put its product in the draft: excluding it takes the item out,
+// unless another line includes that product.
+function checkDecisions(
+  decisions: LineDecision[],
+  stored: ReviewLine[],
+  items: { productCode: string }[],
+): string | undefined {
+  const expected = new Set(stored.map(({ lineNumber }) => lineNumber));
+  const decided = new Set(decisions.map(({ lineNumber }) => lineNumber));
+  if (
+    decided.size !== decisions.length ||
+    decided.size !== expected.size ||
+    [...decided].some((lineNumber) => !expected.has(lineNumber))
+  ) {
+    return "Decide each imported line exactly once.";
+  }
+  const codes = new Set(items.map((item) => item.productCode));
+  if (
+    decisions.some(
+      (line) => line.decision === "included" && !codes.has(line.productCode),
+    )
+  ) {
+    return "An included line must name a product of the order.";
+  }
+  const included = new Set(
+    decisions.flatMap((line) =>
+      line.decision === "included" ? [line.productCode] : [],
+    ),
+  );
+  const excluded = new Set(
+    decisions.flatMap(({ lineNumber, decision }) =>
+      decision === "excluded" ? [lineNumber] : [],
+    ),
+  );
+  return stored.some(
+    ({ lineNumber, productCode, status }) =>
+      excluded.has(lineNumber) &&
+      status === "matched" &&
+      productCode !== null &&
+      codes.has(productCode) &&
+      !included.has(productCode),
+  )
+    ? "An excluded line's product is still in the order. Remove the item or include the line."
+    : undefined;
+}
+
 // The customer the document or its draft already has wins over the body.
 function chooseCustomer(
   fixed: string | undefined,
@@ -140,7 +203,12 @@ export function createDocumentOrderDrafts({
   async function view(
     orderId: string,
     lines: StoredImportedOrderLine[],
-    items: { productCode: string; unitPriceCents: number }[],
+    items: {
+      productCode: string;
+      quantity: number;
+      unitPriceCents: number;
+    }[],
+    review: { reviewedAt: Date; itemsDigest: string } | null,
   ): Promise<OrderImportView> {
     const prices = new Map(
       items.map((item) => [item.productCode, item.unitPriceCents]),
@@ -155,6 +223,10 @@ export function createDocumentOrderDrafts({
     }
     return {
       orderId,
+      review: review && {
+        reviewedAt: review.reviewedAt.toISOString(),
+        current: review.itemsDigest === orderItemsDigest(items),
+      },
       lines: lines.map((line) => ({
         ...line,
         erpUnitPriceCents:
@@ -176,7 +248,12 @@ export function createDocumentOrderDrafts({
     if (customerCode !== undefined && customerCode !== order.customer.code) {
       throw customerFixed();
     }
-    return view(orderId, await imports.lines(orderId, now()), order.items);
+    return view(
+      orderId,
+      await imports.lines(orderId, now()),
+      order.items,
+      await imports.review(orderId),
+    );
   }
 
   async function assertClaimedDraft(
@@ -202,13 +279,14 @@ export function createDocumentOrderDrafts({
     const startedAt = Date.now();
     // Only codes the search returned in the accepted attempt can match.
     let searched = new Set<string>();
+    // Read at most once per draft, by the first search, and reused for the lines.
+    let rows: ReturnType<typeof readCatalog> | undefined;
     let answer: output<typeof orderExtractionSchema> | undefined;
     try {
       await governance.execute(
         { documentId, userId: session.id, purpose: "order_extraction" },
         async (events) => {
           searched = new Set();
-          let rows: ReturnType<typeof readCatalog> | undefined;
           const catalog: AiCatalogLookup = {
             search: async (query) => {
               rows ??= readCatalog();
@@ -228,7 +306,7 @@ export function createDocumentOrderDrafts({
       );
       // A completed run always accepted an answer.
       if (!answer) throw new InvalidStructuredOutputError();
-      return { lines: answer.lines, searchedCodes: searched };
+      return { lines: answer.lines, searchedCodes: searched, catalog: rows };
     } catch (error) {
       if (error instanceof AiSpendLimitError) {
         logger.warn(
@@ -301,9 +379,12 @@ export function createDocumentOrderDrafts({
       ...(line.printedCode ? [line.printedCode.trim().toUpperCase()] : []),
     ]);
     const { lines, items } = classifyOrderLines({
-      ...reading,
+      lines: reading.lines,
+      searchedCodes: reading.searchedCodes,
       products:
         codes.length === 0 ? [] : await findProducts([...new Set(codes)]),
+      // The paid reading already read it when the model searched.
+      catalog: await (reading.catalog ?? readCatalog()),
       limits: { maxQuantity, maxLines, maxTotalCents },
     });
 
@@ -338,7 +419,16 @@ export function createDocumentOrderDrafts({
         }),
     );
     if (order === null) throw inProgress();
-    return view(linked, lines, order.items);
+    return view(
+      linked,
+      lines.map((line) => ({
+        ...line,
+        decision: null,
+        decidedProductCode: null,
+      })),
+      order.items,
+      null,
+    );
   }
 
   return {
@@ -416,7 +506,65 @@ export function createDocumentOrderDrafts({
     async lines(session, orderId) {
       // The visibility of the order is the visibility of its lines.
       const order = await orders.getOrder(session, orderId);
-      return view(orderId, await imports.lines(orderId, now()), order.items);
+      return view(
+        orderId,
+        await imports.lines(orderId, now()),
+        order.items,
+        await imports.review(orderId),
+      );
+    },
+
+    async review(
+      session,
+      orderId,
+      body: output<typeof importReviewBodySchema>,
+    ) {
+      const outcome = await orders.reviewImportedDraft(
+        session,
+        orderId,
+        async (transaction, items) => {
+          const stored = await imports.reviewLines(transaction, orderId);
+          if (stored.length === 0) return { kind: "no_lines" as const };
+          if (orderItemsDigest(body.items) !== orderItemsDigest(items)) {
+            return { kind: "stale" as const };
+          }
+          const problem = checkDecisions(body.lines, stored, items);
+          if (problem) return { kind: "invalid" as const, problem };
+          await imports.saveReview(transaction, {
+            orderId,
+            userId: session.id,
+            itemsDigest: orderItemsDigest(items),
+            at: now(),
+            decisions: body.lines,
+          });
+          return { kind: "saved" as const };
+        },
+      );
+      if (outcome.kind === "no_lines") {
+        throw new HttpProblem(
+          404,
+          "Not Found",
+          "This order has no imported PDF lines.",
+        );
+      }
+      if (outcome.kind === "stale") {
+        throw conflict(
+          "The order items changed. Read the order again.",
+          orderDraftProblemTypes.reviewStaleItems,
+        );
+      }
+      if (outcome.kind === "invalid") throw invalidReview(outcome.problem);
+      // Identifiers and counts only: the lines hold document content.
+      logger.info(
+        {
+          code: "ORDER_IMPORT_REVIEW_SAVED",
+          orderId,
+          userId: session.id,
+          lines: body.lines.length,
+        },
+        "Order import review saved",
+      );
+      return this.lines(session, orderId);
     },
   };
 }

@@ -15,6 +15,8 @@ const storedRow = {
   unit: "un",
   printedUnitPriceCents: 4100,
   status: "matched",
+  decision: null,
+  decidedProductCode: null,
 };
 
 describe("order import repository unit rules", () => {
@@ -68,6 +70,8 @@ describe("order import repository unit rules", () => {
         unit: "un",
         printedUnitPriceCents: 4100,
         status: "matched",
+        decision: null,
+        decidedProductCode: null,
       },
       {
         lineNumber: 2,
@@ -77,6 +81,8 @@ describe("order import repository unit rules", () => {
         unit: "un",
         printedUnitPriceCents: 4100,
         status: "matched",
+        decision: null,
+        decidedProductCode: null,
       },
     ]);
     expect(expired).toEqual([
@@ -88,6 +94,8 @@ describe("order import repository unit rules", () => {
         unit: "un",
         printedUnitPriceCents: 4100,
         status: "matched",
+        decision: null,
+        decidedProductCode: null,
       },
       {
         lineNumber: 2,
@@ -97,6 +105,8 @@ describe("order import repository unit rules", () => {
         unit: "un",
         printedUnitPriceCents: 4100,
         status: "matched",
+        decision: null,
+        decidedProductCode: null,
       },
     ]);
   });

@@ -1,0 +1,15 @@
+{
+  "documents": [
+    {
+      "label": "pedido 01",
+      "lines": [
+        {
+          "productCode": "P00001",
+          "quantity": 3,
+          "unit": "un",
+          "excerpt": "3 un Disjuntor bipolar 20A"
+        }
+      ]
+    }
+  ]
+}

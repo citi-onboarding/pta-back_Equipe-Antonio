@@ -149,12 +149,16 @@ it("serves import lines whose printed text is null after the PDF retention expir
         erpUnitPriceCents: 4490,
         printedUnitPriceCents: 4100,
         status: "matched" as const,
+        decision: null,
+        decidedProductCode: null,
       },
     ],
+    review: null,
   };
   const orderDrafts: DocumentOrderDrafts = {
     create: vi.fn(),
     lines: vi.fn().mockResolvedValue(payload),
+    review: vi.fn(),
   };
   const app = express();
   app.use((_req, res, next) => {
