@@ -24,6 +24,8 @@ function describe(result: RoundResult): string {
       return `ERP synchronization skipped: the ERP rate limit lasts until ${result.until.toISOString()}.`;
     case "already_running":
       return "ERP synchronization skipped: another round is running.";
+    case "session_rate_limited":
+      return `ERP synchronization skipped: retry in ${String(result.retryAfter)} seconds.`;
     case "failed":
       return `ERP synchronization failed (${result.kind}).`;
   }

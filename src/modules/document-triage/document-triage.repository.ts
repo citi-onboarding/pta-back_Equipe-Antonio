@@ -7,6 +7,7 @@ import {
   HttpProblem,
   SafeOperationalError,
 } from "../../shared/http/problem.js";
+import { withoutPdfReadings } from "./document-triage.observations.js";
 import {
   purgedFileDetail,
   triageResultSchema,
@@ -108,14 +109,22 @@ function verifiedResult(value: unknown) {
   return parsed.data;
 }
 
-/** A result may finish after its PDF has already been purged. */
-function withoutPurgedSummary(result: Record<string, unknown>) {
+/**
+ * The history kept once the PDF is purged (ADR-0030): no summary, no text
+ * read from the PDF, and the `apagado` name. A result may also finish after
+ * its PDF has already been purged.
+ */
+function purgedResult(result: Record<string, unknown>) {
   const forwarding = result.forwarding;
-  return forwarding !== null &&
+  return {
+    ...withoutPdfReadings(result),
+    ...(forwarding !== null &&
     typeof forwarding === "object" &&
     !Array.isArray(forwarding)
-    ? { ...result, forwarding: { ...forwarding, summary: null } }
-    : result;
+      ? { forwarding: { ...forwarding, summary: null } }
+      : {}),
+    fileName: purgedFileName,
+  } as Prisma.InputJsonValue;
 }
 
 function visibleWhere(scope: TriageReadScope, at: Date) {
@@ -162,12 +171,7 @@ export function createDocumentTriageRepository(
           const resultObject = result as Record<string, Prisma.InputJsonValue>;
           await transaction.triageDocument.update({
             where: { id },
-            data: {
-              result: {
-                ...withoutPurgedSummary(resultObject),
-                fileName: purgedFileName,
-              },
-            },
+            data: { result: purgedResult(resultObject) },
           });
         }
       }),
@@ -194,10 +198,7 @@ export function createDocumentTriageRepository(
                 row.result !== null &&
                 typeof row.result === "object" &&
                 !Array.isArray(row.result)
-                  ? ({
-                      ...withoutPurgedSummary(row.result),
-                      fileName: purgedFileName,
-                    } as Prisma.InputJsonValue)
+                  ? purgedResult(row.result)
                   : undefined;
               const update = await transaction.triageDocument.updateMany({
                 where: {

@@ -1105,6 +1105,10 @@
             ],
             "additionalProperties": false
           },
+          "maliciousInstruction": {
+            "type": "boolean",
+            "description": "The PDF addressed instructions to the system, as the model reported. Check every field against the PDF excerpt before confirming."
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -1151,6 +1155,7 @@
           "minimumMonthlyCents",
           "hasAmendment",
           "evidence",
+          "maliciousInstruction",
           "status",
           "createdByUserId",
           "decidedByUserId",
@@ -1242,7 +1247,7 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 3650,
-            "description": "Optional. When omitted, the proposal's extracted notice applies, or 30 days if none was extracted."
+            "description": "Required when the proposal has noticeDays (422 otherwise). When the PDF gave none and it is omitted, 30 days apply."
           },
           "autoRenewal": {
             "type": "boolean"
@@ -1577,6 +1582,23 @@
                     "needs_review",
                     "not_found"
                   ]
+                },
+                "decision": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "included",
+                    "excluded",
+                    null
+                  ]
+                },
+                "decidedProductCode": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -1587,14 +1609,36 @@
                 "unit",
                 "erpUnitPriceCents",
                 "printedUnitPriceCents",
-                "status"
+                "status",
+                "decision",
+                "decidedProductCode"
               ]
             }
+          },
+          "review": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "reviewedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "current": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "reviewedAt",
+              "current"
+            ]
           }
         },
         "required": [
           "orderId",
-          "lines"
+          "lines",
+          "review"
         ]
       },
       "OrderDraftRequest": {
@@ -1606,6 +1650,95 @@
             "maxLength": 64
           }
         },
+        "additionalProperties": false
+      },
+      "OrderImportReviewRequest": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "productCode": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "quantity": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9999
+                }
+              },
+              "required": [
+                "productCode",
+                "quantity"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 50
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "lineNumber": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0
+                    },
+                    "decision": {
+                      "type": "string",
+                      "enum": [
+                        "included"
+                      ]
+                    },
+                    "productCode": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  },
+                  "required": [
+                    "lineNumber",
+                    "decision",
+                    "productCode"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "lineNumber": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0
+                    },
+                    "decision": {
+                      "type": "string",
+                      "enum": [
+                        "excluded"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "lineNumber",
+                    "decision"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 200
+          }
+        },
+        "required": [
+          "items",
+          "lines"
+        ],
         "additionalProperties": false
       },
       "DocumentForward": {
@@ -2650,6 +2783,51 @@
         ],
         "additionalProperties": {}
       },
+      "OrderImportReviewRequiredProblem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "https://node-boilerplate.dev/problems/import-review-required"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "missing",
+              "stale"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "instance",
+          "reason"
+        ],
+        "additionalProperties": {}
+      },
       "OrderBeingSentProblem": {
         "type": "object",
         "properties": {
@@ -2731,12 +2909,53 @@
         ],
         "additionalProperties": {}
       },
+      "OrderReviewRequiredProblem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "https://node-boilerplate.dev/problems/order-review-required"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "number",
+            "enum": [
+              422
+            ]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "instance"
+        ],
+        "additionalProperties": {}
+      },
       "SubmitOrderRequest": {
         "type": "object",
         "properties": {
           "confirmPrices": {
             "type": "boolean",
             "description": "Acknowledges the current Order-Price-Quote."
+          },
+          "reviewConfirmed": {
+            "type": "boolean",
+            "description": "The seller reviewed the lines marked for review. Required for an order not made from a PDF that has a metre item or an item marked for review; not stored. PDF orders use the stored line review instead."
           }
         },
         "additionalProperties": false
@@ -5476,6 +5695,52 @@
               }
             }
           },
+          "429": {
+            "description": "An administrator started a round less than five minutes ago.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
           "500": {
             "description": "An unexpected error occurred, such as a response that did not match its schema. The requestId leads to the log entry.",
             "content": {
@@ -6263,7 +6528,7 @@
             }
           },
           "403": {
-            "description": "The signed-in user may not open this customer, for example a seller asking for a customer they have never served.",
+            "description": "An administrator, or a seller without a seller code, also for a code that does not exist.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6301,7 +6566,7 @@
             }
           },
           "404": {
-            "description": "No customer has this code.",
+            "description": "No customer has this code, or it is outside the seller's portfolio; both answers are the same.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6382,7 +6647,7 @@
     "/api/v1/customers/{code}/refresh": {
       "post": {
         "summary": "Refresh a customer from the ERP",
-        "description": "Reads the customer and its titles from the ERP, stores them and answers the recalculated record. A seller refreshes only customers of the current portfolio. One refresh per customer every 120 seconds, with at most 4 ERP reads. It can take about 15 seconds.",
+        "description": "Reads the customer and its titles from the ERP, stores them and answers the recalculated record. A seller refreshes only customers of the current portfolio. One refresh per customer every 120 seconds, with at most 4 ERP reads. Each user can start five refreshes per rolling minute. It can take about 15 seconds.",
         "security": [
           {
             "bearerAuth": []
@@ -6627,45 +6892,97 @@
             }
           },
           "429": {
-            "description": "The customer was refreshed less than 120 seconds ago (type https://node-boilerplate.dev/problems/customer-refresh-too-soon). Retry-After and retryAfter give the seconds to wait.",
+            "description": "The customer was refreshed less than 120 seconds ago (https://node-boilerplate.dev/problems/customer-refresh-too-soon) or the user reached five refresh starts per minute (https://node-boilerplate.dev/problems/customer-refresh-user-rate-limited). Retry-After and retryAfter give the seconds to wait.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "type": {
-                      "type": "string"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "integer"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "instance": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "retryAfter": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 120
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "title",
+                        "status",
+                        "detail",
+                        "instance",
+                        "retryAfter"
+                      ],
+                      "additionalProperties": {}
                     },
-                    "title": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "integer"
-                    },
-                    "detail": {
-                      "type": "string"
-                    },
-                    "instance": {
-                      "type": "string"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "retryAfter": {
-                      "type": "integer",
-                      "minimum": 1,
-                      "maximum": 120
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "https://node-boilerplate.dev/problems/customer-refresh-user-rate-limited"
+                          ]
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "integer"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "instance": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "retryAfter": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 60
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "title",
+                        "status",
+                        "detail",
+                        "instance",
+                        "retryAfter"
+                      ],
+                      "additionalProperties": {}
                     }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail",
-                    "instance",
-                    "retryAfter"
-                  ],
-                  "additionalProperties": {}
+                  ]
                 }
               }
             }
@@ -7074,7 +7391,45 @@
             }
           },
           "409": {
-            "description": "This document already has a decided proposal.",
+            "description": "This document already has a decided proposal, or type contract-proposal-in-progress: another server instance is reading it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The hourly limit of paid analyses, shared with uploads and order drafts. Counted only when the read may be paid: a stored proposal or a 409 does not count.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7421,7 +7776,7 @@
             "bearerAuth": []
           }
         ],
-        "description": "The only proposal operation that creates a contract. When noticeDays is omitted, the notice extracted into the proposal applies; without an extracted notice, 30 days apply. An explicit noticeDays takes precedence. The contract write and proposal decision are atomic.",
+        "description": "The only proposal operation that creates a contract. When the proposal has noticeDays, the body must send noticeDays (422 otherwise); without one, 30 days apply when it is omitted. The contract write and proposal decision are atomic.",
         "parameters": [
           {
             "schema": {
@@ -8687,6 +9042,260 @@
             }
           }
         }
+      },
+      "delete": {
+        "summary": "Clear the contact shown for a customer",
+        "description": "A seller unmarks a customer of the own portfolio; a manager unmarks any customer. Every mark of the customer, by any user, stops being shown and stays stored; a later mark is shown again. Unmarking a customer with nothing marked answers the same. The request has no body.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "required": true,
+            "name": "customerCode",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The customer has no contact shown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "customerCode": {
+                      "type": "string"
+                    },
+                    "contactedAt": {
+                      "type": "null"
+                    }
+                  },
+                  "required": [
+                    "customerCode",
+                    "contactedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An invalid customer code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance",
+                    "errors"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid session is required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only a seller or a manager may clear a contact.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such customer, or one outside the seller's portfolio; the two are not told apart.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected error occurred, such as a response that did not match its schema. The requestId leads to the log entry.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/document-triage/purge-expired": {
@@ -9146,6 +9755,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
+              "maximum": 10000,
               "default": 1
             },
             "required": false,
@@ -9995,7 +10605,7 @@
             }
           },
           "403": {
-            "description": "The role or the customer's portfolio does not allow it.",
+            "description": "The role does not allow it, or the seller reads the linked order but does not own it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10033,7 +10643,7 @@
             }
           },
           "404": {
-            "description": "The document or the named customer does not exist.",
+            "description": "The document does not exist, or the customer does not exist or is outside the seller's current portfolio; both customer answers are the same.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10619,6 +11229,446 @@
         }
       }
     },
+    "/api/v1/orders/{id}/import-review": {
+      "put": {
+        "summary": "Store the seller's decision on every imported PDF line",
+        "description": "Only the SELLER who owns the DRAFT. `items` are the items the screen showed; a draft that changed since is refused. A new review replaces the previous one.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderImportReviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The imported lines with their decisions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderImport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The ID or the body is invalid. Also a body that is not valid JSON, without errors.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "integer"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "instance": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "errors": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "message"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "title",
+                        "status",
+                        "detail",
+                        "instance",
+                        "errors"
+                      ],
+                      "additionalProperties": {}
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "integer"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "instance": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "title",
+                        "status",
+                        "detail",
+                        "instance"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid session is required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a SELLER, or the order is not the seller's own or the customer left the portfolio.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The order does not exist in this reader's scope, or it has no imported PDF lines.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Type order-not-draft or import-review-stale-items.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is larger than the limit.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body uses an unsupported charset or content encoding.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Type import-review-invalid: a line missing, repeated or unknown, or an included product outside the order.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected error occurred, such as a response that did not match its schema. The requestId leads to the log entry.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/document-forwards": {
       "post": {
         "summary": "Forward an own other document to finance or the manager",
@@ -11044,6 +12094,7 @@
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
+              "maximum": 10000,
               "default": 1
             },
             "required": false,
@@ -12267,7 +13318,7 @@
             }
           },
           "403": {
-            "description": "Only a seller with a seller code may create orders, and only for the own portfolio.",
+            "description": "Only a seller with a seller code may create orders.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12305,7 +13356,7 @@
             }
           },
           "404": {
-            "description": "No customer has this code.",
+            "description": "No customer has this code, or it is outside the seller's current portfolio; both answers are the same.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13161,7 +14212,7 @@
             }
           },
           "403": {
-            "description": "Not the seller who created the order, another role, a seller without a seller code, or the customer left the portfolio.",
+            "description": "The seller reads the order but did not create it, the creator's customer left the portfolio, another role, or a seller without a seller code.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13199,7 +14250,7 @@
             }
           },
           "404": {
-            "description": "No order has this id.",
+            "description": "No order has this id, or the seller cannot read it; both answers are the same.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13376,7 +14427,7 @@
     "/api/v1/orders/{id}/submit": {
       "post": {
         "summary": "Submit an order draft",
-        "description": "Checks the seller's own draft against current ERP eligibility, credit and synchronized ERP list prices before handoff. Changed prices require an explicit confirmation of the current quote.",
+        "description": "Checks the seller's own draft against current ERP eligibility, credit and synchronized ERP list prices before handoff. Changed prices require an explicit confirmation of the current quote. An order with lines to review requires reviewConfirmed.",
         "security": [
           {
             "bearerAuth": []
@@ -13569,7 +14620,7 @@
             }
           },
           "403": {
-            "description": "The current seller cannot submit this order.",
+            "description": "The seller reads the order but may not submit it (not the creator, or the customer left the portfolio), another role, or a seller without a seller code.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13607,7 +14658,7 @@
             }
           },
           "404": {
-            "description": "No order has this id.",
+            "description": "No order has this id, or the seller cannot read it; both answers are the same.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13672,6 +14723,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/OrderSubmissionStaleProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrderImportReviewRequiredProblem"
                     },
                     {
                       "$ref": "#/components/schemas/OrderBeingSentProblem"
@@ -13758,13 +14812,16 @@
             }
           },
           "422": {
-            "description": "The draft has no items, an unavailable product or an invalid total, and nothing was sent; or the ERP refused the order (type order-refused-by-erp, with a Portuguese detail), which is back in DRAFT.",
+            "description": "The draft has no items, an unavailable product or an invalid total, or has lines to review and reviewConfirmed is not true (type order-review-required, with a Portuguese detail), and nothing was sent; or the ERP refused the order (type order-refused-by-erp, with a Portuguese detail), which is back in DRAFT.",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/OrderRefusedByErpProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrderReviewRequiredProblem"
                     },
                     {
                       "$ref": "#/components/schemas/OrderRuleProblem"
@@ -13894,7 +14951,7 @@
     "/api/v1/orders/{id}/retry": {
       "post": {
         "summary": "Send a failed order again",
-        "description": "Resends an order of the signed-in seller that is in SEND_ERROR for at least 30 seconds, or stuck in SENDING for more than 2 minutes, with the same idempotency key and content. The ERP is searched by the order reference first: an order it already holds is recorded as sent; only when it holds none is the customer read again (status, overdue titles and seller). The credit limit and the prices are not checked again. Can take up to about 65 seconds. Shares the submission limit.",
+        "description": "Resends an order of the signed-in seller that is in SEND_ERROR for at least 30 seconds and past any wait the ERP asked for with Retry-After on a 429, or stuck in SENDING for more than 2 minutes, with the same idempotency key and content. The ERP is searched by the order reference first: an order it already holds is recorded as sent; only when it holds none is the customer read again (status, overdue titles and seller). The credit limit and the prices are not checked again. Can take up to about 65 seconds. Shares the submission limit.",
         "security": [
           {
             "bearerAuth": []
@@ -14065,7 +15122,7 @@
             }
           },
           "403": {
-            "description": "The current seller cannot send this order, also when the ERP now assigns the customer to another seller.",
+            "description": "The seller reads the order but may not send it (not the creator, or the customer left the portfolio), another role, or the ERP now assigns the customer to another seller.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14103,7 +15160,7 @@
             }
           },
           "404": {
-            "description": "No order has this id.",
+            "description": "No order has this id, or the seller cannot read it; both answers are the same.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14141,10 +15198,10 @@
             }
           },
           "409": {
-            "description": "The order is already being sent, or failed less than 30 seconds ago (type order-being-sent, with the detail `Aguarde alguns segundos para tentar de novo.` and Retry-After); it is in a state that cannot be sent again (type order-not-retryable); or the ERP now has the customer blocked, inactive, overdue or missing (type customer-not-eligible, with reasons). The order keeps its status.",
+            "description": "The order is already being sent, or failed less than 30 seconds ago or before the ERP's advertised Retry-After of a 429 (type order-being-sent, with the detail `Aguarde alguns segundos para tentar de novo.`, or `Aguarde cerca de N minutos para tentar de novo.` when more than a minute is left, and Retry-After; the ERP's wait counts for at most 24 hours); it is in a state that cannot be sent again (type order-not-retryable); or the ERP now has the customer blocked, inactive, overdue or missing (type customer-not-eligible, with reasons). The order keeps its status.",
             "headers": {
               "Retry-After": {
-                "description": "Only after a failure less than 30 seconds ago: whole seconds, rounded up, until the retry is accepted.",
+                "description": "Only after a recent failure: whole seconds, rounded up, until the retry is accepted, the later of 30 seconds after the failure and the ERP's advertised wait, counted for at most 24 hours.",
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -14546,7 +15603,7 @@
             }
           },
           "403": {
-            "description": "The current user cannot forward this order.",
+            "description": "The seller reads the order but may not forward it (not the creator, or the customer left the portfolio), another role, or a seller without a seller code.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14584,7 +15641,7 @@
             }
           },
           "404": {
-            "description": "No order has this id.",
+            "description": "No order has this id, or the seller cannot read it; both answers are the same.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14888,7 +15945,7 @@
     "/api/v1/orders/{id}/back-to-draft": {
       "post": {
         "summary": "Return an order to draft",
-        "description": "The SELLER who created a CREDIT_BLOCKED or REJECTED order can return it while the customer remains in the seller's portfolio. The current seller of the customer can also return a SEND_ERROR order at least 30 seconds old or an order in SENDING for more than two minutes, provided a search by reference confirms the ERP does not hold it. The return records the seller and server time in the status history and shares the submission limit.",
+        "description": "The SELLER who created a CREDIT_BLOCKED or REJECTED order can return it while the customer remains in the seller's portfolio. The current seller of the customer can also return a SEND_ERROR order at least 30 seconds old and past any wait the ERP asked for with Retry-After on a 429, or an order in SENDING for more than two minutes, provided a search by reference confirms the ERP does not hold it. The return records the seller and server time in the status history and shares the submission limit.",
         "security": [
           {
             "bearerAuth": []
@@ -15059,7 +16116,7 @@
             }
           },
           "403": {
-            "description": "Only a SELLER with a seller code can return an order.",
+            "description": "Another role, a seller without a seller code, or a seller who reads the order but may not return it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -15097,7 +16154,7 @@
             }
           },
           "404": {
-            "description": "The order was not found or cannot be accessed by this seller.",
+            "description": "No order has this id, or the seller cannot read it; both answers are the same.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -15138,7 +16195,7 @@
             "description": "The order cannot return (order-not-returnable), is being sent or failed too recently (order-being-sent), is already held by the ERP (order-in-erp), or its presence in the ERP could not be established (order-erp-presence-unknown).",
             "headers": {
               "Retry-After": {
-                "description": "After a failure less than 30 seconds ago, the remaining whole seconds rounded up.",
+                "description": "After a recent failure, the remaining whole seconds rounded up, until the later of 30 seconds after the failure and the ERP's advertised wait, counted for at most 24 hours.",
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -15804,7 +16861,7 @@
     "/api/v1/orders/{id}/reject": {
       "post": {
         "summary": "Reject a waiting order",
-        "description": "FINANCE or MANAGER rejects an order in AWAITING_FINANCE with a reason, which the seller reads in the order history. REJECTED is final. The ERP is not called.",
+        "description": "FINANCE or MANAGER may reject another user's order in AWAITING_FINANCE with a reason, which the seller reads in the order history. The creator cannot reject their own order even after changing roles. REJECTED is final. The ERP is not called.",
         "security": [
           {
             "bearerAuth": []
@@ -15975,7 +17032,7 @@
             }
           },
           "403": {
-            "description": "Only FINANCE and MANAGER reject.",
+            "description": "Only FINANCE and MANAGER may reject, and neither may reject an order they created.",
             "content": {
               "application/problem+json": {
                 "schema": {

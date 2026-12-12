@@ -1,4 +1,5 @@
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
+import { z } from "zod";
 
 import {
   problemSchema,
@@ -13,6 +14,8 @@ import {
   customerRefreshTooSoonType,
   customerRefreshUnavailableSchema,
   customerRefreshUnavailableType,
+  customerRefreshUserRateLimitSchema,
+  customerRefreshUserRateLimitType,
   customerSearchResponseSchema,
   searchQuerySchema,
 } from "./customers.schemas.js";
@@ -101,9 +104,11 @@ export function registerCustomersOpenApi(
       400: invalidInput("The customer code is not 1 to 64 characters."),
       401: unauthorized,
       403: problem(
-        "The signed-in user may not open this customer, for example a seller asking for a customer they have never served.",
+        "An administrator, or a seller without a seller code, also for a code that does not exist.",
       ),
-      404: problem("No customer has this code."),
+      404: problem(
+        "No customer has this code, or it is outside the seller's portfolio; both answers are the same.",
+      ),
       500: unexpectedErrorResponse,
     },
   });
@@ -112,7 +117,7 @@ export function registerCustomersOpenApi(
     path: "/api/v1/customers/{code}/refresh",
     summary: "Refresh a customer from the ERP",
     description:
-      "Reads the customer and its titles from the ERP, stores them and answers the recalculated record. A seller refreshes only customers of the current portfolio. One refresh per customer every 120 seconds, with at most 4 ERP reads. It can take about 15 seconds.",
+      "Reads the customer and its titles from the ERP, stores them and answers the recalculated record. A seller refreshes only customers of the current portfolio. One refresh per customer every 120 seconds, with at most 4 ERP reads. Each user can start five refreshes per rolling minute. It can take about 15 seconds.",
     security: [session],
     request: { params: customerCodeParamSchema },
     responses: {
@@ -130,10 +135,14 @@ export function registerCustomersOpenApi(
         "No customer has this code, or it is not in the seller's current portfolio.",
       ),
       429: {
-        description: `The customer was refreshed less than 120 seconds ago (type ${customerRefreshTooSoonType}). Retry-After and retryAfter give the seconds to wait.`,
+        description: `The customer was refreshed less than 120 seconds ago (${customerRefreshTooSoonType}) or the user reached five refresh starts per minute (${customerRefreshUserRateLimitType}). Retry-After and retryAfter give the seconds to wait.`,
+        headers: { "Retry-After": { schema: { type: "integer", minimum: 1 } } },
         content: {
           "application/problem+json": {
-            schema: customerRefreshTooSoonSchema,
+            schema: z.union([
+              customerRefreshTooSoonSchema,
+              customerRefreshUserRateLimitSchema,
+            ]),
           },
         },
       },

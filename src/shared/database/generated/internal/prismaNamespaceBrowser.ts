@@ -54,6 +54,7 @@ export const ModelName = {
   Customer: 'Customer',
   CustomerSellerChange: 'CustomerSellerChange',
   CustomerRefresh: 'CustomerRefresh',
+  CustomerRefreshUserLimit: 'CustomerRefreshUserLimit',
   Product: 'Product',
   Receivable: 'Receivable',
   SyncState: 'SyncState',
@@ -72,6 +73,7 @@ export const ModelName = {
   LoginAttempt: 'LoginAttempt',
   Contract: 'Contract',
   ContractProposal: 'ContractProposal',
+  ContractProposalClaim: 'ContractProposalClaim',
   TriageDocument: 'TriageDocument',
   DocumentForward: 'DocumentForward',
   Order: 'Order',
@@ -81,6 +83,7 @@ export const ModelName = {
   ChurnContact: 'ChurnContact',
   OrderImport: 'OrderImport',
   OrderImportLine: 'OrderImportLine',
+  OrderImportReview: 'OrderImportReview',
   ErpOrderMonthCount: 'ErpOrderMonthCount',
   ErpOrderCountState: 'ErpOrderCountState'
 } as const
@@ -137,6 +140,14 @@ export const CustomerRefreshScalarFieldEnum = {
 } as const
 
 export type CustomerRefreshScalarFieldEnum = (typeof CustomerRefreshScalarFieldEnum)[keyof typeof CustomerRefreshScalarFieldEnum]
+
+
+export const CustomerRefreshUserLimitScalarFieldEnum = {
+  userId: 'userId',
+  startedAt: 'startedAt'
+} as const
+
+export type CustomerRefreshUserLimitScalarFieldEnum = (typeof CustomerRefreshUserLimitScalarFieldEnum)[keyof typeof CustomerRefreshUserLimitScalarFieldEnum]
 
 
 export const ProductScalarFieldEnum = {
@@ -196,6 +207,7 @@ export const SyncRunScalarFieldEnum = {
   id: 'id',
   kind: 'kind',
   startedAt: 'startedAt',
+  startedBySession: 'startedBySession',
   endedAt: 'endedAt',
   result: 'result',
   failureKind: 'failureKind',
@@ -386,6 +398,7 @@ export const ContractProposalScalarFieldEnum = {
   minimumMonthlyCents: 'minimumMonthlyCents',
   hasAmendment: 'hasAmendment',
   evidence: 'evidence',
+  maliciousInstruction: 'maliciousInstruction',
   status: 'status',
   createdByUserId: 'createdByUserId',
   decidedByUserId: 'decidedByUserId',
@@ -395,6 +408,15 @@ export const ContractProposalScalarFieldEnum = {
 } as const
 
 export type ContractProposalScalarFieldEnum = (typeof ContractProposalScalarFieldEnum)[keyof typeof ContractProposalScalarFieldEnum]
+
+
+export const ContractProposalClaimScalarFieldEnum = {
+  triageDocumentId: 'triageDocumentId',
+  claimToken: 'claimToken',
+  claimedAt: 'claimedAt'
+} as const
+
+export type ContractProposalClaimScalarFieldEnum = (typeof ContractProposalClaimScalarFieldEnum)[keyof typeof ContractProposalClaimScalarFieldEnum]
 
 
 export const TriageDocumentScalarFieldEnum = {
@@ -437,6 +459,7 @@ export const OrderScalarFieldEnum = {
   status: 'status',
   totalCents: 'totalCents',
   erpOrderNumber: 'erpOrderNumber',
+  erpRetryNotBefore: 'erpRetryNotBefore',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
@@ -484,7 +507,9 @@ export const ChurnContactScalarFieldEnum = {
   id: 'id',
   customerCode: 'customerCode',
   userId: 'userId',
-  contactedAt: 'contactedAt'
+  contactedAt: 'contactedAt',
+  clearedAt: 'clearedAt',
+  clearedBy: 'clearedBy'
 } as const
 
 export type ChurnContactScalarFieldEnum = (typeof ChurnContactScalarFieldEnum)[keyof typeof ChurnContactScalarFieldEnum]
@@ -510,10 +535,22 @@ export const OrderImportLineScalarFieldEnum = {
   quantity: 'quantity',
   unit: 'unit',
   printedUnitPriceCents: 'printedUnitPriceCents',
-  status: 'status'
+  status: 'status',
+  decision: 'decision',
+  decidedProductCode: 'decidedProductCode'
 } as const
 
 export type OrderImportLineScalarFieldEnum = (typeof OrderImportLineScalarFieldEnum)[keyof typeof OrderImportLineScalarFieldEnum]
+
+
+export const OrderImportReviewScalarFieldEnum = {
+  orderId: 'orderId',
+  reviewedByUserId: 'reviewedByUserId',
+  reviewedAt: 'reviewedAt',
+  itemsDigest: 'itemsDigest'
+} as const
+
+export type OrderImportReviewScalarFieldEnum = (typeof OrderImportReviewScalarFieldEnum)[keyof typeof OrderImportReviewScalarFieldEnum]
 
 
 export const ErpOrderMonthCountScalarFieldEnum = {

@@ -173,8 +173,9 @@ afterAll(async () => {
   await postgres?.stop();
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   nowMs = start;
+  await db().customerRefreshUserLimit.deleteMany();
 });
 
 describe("usage limit per customer", () => {
@@ -352,6 +353,61 @@ async function storeTitle(title: ErpTitle) {
 }
 
 describe("what a refresh stores", () => {
+  it("S3-40-A3 removes a title omitted by the next complete ERP snapshot", async () => {
+    const code = await insertCustomer();
+    const erp = fakeCustomerErp(seller);
+    const app = startInstance(erp);
+    const removed = erpTitle(code, 95_001);
+    const retained = erpTitle(code, 95_002);
+    const otherCustomer = await insertCustomer();
+    const otherTitle = erpTitle(otherCustomer, 95_003);
+    const outsideCoverage = erpTitle(code, 95_004, { emissao: "2026-09-30" });
+    await storeTitle(otherTitle);
+    erp.setTitles([removed, retained]);
+    const original = await refresh(app, code).expect(200);
+    expect(original.body).toHaveProperty("titles", [
+      expect.objectContaining({ number: retained.numero }),
+      expect.objectContaining({ number: removed.numero }),
+    ]);
+
+    nowMs += 120_000;
+    erp.setTitles([retained]);
+    const updated = await refresh(app, code).expect(200);
+    expect(updated.body).toMatchObject({
+      dataAsOf: new Date(nowMs).toISOString(),
+    });
+    expect(await readRecord(app, code)).toHaveProperty("titles", [
+      expect.objectContaining({
+        number: retained.numero,
+        amountCents: retained.valorCentavos,
+      }),
+    ]);
+
+    nowMs += 120_000;
+    await storeTitle(outsideCoverage);
+    erp.setTitles([]);
+    await refresh(app, code).expect(200);
+    expect(
+      await db().receivable.findMany({
+        where: {
+          erpNumber: {
+            in: [
+              removed.numero,
+              retained.numero,
+              otherTitle.numero,
+              outsideCoverage.numero,
+            ],
+          },
+        },
+        orderBy: { erpNumber: "asc" },
+        select: { erpNumber: true },
+      }),
+    ).toEqual([
+      { erpNumber: otherTitle.numero },
+      { erpNumber: outsideCoverage.numero },
+    ]);
+  });
+
   it("raises the available credit when the ERP shows a title as paid", async () => {
     const erp = fakeCustomerErp(seller);
     const code = await insertCustomer();
@@ -501,10 +557,14 @@ async function storedData(code: string) {
   };
 }
 
-async function readRecord(app: ReturnType<typeof createApp>, code: string) {
+async function readRecord(
+  app: ReturnType<typeof createApp>,
+  code: string,
+  token = sessions.juliana,
+) {
   const answer = await request(app)
     .get(`/api/v1/customers/${code}`)
-    .set("Authorization", `Bearer ${sessions.juliana}`)
+    .set("Authorization", `Bearer ${token}`)
     .expect(200);
   return answer.body as unknown;
 }
@@ -562,13 +622,6 @@ describe("when the ERP cannot be used", () => {
         );
       },
     },
-    {
-      name: "has 4 pages of titles",
-      reads: 2,
-      arrange: (erp, code) => {
-        erp.setTitles(titlesOf(code, 151, 91_200));
-      },
-    },
   ])(
     "answers 503 with the stored record and writes nothing when it $name",
     async ({ reads, arrange }) => {
@@ -595,6 +648,35 @@ describe("when the ERP cannot be used", () => {
       expect(erp.calls).toHaveLength(reads);
     },
   );
+
+  it("retains stored titles and freshness when the second ERP page is incomplete", async () => {
+    const code = await insertCustomer();
+    const erp = fakeCustomerErp(seller);
+    const app = startInstance(erp);
+    erp.setTitles(titlesOf(code, 2, 94_300));
+    await refresh(app, code).expect(200);
+    const before = await storedData(code);
+    const record = await readRecord(app, code);
+
+    nowMs = start + 120_000;
+    erp.setTitles(titlesOf(code, 51, 94_400));
+    erp.answerWith((url) =>
+      isTitlePage(url, 2)
+        ? Response.json({
+            dados: [],
+            pagina: 2,
+            tamanho: 50,
+            total: 51,
+            totalPaginas: 2,
+          })
+        : undefined,
+    );
+
+    const answer = await refresh(app, code).expect(503);
+    expect(answer.body).toHaveProperty("record", record);
+    expect(await readRecord(app, code)).toEqual(record);
+    expect(await storedData(code)).toEqual(before);
+  });
 
   it("answers 503 with the stored record, keeping the window, when it is not configured", async () => {
     const erp = fakeCustomerErp(seller);
@@ -663,6 +745,19 @@ describe("reads per refresh", () => {
     );
   });
 
+  it("reads 160 titles on four pages and stores every title", async () => {
+    const erp = fakeCustomerErp(seller);
+    const code = await insertCustomer();
+    erp.setTitles(titlesOf(code, 160, 92_200));
+
+    await refresh(startInstance(erp), code).expect(200);
+
+    expect(erp.calls).toHaveLength(5);
+    expect(await db().receivable.count({ where: { customerCode: code } })).toBe(
+      160,
+    );
+  });
+
   it("succeeds when one temporary failure clears on the retry", async () => {
     const erp = fakeCustomerErp(seller);
     const code = await insertCustomer();
@@ -693,6 +788,232 @@ describe("reads per refresh", () => {
 });
 
 describe("when the database fails", () => {
+  it.each([
+    { budget: "within", status: 200 },
+    { budget: "over", status: 500 },
+  ])(
+    "preserves atomicity for writes $budget the ten-second budget",
+    async ({ budget, status }) => {
+      const code = await insertCustomer();
+      const erp = fakeCustomerErp(seller);
+      const app = startInstance(erp);
+      erp.setTitles(titlesOf(code, 1, 98_100));
+      await refresh(app, code).expect(200);
+      const before = await storedData(code);
+      const record = await readRecord(app, code);
+
+      nowMs = start + 120_000;
+      erp.changeCustomer({ limiteCreditoCentavos: 7_000_000 });
+      erp.setTitles(titlesOf(code, 51, 98_000));
+      await db().$executeRawUnsafe(`
+      CREATE FUNCTION s340_slow_write() RETURNS trigger AS $$
+      BEGIN
+        IF NEW.erp_number IN (98000, 98050) OR
+           (TG_ARGV[0] = 'over' AND NEW.erp_number IN (98001, 98049)) THEN
+          PERFORM pg_sleep(2.65);
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql`);
+      try {
+        await db().$executeRawUnsafe(`
+        CREATE TRIGGER s340_slow_write BEFORE INSERT ON receivables
+        FOR EACH ROW EXECUTE FUNCTION s340_slow_write('${budget}')`);
+        try {
+          await refresh(app, code).expect(status);
+        } finally {
+          await db().$executeRawUnsafe(
+            "DROP TRIGGER s340_slow_write ON receivables",
+          );
+        }
+      } finally {
+        await db().$executeRawUnsafe("DROP FUNCTION s340_slow_write()");
+      }
+
+      if (status === 500) {
+        expect(await storedData(code)).toEqual(before);
+        expect(await readRecord(app, code)).toEqual(record);
+      } else {
+        expect(await readRecord(app, code)).toMatchObject({
+          creditLimitCents: 7_000_000,
+          dataAsOf: new Date(nowMs).toISOString(),
+        });
+        const { titles } = await storedData(code);
+        expect(titles.map(({ erpNumber }) => erpNumber)).toEqual(
+          Array.from({ length: 51 }, (_, index) => 98_000 + index),
+        );
+      }
+    },
+  );
+
+  it("S3-40-A2 preserves the entire stored record when the second title batch fails", async () => {
+    const code = await insertCustomer();
+    const erp = fakeCustomerErp(seller);
+    const app = startInstance(erp);
+    const existing = erpTitle(code, 96_000);
+    erp.setTitles([existing]);
+    await refresh(app, code).expect(200);
+    const before = await readRecord(app, code, sessions.manager);
+    expect(before).toMatchObject({
+      dataAsOf: new Date(start).toISOString(),
+      seller,
+      creditLimitCents: 5_000_000,
+    });
+    const originalCustomer = await storedCustomer(code);
+    const originalTitles = await db().receivable.findMany({
+      where: { customerCode: code },
+    });
+    nowMs += 120_000;
+    erp.changeCustomer({
+      limiteCreditoCentavos: 7_000_000,
+      vendedor: "Carla Menezes",
+      atualizadoEm: "2026-12-07T10:06:00-03:00",
+    });
+    erp.setTitles(
+      Array.from({ length: 120 }, (_, index) =>
+        erpTitle(code, 96_000 + index, {
+          valorCentavos: 110_000,
+        }),
+      ),
+    );
+    await db().$executeRawUnsafe("CREATE SEQUENCE refresh_second_batch");
+    try {
+      await db().$executeRawUnsafe(`
+        CREATE FUNCTION fail_second_title_batch() RETURNS trigger AS $$
+        BEGIN
+          IF NEW.erp_number = 96050 AND EXISTS (
+            SELECT 1 FROM receivables
+            WHERE customer_code = NEW.customer_code AND erp_number = 96049
+          ) THEN
+            PERFORM nextval('refresh_second_batch');
+            RAISE EXCEPTION 'Synthetic second batch failure';
+          END IF;
+          RETURN NEW;
+        END;
+        $$ LANGUAGE plpgsql`);
+      try {
+        await db().$executeRawUnsafe(`
+          CREATE TRIGGER fail_second_title_batch BEFORE INSERT ON receivables
+          FOR EACH ROW EXECUTE FUNCTION fail_second_title_batch()`);
+        try {
+          await refresh(app, code, sessions.manager).expect(500);
+          const [failure] = await db().$queryRaw<{ is_called: boolean }[]>`
+            SELECT is_called FROM refresh_second_batch`;
+          expect(
+            failure?.is_called,
+            "the second batch failed after the first was written",
+          ).toBe(true);
+        } finally {
+          await db().$executeRawUnsafe(
+            "DROP TRIGGER fail_second_title_batch ON receivables",
+          );
+        }
+      } finally {
+        await db().$executeRawUnsafe("DROP FUNCTION fail_second_title_batch()");
+      }
+    } finally {
+      await db().$executeRawUnsafe("DROP SEQUENCE refresh_second_batch");
+    }
+    expect(
+      await db().customerRefresh.findUnique({
+        where: { customerCode: code },
+      }),
+    ).toMatchObject({ refreshedAt: new Date(start) });
+    expect(await readRecord(app, code, sessions.manager)).toEqual(before);
+    expect(await storedCustomer(code)).toEqual(originalCustomer);
+    expect(
+      await db().receivable.findMany({ where: { customerCode: code } }),
+    ).toEqual(originalTitles);
+    expect(
+      await db().customerSellerChange.count({
+        where: { customerCode: code },
+      }),
+    ).toBe(0);
+  });
+
+  it("S3-40-A3 restores an omitted title when dating the refresh fails after its removal", async () => {
+    const code = await insertCustomer();
+    const erp = fakeCustomerErp(seller);
+    const app = startInstance(erp);
+    const kept = erpTitle(code, 97_001);
+    const omitted = erpTitle(code, 97_002);
+    erp.setTitles([kept, omitted]);
+    await refresh(app, code).expect(200);
+    const originalTitles = await db().receivable.findMany({
+      where: { customerCode: code },
+      orderBy: { erpNumber: "asc" },
+    });
+    expect(originalTitles.map(({ erpNumber }) => erpNumber)).toEqual([
+      kept.numero,
+      omitted.numero,
+    ]);
+    nowMs += 120_000;
+    erp.setTitles([kept]);
+    const reads = erp.calls.length;
+
+    await db().$executeRawUnsafe("CREATE SEQUENCE refresh_title_removed");
+    try {
+      await db().$executeRawUnsafe(`
+        CREATE FUNCTION note_title_removal() RETURNS trigger AS $$
+        BEGIN
+          PERFORM nextval('refresh_title_removed');
+          RETURN OLD;
+        END;
+        $$ LANGUAGE plpgsql`);
+      await db().$executeRawUnsafe(`
+        CREATE FUNCTION fail_refresh_dating() RETURNS trigger AS $$
+        BEGIN RAISE EXCEPTION 'Synthetic dating failure'; END;
+        $$ LANGUAGE plpgsql`);
+      try {
+        await db().$executeRawUnsafe(`
+          CREATE TRIGGER note_title_removal BEFORE DELETE ON receivables
+          FOR EACH ROW EXECUTE FUNCTION note_title_removal()`);
+        // The claim also updates this row; only the final dating changes refreshed_at.
+        await db().$executeRawUnsafe(`
+          CREATE TRIGGER fail_refresh_dating BEFORE UPDATE ON customer_refreshes
+          FOR EACH ROW
+          WHEN (OLD.refreshed_at IS DISTINCT FROM NEW.refreshed_at)
+          EXECUTE FUNCTION fail_refresh_dating()`);
+        try {
+          await refresh(app, code).expect(500);
+          expect(erp.calls.slice(reads)).toEqual([
+            `/v1/clientes/${code}`,
+            "/v1/titulos",
+          ]);
+          const [removal] = await db().$queryRaw<{ is_called: boolean }[]>`
+            SELECT is_called FROM refresh_title_removed`;
+          expect(
+            removal?.is_called,
+            "the omitted title was removed before the dating failed",
+          ).toBe(true);
+        } finally {
+          await db().$executeRawUnsafe(
+            "DROP TRIGGER fail_refresh_dating ON customer_refreshes",
+          );
+          await db().$executeRawUnsafe(
+            "DROP TRIGGER note_title_removal ON receivables",
+          );
+        }
+      } finally {
+        await db().$executeRawUnsafe("DROP FUNCTION fail_refresh_dating()");
+        await db().$executeRawUnsafe("DROP FUNCTION note_title_removal()");
+      }
+    } finally {
+      await db().$executeRawUnsafe("DROP SEQUENCE refresh_title_removed");
+    }
+    expect(
+      await db().receivable.findMany({
+        where: { customerCode: code },
+        orderBy: { erpNumber: "asc" },
+      }),
+    ).toEqual(originalTitles);
+    expect(
+      await db().customerRefresh.findUnique({
+        where: { customerCode: code },
+      }),
+    ).toMatchObject({ refreshedAt: new Date(start) });
+  });
+
   /** Makes a write fail with a message that quotes the customer. */
   async function failing(
     event: string,
@@ -713,6 +1034,27 @@ describe("when the database fails", () => {
       await db().$executeRawUnsafe("DROP FUNCTION fail_refresh()");
     }
   }
+
+  it("rolls back new titles and customer changes when deleting an omitted title fails", async () => {
+    const code = await insertCustomer();
+    const erp = fakeCustomerErp(seller);
+    const app = startInstance(erp);
+    erp.setTitles(titlesOf(code, 1, 94_600));
+    await refresh(app, code).expect(200);
+    const before = await storedData(code);
+    const record = await readRecord(app, code);
+
+    nowMs = start + 120_000;
+    erp.changeCustomer({ limiteCreditoCentavos: 7_000_000 });
+    erp.setTitles(titlesOf(code, 1, 94_601));
+
+    await failing("DELETE", "receivables", async () => {
+      await refresh(app, code).expect(500);
+    });
+
+    expect(await readRecord(app, code)).toEqual(record);
+    expect(await storedData(code)).toEqual(before);
+  });
 
   it.each([
     {
@@ -811,6 +1153,41 @@ describe("beside the synchronization", () => {
     expect(answer.body).toHaveProperty("record", record);
     expect(erp.calls).toEqual([]);
   }
+
+  it("lets distinct customers retry after a busy turn while keeping the winner's 120-second window", async () => {
+    const erp = fakeCustomerErp(seller);
+    const app = startInstance(erp);
+    const winner = await insertCustomer();
+    const firstRefused = await insertCustomer();
+    const secondRefused = await insertCustomer();
+    await syncStatus(null);
+    const held = await heldRefresh(erp, app, winner);
+
+    try {
+      const contender = startInstance(erp);
+      const refused = await Promise.all([
+        refresh(contender, firstRefused).expect(503),
+        refresh(contender, secondRefused).expect(503),
+      ]);
+      for (const [index, answer] of refused.entries())
+        expect(answer.body).toMatchObject({
+          type: unavailableType,
+          record: { code: [firstRefused, secondRefused][index] },
+        });
+      expect([...erp.calls]).toEqual([`/v1/clientes/${winner}`]);
+    } finally {
+      held.resume();
+      expect((await held.answer).status).toBe(200);
+    }
+
+    await refresh(app, firstRefused).expect(200);
+    await refresh(app, secondRefused).expect(200);
+    nowMs = start + 119_000;
+    const tooSoon = await refresh(app, winner).expect(429);
+    expect(tooSoon.body).toMatchObject({ type: tooSoonType, retryAfter: 1 });
+    nowMs = start + 120_000;
+    await refresh(app, winner).expect(200);
+  });
 
   it("makes no ERP read during a cooldown and does not take the window", async () => {
     const erp = fakeCustomerErp(seller);

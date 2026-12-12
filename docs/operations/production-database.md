@@ -507,7 +507,7 @@ try {
 }
 ```
 
-**Check.** The counts match what steps 5, 7, 8 and 9 reported, and `demo_contracts` is `0`: no fictional `DEMO-` contract of the seed reached production. The line printed by the block says `SELLER`, then `own customer 200` and `customer of another seller 403`: the seller sees only the customers of their own `seller_code`.
+**Check.** The counts match what steps 5, 7, 8 and 9 reported, and `demo_contracts` is `0`: no fictional `DEMO-` contract of the seed reached production. The line printed by the block says `SELLER`, then `own customer 200` and `customer of another seller 404` (the same answer as for a code that does not exist, ADR-0036): the seller sees only the customers of their own `seller_code`.
 
 **If it fails.** Stop and record only counts. A seller with an empty portfolio usually has a `seller_code` that differs from the ERP; compare it privately. Correct it with a single `UPDATE`, recorded in the pull request, only with Antonio's approval, and only after a backup that you verify first:
 

@@ -36,6 +36,8 @@
     "churn:import": "node --import tsx scripts/import-churn-scores.ts",
     "triage:smoke": "node --import tsx scripts/triage-smoke.ts",
     "triage:eval": "node --import tsx scripts/triage-eval.ts",
+    "triage:lines-eval": "node --import tsx scripts/order-lines-eval.ts",
+    "triage:contracts-eval": "node --import tsx scripts/contract-eval.ts",
     "verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm test:architecture && pnpm spec:validate && pnpm openapi:check && pnpm skills:check",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",

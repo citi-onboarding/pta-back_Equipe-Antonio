@@ -31,6 +31,7 @@ import {
   submitOrderResultSchema,
   submitOrderSentSchema,
 } from "./orders.schemas.js";
+import { submitUnavailable } from "./orders-delivery.service.js";
 import type { createOrdersService } from "./orders.service.js";
 
 type Service = ReturnType<typeof createOrdersService>;
@@ -79,13 +80,8 @@ function assertJsonIfPresent(request: Request) {
   }
 }
 
-function deliveryUnavailable() {
-  return new HttpProblem(
-    503,
-    "Service Unavailable",
-    "Order submission is temporarily unavailable.",
-  );
-}
+// The same 503 as a submission that cannot read the ERP in time.
+const deliveryUnavailable = submitUnavailable;
 
 function sendSent(
   response: Response,
@@ -183,7 +179,7 @@ export function createOrdersRouter(
     async (request, response) => {
       const { id } = orderIdParamSchema.parse(request.params);
       assertJsonIfPresent(request);
-      const { confirmPrices } = submitOrderBodySchema.parse(
+      const { confirmPrices, reviewConfirmed } = submitOrderBodySchema.parse(
         request.body === undefined ? {} : request.body,
       );
       const user = sessionOf(response);
@@ -193,6 +189,7 @@ export function createOrdersRouter(
       const result = submitOrderResultSchema.safeParse(
         await service.submitOrder(id, user, {
           ...(confirmPrices === undefined ? {} : { confirmPrices }),
+          ...(reviewConfirmed === undefined ? {} : { reviewConfirmed }),
           ...(priceQuote === undefined ? {} : { priceQuote }),
         }),
       );

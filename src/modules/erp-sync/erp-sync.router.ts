@@ -23,7 +23,7 @@ export interface SyncStatusView {
 }
 
 export interface ErpSyncHttpDependencies {
-  runRound: () => Promise<RoundResult>;
+  runRound: (startedBySession?: boolean) => Promise<RoundResult>;
   readStatus: () => Promise<SyncStatusView | null>;
   schedulerSecret: string | undefined;
   /** Session guard for the status route, composed from S1-01 by the app. */
@@ -66,7 +66,10 @@ function unauthorized(): HttpProblem {
   );
 }
 
-const statusCodeByResult: Record<RoundResult["status"], number> = {
+const statusCodeByResult: Record<
+  Exclude<RoundResult["status"], "session_rate_limited">,
+  number
+> = {
   completed: 200,
   interrupted: 200,
   cooling_down: 200,
@@ -91,11 +94,25 @@ export function createErpSyncRunRouter(
     if (!dependencies.requireAdmin) throw unauthorized();
     // Returned so Express 5 forwards a rejected asynchronous guard to the
     // problem handler instead of leaving the rejection unhandled.
+    response.locals.erpSyncSessionTrigger = true;
     return dependencies.requireAdmin(request, response, next);
   };
 
   router.post("/run", authorizeRun, async (_request, response) => {
-    const result = await dependencies.runRound();
+    const result =
+      response.locals.erpSyncSessionTrigger === true
+        ? await dependencies.runRound(true)
+        : await dependencies.runRound();
+    if (result.status === "session_rate_limited") {
+      throw new HttpProblem(
+        429,
+        "Too Many Requests",
+        "An administrator started a synchronization round less than five minutes ago.",
+        undefined,
+        {},
+        { "Retry-After": String(result.retryAfter) },
+      );
+    }
     sendValidated(
       response.status(statusCodeByResult[result.status]),
       syncRunResponseSchema,

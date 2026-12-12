@@ -6,7 +6,7 @@ Ensures customer PDF bytes are removed after their recorded retention deadline w
 
 ### Requirement: Deadline-bounded PDF purge
 
-The system SHALL clear the PDF content and replace the filename with `apagado` only for triage documents whose `delete_after` is at or before the purge instant. It SHALL also clear `order_import_lines.printed_text` derived from expired or missing triage documents. It SHALL also clear `contract_proposals.evidence` of `pending` and `discarded` proposals whose source triage document is expired or missing, through the S3-04 `purgeExpiredEvidence`, and SHALL keep the excerpts of proposals confirmed before their source expired (ADR-0027). It MUST retain triage records, results, other order line fields, and AI execution records and costs.
+The system SHALL clear the PDF content and replace the filename with `apagado` only for triage documents whose `delete_after` is at or before the purge instant. It SHALL also clear `order_import_lines.printed_text` derived from expired or missing triage documents. It SHALL also clear `contract_proposals.evidence` of `pending` and `discarded` proposals whose source triage document is expired or missing, through the S3-04 `purgeExpiredEvidence`, and SHALL keep the excerpts of proposals confirmed before their source expired (ADR-0027). It MUST retain triage records, results, other order line fields, and AI execution records and costs. In a retained result, it SHALL replace the observation quoting a printed CNPJ that matches no customer in reach with `CNPJ apagado` and a classified triage's `reason` with `Motivo apagado`, also when the analysis completes after the purge.
 
 #### Scenario: Boundary and retained history
 
@@ -36,7 +36,7 @@ The system SHALL clear the PDF content and replace the filename with `apagado` o
 #### Scenario: Analysis completes after purge
 
 - **WHEN** an in-flight analysis completes after its due PDF has been purged
-- **THEN** its terminal triage and steps remain, but neither its stored filename nor its result JSON regain the original filename or PDF bytes
+- **THEN** its terminal triage and steps remain, but neither its stored filename nor its result JSON regain the original filename, PDF bytes, printed unmatched CNPJ, or AI reason
 
 ### Requirement: Scheduler and local invocation
 

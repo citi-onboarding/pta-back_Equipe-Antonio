@@ -77,6 +77,10 @@ export const orderNotForwardableType =
   "https://node-boilerplate.dev/problems/order-not-forwardable";
 export const orderNotAwaitingFinanceType =
   "https://node-boilerplate.dev/problems/order-not-awaiting-finance";
+export const orderReviewRequiredType =
+  "https://node-boilerplate.dev/problems/order-review-required";
+export const importReviewRequiredType =
+  "https://node-boilerplate.dev/problems/import-review-required";
 export const customerNotEligibleType =
   "https://node-boilerplate.dev/problems/customer-not-eligible";
 
@@ -84,6 +88,10 @@ export const submitOrderBodySchema = z
   .strictObject({
     confirmPrices: z.boolean().optional().openapi({
       description: "Acknowledges the current Order-Price-Quote.",
+    }),
+    reviewConfirmed: z.boolean().optional().openapi({
+      description:
+        "The seller reviewed the lines marked for review. Required for an order not made from a PDF that has a metre item or an item marked for review; not stored. PDF orders use the stored line review instead.",
     }),
   })
   .openapi("SubmitOrderRequest");
@@ -268,6 +276,13 @@ export const orderRefusedByErpProblemSchema = problemSchema
   })
   .openapi("OrderRefusedByErpProblem");
 
+export const orderReviewRequiredProblemSchema = problemSchema
+  .extend({
+    type: z.literal(orderReviewRequiredType),
+    status: z.literal(422),
+  })
+  .openapi("OrderReviewRequiredProblem");
+
 // The members exclude each other, so the published union is a oneOf.
 export const submitOrderConflictSchema = z
   .union([
@@ -304,6 +319,13 @@ export const submitOrderConflictSchema = z
         status: z.literal(409),
       })
       .openapi("OrderSubmissionStaleProblem"),
+    problemSchema
+      .extend({
+        type: z.literal(importReviewRequiredType),
+        status: z.literal(409),
+        reason: z.enum(["missing", "stale"]),
+      })
+      .openapi("OrderImportReviewRequiredProblem"),
     orderBeingSentProblemSchema,
   ])
   .openapi({}, { unionPreferredType: "oneOf" });

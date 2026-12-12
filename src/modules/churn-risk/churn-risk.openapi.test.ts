@@ -24,11 +24,12 @@ function generate() {
   const document = createOpenApiDocument(registry);
   const paths = document.paths as unknown as Record<
     string,
-    { get?: Operation; post?: Operation } | undefined
+    { get?: Operation; post?: Operation; delete?: Operation } | undefined
   >;
   return {
     list: paths["/api/v1/churn-risk"]?.get,
     contact: paths["/api/v1/churn-risk/{customerCode}/contact"]?.post,
+    unmark: paths["/api/v1/churn-risk/{customerCode}/contact"]?.delete,
   };
 }
 
@@ -104,6 +105,30 @@ describe("registerChurnRiskOpenApi (T16)", () => {
     });
     expect(bodyOf(contact, "201")).toMatchObject({
       required: ["customerCode", "contactedAt"],
+    });
+  });
+});
+
+describe("registerChurnRiskOpenApi unmark (T18)", () => {
+  it("documents the unmark with the mark's errors, no body and a null contact", () => {
+    const { unmark } = generate();
+
+    expect(unmark?.security).toEqual([{ sessionScheme: [] }]);
+    expect(statusesOf(unmark)).toEqual([
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "500",
+    ]);
+    expect(unmark?.parameters).toMatchObject([
+      { name: "customerCode", in: "path", schema: { maxLength: 64 } },
+    ]);
+    expect(unmark?.requestBody).toBeUndefined();
+    expect(bodyOf(unmark, "200")).toMatchObject({
+      required: ["customerCode", "contactedAt"],
+      properties: { contactedAt: { type: "null" } },
     });
   });
 });

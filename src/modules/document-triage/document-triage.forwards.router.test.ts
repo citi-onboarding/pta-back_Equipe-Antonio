@@ -215,6 +215,19 @@ describe("GET /", () => {
     await request(app).get("/").expect(400);
     await request(app).get("/?box=received&page=0").expect(400);
   });
+
+  it("stops the page at 10000 (S3-43-A1)", async () => {
+    const { app, repository } = setup("FINANCE");
+
+    await request(app).get("/?box=received&page=10001").expect(400);
+    expect(repository.list).not.toHaveBeenCalled();
+    await request(app).get("/?box=received&page=10000").expect(200);
+    expect(repository.list).toHaveBeenCalledExactlyOnceWith(
+      { box: "received", role: "FINANCE" },
+      10_000,
+      at,
+    );
+  });
 });
 
 describe("GET /:documentId/file", () => {

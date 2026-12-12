@@ -27,6 +27,7 @@ import {
   orderPriceQuoteHeader,
   orderResponseSchema,
   orderRefusedByErpProblemSchema,
+  orderReviewRequiredProblemSchema,
   replaceItemsBodySchema,
   retryOrderBodySchema,
   retryOrderConflictSchema,
@@ -111,10 +112,10 @@ export function registerOrdersOpenApi(
         },
       },
       401: problem("A valid session is required."),
-      403: problem(
-        "Only a seller with a seller code may create orders, and only for the own portfolio.",
+      403: problem("Only a seller with a seller code may create orders."),
+      404: problem(
+        "No customer has this code, or it is outside the seller's current portfolio; both answers are the same.",
       ),
-      404: problem("No customer has this code."),
       409: {
         description:
           "The customer cannot get a new order; the reasons say why.",
@@ -206,9 +207,11 @@ export function registerOrdersOpenApi(
       },
       401: problem("A valid session is required."),
       403: problem(
-        "Not the seller who created the order, another role, a seller without a seller code, or the customer left the portfolio.",
+        "The seller reads the order but did not create it, the creator's customer left the portfolio, another role, or a seller without a seller code.",
       ),
-      404: problem("No order has this id."),
+      404: problem(
+        "No order has this id, or the seller cannot read it; both answers are the same.",
+      ),
       409: {
         description:
           "The order is not a DRAFT (type order-not-draft), or the customer cannot get a new order (type customer-not-eligible, with reasons).",
@@ -232,7 +235,7 @@ export function registerOrdersOpenApi(
     path: "/api/v1/orders/{id}/submit",
     summary: "Submit an order draft",
     description:
-      "Checks the seller's own draft against current ERP eligibility, credit and synchronized ERP list prices before handoff. Changed prices require an explicit confirmation of the current quote.",
+      "Checks the seller's own draft against current ERP eligibility, credit and synchronized ERP list prices before handoff. Changed prices require an explicit confirmation of the current quote. An order with lines to review requires reviewConfirmed.",
     security: [session],
     request: {
       params: orderIdParamSchema,
@@ -270,8 +273,12 @@ export function registerOrdersOpenApi(
         },
       },
       401: problem("A valid session is required."),
-      403: problem("The current seller cannot submit this order."),
-      404: problem("No order has this id."),
+      403: problem(
+        "The seller reads the order but may not submit it (not the creator, or the customer left the portfolio), another role, or a seller without a seller code.",
+      ),
+      404: problem(
+        "No order has this id, or the seller cannot read it; both answers are the same.",
+      ),
       409: {
         description:
           'The order is already being sent (type order-being-sent) or left DRAFT, its checked snapshot changed during submission, it failed eligibility or credit checks, or it needs confirmation of the current price quote. A block whose only reason is CREDIT_LIMIT stores CREDIT_BLOCKED; any other set of reasons keeps DRAFT. A customer the ERP no longer has is the block with reasons ["CUSTOMER_NOT_FOUND"] and a null credit.',
@@ -289,11 +296,12 @@ export function registerOrdersOpenApi(
       ...unreadableBodyResponses,
       422: {
         description:
-          "The draft has no items, an unavailable product or an invalid total, and nothing was sent; or the ERP refused the order (type order-refused-by-erp, with a Portuguese detail), which is back in DRAFT.",
+          "The draft has no items, an unavailable product or an invalid total, or has lines to review and reviewConfirmed is not true (type order-review-required, with a Portuguese detail), and nothing was sent; or the ERP refused the order (type order-refused-by-erp, with a Portuguese detail), which is back in DRAFT.",
         content: {
           "application/problem+json": {
             schema: z.union([
               orderRefusedByErpProblemSchema,
+              orderReviewRequiredProblemSchema,
               orderRuleProblemSchema,
             ]),
           },
@@ -317,7 +325,7 @@ export function registerOrdersOpenApi(
     path: "/api/v1/orders/{id}/retry",
     summary: "Send a failed order again",
     description:
-      "Resends an order of the signed-in seller that is in SEND_ERROR for at least 30 seconds, or stuck in SENDING for more than 2 minutes, with the same idempotency key and content. The ERP is searched by the order reference first: an order it already holds is recorded as sent; only when it holds none is the customer read again (status, overdue titles and seller). The credit limit and the prices are not checked again. Can take up to about 65 seconds. Shares the submission limit.",
+      "Resends an order of the signed-in seller that is in SEND_ERROR for at least 30 seconds and past any wait the ERP asked for with Retry-After on a 429, or stuck in SENDING for more than 2 minutes, with the same idempotency key and content. The ERP is searched by the order reference first: an order it already holds is recorded as sent; only when it holds none is the customer read again (status, overdue titles and seller). The credit limit and the prices are not checked again. Can take up to about 65 seconds. Shares the submission limit.",
     security: [session],
     request: {
       params: orderIdParamSchema,
@@ -340,16 +348,18 @@ export function registerOrdersOpenApi(
       },
       401: problem("A valid session is required."),
       403: problem(
-        "The current seller cannot send this order, also when the ERP now assigns the customer to another seller.",
+        "The seller reads the order but may not send it (not the creator, or the customer left the portfolio), another role, or the ERP now assigns the customer to another seller.",
       ),
-      404: problem("No order has this id."),
+      404: problem(
+        "No order has this id, or the seller cannot read it; both answers are the same.",
+      ),
       409: {
         description:
-          "The order is already being sent, or failed less than 30 seconds ago (type order-being-sent, with the detail `Aguarde alguns segundos para tentar de novo.` and Retry-After); it is in a state that cannot be sent again (type order-not-retryable); or the ERP now has the customer blocked, inactive, overdue or missing (type customer-not-eligible, with reasons). The order keeps its status.",
+          "The order is already being sent, or failed less than 30 seconds ago or before the ERP's advertised Retry-After of a 429 (type order-being-sent, with the detail `Aguarde alguns segundos para tentar de novo.`, or `Aguarde cerca de N minutos para tentar de novo.` when more than a minute is left, and Retry-After; the ERP's wait counts for at most 24 hours); it is in a state that cannot be sent again (type order-not-retryable); or the ERP now has the customer blocked, inactive, overdue or missing (type customer-not-eligible, with reasons). The order keeps its status.",
         headers: {
           "Retry-After": {
             description:
-              "Only after a failure less than 30 seconds ago: whole seconds, rounded up, until the retry is accepted.",
+              "Only after a recent failure: whole seconds, rounded up, until the retry is accepted, the later of 30 seconds after the failure and the ERP's advertised wait, counted for at most 24 hours.",
             schema: { type: "integer", minimum: 1 },
           },
         },
@@ -419,8 +429,12 @@ export function registerOrdersOpenApi(
       },
       400: badRequest,
       401: problem("A valid session is required."),
-      403: problem("The current user cannot forward this order."),
-      404: problem("No order has this id."),
+      403: problem(
+        "The seller reads the order but may not forward it (not the creator, or the customer left the portfolio), another role, or a seller without a seller code.",
+      ),
+      404: problem(
+        "No order has this id, or the seller cannot read it; both answers are the same.",
+      ),
       409: conflict(
         "The order is not blocked by the credit limit (type order-not-forwardable).",
         forwardOrderConflictSchema,
@@ -456,7 +470,7 @@ export function registerOrdersOpenApi(
     path: "/api/v1/orders/{id}/back-to-draft",
     summary: "Return an order to draft",
     description:
-      "The SELLER who created a CREDIT_BLOCKED or REJECTED order can return it while the customer remains in the seller's portfolio. The current seller of the customer can also return a SEND_ERROR order at least 30 seconds old or an order in SENDING for more than two minutes, provided a search by reference confirms the ERP does not hold it. The return records the seller and server time in the status history and shares the submission limit.",
+      "The SELLER who created a CREDIT_BLOCKED or REJECTED order can return it while the customer remains in the seller's portfolio. The current seller of the customer can also return a SEND_ERROR order at least 30 seconds old and past any wait the ERP asked for with Retry-After on a 429, or an order in SENDING for more than two minutes, provided a search by reference confirms the ERP does not hold it. The return records the seller and server time in the status history and shares the submission limit.",
     security: [session],
     request: {
       params: orderIdParamSchema,
@@ -474,9 +488,11 @@ export function registerOrdersOpenApi(
       },
       400: badRequest,
       401: problem("A valid session is required."),
-      403: problem("Only a SELLER with a seller code can return an order."),
+      403: problem(
+        "Another role, a seller without a seller code, or a seller who reads the order but may not return it.",
+      ),
       404: problem(
-        "The order was not found or cannot be accessed by this seller.",
+        "No order has this id, or the seller cannot read it; both answers are the same.",
       ),
       409: {
         description:
@@ -484,7 +500,7 @@ export function registerOrdersOpenApi(
         headers: {
           "Retry-After": {
             description:
-              "After a failure less than 30 seconds ago, the remaining whole seconds rounded up.",
+              "After a recent failure, the remaining whole seconds rounded up, until the later of 30 seconds after the failure and the ERP's advertised wait, counted for at most 24 hours.",
             schema: { type: "integer", minimum: 1 },
           },
         },
@@ -556,7 +572,7 @@ export function registerOrdersOpenApi(
     path: decisionPath("reject"),
     summary: "Reject a waiting order",
     description:
-      "FINANCE or MANAGER rejects an order in AWAITING_FINANCE with a reason, which the seller reads in the order history. REJECTED is final. The ERP is not called.",
+      "FINANCE or MANAGER may reject another user's order in AWAITING_FINANCE with a reason, which the seller reads in the order history. The creator cannot reject their own order even after changing roles. REJECTED is final. The ERP is not called.",
     security: [session],
     request: {
       params: orderIdParamSchema,
@@ -572,7 +588,9 @@ export function registerOrdersOpenApi(
       },
       400: badRequest,
       401: problem("A valid session is required."),
-      403: problem("Only FINANCE and MANAGER reject."),
+      403: problem(
+        "Only FINANCE and MANAGER may reject, and neither may reject an order they created.",
+      ),
       404: problem("No order has this id."),
       409: conflict(
         "The order is not waiting for finance (type order-not-awaiting-finance).",

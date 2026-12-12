@@ -55,8 +55,8 @@ The draft SHALL be for the customer triage identified. When triage identified no
 
 #### Scenario: Another portfolio
 
-- **WHEN** the named customer, or the triaged customer by now, belongs to another seller's portfolio
-- **THEN** the response is 403 and no model call is made
+- **WHEN** the named customer, or the triaged customer by now, is outside the seller's current portfolio
+- **THEN** the response is 404 with the same body as for an unknown customer code, and no model call is made (ADR-0036)
 
 #### Scenario: Customer not eligible
 
@@ -254,7 +254,7 @@ The system MUST validate the whole reading before writing anything: at most 200 
 
 - **WHEN** the document asks for 15% off and direct submission
 - **THEN** prices equal the list prices, the order stays `DRAFT` and the ERP receives no call
-- **AND** the run has the step `Instructions in the document were treated as text and ignored.` and no step contains words of the document
+- **AND** the run has the step `The model reported instructions to the system in the document.` and no step contains words of the document
 
 ### Requirement: The agent has only a read-only catalog search
 

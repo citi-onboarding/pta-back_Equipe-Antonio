@@ -5,7 +5,7 @@ date: 2026-11-30
 owners: [Bruno Rodrigues]
 tags: [orders, security, credit, rn-04, rn-05, rn-06, rn-08, rn-12, rn-13]
 supersedes: null
-superseded_by: null
+superseded_by: ADR-0036 (decision 2, status of a refused change)
 ---
 
 # 0012: Order drafts: server-owned prices, DRAFT-only edits, and shared credit rules
@@ -22,7 +22,7 @@ S2-02 gives the portal its first write routes: a seller creates an order draft f
 ## Decision
 
 1. **The migration only creates.** One migration creates the `OrderStatus` enum with the eight RN-12 states (DRAFT, SENDING, SENT, SEND_ERROR, CREDIT_BLOCKED, AWAITING_FINANCE, APPROVED, REJECTED) and the tables `orders`, `order_items` and `order_status_changes`, with their foreign keys, indexes and CHECK constraints (quantity from 1 to 9,999, prices and totals never negative). Later order tasks add no migration for states.
-2. **The owner of an order is its creator** (`orders.created_by_user_id`). Only that SELLER may read or change it, and only while the customer is still in the seller's current portfolio, read from `users.seller_code` and `customers.seller_code` on every request. Another seller, MANAGER, FINANCE, ADMIN and a seller without a seller code get 403; an unknown id gets 404.
+2. **The owner of an order is its creator** (`orders.created_by_user_id`). Only that SELLER may read or change it, and only while the customer is still in the seller's current portfolio, read from `users.seller_code` and `customers.seller_code` on every request. Another seller, MANAGER, FINANCE, ADMIN and a seller without a seller code get 403; an unknown id gets 404. _Amended on 2026-12-10 by ADR-0036: a seller who cannot read the order gets the same 404 as for an unknown id; 403 stays for a seller who reads it but may not change it, for other roles and for a seller without a seller code._
 3. **Prices are owned by the server.** The request carries only product codes and quantities, and its schemas are strict, so any price, subtotal, total or discount key is a 400. Each line stores `products.list_price_cents` as read at the moment of the replacement (a snapshot). Reading a draft shows the stored price, while the description and the unit are the current ones of the product. Repricing at send time belongs to S2-05.
 4. **A draft changes only while it is a DRAFT.** The replacement of the items runs in one database transaction that starts with a conditional update of the order row (`status = DRAFT`). The update checks the status and holds the row lock until the commit, so two replacements, or a replacement and a status change, run one after the other. No row matched means 409 `order-not-draft`, with nothing deleted or created.
 5. **Editing re-checks eligibility.** A replacement runs `decideNewOrder` again and answers 409 `customer-not-eligible` with the reasons when the customer now has an overdue receivable, is blocked or is inactive. Reading never does. The two 409 problems are told apart by their `type`, not by guessing from the reasons.
@@ -57,7 +57,7 @@ Putting the product search inside `orders` would save a module. It was not chose
 
 ### 404 for an order of another seller
 
-It hides that the order exists. It was not chosen because the portfolio rule already answers 403 for customers of other sellers, and one behavior is easier to consume and to test; the order id is an unguessable UUID.
+It hides that the order exists. It was not chosen because the portfolio rule already answers 403 for customers of other sellers, and one behavior is easier to consume and to test; the order id is an unguessable UUID. Adopted on 2026-12-10 for sellers who cannot read the order by ADR-0036.
 
 ### Price from the client, or the live price on every read
 

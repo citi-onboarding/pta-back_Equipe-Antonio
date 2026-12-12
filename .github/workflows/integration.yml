@@ -32,6 +32,9 @@ jobs:
     name: PostgreSQL integration tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # The Ryuk image testcontainers pulls (RYUK_CONTAINER_IMAGE overrides it).
+      RYUK_CONTAINER_IMAGE: testcontainers/ryuk:0.14.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: corepack enable
@@ -41,4 +44,16 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm db:generate
+      - name: Prepare Testcontainers images
+        # postgres:17-alpine must match tests/integration/start-postgres.ts:16.
+        run: |
+          for image in postgres:17-alpine "$RYUK_CONTAINER_IMAGE"; do
+            for delay in 0 5 15; do
+              sleep "$delay"
+              if docker image inspect "$image" >/dev/null 2>&1 || timeout 90s docker pull "$image"; then
+                break
+              fi
+            done
+            docker image inspect "$image" >/dev/null
+          done
       - run: pnpm test:integration

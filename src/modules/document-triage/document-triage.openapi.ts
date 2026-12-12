@@ -11,6 +11,7 @@ import { z } from "../../shared/http/openapi-zod.js";
 import { SCHEDULER_SECRET_HEADER } from "../../shared/http/scheduler-secret.js";
 import {
   orderDraftBodySchema,
+  importReviewBodySchema,
   orderImportResponseSchema,
   triageIdParamSchema,
   triageListResponseSchema,
@@ -195,8 +196,12 @@ export function registerDocumentTriageOpenApi(
         },
       },
       401: unauthorized,
-      403: problem("The role or the customer's portfolio does not allow it."),
-      404: problem("The document or the named customer does not exist."),
+      403: problem(
+        "The role does not allow it, or the seller reads the linked order but does not own it.",
+      ),
+      404: problem(
+        "The document does not exist, or the customer does not exist or is outside the seller's current portfolio; both customer answers are the same.",
+      ),
       409: problem(
         "Type document-not-order, document-customer-required, document-customer-fixed, customer-not-eligible (with reasons), order-not-draft or order-import-in-progress.",
       ),
@@ -228,6 +233,51 @@ export function registerDocumentTriageOpenApi(
       401: unauthorized,
       403: problem("Only SELLER and MANAGER may read document text."),
       404: problem("The order does not exist in this reader's scope."),
+      500: unexpectedErrorResponse,
+    },
+  });
+
+  registry.registerPath({
+    method: "put",
+    path: "/api/v1/orders/{id}/import-review",
+    summary: "Store the seller's decision on every imported PDF line",
+    description:
+      "Only the SELLER who owns the DRAFT. `items` are the items the screen showed; a draft that changed since is refused. A new review replaces the previous one.",
+    security,
+    request: {
+      params: triageIdParamSchema,
+      body: {
+        required: true,
+        content: {
+          "application/json": { schema: importReviewBodySchema },
+        },
+      },
+    },
+    responses: {
+      ...unreadableBodyResponses,
+      200: {
+        description: "The imported lines with their decisions.",
+        content: { "application/json": { schema: orderImportResponseSchema } },
+      },
+      400: {
+        description: jsonBodyBadRequestDescription(
+          "The ID or the body is invalid.",
+        ),
+        content: {
+          "application/problem+json": { schema: jsonBodyBadRequestSchema },
+        },
+      },
+      401: unauthorized,
+      403: problem(
+        "Not a SELLER, or the order is not the seller's own or the customer left the portfolio.",
+      ),
+      404: problem(
+        "The order does not exist in this reader's scope, or it has no imported PDF lines.",
+      ),
+      409: problem("Type order-not-draft or import-review-stale-items."),
+      422: problem(
+        "Type import-review-invalid: a line missing, repeated or unknown, or an included product outside the order.",
+      ),
       500: unexpectedErrorResponse,
     },
   });

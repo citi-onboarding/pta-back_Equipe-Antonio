@@ -12,6 +12,7 @@ describe("contracts repository", () => {
     const findMany = vi.fn().mockResolvedValue([
       {
         number: "T-001",
+        startsOn: new Date("2026-02-16T00:00:00Z"),
         endsOn: new Date("2027-02-15T00:00:00Z"),
         noticeDays: 60,
         autoRenewal: true,
@@ -29,6 +30,7 @@ describe("contracts repository", () => {
       {
         number: "T-001",
         customer: { code: "C0001", companyName: "Fictional Company" },
+        startsOn: "2026-02-16",
         endsOn: "2027-02-15",
         noticeDays: 60,
         autoRenewal: true,

@@ -11,9 +11,12 @@ import type {
   ErpProduct,
   ErpReceivable,
 } from "../../shared/erp/erp-client.js";
+import { ERP_RECEIVABLES_START } from "../../shared/erp/erp-receivables-start.js";
 
 const MAX_DATABASE_OPERATION_MS = 5_000;
 const MAX_LOCK_WAIT_MS = 1_000;
+// Postgres cancels a statement a few milliseconds before the clock reads the deadline.
+const DEADLINE_CANCEL_TOLERANCE_MS = 50;
 
 export interface PageCheckpoint {
   updatedSince: Date | null;
@@ -223,27 +226,68 @@ export function createErpSyncRepository(
   async function bounded<T>(
     deadlineMs: number | undefined,
     work: (client: Prisma.TransactionClient) => Promise<T>,
+    transactionLimit: "operation" | "deadline" = "operation",
   ): Promise<T> {
     if (deadlineMs === undefined) return database.$transaction(work);
     const remainingMs = Math.floor(deadlineMs - now());
     if (remainingMs <= 0) {
       throw new SyncDeadlineError();
     }
-    const operationMs = Math.min(MAX_DATABASE_OPERATION_MS, remainingMs);
-    const lockWaitMs = Math.max(
-      1,
-      Math.min(MAX_LOCK_WAIT_MS, Math.floor(operationMs / 2)),
-    );
+    const useFullBudget = transactionLimit === "deadline";
+    const limitsFor = (leftMs: number) => {
+      const operationMs = Math.min(MAX_DATABASE_OPERATION_MS, leftMs);
+      const lockWaitMs = Math.max(
+        1,
+        Math.min(MAX_LOCK_WAIT_MS, Math.floor(operationMs / 2)),
+      );
+      return { operationMs, lockWaitMs };
+    };
+    const beforeConnection = limitsFor(remainingMs);
     return database.$transaction(
       async (client) => {
+        // The write budget includes any wait to obtain a connection, so its
+        // statement limits come from what is left now, not before the wait.
+        const leftMs = useFullBudget
+          ? Math.floor(deadlineMs - now())
+          : remainingMs;
+        if (leftMs <= 0) throw new SyncDeadlineError();
+        const { operationMs, lockWaitMs } = limitsFor(leftMs);
         await client.$queryRaw`
           SELECT
             set_config('statement_timeout', ${String(operationMs)}, true),
             set_config('lock_timeout', ${String(lockWaitMs)}, true)
         `;
-        return work(client);
+        if (!useFullBudget) return work(client);
+        // Each statement has its own limit, so a write of many statements
+        // could still pass the deadline. Abandon it at the deadline instead
+        // of letting the remaining statements run; the rollback follows.
+        let timer: NodeJS.Timeout | undefined;
+        const expired = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            reject(new SyncDeadlineError());
+          }, leftMs);
+        });
+        const running = work(client);
+        // If the deadline wins the race, the abandoned write fails later
+        // ("transaction already closed"); that failure is expected.
+        running.catch(() => undefined);
+        try {
+          const result = await Promise.race([running, expired]);
+          if (now() >= deadlineMs) throw new SyncDeadlineError();
+          return result;
+        } catch (error: unknown) {
+          // A statement cut at the deadline is the deadline, not a storage fault.
+          throw now() >= deadlineMs - DEADLINE_CANCEL_TOLERANCE_MS
+            ? new SyncDeadlineError()
+            : error;
+        } finally {
+          clearTimeout(timer);
+        }
       },
-      { maxWait: operationMs, timeout: operationMs },
+      {
+        maxWait: beforeConnection.operationMs,
+        timeout: useFullBudget ? remainingMs : beforeConnection.operationMs,
+      },
     );
   }
 
@@ -283,6 +327,65 @@ export function createErpSyncRepository(
         });
       }
     });
+  }
+
+  async function upsertCustomers(
+    client: Prisma.TransactionClient,
+    customers: readonly ErpCustomer[],
+  ) {
+    const stored = await client.customer.findMany({
+      where: { erpCode: { in: customers.map(({ codigo }) => codigo) } },
+      select: { erpCode: true, sellerCode: true },
+    });
+    const sellerByCode = new Map(
+      stored.map(({ erpCode, sellerCode }) => [erpCode, sellerCode]),
+    );
+    const detectedAt = new Date(now());
+    const sellerChanges = [];
+    for (const customer of customers) {
+      const previousSeller = sellerByCode.get(customer.codigo);
+      if (
+        previousSeller !== undefined &&
+        previousSeller !== customer.vendedor
+      ) {
+        sellerChanges.push({
+          customerCode: customer.codigo,
+          previousSellerCode: previousSeller,
+          newSellerCode: customer.vendedor,
+          erpChangedAt: new Date(customer.atualizadoEm),
+          detectedAt,
+        });
+      }
+      const data = customerData(customer);
+      await client.customer.upsert({
+        where: { erpCode: customer.codigo },
+        create: { erpCode: customer.codigo, ...data },
+        update: data,
+      });
+      sellerByCode.set(customer.codigo, customer.vendedor);
+    }
+    if (sellerChanges.length > 0) {
+      // No unique key: replays stay idempotent because a change is only
+      // detected against the stored seller, inside this page transaction
+      // and under the lease, so A -> B -> A keeps both rows (ADR-0004).
+      await client.customerSellerChange.createMany({
+        data: sellerChanges,
+      });
+    }
+  }
+
+  async function upsertReceivables(
+    client: Prisma.TransactionClient,
+    receivables: readonly ErpReceivable[],
+  ) {
+    for (const receivable of receivables) {
+      const data = receivableData(receivable);
+      await client.receivable.upsert({
+        where: { erpNumber: receivable.numero },
+        create: { erpNumber: receivable.numero, ...data },
+        update: data,
+      });
+    }
   }
 
   return {
@@ -330,6 +433,24 @@ export function createErpSyncRepository(
         client.erpSyncStatus.findUnique({ where: { id: 1 } }),
       );
     },
+    async findRecentSessionStart(
+      after: Date,
+      lease: Lease,
+      deadlineMs: number,
+    ) {
+      return bounded(deadlineMs, async (client) => {
+        await assertLease(client, lease);
+        return client.syncRun.findFirst({
+          where: {
+            kind: "erp_sync",
+            startedBySession: true,
+            startedAt: { gt: after },
+          },
+          orderBy: { startedAt: "desc" },
+          select: { startedAt: true },
+        });
+      });
+    },
     /**
      * Opens the run record of a round that holds the lease. Any sync record
      * still running belongs to a round that no longer holds it, so it is closed
@@ -339,6 +460,7 @@ export function createErpSyncRepository(
       startedAt: Date,
       lease: Lease,
       deadlineMs?: number,
+      startedBySession = false,
     ): Promise<number> {
       return bounded(deadlineMs, async (client) => {
         await assertLease(client, lease);
@@ -351,7 +473,12 @@ export function createErpSyncRepository(
           },
         });
         const run = await client.syncRun.create({
-          data: { kind: "erp_sync", startedAt, result: "running" },
+          data: {
+            kind: "erp_sync",
+            startedAt,
+            startedBySession,
+            result: "running",
+          },
           select: { id: true },
         });
         return run.id;
@@ -364,6 +491,7 @@ export function createErpSyncRepository(
       const [items, total] = await database.$transaction(
         [
           database.syncRun.findMany({
+            omit: { startedBySession: true },
             orderBy: [{ startedAt: "desc" }, { id: "desc" }],
             skip: (page - 1) * pageSize,
             take: pageSize,
@@ -539,53 +667,42 @@ export function createErpSyncRepository(
     ): Promise<void> {
       await savePage(
         "customers",
-        async (client) => {
-          const stored = await client.customer.findMany({
-            where: { erpCode: { in: customers.map(({ codigo }) => codigo) } },
-            select: { erpCode: true, sellerCode: true },
-          });
-          const sellerByCode = new Map(
-            stored.map(({ erpCode, sellerCode }) => [erpCode, sellerCode]),
-          );
-          const detectedAt = new Date(now());
-          const sellerChanges = [];
-          for (const customer of customers) {
-            const previousSeller = sellerByCode.get(customer.codigo);
-            if (
-              previousSeller !== undefined &&
-              previousSeller !== customer.vendedor
-            ) {
-              sellerChanges.push({
-                customerCode: customer.codigo,
-                previousSellerCode: previousSeller,
-                newSellerCode: customer.vendedor,
-                erpChangedAt: new Date(customer.atualizadoEm),
-                detectedAt,
-              });
-            }
-            const data = customerData(customer);
-            await client.customer.upsert({
-              where: { erpCode: customer.codigo },
-              create: { erpCode: customer.codigo, ...data },
-              update: data,
-            });
-            sellerByCode.set(customer.codigo, customer.vendedor);
-          }
-          if (sellerChanges.length > 0) {
-            // No unique key: replays stay idempotent because a change is only
-            // detected against the stored seller, inside this page transaction
-            // and under the lease, so A -> B -> A keeps both rows (ADR-0004).
-            await client.customerSellerChange.createMany({
-              data: sellerChanges,
-            });
-          }
-        },
+        (client) => upsertCustomers(client, customers),
         checkpoint,
         lease,
         deadlineMs,
         runId === undefined
           ? undefined
           : { id: runId, saved: customers.length },
+      );
+    },
+    async saveCustomerRefresh(
+      customer: ErpCustomer,
+      titles: readonly ErpReceivable[],
+      attemptedAt: Date,
+      lease: Lease,
+      deadlineMs: number,
+    ): Promise<void> {
+      await bounded(
+        deadlineMs,
+        async (client) => {
+          await assertLease(client, lease);
+          await upsertCustomers(client, [customer]);
+          await upsertReceivables(client, titles);
+          // The ERP snapshot covers this customer from the same date used in its query.
+          await client.receivable.deleteMany({
+            where: {
+              customerCode: customer.codigo,
+              issuedOn: { gte: new Date(`${ERP_RECEIVABLES_START}T00:00:00Z`) },
+              erpNumber: { notIn: titles.map(({ numero }) => numero) },
+            },
+          });
+          await client.customerRefresh.update({
+            where: { customerCode: customer.codigo },
+            data: { refreshedAt: attemptedAt },
+          });
+        },
+        "deadline",
       );
     },
     async findSellerChanges(
@@ -649,16 +766,7 @@ export function createErpSyncRepository(
     ): Promise<void> {
       await savePage(
         "receivables",
-        async (client) => {
-          for (const receivable of receivables) {
-            const data = receivableData(receivable);
-            await client.receivable.upsert({
-              where: { erpNumber: receivable.numero },
-              create: { erpNumber: receivable.numero, ...data },
-              update: data,
-            });
-          }
-        },
+        (client) => upsertReceivables(client, receivables),
         checkpoint,
         lease,
         deadlineMs,

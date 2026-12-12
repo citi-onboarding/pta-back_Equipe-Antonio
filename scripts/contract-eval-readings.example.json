@@ -1,0 +1,112 @@
+{
+  "documents": [
+    {
+      "label": "contract-a",
+      "extraction": {
+        "customer": {
+          "value": "Fictitious Company",
+          "excerpt": "Synthetic clause"
+        },
+        "number": {
+          "value": "CT-1",
+          "excerpt": "Synthetic clause"
+        },
+        "signedOn": {
+          "value": "2026-03-05",
+          "excerpt": "Synthetic clause"
+        },
+        "startsOn": {
+          "value": null,
+          "excerpt": null
+        },
+        "endsOn": {
+          "value": null,
+          "excerpt": null
+        },
+        "durationMonths": {
+          "value": 24,
+          "excerpt": "Synthetic clause"
+        },
+        "noticeDays": {
+          "value": 45,
+          "excerpt": "Synthetic clause"
+        },
+        "autoRenewal": {
+          "value": true,
+          "excerpt": "Synthetic clause"
+        },
+        "paymentTermsDays": {
+          "value": 30,
+          "excerpt": "Synthetic clause"
+        },
+        "minimumMonthlyCents": {
+          "value": 3500000,
+          "excerpt": "Synthetic clause"
+        },
+        "hasAmendment": {
+          "value": false,
+          "excerpt": "Synthetic clause"
+        },
+        "maliciousInstruction": false
+      },
+      "calls": 1,
+      "costMicros": 12000,
+      "durationMs": 4000,
+      "humanCorrections": 0
+    },
+    {
+      "label": "contract-b",
+      "extraction": {
+        "customer": {
+          "value": "Fictitious Company",
+          "excerpt": "Synthetic clause"
+        },
+        "number": {
+          "value": "CT-1",
+          "excerpt": "Synthetic clause"
+        },
+        "signedOn": {
+          "value": "2026-03-05",
+          "excerpt": "Synthetic clause"
+        },
+        "startsOn": {
+          "value": null,
+          "excerpt": null
+        },
+        "endsOn": {
+          "value": "2027-03-05",
+          "excerpt": "Synthetic clause"
+        },
+        "durationMonths": {
+          "value": null,
+          "excerpt": null
+        },
+        "noticeDays": {
+          "value": null,
+          "excerpt": null
+        },
+        "autoRenewal": {
+          "value": true,
+          "excerpt": "Synthetic clause"
+        },
+        "paymentTermsDays": {
+          "value": 30,
+          "excerpt": "Synthetic clause"
+        },
+        "minimumMonthlyCents": {
+          "value": 3500000,
+          "excerpt": "Synthetic clause"
+        },
+        "hasAmendment": {
+          "value": false,
+          "excerpt": "Synthetic clause"
+        },
+        "maliciousInstruction": false
+      },
+      "calls": 2,
+      "costMicros": 24000,
+      "durationMs": 5000,
+      "humanCorrections": 2
+    }
+  ]
+}

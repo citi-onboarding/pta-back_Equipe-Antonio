@@ -1523,7 +1523,7 @@ it.each(submissionReads)(
   },
 );
 
-// 27.4 (D28): up to 3 pages of 50 titles, checked across pages.
+// Submission titles are checked for completeness across all pages.
 function submissionTitles(count: number, first = 1) {
   return Array.from({ length: count }, (_, index) => ({
     ...submissionReceivable,
@@ -1559,6 +1559,8 @@ it.each([
   { case: "two pages", counts: [50, 3] },
   { case: "three pages", counts: [50, 50, 1] },
   { case: "three full pages", counts: [50, 50, 50] },
+  { case: "four pages", counts: [50, 50, 50, 10] },
+  { case: "five pages", counts: [50, 50, 50, 50, 1] },
 ])(
   "order submission: reads $case of titles, 50 per page",
   async ({ counts }) => {
@@ -1591,23 +1593,6 @@ it.each([
     );
   },
 );
-
-it("order submission: refuses more than three title pages without reading them", async () => {
-  const { client, transport } = pagedClient([
-    submissionPage(1, submissionTitles(50), 151, 4),
-  ]);
-
-  const error = await captureRejection(
-    client.listCustomerReceivables(submissionCustomerCode),
-  );
-
-  expect(error).toMatchObject({
-    name: "ErpRequestError",
-    kind: "too_many_receivables",
-    totalPages: 4,
-  });
-  expect(transport).toHaveBeenCalledOnce();
-});
 
 it.each([
   {
@@ -1688,15 +1673,17 @@ it("order submission: tells which title page failed", async () => {
 it("order submission: reads every title page within the same deadline", async () => {
   let now = 0;
   const pages = [
-    submissionPage(1, submissionTitles(50), 53, 2),
-    submissionPage(2, submissionTitles(3, 51), 53, 2),
+    submissionPage(1, submissionTitles(50), 160, 4),
+    submissionPage(2, submissionTitles(50, 51), 160, 4),
+    submissionPage(3, submissionTitles(50, 101), 160, 4),
+    submissionPage(4, submissionTitles(10, 151), 160, 4),
   ];
   let reads = 0;
   const transport = vi.fn<typeof fetch>(() => {
     const page = pages[reads];
     reads += 1;
-    // The first page ends just before the deadline, the second one after it.
-    now = reads === 1 ? 999 : 1_500;
+    // The third page ends just before the deadline, the fourth one after it.
+    now = reads === 4 ? 1_500 : reads * 300;
     return Promise.resolve(Response.json(page));
   });
   const client = createErpClient({
@@ -1713,7 +1700,29 @@ it("order submission: reads every title page within the same deadline", async ()
   ).rejects.toMatchObject({
     name: "ErpRequestError",
     kind: "timeout",
-    page: 2,
+    page: 4,
   });
-  expect(transport).toHaveBeenCalledTimes(2);
+  expect(transport).toHaveBeenCalledTimes(4);
+});
+
+it("order submission: rejects a repeated title on the fourth page", async () => {
+  const { client, transport } = pagedClient([
+    submissionPage(1, submissionTitles(50), 160, 4),
+    submissionPage(2, submissionTitles(50, 51), 160, 4),
+    submissionPage(3, submissionTitles(50, 101), 160, 4),
+    submissionPage(
+      4,
+      [...submissionTitles(9, 151), ...submissionTitles(1, 1)],
+      160,
+      4,
+    ),
+  ]);
+
+  await expect(
+    client.listCustomerReceivables(submissionCustomerCode),
+  ).rejects.toMatchObject({
+    name: "ErpRequestError",
+    kind: "invalid_payload",
+  });
+  expect(transport).toHaveBeenCalledTimes(4);
 });

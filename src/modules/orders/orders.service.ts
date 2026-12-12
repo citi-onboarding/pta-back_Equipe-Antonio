@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 import {
   calculateCredit,
@@ -40,10 +40,31 @@ import type { OrderApprovalRepository } from "./orders-approval.js";
 import type { ErpSearch, OrderDeliveryRepository } from "./orders-delivery.js";
 import {
   customerNotEligibleType,
+  importReviewRequiredType,
   orderNotDraftType,
+  orderReviewRequiredType,
   orderSubmissionStaleType,
 } from "./orders.schemas.js";
 import type { SubmitOrderResult } from "./orders.schemas.js";
+
+/**
+ * The items a seller reviewed, without price: a price change is not a change
+ * the seller made to the order.
+ */
+export function orderItemsDigest(
+  items: readonly { productCode: string; quantity: number }[],
+): string {
+  const lines = items
+    .map(({ productCode, quantity }) => `${productCode}:${String(quantity)}`)
+    .sort();
+  return createHash("sha256").update(lines.join("\n")).digest("hex");
+}
+
+/** Runs under the draft's row lock, with the items as they are then. */
+export type DraftItemsStep<T extends object> = (
+  transaction: Prisma.TransactionClient,
+  items: { productCode: string; quantity: number }[],
+) => Promise<T>;
 
 export interface OrderCustomer {
   code: string;
@@ -88,6 +109,8 @@ export interface StoredOrder {
   totalCents: number;
   items: OrderItemToView[];
   updatedAt?: Date;
+  /** S3-38-A3: no retry or return before this instant. */
+  erpRetryNotBefore?: Date | null;
   financeRevision?: number | null;
 }
 
@@ -224,6 +247,8 @@ type PricePreview = Extract<SubmitOrderResult, { kind: "prices_changed" }>;
 export interface SubmitOrderOptions {
   confirmPrices?: boolean;
   priceQuote?: string;
+  /** The seller reviewed the marked lines; never stored. */
+  reviewConfirmed?: boolean;
 }
 
 /**
@@ -294,7 +319,6 @@ export interface OrdersRepository
     OrderApprovalRepository {
   findSellerCode(userId: string): Promise<string | null>;
   findCustomer(code: string, portfolio: string): Promise<OrderCustomer | null>;
-  customerExists(code: string): Promise<boolean>;
   listUnpaidReceivables(customerCode: string): Promise<UnpaidReceivable[]>;
   readOrderCredit(
     orderId: string,
@@ -307,6 +331,11 @@ export interface OrdersRepository
   }>;
   returnToDraft(write: ReturnToDraftWrite): Promise<ReturnToDraftResult>;
   createDraft(draft: NewDraft): Promise<{ id: string }>;
+  /** "not_draft" when the order left DRAFT; the step then never runs. */
+  withLockedDraftItems<T extends object>(
+    orderId: string,
+    step: DraftItemsStep<T>,
+  ): Promise<T | "not_draft">;
   /** The draft and the step commit together; null when the step refused. */
   createLinkedDraft(
     draft: NewDraft,
@@ -340,7 +369,7 @@ export interface OrdersRepository
   >;
 }
 
-// D34 and ADR-0019: every submission read (customer and up to 3 title pages)
+// ADR-0039: every submission read (customer and all valid title pages)
 // shares this deadline; a Retry-After that does not fit fails at once.
 const submitErpBudgetMs = 15_000;
 export const maxQuantity = 9999;
@@ -360,9 +389,22 @@ const productNotAvailableType =
 const quantityTooLargeType =
   "https://node-boilerplate.dev/problems/quantity-too-large";
 
+/**
+ * What another module knows about an order's review, injected by the
+ * application (ADR-0026). Required, so the check cannot be left out silently.
+ */
+export interface OrderReviewSource {
+  /**
+   * Null for an order without PDF lines; otherwise the digest of the items of
+   * its stored review, itself null before any review.
+   */
+  importReview(orderId: string): Promise<{ itemsDigest: string | null } | null>;
+}
+
 export function createOrdersService(
   repository: OrdersRepository,
   now: () => Date,
+  reviews: OrderReviewSource,
   submission?: OrderSubmissionDependencies,
 ) {
   // A seller needs a seller code. It is read on every call, never taken from
@@ -395,14 +437,17 @@ export function createOrdersService(
     if (order === null) {
       throw orderNotFound();
     }
-    if (order.createdByUserId !== session.id) {
-      throw forbidden();
-    }
-
+    // Read once, before the creator, so that every 404 makes the same reads.
     const customer = await repository.findCustomer(
       order.customerCode,
       sellerCode,
     );
+    if (order.createdByUserId !== session.id) {
+      // RN-08 and ADR-0036: an order the seller cannot read looks missing;
+      // one read through the current portfolio is only not theirs to change.
+      throw customer === null ? orderNotFound() : forbidden();
+    }
+    // The creator still reads an order whose customer left the portfolio.
     if (customer === null) {
       throw forbidden();
     }
@@ -568,6 +613,27 @@ export function createOrdersService(
     };
   }
 
+  // RN-10: a manual order with items to review reaches the ERP only with the
+  // seller's confirmation. The items priced now count too: a product may have
+  // become sold by metre.
+  function needsReview(order: StoredOrder, priced: OrderItemToView[]) {
+    return [...order.items, ...priced].some((item) => item.needsReview);
+  }
+
+  function assertReviewed(reviewed: string | null, order: StoredOrder) {
+    if (reviewed === orderItemsDigest(order.items)) return;
+    const reason = reviewed === null ? "missing" : "stale";
+    throw new HttpProblem(
+      409,
+      "Conflict",
+      reason === "missing"
+        ? "Revise as linhas do PDF antes de enviar."
+        : "Os itens mudaram depois da revisão. Revise de novo.",
+      importReviewRequiredType,
+      { reason },
+    );
+  }
+
   const delivery = createDeliveryUseCases({
     repository,
     now,
@@ -613,11 +679,10 @@ export function createOrdersService(
   ) {
     const sellerCode = await sellerCodeOf(session);
 
+    // RN-08 and ADR-0036: a customer outside the current portfolio is
+    // answered like an unknown code, so the codes that exist stay hidden.
     const customer = await repository.findCustomer(customerCode, sellerCode);
     if (customer === null) {
-      if (await repository.customerExists(customerCode)) {
-        throw forbidden();
-      }
       throw notFound();
     }
 
@@ -681,11 +746,34 @@ export function createOrdersService(
         );
       }
 
+      // RN-10: an order read from a PDF needs the stored review of its current
+      // items, before anything else is read.
+      const imported = await reviews.importReview(order.id);
+      if (imported !== null) {
+        assertReviewed(imported.itemsDigest, order);
+      }
+
       const quantities = sumQuantities(order.items);
       const codes = [...quantities.keys()].sort(compareText);
       const products = await repository.findProducts(codes);
       const priced = priceItems(codes, quantities, products);
+      // With sending off, the order cannot leave. A manual order hears the 503
+      // before the confirmation check (70.8); a PDF order already heard the 409
+      // above when its stored review is missing or stale, since that review
+      // outlives the switch.
       if (!submission) throw submitUnavailable();
+      if (
+        imported === null &&
+        options.reviewConfirmed !== true &&
+        needsReview(order, priced.items)
+      ) {
+        throw new HttpProblem(
+          422,
+          "Unprocessable Content",
+          "Confira as linhas marcadas para revisão antes de enviar.",
+          orderReviewRequiredType,
+        );
+      }
       const { quoteSecret } = submission;
       const live = await readLiveCustomer(
         order,
@@ -785,6 +873,19 @@ export function createOrdersService(
         page,
         totalPages: Math.ceil(count / pageSize),
       };
+    },
+
+    /** The seller's review of a PDF draft, made on its current items. */
+    async reviewImportedDraft<T extends object>(
+      session: OrderSession,
+      id: string,
+      step: DraftItemsStep<T>,
+    ): Promise<T> {
+      const { order } = await loadOwnOrder(session, id);
+      if (order.status !== "DRAFT") throw notDraft();
+      const outcome = await repository.withLockedDraftItems(order.id, step);
+      if (outcome === "not_draft") throw notDraft();
+      return outcome;
     },
 
     /** Refuses, as createDraft would, without creating anything. */

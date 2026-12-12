@@ -121,7 +121,7 @@ async function expectOnlyOwnPortfolio(
       .get("/api/v1/customers/" + code)
       .set("Authorization", "Bearer " + token);
   await getCustomer(own).expect(200);
-  await getCustomer(other).expect(403);
+  await getCustomer(other).expect(404);
   return getCustomer;
 }
 
@@ -318,7 +318,7 @@ it("creates distinct credentials and preserves users on a second run", async () 
     where: { erpCode: "OWN" },
     data: { sellerCode: "Other Seller" },
   });
-  await getCustomer("OWN").expect(403);
+  await getCustomer("OWN").expect(404);
 
   const second = run();
   expect(second.status, second.stderr).toBe(0);

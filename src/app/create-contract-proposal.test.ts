@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { AiRunEvents } from "../shared/ai/ai-run-events.js";
+import { ClaudeAnalysisError } from "../shared/ai/ai-errors.js";
+import { AiRunExecutionError } from "../shared/ai/agent-run-recorder.js";
 import { SpendLimitError } from "../shared/ai/spend-guard.js";
+import { InvalidStructuredOutputError } from "../shared/ai/structured-output.js";
+import { HttpProblem } from "../shared/http/problem.js";
+import { ProposalStorageError } from "../modules/contract-proposals/contract-proposals.repository.js";
 import { createContractProposalService } from "./create-contract-proposal.js";
 
 const id = "00000000-0000-4000-8000-000000000001";
@@ -23,6 +28,7 @@ const extraction = {
   paymentTermsDays: excerpt(30),
   minimumMonthlyCents: excerpt(3_000_000),
   hasAmendment: excerpt(false),
+  maliciousInstruction: false,
 };
 const proposal = {
   id,
@@ -65,6 +71,8 @@ function fixture() {
       content: new Uint8Array([37, 80, 68, 70]),
     }),
     sourceIsEligible: vi.fn().mockResolvedValue(true),
+    claim: vi.fn().mockResolvedValue({ outcome: "claimed", token: "token-1" }),
+    release: vi.fn().mockResolvedValue(undefined),
     create: vi.fn().mockResolvedValue(proposal),
     find: vi.fn().mockResolvedValue(proposal),
     decide: vi.fn().mockResolvedValue({ kind: "confirmed", fields: final }),
@@ -84,12 +92,27 @@ function fixture() {
           }),
       ),
   };
-  const service = createContractProposalService(
+  const logger = { warn: vi.fn() };
+  const beforePaidAnalysis = vi.fn().mockResolvedValue(undefined);
+  const proposals = createContractProposalService(
     repository,
-    { analyzer, governance },
+    { analyzer, governance, timeoutMs: 1_000, logger },
     () => at,
   );
-  return { repository, analyzer, governance, service };
+  // The route passes the hourly limit as the check before a paid analysis.
+  const service = {
+    ...proposals,
+    create: (documentId: string, user: string) =>
+      proposals.create(documentId, user, { beforePaidAnalysis }),
+  };
+  return {
+    repository,
+    analyzer,
+    governance,
+    service,
+    logger,
+    beforePaidAnalysis,
+  };
 }
 
 describe("contract proposal service", () => {
@@ -100,6 +123,7 @@ describe("contract proposal service", () => {
     expect(analyzer.analyze).toHaveBeenCalledOnce();
     expect(repository.findByDocument).toHaveBeenCalledWith(id, at);
     expect(repository.create).toHaveBeenCalledWith({
+      token: "token-1",
       documentId: id,
       customerCode: "C001",
       userId,
@@ -107,6 +131,38 @@ describe("contract proposal service", () => {
       at,
     });
     expect(repository.decide).not.toHaveBeenCalled();
+  });
+
+  it("lets the waiting request run its own analysis when the first fails (S3-39 T15)", async () => {
+    const { service, analyzer } = fixture();
+    let failFirst: () => void = () => undefined;
+    analyzer.analyze.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          failFirst = () => {
+            reject(new Error("synthetic provider failure"));
+          };
+        }),
+    );
+    const first = service.create(id, userId);
+    const refused = expect(first).rejects.toMatchObject({ status: 503 });
+    await vi.waitFor(() => {
+      expect(analyzer.analyze).toHaveBeenCalledOnce();
+    });
+    const waiting = service.create(id, userId);
+
+    // Another document does not wait for this one.
+    await expect(
+      service.create("00000000-0000-4000-8000-000000000003", userId),
+    ).resolves.toEqual(proposal);
+    expect(analyzer.analyze).toHaveBeenCalledTimes(2);
+
+    failFirst();
+    await refused;
+    await expect(waiting).resolves.toEqual(proposal);
+    expect(analyzer.analyze).toHaveBeenCalledTimes(3);
+    // Nothing stays locked.
+    await expect(service.create(id, userId)).resolves.toEqual(proposal);
   });
 
   it("returns a pending proposal without another model call", async () => {
@@ -168,6 +224,155 @@ describe("contract proposal service", () => {
     expect(repository.create).not.toHaveBeenCalled();
   });
 
+  it("answers in progress and reads nothing while another instance reads", async () => {
+    const { service, repository, analyzer } = fixture();
+    repository.claim.mockResolvedValue({ outcome: "busy" });
+
+    await expect(service.create(id, userId)).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(analyzer.analyze).not.toHaveBeenCalled();
+    expect(repository.release).not.toHaveBeenCalled();
+  });
+
+  it("looks again after reserving, so a finished read is not paid twice", async () => {
+    const { service, repository, analyzer } = fixture();
+    repository.findByDocument
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(proposal);
+
+    await expect(service.create(id, userId)).resolves.toEqual(proposal);
+    expect(analyzer.analyze).not.toHaveBeenCalled();
+    expect(repository.release).toHaveBeenCalledWith(id, "token-1");
+  });
+
+  it("counts the limit right before the paid analysis only (88.1)", async () => {
+    const { service, repository, analyzer, beforePaidAnalysis } = fixture();
+
+    await service.create(id, userId);
+    expect(beforePaidAnalysis).toHaveBeenCalledOnce();
+    const [counted] = beforePaidAnalysis.mock.invocationCallOrder;
+    const [claimed] = repository.claim.mock.invocationCallOrder;
+    const [analyzed] = analyzer.analyze.mock.invocationCallOrder;
+    expect(counted).toBeGreaterThan(claimed ?? Infinity);
+    expect(counted).toBeLessThan(analyzed ?? -Infinity);
+
+    beforePaidAnalysis.mockClear();
+    // A stored proposal, one found after the claim, or a busy claim pays nothing.
+    repository.findByDocument.mockResolvedValueOnce(proposal);
+    await service.create(id, userId);
+    repository.findByDocument
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(proposal);
+    await service.create(id, userId);
+    repository.claim.mockResolvedValueOnce({ outcome: "busy" });
+    await expect(service.create(id, userId)).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(beforePaidAnalysis).not.toHaveBeenCalled();
+  });
+
+  it("reads nothing and frees the reservation when the limit refuses (88.1)", async () => {
+    const { service, repository, analyzer, governance, beforePaidAnalysis } =
+      fixture();
+    beforePaidAnalysis.mockRejectedValue(
+      new HttpProblem(
+        429,
+        "Too Many Requests",
+        "Limite de envios por hora atingido.",
+      ),
+    );
+
+    await expect(service.create(id, userId)).rejects.toMatchObject({
+      status: 429,
+    });
+    expect(governance.assertCanStart).not.toHaveBeenCalled();
+    expect(analyzer.analyze).not.toHaveBeenCalled();
+    expect(repository.release).toHaveBeenCalledWith(id, "token-1");
+  });
+
+  it("logs a reservation that could not be freed, without the error (88.2)", async () => {
+    const { service, repository, governance, logger } = fixture();
+    governance.execute.mockRejectedValue(new Error("provider down"));
+    repository.release.mockRejectedValue(new Error("RELEASE-SECRET"));
+
+    await expect(service.create(id, userId)).rejects.toMatchObject({
+      status: 503,
+      message: "Contract extraction is not available.",
+    });
+    expect(logger.warn).toHaveBeenCalledWith(
+      { code: "CONTRACT_PROPOSAL_RELEASE_FAILED", documentId: id },
+      "Contract proposal reservation was not released",
+    );
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain(
+      "RELEASE-SECRET",
+    );
+  });
+
+  it.each(["assertCanStart", "execute"] as const)(
+    "says the AI limit was reached when %s refuses the budget",
+    async (step) => {
+      const { service, governance, repository, logger } = fixture();
+      governance[step].mockRejectedValue(new SpendLimitError());
+
+      await expect(service.create(id, userId)).rejects.toMatchObject({
+        status: 503,
+        message: "Limite de uso da IA atingido",
+      });
+      expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+        { code: "CONTRACT_EXTRACTION_BUDGET_EXCEEDED", documentId: id },
+        "Contract extraction was refused",
+      );
+      expect(repository.create).not.toHaveBeenCalled();
+      expect(repository.release).toHaveBeenCalledWith(id, "token-1");
+    },
+  );
+
+  it.each([
+    [
+      new ClaudeAnalysisError("rate_limited", {
+        status: 429,
+        requestId: "req_1",
+      }),
+      { category: "rate_limited", status: 429, requestId: "req_1" },
+    ],
+    [new InvalidStructuredOutputError(), { category: "invalid_output" }],
+    [new AiRunExecutionError(true), { category: "run_budget" }],
+    [new AiRunExecutionError(), { category: "governance" }],
+    [new Error("TRECHO-DO-PDF"), { category: "unknown" }],
+  ])("logs the category of %o and no text", async (error, expected) => {
+    const { service, governance, logger } = fixture();
+    governance.execute.mockRejectedValue(error);
+
+    await expect(service.create(id, userId)).rejects.toMatchObject({
+      status: 503,
+      message: "Contract extraction is not available.",
+    });
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        code: "CONTRACT_EXTRACTION_FAILED",
+        documentId: id,
+        durationMs: expect.any(Number),
+        ...expected,
+      }),
+      "Contract extraction failed",
+    );
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain("TRECHO");
+  });
+
+  it("logs a proposal that could not be stored", async () => {
+    const { service, repository, logger } = fixture();
+    repository.create.mockRejectedValue(new ProposalStorageError());
+
+    await expect(service.create(id, userId)).rejects.toBeInstanceOf(
+      ProposalStorageError,
+    );
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ category: "storage" }),
+      "Contract extraction failed",
+    );
+  });
+
   it("returns 503 without a provider call when the shared AI budget refuses", async () => {
     const { service, repository, analyzer, governance } = fixture();
     governance.assertCanStart.mockRejectedValue(new SpendLimitError());
@@ -196,14 +401,48 @@ describe("contract proposal service", () => {
     );
   });
 
-  it("uses extracted notice or explicit human correction", async () => {
+  it.each([45, 0])(
+    "refuses to confirm without the notice of %s days that was read",
+    async (noticeDays) => {
+      const { service, repository } = fixture();
+      repository.find.mockResolvedValue({ ...proposal, noticeDays });
+
+      await expect(service.confirm(id, userId, final)).rejects.toMatchObject({
+        status: 422,
+        message: "Confirm the notice days read from the PDF.",
+      });
+      expect(repository.decide).not.toHaveBeenCalled();
+    },
+  );
+
+  it("takes the sent notice, equal to or different from the one read", async () => {
     const { service, repository } = fixture();
     repository.find.mockResolvedValue({ ...proposal, noticeDays: 45 });
-    expect((await service.confirm(id, userId, final)).noticeDays).toBe(45);
+    expect(
+      (await service.confirm(id, userId, { ...final, noticeDays: 45 }))
+        .noticeDays,
+    ).toBe(45);
     expect(
       (await service.confirm(id, userId, { ...final, noticeDays: 60 }))
         .noticeDays,
     ).toBe(60);
+  });
+
+  it("rejects 60 notice days on a contract lasting 30 days", async () => {
+    const { service, repository } = fixture();
+
+    await expect(
+      service.confirm(id, userId, {
+        ...final,
+        startsOn: "2026-11-01",
+        endsOn: "2026-12-01",
+        noticeDays: 60,
+      }),
+    ).rejects.toMatchObject({
+      status: 422,
+      message: "Aviso maior que a vigência.",
+    });
+    expect(repository.decide).not.toHaveBeenCalled();
   });
 
   it.each([

@@ -41,6 +41,7 @@ const detail = {
 
 function fakeService(overrides: Partial<Service> = {}): Service {
   const service = {
+    reviewImportedDraft: vi.fn(),
     returnToDraft: vi.fn(() => Promise.resolve({ status: "DRAFT" as const })),
     createDraft: vi.fn(() => Promise.resolve({ ...order, items: [] })),
     getOrder: vi.fn(() => Promise.resolve({ ...detail })),
@@ -592,6 +593,7 @@ describe("orders router POST /:id/submit", () => {
     const fake = fakeService();
     const { createDraft, forwardOrder, getOrder, listOrders } = fake;
     const { rejectOrder, replaceItems, returnToDraft } = fake;
+    const { reviewImportedDraft } = fake;
     const app = appWith(
       {
         createDraft,
@@ -601,6 +603,7 @@ describe("orders router POST /:id/submit", () => {
         rejectOrder,
         replaceItems,
         returnToDraft,
+        reviewImportedDraft,
       },
       "SELLER",
     );
@@ -612,6 +615,7 @@ describe("orders router POST /:id/submit", () => {
     expect(response.body).toMatchObject({
       status: 503,
       title: "Service Unavailable",
+      detail: "O envio do pedido está temporariamente indisponível.",
     });
   });
 
@@ -636,6 +640,16 @@ describe("orders router POST /:id/submit", () => {
       name: "a string confirmation",
       path: url,
       body: { confirmPrices: "true" },
+    },
+    {
+      name: "a string review confirmation",
+      path: url,
+      body: { reviewConfirmed: "true" },
+    },
+    {
+      name: "a null review confirmation",
+      path: url,
+      body: { reviewConfirmed: null },
     },
     { name: "a supplied price", path: url, body: { unitPriceCents: 1 } },
     { name: "a supplied total", path: url, body: { totalCents: 1 } },

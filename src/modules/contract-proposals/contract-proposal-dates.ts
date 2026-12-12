@@ -49,3 +49,21 @@ export function endsOnForMonths(start: string, months: number): string {
   const monthEnd = `${month}-${String(lastDay).padStart(2, "0")}`;
   return addDays(anniversary > monthEnd ? monthEnd : anniversary, -1);
 }
+
+/**
+ * The stated end, or the one counted in months from the signature. Throws for a
+ * duration the calendar cannot hold.
+ */
+export function endsOnFromExtraction({
+  signedOn,
+  endsOn,
+  durationMonths,
+}: {
+  signedOn: ExtractedDate;
+  endsOn: ExtractedDate;
+  durationMonths: { value: number | null };
+}): string | null {
+  if (endsOn.value !== null) return endsOn.value;
+  if (signedOn.value === null || durationMonths.value === null) return null;
+  return endsOnForMonths(signedOn.value, durationMonths.value);
+}

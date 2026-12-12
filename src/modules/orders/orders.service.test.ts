@@ -6,7 +6,8 @@ import type {
   ErpCustomer,
   ErpReceivable,
 } from "../../shared/erp/erp-client.js";
-import { createOrdersService } from "./orders.service.js";
+import { noOrderImports } from "../../../tests/support/no-order-imports.js";
+import { createOrdersService, orderItemsDigest } from "./orders.service.js";
 import type {
   OrderCustomer,
   OrderSubmissionDependencies,
@@ -83,7 +84,6 @@ function fakeRepository(
   return {
     findSellerCode: vi.fn(() => Promise.resolve("Patrícia Lins")),
     findCustomer: vi.fn(() => Promise.resolve(customer())),
-    customerExists: vi.fn(() => Promise.resolve(true)),
     listUnpaidReceivables: vi.fn(() => Promise.resolve([])),
     readOrderCredit: vi.fn(() =>
       Promise.resolve({
@@ -95,6 +95,7 @@ function fakeRepository(
     createDraft: vi.fn(() => Promise.resolve({ id: "order-1" })),
     createLinkedDraft: vi.fn(() => Promise.resolve({ id: "order-1" })),
     fillImportedItems: vi.fn(() => Promise.resolve("filled" as const)),
+    withLockedDraftItems: vi.fn(() => Promise.resolve("not_draft" as const)),
     findOrder: vi.fn(() => Promise.resolve(storedOrder())),
     findProducts: vi.fn((codes: string[]) =>
       Promise.resolve(codes.map((code) => product(code))),
@@ -185,7 +186,10 @@ describe("orders service submitOrder", () => {
   // returned.
   const decisions: SubmissionDecision[] = [];
   let inTransitCents = 0;
-  function setup(at = now) {
+  function setup(
+    at = now,
+    reviews: Parameters<typeof createOrdersService>[2] = noOrderImports,
+  ) {
     decisions.length = 0;
     inTransitCents = 0;
     const findOrder = vi
@@ -235,11 +239,142 @@ describe("orders service submitOrder", () => {
       quoteSecret: "synthetic-test-secret-for-order-quotes",
       logger,
     };
-    const service = createOrdersService(repository, at, dependencies);
+    const service = createOrdersService(repository, at, reviews, dependencies);
     const submit = (options: SubmitOrderOptions = {}) =>
       service.submitOrder(orderId, seller, options);
     return { repository, erp, sender, submit, logger };
   }
+
+  describe("the stored review of a PDF order", () => {
+    const currentDigest = orderItemsDigest(draft.items);
+    const reviewed = (itemsDigest: string | null) => ({
+      importReview: vi.fn(() => Promise.resolve({ itemsDigest })),
+    });
+
+    it.each([
+      [
+        "no review",
+        null,
+        "missing",
+        "Revise as linhas do PDF antes de enviar.",
+      ],
+      [
+        "a review of other items",
+        orderItemsDigest([{ productCode, quantity: 9 }]),
+        "stale",
+        "Os itens mudaram depois da revisão. Revise de novo.",
+      ],
+    ])(
+      "refuses %s before any ERP read, even when confirmed",
+      async (_name, digest, reason, detail) => {
+        const { submit, erp, repository } = setup(now, reviewed(digest));
+
+        await expect(submit({ reviewConfirmed: true })).rejects.toMatchObject({
+          status: 409,
+          type: problemType("import-review-required"),
+          message: detail,
+          extensions: { reason },
+        });
+        expect(erp.getCustomer).not.toHaveBeenCalled();
+        expect(repository.findProducts).not.toHaveBeenCalled();
+        expect(repository.commitSubmission).not.toHaveBeenCalled();
+      },
+    );
+
+    it("sends a current review without asking for a confirmation", async () => {
+      const { submit, repository, sender } = setup(
+        now,
+        reviewed(currentDigest),
+      );
+      repository.findOrder.mockResolvedValue({
+        ...draft,
+        items: draft.items.map((item) => ({ ...item, needsReview: true })),
+      });
+
+      await expect(submit()).resolves.toEqual(sent);
+      expect(sender.send).toHaveBeenCalledOnce();
+    });
+
+    it("answers an empty PDF cart before the review", async () => {
+      const reviews = reviewed(null);
+      const { submit, repository } = setup(now, reviews);
+      repository.findOrder.mockResolvedValue({ ...draft, items: [] });
+
+      await expect(submit()).rejects.toMatchObject({ status: 422 });
+      expect(reviews.importReview).not.toHaveBeenCalled();
+    });
+
+    it("checks the draft state before the review", async () => {
+      const reviews = reviewed(null);
+      const { submit, repository } = setup(now, reviews);
+      repository.findOrder.mockResolvedValue({ ...draft, status: "SENT" });
+
+      await expect(submit()).rejects.toMatchObject({
+        status: 409,
+        type: problemType("order-not-draft"),
+      });
+      expect(reviews.importReview).not.toHaveBeenCalled();
+    });
+
+    // RN-10 with sending off: the stored review outlives the switch, so a PDF
+    // order without a current review hears the 409 first; with one, the 503.
+    it.each([
+      [
+        "without a review",
+        null,
+        {
+          status: 409,
+          type: problemType("import-review-required"),
+          extensions: { reason: "missing" },
+        },
+      ],
+      ["with a current review", currentDigest, { status: 503 }],
+    ])(
+      "answers a PDF order %s when sending is off",
+      async (_name, digest, problem) => {
+        const { repository } = setup(now, reviewed(digest));
+
+        await expect(
+          createOrdersService(repository, now, reviewed(digest)).submitOrder(
+            orderId,
+            seller,
+            { reviewConfirmed: true },
+          ),
+        ).rejects.toMatchObject(problem);
+        expect(repository.commitSubmission).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  // S3-39 70.8: with sending off, the order answers 503 even when it has
+  // lines to review; the review check only matters when the order can leave.
+  it("answers 503 before asking for the review when sending is off (S3-39 70.8)", async () => {
+    const { repository } = setup();
+    repository.findOrder.mockResolvedValue(
+      storedOrder({
+        totalCents: 1_890,
+        items: [
+          {
+            productCode,
+            description: "Synthetic cable",
+            unit: "M",
+            quantity: 1,
+            unitPriceCents: 1_890,
+            needsReview: true,
+          },
+        ],
+      }),
+    );
+
+    await expect(
+      createOrdersService(repository, now, noOrderImports).submitOrder(
+        orderId,
+        seller,
+        {},
+      ),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(repository.commitSubmission).not.toHaveBeenCalled();
+  });
 
   it("uses current ERP credit at equality and awaits handoff after the committed transition", async () => {
     const { repository, erp, sender, submit } = setup();
@@ -465,7 +600,13 @@ describe("orders service submitOrder", () => {
 
   it.each([
     {
-      name: "another owner",
+      name: "another seller's order",
+      order: { ...draft, createdByUserId: "another" },
+      outsidePortfolio: true,
+      status: 404,
+    },
+    {
+      name: "an order the seller reads but did not create",
       order: { ...draft, createdByUserId: "another" },
       status: 403,
     },
@@ -476,16 +617,22 @@ describe("orders service submitOrder", () => {
       status: 409,
     },
     { name: "an empty draft", order: storedOrder(), status: 422 },
-  ])("refuses $name before making ERP calls", async ({ order, status }) => {
-    const { repository, erp, sender, submit } = setup();
-    repository.findOrder.mockResolvedValue(order);
+  ])(
+    "refuses $name before making ERP calls",
+    async ({ order, outsidePortfolio, status }) => {
+      const { repository, erp, sender, submit } = setup();
+      repository.findOrder.mockResolvedValue(order);
+      if (outsidePortfolio === true) {
+        vi.mocked(repository.findCustomer).mockResolvedValue(null);
+      }
 
-    await expect(submit()).rejects.toMatchObject({ status });
-    expect(erp.getCustomer).not.toHaveBeenCalled();
-    expect(erp.listCustomerReceivables).not.toHaveBeenCalled();
-    expect(repository.commitSubmission).not.toHaveBeenCalled();
-    expect(sender.send).not.toHaveBeenCalled();
-  });
+      await expect(submit()).rejects.toMatchObject({ status });
+      expect(erp.getCustomer).not.toHaveBeenCalled();
+      expect(erp.listCustomerReceivables).not.toHaveBeenCalled();
+      expect(repository.commitSubmission).not.toHaveBeenCalled();
+      expect(sender.send).not.toHaveBeenCalled();
+    },
+  );
 
   it("refuses an inactive product before making ERP calls", async () => {
     const { repository, erp, sender, submit } = setup();
@@ -768,12 +915,17 @@ describe("orders service submitOrder", () => {
 
   function setupDelivery() {
     const context = setup();
-    const service = createOrdersService(context.repository, now, {
-      erp: context.erp,
-      sender: context.sender,
-      quoteSecret: "synthetic-test-secret-for-order-quotes",
-      logger: context.logger,
-    });
+    const service = createOrdersService(
+      context.repository,
+      now,
+      noOrderImports,
+      {
+        erp: context.erp,
+        sender: context.sender,
+        quoteSecret: "synthetic-test-secret-for-order-quotes",
+        logger: context.logger,
+      },
+    );
     const deliveries = {
       submit: () => context.submit(),
       retry: () => service.retryOrder(orderId, seller),
@@ -847,7 +999,7 @@ describe("orders service submitOrder", () => {
         repository.findOrder.mockResolvedValue(failedOrder);
       }
       sender.send.mockRejectedValue(new Error("synthetic sender failure"));
-      const service = createOrdersService(repository, clock, {
+      const service = createOrdersService(repository, clock, noOrderImports, {
         erp,
         sender,
         quoteSecret: "synthetic-test-secret-for-order-quotes",
@@ -1166,11 +1318,24 @@ describe("orders service submitOrder", () => {
   });
 
   it.each([
-    ["another owner", { ...failedOrder, createdByUserId: "another" }, 403],
-    ["an unknown order", null, 404],
-  ])("refuses a retry of %s", async (_case, order, status) => {
+    [
+      "another seller's order",
+      { ...failedOrder, createdByUserId: "another" },
+      false,
+      404,
+    ],
+    [
+      "an order the seller reads but did not create",
+      { ...failedOrder, createdByUserId: "another" },
+      true,
+      403,
+    ],
+    ["an unknown order", null, true, 404],
+  ])("refuses a retry of %s", async (_case, order, inPortfolio, status) => {
     const { repository, deliveries } = setupDelivery();
     repository.findOrder.mockResolvedValue(order);
+    if (!inPortfolio)
+      vi.mocked(repository.findCustomer).mockResolvedValue(null);
 
     await expect(deliveries.retry()).rejects.toMatchObject({ status });
     expect(repository.claimForSending).not.toHaveBeenCalled();
@@ -1181,7 +1346,10 @@ describe("orders service submitOrder", () => {
     repository.findOrder.mockResolvedValue(failedOrder);
 
     await expect(
-      createOrdersService(repository, now).retryOrder(orderId, seller),
+      createOrdersService(repository, now, noOrderImports).retryOrder(
+        orderId,
+        seller,
+      ),
     ).rejects.toMatchObject({ status: 503 });
     expect(repository.claimForSending).not.toHaveBeenCalled();
   });
@@ -1201,30 +1369,60 @@ describe("orders service submitOrder", () => {
       expect(repository.returnToDraft).not.toHaveBeenCalled();
     });
 
-    it("hides a non-owned order before checking the portfolio", async () => {
+    it.each([
+      [true, 403],
+      [false, 404],
+    ] as const)(
+      "answers a rejected order of another creator, customer in portfolio %s, with %s",
+      async (inPortfolio, status) => {
+        const repository = fakeRepository({
+          findOrder: vi.fn(() =>
+            Promise.resolve(
+              storedOrder({
+                status: "REJECTED",
+                createdByUserId: "other-seller",
+              }),
+            ),
+          ),
+          ...(inPortfolio
+            ? {}
+            : { findCustomer: vi.fn(() => Promise.resolve(null)) }),
+        });
+
+        await expect(
+          createOrdersService(repository, now, noOrderImports).returnToDraft(
+            orderId,
+            seller,
+          ),
+        ).rejects.toMatchObject({ status });
+        expect(repository.returnToDraft).not.toHaveBeenCalled();
+      },
+    );
+
+    it("answers 403 to the creator whose portfolio lost the customer", async () => {
       const repository = fakeRepository({
         findOrder: vi.fn(() =>
-          Promise.resolve(
-            storedOrder({
-              status: "REJECTED",
-              createdByUserId: "other-seller",
-            }),
-          ),
+          Promise.resolve(storedOrder({ status: "REJECTED" })),
         ),
+        findCustomer: vi.fn(() => Promise.resolve(null)),
       });
 
       await expect(
-        createOrdersService(repository, now).returnToDraft(orderId, seller),
-      ).rejects.toMatchObject({
-        status: 404,
-      });
-      expect(repository.findCustomer).not.toHaveBeenCalled();
+        createOrdersService(repository, now, noOrderImports).returnToDraft(
+          orderId,
+          seller,
+        ),
+      ).rejects.toMatchObject({ status: 403 });
+      expect(repository.returnToDraft).not.toHaveBeenCalled();
     });
 
     it("rejects a second return when the order is already a draft", async () => {
       const repository = fakeRepository();
       await expect(
-        createOrdersService(repository, now).returnToDraft(orderId, seller),
+        createOrdersService(repository, now, noOrderImports).returnToDraft(
+          orderId,
+          seller,
+        ),
       ).rejects.toMatchObject({
         status: 409,
         type: problemType("order-not-returnable"),
@@ -1337,10 +1535,11 @@ describe("orders service createDraft", () => {
       ),
     });
 
-    const order = await createOrdersService(repository, now).createDraft(
-      seller,
-      "C0007",
-    );
+    const order = await createOrdersService(
+      repository,
+      now,
+      noOrderImports,
+    ).createDraft(seller, "C0007");
 
     expect(order).toEqual({
       id: "order-1",
@@ -1370,11 +1569,13 @@ describe("orders service createDraft", () => {
   it("refuses a seller without a seller code, even for an unknown customer", async () => {
     const repository = fakeRepository({
       findSellerCode: vi.fn(() => Promise.resolve(null)),
-      customerExists: vi.fn(() => Promise.resolve(false)),
     });
 
     const problem = await rejection(
-      createOrdersService(repository, now).createDraft(seller, "C9999"),
+      createOrdersService(repository, now, noOrderImports).createDraft(
+        seller,
+        "C9999",
+      ),
     );
 
     expect(problem.status).toBe(403);
@@ -1387,7 +1588,7 @@ describe("orders service createDraft", () => {
       const repository = fakeRepository();
 
       const problem = await rejection(
-        createOrdersService(repository, now).createDraft(
+        createOrdersService(repository, now, noOrderImports).createDraft(
           { id: "user-x", role },
           "C0007",
         ),
@@ -1399,27 +1600,21 @@ describe("orders service createDraft", () => {
     },
   );
 
-  it("answers 403 for a customer of another portfolio and 404 for an unknown one", async () => {
-    const other = fakeRepository({
+  it("answers a customer outside the portfolio like an unknown one", async () => {
+    const repository = fakeRepository({
       findCustomer: vi.fn(() => Promise.resolve(null)),
-      customerExists: vi.fn(() => Promise.resolve(true)),
-    });
-    const unknown = fakeRepository({
-      findCustomer: vi.fn(() => Promise.resolve(null)),
-      customerExists: vi.fn(() => Promise.resolve(false)),
     });
 
-    const forbidden = await rejection(
-      createOrdersService(other, now).createDraft(seller, "C0008"),
-    );
-    const missing = await rejection(
-      createOrdersService(unknown, now).createDraft(seller, "C9999"),
+    const problem = await rejection(
+      createOrdersService(repository, now, noOrderImports).createDraft(
+        seller,
+        "C0008",
+      ),
     );
 
-    expect(forbidden.status).toBe(403);
-    expect(missing.status).toBe(404);
-    expect(other.createDraft).not.toHaveBeenCalled();
-    expect(unknown.createDraft).not.toHaveBeenCalled();
+    expect(problem.status).toBe(404);
+    expect(problem.message).toBe("Customer was not found.");
+    expect(repository.createDraft).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -1462,7 +1657,10 @@ describe("orders service createDraft", () => {
       });
 
       const problem = await rejection(
-        createOrdersService(repository, now).createDraft(seller, "C0007"),
+        createOrdersService(repository, now, noOrderImports).createDraft(
+          seller,
+          "C0007",
+        ),
       );
 
       expect(problem.status).toBe(409);
@@ -1488,10 +1686,11 @@ describe("orders service createDraft", () => {
       ),
     });
 
-    const order = await createOrdersService(repository, now).createDraft(
-      seller,
-      "C0007",
-    );
+    const order = await createOrdersService(
+      repository,
+      now,
+      noOrderImports,
+    ).createDraft(seller, "C0007");
 
     expect(order.credit).toEqual({ availableCents: -50, exceedsCents: 50 });
   });
@@ -1556,10 +1755,11 @@ describe("orders service getOrder", () => {
       ],
     });
 
-    const order = await createOrdersService(repository, now).getOrder(
-      seller,
-      "order-1",
-    );
+    const order = await createOrdersService(
+      repository,
+      now,
+      noOrderImports,
+    ).getOrder(seller, "order-1");
 
     expect(order).toEqual({
       id: "order-1",
@@ -1601,10 +1801,11 @@ describe("orders service getOrder", () => {
   it("returns the ERP number of a sent order (8.2)", async () => {
     const repository = reading({ status: "SENT", erpOrderNumber: 70_001 });
 
-    const order = await createOrdersService(repository, now).getOrder(
-      seller,
-      "order-1",
-    );
+    const order = await createOrdersService(
+      repository,
+      now,
+      noOrderImports,
+    ).getOrder(seller, "order-1");
 
     expect(order).toMatchObject({ status: "SENT", erpOrderNumber: 70_001 });
   });
@@ -1617,10 +1818,11 @@ describe("orders service getOrder", () => {
         withReceivable(500_000),
       );
 
-      const order = await createOrdersService(repository, now).getOrder(
-        { id: "user-x", role },
-        "order-1",
-      );
+      const order = await createOrdersService(
+        repository,
+        now,
+        noOrderImports,
+      ).getOrder({ id: "user-x", role }, "order-1");
 
       expect(order.credit).toEqual({
         availableCents: 1_500_000,
@@ -1644,10 +1846,11 @@ describe("orders service getOrder", () => {
         withReceivable(500_000),
       );
 
-      const order = await createOrdersService(repository, now).getOrder(
-        seller,
-        "order-1",
-      );
+      const order = await createOrdersService(
+        repository,
+        now,
+        noOrderImports,
+      ).getOrder(seller, "order-1");
 
       expect(order.credit).toEqual({
         availableCents: 1_500_000,
@@ -1666,10 +1869,11 @@ describe("orders service getOrder", () => {
       withReceivable(600_000, "2026-11-17", 100_000),
     );
 
-    const order = await createOrdersService(repository, now).getOrder(
-      seller,
-      "order-1",
-    );
+    const order = await createOrdersService(
+      repository,
+      now,
+      noOrderImports,
+    ).getOrder(seller, "order-1");
 
     expect(order.credit).toEqual({
       availableCents: -500_000,
@@ -1684,10 +1888,11 @@ describe("orders service getOrder", () => {
       withReceivable(100, "2026-11-17"),
     );
 
-    const order = await createOrdersService(repository, now).getOrder(
-      seller,
-      "order-1",
-    );
+    const order = await createOrdersService(
+      repository,
+      now,
+      noOrderImports,
+    ).getOrder(seller, "order-1");
 
     expect(order.status).toBe("DRAFT");
   });
@@ -1697,10 +1902,11 @@ describe("orders service getOrder", () => {
       customer: customer({ sellerCode: "Juliana Freitas" }),
     });
 
-    const order = await createOrdersService(repository, now).getOrder(
-      seller,
-      "order-1",
-    );
+    const order = await createOrdersService(
+      repository,
+      now,
+      noOrderImports,
+    ).getOrder(seller, "order-1");
 
     expect(order.credit).toBeNull();
     expect(repository.readOrderCredit).not.toHaveBeenCalled();
@@ -1714,10 +1920,11 @@ describe("orders service getOrder", () => {
       order: { customer: customer({ status: "BLOQUEADO" }) },
     },
   ] as const)("says that the seller owns $name", async ({ order }) => {
-    const detail = await createOrdersService(reading(order), now).getOrder(
-      seller,
-      "order-1",
-    );
+    const detail = await createOrdersService(
+      reading(order),
+      now,
+      noOrderImports,
+    ).getOrder(seller, "order-1");
 
     expect(detail.isOwner).toBe(true);
   });
@@ -1739,19 +1946,21 @@ describe("orders service getOrder", () => {
       order: { customer: customer({ sellerCode: "Juliana Freitas" }) },
     },
   ] as const)("denies ownership to $name", async ({ session, order }) => {
-    const detail = await createOrdersService(reading(order), now).getOrder(
-      session,
-      "order-1",
-    );
+    const detail = await createOrdersService(
+      reading(order),
+      now,
+      noOrderImports,
+    ).getOrder(session, "order-1");
 
     expect(detail.isOwner).toBe(false);
   });
 
   it("says that submission is off without the order delivery", async () => {
-    const detail = await createOrdersService(reading(), now).getOrder(
-      seller,
-      "order-1",
-    );
+    const detail = await createOrdersService(
+      reading(),
+      now,
+      noOrderImports,
+    ).getOrder(seller, "order-1");
 
     expect(detail.submissionEnabled).toBe(false);
   });
@@ -1791,6 +2000,7 @@ describe("orders service getOrder", () => {
       const service = createOrdersService(
         reading({ ...order, status: "SENT" }),
         now,
+        noOrderImports,
         {
           erp,
           sender,
@@ -1815,7 +2025,10 @@ describe("orders service getOrder", () => {
     });
 
     const problem = await rejection(
-      createOrdersService(repository, now).getOrder(seller, "order-1"),
+      createOrdersService(repository, now, noOrderImports).getOrder(
+        seller,
+        "order-1",
+      ),
     );
 
     expect(problem.status).toBe(404);
@@ -1829,7 +2042,7 @@ describe("orders service getOrder", () => {
       const repository = fakeRepository({
         findSellerCode: vi.fn(() => Promise.resolve(sellerCode)),
       });
-      const service = createOrdersService(repository, now);
+      const service = createOrdersService(repository, now, noOrderImports);
 
       for (const session of [
         { id: "user-x", role: "ADMIN" } as const,
@@ -1849,7 +2062,11 @@ describe("orders service replaceItems", () => {
     repository: OrdersRepository,
     items: { productCode: string; quantity: number }[],
   ) =>
-    createOrdersService(repository, now).replaceItems(seller, "order-1", items);
+    createOrdersService(repository, now, noOrderImports).replaceItems(
+      seller,
+      "order-1",
+      items,
+    );
 
   it("sums duplicates, prices from the table and stores the total", async () => {
     const repository = fakeRepository({
@@ -2045,7 +2262,11 @@ describe("orders service replaceItems", () => {
 describe("orders service replaceItems guards", () => {
   const body = [{ productCode: "A", quantity: 1 }];
   const replace = (repository: OrdersRepository) =>
-    createOrdersService(repository, now).replaceItems(seller, "order-1", body);
+    createOrdersService(repository, now, noOrderImports).replaceItems(
+      seller,
+      "order-1",
+      body,
+    );
 
   it.each([
     "SENDING",
@@ -2133,7 +2354,23 @@ describe("orders service replaceItems guards", () => {
     },
   );
 
-  it("answers 403 for an order of another seller and does not replace", async () => {
+  it("answers 404 for an order of another seller and does not replace", async () => {
+    const repository = fakeRepository({
+      findOrder: vi.fn(() =>
+        Promise.resolve(storedOrder({ createdByUserId: "user-juliana" })),
+      ),
+      findCustomer: vi.fn(() => Promise.resolve(null)),
+    });
+
+    const problem = await rejection(replace(repository));
+
+    expect(problem.status).toBe(404);
+    expect(repository.replaceItems).not.toHaveBeenCalled();
+  });
+
+  // The seller reads the order through the customer, so a 404 would hide
+  // nothing: only the creator writes it.
+  it("answers 403 for an order the seller reads but did not create", async () => {
     const repository = fakeRepository({
       findOrder: vi.fn(() =>
         Promise.resolve(storedOrder({ createdByUserId: "user-juliana" })),
@@ -2152,7 +2389,7 @@ describe("orders service replaceItems guards", () => {
       const repository = fakeRepository();
 
       const problem = await rejection(
-        createOrdersService(repository, now).replaceItems(
+        createOrdersService(repository, now, noOrderImports).replaceItems(
           { id: "user-x", role },
           "order-1",
           body,
@@ -2195,7 +2432,11 @@ describe("orders service replaceItems refused product codes", () => {
     repository: OrdersRepository,
     items: { productCode: string; quantity: number }[],
   ) =>
-    createOrdersService(repository, now).replaceItems(seller, "order-1", items);
+    createOrdersService(repository, now, noOrderImports).replaceItems(
+      seller,
+      "order-1",
+      items,
+    );
 
   const productType =
     "https://node-boilerplate.dev/problems/product-not-available";
@@ -2299,7 +2540,7 @@ describe("orders service listOrders", () => {
     async (role) => {
       const repository = fakeRepository();
 
-      await createOrdersService(repository, now).listOrders(
+      await createOrdersService(repository, now, noOrderImports).listOrders(
         { id: "user-x", role },
         { customer: "C0007", status: "SENT", seller: "Marcos Viana", page: 2 },
       );
@@ -2322,10 +2563,13 @@ describe("orders service listOrders", () => {
   it("restricts a SELLER to the own creations and the code read now", async () => {
     const repository = fakeRepository();
 
-    await createOrdersService(repository, now).listOrders(seller, {
-      status: "DRAFT",
-      page: 1,
-    });
+    await createOrdersService(repository, now, noOrderImports).listOrders(
+      seller,
+      {
+        status: "DRAFT",
+        page: 1,
+      },
+    );
 
     expect(repository.listOrders).toHaveBeenCalledWith({
       scope: { userId: "user-patricia", sellerCode: "Patrícia Lins" },
@@ -2353,10 +2597,11 @@ describe("orders service listOrders", () => {
       ),
     });
 
-    const result = await createOrdersService(repository, now).listOrders(
-      seller,
-      { page: 1 },
-    );
+    const result = await createOrdersService(
+      repository,
+      now,
+      noOrderImports,
+    ).listOrders(seller, { page: 1 });
 
     expect(result).toEqual({
       orders: [{ ...summary, createdAt: "2026-11-27T13:00:00.000Z" }],
@@ -2376,10 +2621,11 @@ describe("orders service listOrders", () => {
       listOrders: vi.fn(() => Promise.resolve({ orders: [], count })),
     });
 
-    const result = await createOrdersService(repository, now).listOrders(
-      seller,
-      { page: 1 },
-    );
+    const result = await createOrdersService(
+      repository,
+      now,
+      noOrderImports,
+    ).listOrders(seller, { page: 1 });
 
     expect(result.totalPages).toBe(totalPages);
   });
@@ -2390,7 +2636,7 @@ describe("orders service listOrders", () => {
       const repository = fakeRepository({
         findSellerCode: vi.fn(() => Promise.resolve(sellerCode)),
       });
-      const service = createOrdersService(repository, now);
+      const service = createOrdersService(repository, now, noOrderImports);
 
       for (const session of [
         { id: "user-x", role: "ADMIN" } as const,
@@ -2413,11 +2659,11 @@ describe("orders service drafts made from a document", () => {
   it("creates a linked draft under the createDraft rules and passes the step", async () => {
     const repository = fakeRepository();
 
-    const view = await createOrdersService(repository, now).createLinkedDraft(
-      seller,
-      "C0007",
-      step,
-    );
+    const view = await createOrdersService(
+      repository,
+      now,
+      noOrderImports,
+    ).createLinkedDraft(seller, "C0007", step);
 
     expect(view).toMatchObject({ id: "order-1", status: "DRAFT", items: [] });
     expect(repository.createLinkedDraft).toHaveBeenCalledWith(
@@ -2438,7 +2684,7 @@ describe("orders service drafts made from a document", () => {
     });
 
     await expect(
-      createOrdersService(repository, now).createLinkedDraft(
+      createOrdersService(repository, now, noOrderImports).createLinkedDraft(
         seller,
         "C0007",
         step,
@@ -2452,14 +2698,14 @@ describe("orders service drafts made from a document", () => {
     });
 
     const problem = await rejection(
-      createOrdersService(repository, now).createLinkedDraft(
+      createOrdersService(repository, now, noOrderImports).createLinkedDraft(
         seller,
         "C0009",
         step,
       ),
     );
 
-    expect(problem.status).toBe(403);
+    expect(problem.status).toBe(404);
     expect(repository.createLinkedDraft).not.toHaveBeenCalled();
   });
 
@@ -2470,12 +2716,11 @@ describe("orders service drafts made from a document", () => {
       ),
     });
 
-    const view = await createOrdersService(repository, now).fillImportedDraft(
-      seller,
-      "order-1",
-      body,
-      step,
-    );
+    const view = await createOrdersService(
+      repository,
+      now,
+      noOrderImports,
+    ).fillImportedDraft(seller, "order-1", body, step);
 
     expect(view?.items).toMatchObject([
       { productCode: "A", quantity: 2, unitPriceCents: 1500 },
@@ -2518,12 +2763,11 @@ describe("orders service drafts made from a document", () => {
         ),
     });
 
-    const view = await createOrdersService(repository, now).fillImportedDraft(
-      seller,
-      "order-1",
-      body,
-      step,
-    );
+    const view = await createOrdersService(
+      repository,
+      now,
+      noOrderImports,
+    ).fillImportedDraft(seller, "order-1", body, step);
 
     expect(view?.items).toMatchObject([{ productCode: "B", quantity: 7 }]);
     expect(view?.totalCents).toBe(6300);
@@ -2538,7 +2782,7 @@ describe("orders service drafts made from a document", () => {
     });
 
     await expect(
-      createOrdersService(declined, now).fillImportedDraft(
+      createOrdersService(declined, now, noOrderImports).fillImportedDraft(
         seller,
         "order-1",
         body,
@@ -2546,7 +2790,7 @@ describe("orders service drafts made from a document", () => {
       ),
     ).resolves.toBeNull();
     const problem = await rejection(
-      createOrdersService(left, now).fillImportedDraft(
+      createOrdersService(left, now, noOrderImports).fillImportedDraft(
         seller,
         "order-1",
         body,
@@ -2572,7 +2816,7 @@ describe("orders service drafts made from a document", () => {
     });
 
     const product422 = await rejection(
-      createOrdersService(inactive, now).fillImportedDraft(
+      createOrdersService(inactive, now, noOrderImports).fillImportedDraft(
         seller,
         "order-1",
         body,
@@ -2582,7 +2826,7 @@ describe("orders service drafts made from a document", () => {
     expect(product422.status).toBe(422);
     expect(inactive.fillImportedItems).not.toHaveBeenCalled();
     const overdue409 = await rejection(
-      createOrdersService(overdue, now).fillImportedDraft(
+      createOrdersService(overdue, now, noOrderImports).fillImportedDraft(
         seller,
         "order-1",
         body,

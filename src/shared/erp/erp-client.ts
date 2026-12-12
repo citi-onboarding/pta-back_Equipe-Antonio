@@ -115,10 +115,8 @@ const orderSearchPageSize = 50;
 
 const unadvertisedOutageDelayMs = 1000;
 const maxClientRetryDelayMs = 5 * 60 * 1000;
-// D28: the Swagger maximum page size, and at most 3 pages, so a submission
-// makes at most 4 reads (the customer and the title pages).
+// The Swagger maximum page size. The caller's deadline bounds the page count.
 const submissionReceivablesPageSize = 50;
-const submissionReceivablesMaxPages = 3;
 
 const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const fullWeekdays = [
@@ -602,11 +600,12 @@ export function createErpClient(options: {
         kind: ErpFailureKind,
         status?: number,
         refusal?: ErpOrderRefusal,
+        retryAfterMs?: number,
       ) =>
         new ErpRequestError(`ERP order creation failed (${kind}).`, {
           kind,
           status,
-          retryAfterMs: undefined,
+          retryAfterMs,
           ...(refusal === undefined ? {} : { refusal }),
         });
       const remainingMs = deadlineMs - now();
@@ -639,10 +638,13 @@ export function createErpClient(options: {
         const body: unknown = await response.json().catch(() => undefined);
         if (!response.ok) {
           const { status } = response;
+          // S3-38-A3: the whole advertised wait of a 429, uncapped, for the
+          // caller to hold the manual retry; the POST is never repeated here.
           throw failure(
             orderFailureKinds[status] ?? "uncertain",
             status,
             status === 422 ? refusalOf(body, request) : undefined,
+            status === 429 ? advertisedDelayMs(response, now()) : undefined,
           );
         }
         const order = createdOrderSchema.safeParse(body);
@@ -704,19 +706,6 @@ export function createErpClient(options: {
       };
 
       const first = await readPage(1);
-      const { totalPaginas } = first;
-      if (totalPaginas > submissionReceivablesMaxPages) {
-        throw new ErpRequestError(
-          `ERP ${operation} has more than ${String(submissionReceivablesMaxPages)} pages.`,
-          {
-            kind: "too_many_receivables",
-            status: undefined,
-            retryAfterMs: undefined,
-            page: 1,
-            totalPages: totalPaginas,
-          },
-        );
-      }
       return readAllPages<ErpReceivable>({
         operation,
         pageSize: submissionReceivablesPageSize,

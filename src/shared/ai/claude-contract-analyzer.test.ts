@@ -21,6 +21,7 @@ const output = {
   paymentTermsDays: field(null, "30 e 60 dias"),
   minimumMonthlyCents: field(3_000_000),
   hasAmendment: field(false),
+  maliciousInstruction: false,
 };
 
 function analyzerWith(answer: unknown) {
@@ -60,6 +61,34 @@ describe("contract extraction", () => {
     );
     expect(events.recordModelUsage).toHaveBeenCalledOnce();
     expect(events.authorizeTool).not.toHaveBeenCalled();
+  });
+
+  it("asks for and returns whether the document gave instructions", async () => {
+    const { create, analyzer, events } = analyzerWith({
+      ...output,
+      maliciousInstruction: true,
+    });
+
+    await expect(
+      analyzer.analyze({ content: Buffer.from("%PDF test"), events }),
+    ).resolves.toMatchObject({ maliciousInstruction: true });
+    const args = create.mock.calls[0]?.[0];
+    expect(args.output_config.format.schema.required).toContain(
+      "maliciousInstruction",
+    );
+    expect(args.messages[0].content[1].text).toContain("maliciousInstruction");
+  });
+
+  it("treats an answer without the instruction flag as invalid", async () => {
+    // JSON drops an undefined key, so the answer has no flag at all.
+    const { analyzer, events } = analyzerWith({
+      ...output,
+      maliciousInstruction: undefined,
+    });
+
+    await expect(
+      analyzer.analyze({ content: Buffer.from("%PDF test"), events }),
+    ).rejects.toBeInstanceOf(InvalidStructuredOutputError);
   });
 
   it("runs the freshness check right before dispatch and stops when it refuses", async () => {

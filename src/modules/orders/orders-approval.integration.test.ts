@@ -2,6 +2,7 @@ import express from "express";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { noOrderImports } from "../../../tests/support/no-order-imports.js";
 import { failingStatus } from "../../../tests/support/failing-status.js";
 import {
   fakeErp,
@@ -97,17 +98,22 @@ function service() {
       return base.findOrdersByReference(reference, options);
     },
   };
-  return createOrdersService(createOrdersRepository(db()), now, {
-    erp: client,
-    sender: createOrderSender({
+  return createOrdersService(
+    createOrdersRepository(db()),
+    now,
+    noOrderImports,
+    {
       erp: client,
-      repository: createOrdersDeliveryRepository(db()),
+      sender: createOrderSender({
+        erp: client,
+        repository: createOrdersDeliveryRepository(db()),
+        logger,
+        now,
+      }),
+      quoteSecret: "synthetic-test-secret-for-order-quotes",
       logger,
-      now,
-    }),
-    quoteSecret: "synthetic-test-secret-for-order-quotes",
-    logger,
-  });
+    },
+  );
 }
 
 function server(ordersService = service()) {
@@ -352,7 +358,7 @@ describe("who may forward", () => {
     { name: "a manager", user: "manager", role: "MANAGER", status: 403 },
     { name: "finance", user: "finance", role: "FINANCE", status: 403 },
     { name: "an admin", user: "admin", role: "ADMIN", status: 403 },
-    { name: "another seller", user: "juliana", role: "SELLER", status: 403 },
+    { name: "another seller", user: "juliana", role: "SELLER", status: 404 },
   ] as const)("answers $status to $name", async ({ user, role, status }) => {
     const id = await insertOrder("CREDIT_BLOCKED");
     if (user === undefined || role === undefined) session = undefined;
@@ -520,6 +526,7 @@ describe("rejecting a waiting order", () => {
     const withoutDelivery = createOrdersService(
       createOrdersRepository(db()),
       () => at,
+      noOrderImports,
     );
 
     await request(server(withoutDelivery))
@@ -1169,6 +1176,7 @@ describe("an approval that cannot go through", () => {
     const withoutDelivery = createOrdersService(
       createOrdersRepository(db()),
       () => at,
+      noOrderImports,
     );
     const call = (path: string) => request(server(withoutDelivery)).post(path);
 
